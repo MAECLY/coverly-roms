@@ -4209,7 +4209,8 @@
         "broken": "Quieres llevarlo, pero la copia de la biblioteca parece incompleta. Todavía no se copiará.",
         "maybe": "Todavía no se ha comparado, así que puede que ya esté en {name}. Por ahora cuenta como si no estuviera.",
         "alone": "Es una actualización o un DLC sin su juego: solo va si lo eliges uno a uno.",
-        "allUpdates": "Van todas sus actualizaciones: no se sabe cuál es la última."
+        "allUpdates": "Van todas sus actualizaciones: no se sabe cuál es la última.",
+        "collection": "Va por la colección «{name}»."
       },
       "with": {
         "each": "Con cada juego: {parts}.",
@@ -4258,7 +4259,207 @@
       "takenNothing": "{n} no necesitan que se copie nada.",
       "takenNothingOne": "1 no necesita que se copie nada.",
       "notYet": "Todavía no se ha copiado nada.",
-      "stoppedNone": "Ninguno estaba elegido, así que no cambia nada."
-    }
+      "stoppedNone": "Ninguno estaba elegido, así que no cambia nada.",
+      "followed": {
+        "pending": "Todavía estamos mirando qué juegos hay en «{name}».",
+        "unknown": "De {n} juegos no se sabe si están en «{name}»: su disco no está conectado o no se pudo leer.",
+        "unknownOne": "De 1 juego no se sabe si está en «{name}»: su disco no está conectado o no se pudo leer."
+      },
+      "chooseLacking": "Elegir qué añadir",
+      "change": "Cambiar qué va con ellos",
+      "news": "{n} juegos tienen algo nuevo: {what}.",
+      "newsOne": "1 juego tiene algo nuevo: {what}.",
+      "off": "{n} juegos no se llevan: quitaste su sistema de {name}.",
+      "offOne": "No se lleva: quitaste su sistema de {name}."
+    },
+    "panel": {
+      "title": {
+        "take": "Llevar {n} juegos",
+        "takeOne": "Llevar 1 juego",
+        "lacking": "A {n} juegos les falta algo",
+        "lackingOne": "A 1 juego le falta algo",
+        "news": "Novedades para {n} juegos",
+        "newsOne": "Novedades para 1 juego",
+        "change": "Qué va con {n} juegos",
+        "changeOne": "Qué va con 1 juego"
+      },
+      "forAll": "Para todos",
+      "part": {
+        "updates": "Actualizaciones",
+        "dlc": "DLC",
+        "art": "Carátula"
+      },
+      "partName": "{part}, {chosen} de {total} elegidos",
+      "chosen": "{chosen} de {total}",
+      "whichUpdates": "Qué actualizaciones",
+      "take": {
+        "latest": "La última",
+        "all": "Todas"
+      },
+      "games": "{n} juegos tienen",
+      "gamesOne": "1 juego tiene",
+      "oneByOne": "Uno por uno",
+      "filter": {
+        "label": "Qué juegos se ven",
+        "all": "Todos",
+        "with": "Con actualización o DLC",
+        "own": "Con su propia elección"
+      },
+      "search": "Buscar un juego",
+      "noMatch": "Ningún juego coincide.",
+      "row": {
+        "pick": "Llevar {title}",
+        "open": "Qué va con {title}",
+        "noUpdates": "Sin actualización",
+        "noDlc": "Sin DLC",
+        "update": "Actualización {version}",
+        "updateNo": "Sin la actualización {version}",
+        "updates": "Actualizaciones: {chosen} de {total}",
+        "dlc": "DLC: {chosen} de {total}",
+        "left": "No se llevará",
+        "same": "Se queda como estaba"
+      },
+      "item": {
+        "update": "Actualización {version}",
+        "updateOld": "Actualización {version}, anterior",
+        "updateFile": "Actualización: {name}",
+        "dlc": "DLC: {name}",
+        "art": "Carátula",
+        "of": "{item}, de {title}"
+      },
+      "own": "{n} juegos con su propia elección",
+      "ownOne": "1 juego con su propia elección",
+      "see": "Verlos",
+      "seeOne": "Verlo",
+      "over": "Aplicar lo de todos también a esos {n}",
+      "overOne": "Aplicar lo de todos también a ese",
+      "next": "Usarlo también para los demás juegos de {name}",
+      "nextSays": "Desde ahora, en {name}: {what}.",
+      "nextOthers": "También cambian {n} juegos que ya van y no tienen su propia elección.",
+      "nextOthersOne": "También cambia 1 juego que ya va y no tiene su propia elección.",
+      "nextOthersNone": "De los juegos que ya van no cambia ninguno.",
+      "nextOthersMaybe": "También cambian los juegos que ya van y no tienen su propia elección.",
+      "nextWhat": {
+        "updates-no": "las actualizaciones no van salvo que lo digas",
+        "updates-latest": "va la última actualización de cada juego",
+        "updates-all": "van todas las actualizaciones",
+        "dlc-no": "los DLC no van salvo que lo digas",
+        "dlc-all": "van los DLC",
+        "art-no": "las carátulas no van salvo que lo digas",
+        "art-all": "van las carátulas"
+      },
+      "off": "{n} juegos no están en la lista: quitaste su sistema de {name}.",
+      "offOne": "1 juego no está en la lista: quitaste su sistema de {name}.",
+      "nothing": "Ninguno tiene actualizaciones ni DLC que elegir.",
+      "cancel": "Cancelar",
+      "add": "Añadir a la copia",
+      "save": "Guardar"
+    },
+    "goes": {
+      "title": "Qué se lleva",
+      "backTo": "Volver a {name}",
+      "which": "Se llevan",
+      "chosen": "Solo lo que elija",
+      "whole": "Toda la biblioteca",
+      "wholeHint": "Va toda la biblioteca, también lo que añadas después. Los juegos que ya estaban en {name} se quedan como están.",
+      "follows": "Colecciones que sigue",
+      "followsNone": "Ninguna",
+      "change": "Cambiar…",
+      "each": "Con cada juego",
+      "part": {
+        "art": "Carátulas",
+        "demo": "Demos",
+        "mods": "Mods",
+        "cheats": "Trucos",
+        "root": "Archivos sueltos"
+      },
+      "name": "{part}: {value}, {from}",
+      "take": {
+        "no": "no",
+        "all": "sí",
+        "latest": "la última",
+        "every": "todas"
+      },
+      "from": {
+        "device": "elegido aquí",
+        "normal": "lo normal en Coverly"
+      },
+      "back": "Volver a lo normal",
+      "backOf": "{part}: volver a lo normal",
+      "extras": "Extras",
+      "saves": "Partidas",
+      "savesLater": "Llegará con las partidas.",
+      "notYet": "Coverly guarda lo que digas aquí, pero todavía no copia ni cuenta los mods, los trucos ni los extras.",
+      "emulators": "Qué emulador usas",
+      "emulatorOf": "Emulador de {system}",
+      "emulatorNone": "No lo he dicho",
+      "waiting": "{n} juegos tienen actualizaciones o DLC que se quedan en la biblioteca hasta que lo digas.",
+      "waitingOne": "1 juego tiene actualizaciones o DLC que se quedan en la biblioteca hasta que lo digas.",
+      "hide": "Ocultar",
+      "more": "Ver {n} más",
+      "asDevice": "Volver a lo de {name}",
+      "asDeviceOf": "{title}: volver a lo de {name}",
+      "refused": "No se lleva",
+      "partIs": "{part}: {value}",
+      "items": "{n} archivos elegidos uno a uno",
+      "itemsOne": "1 archivo elegido aparte",
+      "saving": "Guardando…",
+      "ask": {
+        "title": "¿Llevar toda la biblioteca?",
+        "body": "Se elegirán todos los juegos, también los que añadas después. Los que ya estaban en {name} se quedan como están. Todavía no se copia nada.",
+        "games": "Hay {n} juegos con algo por copiar.",
+        "gamesOne": "Hay 1 juego con algo por copiar.",
+        "confirm": "Llevar toda la biblioteca"
+      },
+      "follow": {
+        "title": "Colecciones que sigue {name}",
+        "hint": "Los juegos de estas colecciones se eligen solos, también los que añadas después. Si uno sale de la colección deja de estar elegido, pero no se borra de {name}.",
+        "nothing": "Todavía no tienes colecciones."
+      }
+    },
+    "sheet": {
+      "title": "En {name}",
+      "take": {
+        "latest": "La última",
+        "no": "No",
+        "all-updates": "Todas",
+        "all-dlc": "Todos",
+        "all-art": "Sí"
+      },
+      "addLacking": "Añadir lo que le falta",
+      "goes": {
+        "picked": "Sí, lo elegiste.",
+        "as-is": "Ya está, y se queda como está.",
+        "collection": "Sí, por la colección «{collection}».",
+        "everything": "Sí, va toda la biblioteca.",
+        "with-its-game": "Sí, va con su juego.",
+        "refused": "No. Dijiste que no se lleve.",
+        "no": "No se lleva.",
+        "off": "No se lleva: quitaste su sistema de {name}.",
+        "unsure": "Todavía no se sabe: una colección de {name} depende de discos que no se han mirado o no están conectados."
+      },
+      "will": {
+        "copy": "Todavía no se ha copiado.",
+        "complete": "Todavía le falta algo.",
+        "decide": "Lo que hay allí no es lo mismo o no se sabe: espera una decisión.",
+        "nothing": "No hay nada que copiar."
+      },
+      "count": "{chosen} de {total}, {from}",
+      "from": {
+        "game": "elegido aquí",
+        "device": "como en {name}"
+      },
+      "partOn": "{part} en {name}",
+      "has": "{item}: ya está en {name}",
+      "maybeHas": "{item}: no se sabe si ya está en {name}",
+      "stays": "{item}: se queda en la biblioteca. {why}",
+      "gone": "Dijiste algo de «{item}», que ya no está en la biblioteca.",
+      "adds": "Con lo elegido se añadirán {size} de actualizaciones y DLC.",
+      "takeIt": "Llevarlo",
+      "takeTo": "Llevar a {name}",
+      "takeToWhich": "Llevar a",
+      "see": "Ver {name}"
+    },
+    "backLibrary": "Biblioteca"
   }
 }

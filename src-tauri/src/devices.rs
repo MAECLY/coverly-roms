@@ -40,6 +40,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::volumes::{MountedVolume, VolumeResolver};
 use serde::{Deserialize, Serialize};
 
+use crate::device_follow::Following;
 use crate::error::IpcError;
 use crate::library_db::now_unix;
 use crate::locations::StateHost;
@@ -64,6 +65,9 @@ pub struct DevicesView {
     pub devices: Vec<DeviceCard>,
     /// Connected and not added yet, the ones with games first.
     pub volumes: Vec<DeviceVolume>,
+    /// It changes when a followed collection may hold other games: the
+    /// table that is open is to be asked for again.
+    pub looks: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -321,6 +325,7 @@ pub(crate) struct Devices {
     inner: Mutex<Inner>,
     /// Held while the file of a card is written or deleted.
     card: Mutex<()>,
+    pub(crate) following: Following,
 }
 
 impl Devices {
@@ -419,7 +424,7 @@ fn refusal(why: &NotAllowedWhy) -> &'static str {
 }
 
 /// The code of an error, for the log: never a name of a folder.
-fn code(e: &IpcError) -> String {
+pub(crate) fn code(e: &IpcError) -> String {
     let json = serde_json::to_value(e).unwrap_or_default();
     json["code"].as_str().unwrap_or("io").to_string()
 }
@@ -480,7 +485,10 @@ impl AppState {
         let r = self.resolver();
         let mounted = r.mounted();
         let db = self.open_library_db()?;
-        let mut view = DevicesView::default();
+        let mut view = DevicesView {
+            looks: self.devices.following.looks(),
+            ..DevicesView::default()
+        };
         let mut taken: Vec<PathBuf> = Vec::new();
         if let Some(db) = &db {
             for device in db.devices()? {
@@ -937,6 +945,7 @@ impl AppState {
         let (mut db, _) = self.require_library_db()?;
         let offline;
         (offline, query.versions) = self.locations_for_devices(&db)?;
+        query.followed = self.followed(&db, id)?;
         query.limit = query.limit.min(PAGE);
         let rows = device_rows(&db, id, &offline, &query)?;
         // A read pairs by itself as it learns.
@@ -953,7 +962,7 @@ impl AppState {
 
     /// The locations that are not connected, and the versions the user
     /// chose in each one.
-    fn locations_for_devices(
+    pub(crate) fn locations_for_devices(
         &self,
         db: &LibraryDb,
     ) -> Result<(HashSet<String>, Versions), IpcError> {
@@ -975,16 +984,16 @@ impl AppState {
             take,
             answer,
         } = request;
-        db.device(id)?;
-        let (offline, versions) = self.locations_for_devices(&db)?;
+        let (offline, base) = self.query_for_device(&db, id)?;
         let mut picked = match filter {
-            None => pick_games(&mut db, id, &games, take, &answer)?,
+            None => pick_games(&mut db, id, &games, take, &answer, &base.followed)?,
             Some(PickFilter {
                 mut query,
                 stamp,
                 except,
             }) => {
-                query.versions = versions.clone();
+                query.versions = base.versions.clone();
+                query.followed = base.followed.clone();
                 let shown = Shown {
                     query: &query,
                     stamp: &stamp,
@@ -993,7 +1002,7 @@ impl AppState {
                 pick_filter(&db, id, &offline, shown, take, &answer)?
             }
         };
-        outcome(&db, id, &offline, &versions, &mut picked)?;
+        outcome(&db, id, &offline, &base, &mut picked)?;
         Ok(picked)
     }
 
@@ -1138,7 +1147,7 @@ pub(crate) fn volumes_changed<H: StateHost + Clone>(host: &H, events: &Arc<dyn D
     tell(state, &**events);
 }
 
-fn tell(state: &AppState, events: &dyn DeviceEvents) {
+pub(crate) fn tell(state: &AppState, events: &dyn DeviceEvents) {
     match state.list_devices() {
         Ok(view) => events.devices(view),
         Err(e) => log::warn!("devices not listed: {}", code(&e)),
@@ -1350,6 +1359,9 @@ fn run(state: &AppState, events: &dyn DeviceEvents) {
         }
         tell(state, events);
         teller.finish(error);
+        if matches!(task.work, Work::Read { .. }) {
+            state.look_after_read(&task.device, events);
+        }
     }
 }
 

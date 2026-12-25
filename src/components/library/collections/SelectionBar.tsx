@@ -1,7 +1,9 @@
 import {
+  ChevronDown,
   EyeOff,
   FolderOutput,
   FolderPlus,
+  Gamepad2,
   ShieldCheck,
   Star,
   Tags,
@@ -10,7 +12,15 @@ import {
 import type { JSX } from 'react';
 
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useT } from '@/i18n/useT';
+
+import type { TakeTo } from './useTakeTo';
 
 export interface SelectionBarProps {
   count: number;
@@ -24,6 +34,9 @@ export interface SelectionBarProps {
   onCheck?: (() => void) | undefined;
   /** «Mover a otra ubicación…»; with two locations or more. */
   onMove?: (() => void) | undefined;
+  /** «Llevar a…» (devices spec V48); without devices it is not there. */
+  devices?: TakeTo['devices'] | undefined;
+  onTake?: ((device: string) => void) | undefined;
   onFavorite(): void;
   onHide(): void;
   onClear(): void;
@@ -40,6 +53,8 @@ export function SelectionBar({
   onTag,
   onCheck,
   onMove,
+  devices = [],
+  onTake,
   onFavorite,
   onHide,
   onClear,
@@ -111,6 +126,34 @@ export function SelectionBar({
           <ShieldCheck aria-hidden className="size-4" />
           {t('check.selection')}
         </Button>
+      )}
+      {onTake && devices.length === 1 && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => onTake(devices[0]!.id)}
+        >
+          <Gamepad2 aria-hidden className="size-4" />
+          {t('devices.sheet.takeTo', { name: devices[0]!.nickname })}
+        </Button>
+      )}
+      {onTake && devices.length > 1 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm">
+              <Gamepad2 aria-hidden className="size-4" />
+              {t('devices.sheet.takeToWhich')}
+              <ChevronDown aria-hidden className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="center">
+            {devices.map((d) => (
+              <DropdownMenuItem key={d.id} onSelect={() => onTake(d.id)}>
+                {d.nickname}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {onMove && (
         <Button variant="outline" size="sm" onClick={onMove}>

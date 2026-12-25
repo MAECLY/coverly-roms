@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { DeviceCard, DeviceRow, DeviceRowSide } from '@/ipc/types';
-import { bringNotes, bringOf } from '@/lib/deviceChoice';
+import { bringNotes, bringOf, collectionName } from '@/lib/deviceChoice';
 import { cutWhere } from '@/lib/deviceStatus';
 import { formatOf } from '@/lib/devices';
 import { formatDate, formatDecimalSize } from '@/lib/format';
@@ -28,6 +28,7 @@ export function CompareDetail({
   const name = device.nickname;
   const size = (n: number) => formatDecimalSize(n, locale);
   const { library: lib, device: own } = row;
+  const followed = useDevicesStore((s) => s.rows?.followed) ?? [];
 
   const notes: string[] = [];
   if (row.status === 'incomplete') {
@@ -96,6 +97,11 @@ export function CompareDetail({
   if (row.instead !== null)
     notes.push(
       t('devices.choice.detail.instead', { name, title: row.instead }),
+    );
+  const by = followed.find((c) => c.id === row.collection);
+  if (by)
+    notes.push(
+      t('devices.choice.detail.collection', { name: collectionName(t, by) }),
     );
   if (row.goes === 'refused') notes.push(t('devices.choice.detail.refused'));
   if (row.missing.length > 0)

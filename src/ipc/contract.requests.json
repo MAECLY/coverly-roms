@@ -89,12 +89,16 @@
     "source": "/Volumes/ANBERNIC",
     "mode": "copy",
     "offline": false,
-    "import": { "root_id": "6f1c" }
+    "import": {
+      "root_id": "6f1c"
+    }
   },
   "organize_request_drop": {
     "source": "",
     "mode": "copy",
-    "import": { "root_id": "6f1c" },
+    "import": {
+      "root_id": "6f1c"
+    },
     "drop": 7
   },
   "organize_decisions": [
@@ -333,9 +337,16 @@
       "refused": "too-many"
     }
   ],
-  "candidate_opts": { "page": 1, "style": "white" },
-  "sgdb_game_pick_id": { "id": 5248 },
-  "sgdb_game_pick_steam": { "steam": "620" },
+  "candidate_opts": {
+    "page": 1,
+    "style": "white"
+  },
+  "sgdb_game_pick_id": {
+    "id": 5248
+  },
+  "sgdb_game_pick_steam": {
+    "steam": "620"
+  },
   "art_media": [
     "cover",
     "cover-wide",
@@ -353,12 +364,32 @@
     "bezel"
   ],
   "sheet_field_values": [
-    { "kind": "text", "text": "Lantern Harbor" },
-    { "kind": "list", "items": ["Tidal Studio"] },
-    { "kind": "date", "date": "2003-11" },
-    { "kind": "players", "min": 1, "max": 4 },
-    { "kind": "score", "score": 81 },
-    { "kind": "series", "name": "Harbor", "number": "2" }
+    {
+      "kind": "text",
+      "text": "Lantern Harbor"
+    },
+    {
+      "kind": "list",
+      "items": ["Tidal Studio"]
+    },
+    {
+      "kind": "date",
+      "date": "2003-11"
+    },
+    {
+      "kind": "players",
+      "min": 1,
+      "max": 4
+    },
+    {
+      "kind": "score",
+      "score": 81
+    },
+    {
+      "kind": "series",
+      "name": "Harbor",
+      "number": "2"
+    }
   ],
   "collection_patch": {
     "name": "RPG",
@@ -446,9 +477,17 @@
   },
   "library_check_start": {
     "scopes": [
-      { "kind": "all" },
-      { "kind": "games", "ids": ["g-1", "g-2"] },
-      { "kind": "location", "id": "r-1" }
+      {
+        "kind": "all"
+      },
+      {
+        "kind": "games",
+        "ids": ["g-1", "g-2"]
+      },
+      {
+        "kind": "location",
+        "id": "r-1"
+      }
     ],
     "integrity": true,
     "ra": false,
@@ -526,5 +565,45 @@
     "confirm",
     "accept-missing"
   ],
-  "device_card_file_actions": ["create", "update", "delete", "off"]
+  "device_card_file_actions": ["create", "update", "delete", "off"],
+  "device_choice_games": {
+    "games": ["g1"]
+  },
+  "device_choice_filter": {
+    "filter": {
+      "query": {
+        "status": null,
+        "todo": "to-copy",
+        "chosen": false,
+        "system": null,
+        "text": "",
+        "by_size": false,
+        "offset": 0,
+        "limit": 200
+      },
+      "stamp": "3f",
+      "except": ["g2"]
+    }
+  },
+  "device_draft": {
+    "games": ["g1", "g2"],
+    "all": [["dlc", "no"]],
+    "own": [
+      [
+        "g2",
+        {
+          "parts": [
+            ["updates", "latest"],
+            ["dlc", "no"],
+            ["art", "all"]
+          ],
+          "items": [["DLC/Extra.nsp", true]],
+          "over_own": true
+        }
+      ]
+    ],
+    "next": true,
+    "keep": false
+  },
+  "device_rule": { "part": "extras:manuals", "take": "all" }
 }

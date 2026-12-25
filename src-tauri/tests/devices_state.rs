@@ -13,13 +13,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use coverly_core::devices::card_file::CardState;
-use coverly_core::devices::choice::Goes;
+use coverly_core::devices::choice::{ChoicePart, Goes, Take};
 use coverly_core::devices::compare::Proof;
+use coverly_core::devices::draft::Draft;
 use coverly_core::devices::view::{RowsQuery, Status, Will};
 use coverly_core::devices::CardWant;
 use coverly_core::library::LibraryDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::volumes::watch::testing::{FakeWake, FakeWatcher};
+use coverly_roms_lib::device_choice::ChoiceOf;
+use coverly_roms_lib::device_follow::{follow_collections, look_again};
 use coverly_roms_lib::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceCard, DeviceChange, DeviceEvents,
     DeviceReadEvent, DeviceState, DevicesView, PickFilter, PickGames, Step,
@@ -1205,6 +1208,147 @@ fn the_window_knows_what_a_card_has() {
     assert_eq!(probe(&f).card_file, CardState::Foreign);
 }
 
+/// Which of `A` and `B` the device takes for a collection.
+fn followed(f: &Fx, id: &str) -> String {
+    let rows = f.rows(id);
+    let takes = |title: &str| {
+        let row = (rows.rows.iter())
+            .find(|r| r.library.as_ref().is_some_and(|l| l.title == title))
+            .unwrap();
+        row.goes == Goes::Collection
+    };
+    ["A", "B"].into_iter().filter(|t| takes(t)).collect()
+}
+
+/// A new collection, by its id.
+fn collection(f: &Fx, kind: &str, rule: Option<serde_json::Value>) -> String {
+    let made =
+        f.st.create_collection("Tren", kind, rule.as_ref(), None, None, vec![]);
+    let view = made.unwrap().view;
+    let c = view.collections.iter().find(|c| c.name == "Tren");
+    c.unwrap().id.clone()
+}
+
+fn is_pending(f: &Fx, id: &str) -> bool {
+    (f.rows(id).followed.collections().iter()).any(|c| c.pending)
+}
+
+#[test]
+fn a_tick_does_not_evaluate_again() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    let rule = r#"{"v":1,"all":[{"field":"art","in":["missing-cover"]}]}"#;
+    let c = collection(&f, "smart", Some(serde_json::from_str(rule).unwrap()));
+    let before = f.st.list_devices().unwrap().looks;
+    follow_collections(&f.st, &id, &[c], &f.events).unwrap();
+    // The disks are looked at apart, and the table is told when it ends.
+    wait_until(|| {
+        let views = f.rec.views.lock().unwrap();
+        views.last().is_some_and(|v| v.looks > before)
+    });
+    assert!(!is_pending(&f, &id));
+    assert_eq!(followed(&f, &id), "AB");
+
+    // A has a cover now. No tick, page or filter looks for it.
+    f.put("Library", "GBA/.media/A.png", 90);
+    let looks = f.st.list_devices().unwrap().looks;
+    let stop = PickGames {
+        games: vec![named(&f.rows(&id), "B")],
+        ..PickGames::default()
+    };
+    f.st.pick_device_games(&id, stop).unwrap();
+    assert_eq!(followed(&f, &id), "A");
+    assert_eq!(f.st.list_devices().unwrap().looks, looks);
+    // Opening the table does.
+    look_again(&f.st, &id, &f.events).unwrap();
+    wait_until(|| f.st.list_devices().unwrap().looks > looks);
+    assert_eq!(followed(&f, &id), "");
+    // And a read, which may take long to come back to.
+    fs::remove_file(f.path("Library").join("GBA/.media/A.png")).unwrap();
+    let looks = f.st.list_devices().unwrap().looks;
+    assert_eq!(f.read(&id), None);
+    wait_until(|| f.st.list_devices().unwrap().looks > looks);
+    assert_eq!(followed(&f, &id), "A");
+}
+
+#[test]
+fn a_collection_that_changes_is_known_at_once() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    let c = collection(&f, "manual", None);
+    follow_collections(&f.st, &id, std::slice::from_ref(&c), &f.events).unwrap();
+    assert_eq!(followed(&f, &id), "");
+    let rows = f.rows(&id);
+    let (a, b) = (named(&rows, "A"), named(&rows, "B"));
+    let set = |add: &[String], remove: &[String]| {
+        f.st.set_collection_members(&c, add, remove).unwrap();
+    };
+    set(&[a.clone(), b], &[]);
+    assert_eq!(followed(&f, &id), "AB");
+    set(&[], &[a]);
+    assert_eq!(followed(&f, &id), "B");
+    // No rule needs the disks, so nobody looks at them.
+    look_again(&f.st, &id, &f.events).unwrap();
+    assert_eq!(f.st.list_devices().unwrap().looks, 0);
+    f.st.delete_collection(&c).unwrap();
+    assert_eq!(followed(&f, &id), "");
+    assert!(f.rows(&id).followed.collections().is_empty());
+}
+
+/// A tag, the state or the rating of a game is no change of the collection,
+/// and no location was read: it is known at the next question all the same,
+/// and a «no» said then is kept.
+#[test]
+fn a_rule_about_the_sheet_follows_what_the_sheet_says() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    let rows = f.rows(&id);
+    let (a, b) = (named(&rows, "A"), named(&rows, "B"));
+    let tag = |game: &str, add: &[String], remove: &[String]| {
+        let games = [game.to_string()];
+        f.st.tag_games(&games, add, remove).unwrap()
+    };
+    let trip = ["viaje".to_string()];
+    tag(&b, &trip, &[]);
+    let trip_id = f.st.library_tags().unwrap()[0].id.clone();
+    let follows = |field: &str, value: &str| {
+        let rule = serde_json::json!({"v": 1, "all": [{"field": field, "in": [value]}]});
+        let made =
+            f.st.create_collection(field, "smart", Some(&rule), None, None, vec![]);
+        let all = made.unwrap().view.collections;
+        let c = all.iter().find(|c| c.name == field).unwrap().id.clone();
+        follow_collections(&f.st, &id, &[c], &f.events).unwrap();
+    };
+    follows("tag", &trip_id);
+    assert_eq!(followed(&f, &id), "B");
+    tag(&a, &trip, &[]);
+    assert_eq!(followed(&f, &id), "AB");
+    let stop = PickGames {
+        games: vec![a.clone()],
+        ..PickGames::default()
+    };
+    // Tagged and refused with no table opened in between.
+    tag(&a, &[], std::slice::from_ref(&trip_id));
+    assert_eq!(followed(&f, &id), "B");
+    tag(&a, &trip, &[]);
+    f.st.pick_device_games(&id, stop).unwrap();
+    assert_eq!(followed(&f, &id), "B");
+    let on = f.st.game_on_devices(&a).unwrap();
+    assert_eq!(on[0].on.goes, Some(Goes::Refused));
+    // The state of a game too, also when it is said twice in a second.
+    follows("status", "played");
+    assert_eq!(followed(&f, &id), "");
+    for (state, taken) in [("played", "B"), ("completed", ""), ("played", "B")] {
+        let state = serde_json::json!(state);
+        let set = f.st.set_player_field(&b, "status", Some(&state), "set");
+        set.unwrap();
+        assert_eq!(followed(&f, &id), taken);
+    }
+}
+
 fn named(rows: &devices_rows::Rows, title: &str) -> String {
     let of =
         |r: &coverly_core::devices::view::DeviceRow| r.library.clone().filter(|l| l.title == title);
@@ -1236,6 +1380,61 @@ fn choosing_writes_nothing_on_the_card() {
     };
     f.st.pick_device_games(&id, stop).unwrap();
     assert_eq!(f.rows(&id).to_copy, 0);
+
+    // The panel: looking and trying store nothing, and adding only a choice.
+    let of = ChoiceOf {
+        games: vec![named(&rows, "B")],
+        ..ChoiceOf::default()
+    };
+    let panel = f.st.device_choice(&id, of).unwrap();
+    assert_eq!((panel.games.len(), panel.games[0].goes), (1, Goes::No));
+    let seen = f.only_library(&id);
+    let of = ChoiceOf {
+        filter: Some(PickFilter {
+            query: RowsQuery {
+                status: Some(Status::OnlyLibrary),
+                ..RowsQuery::default()
+            },
+            stamp: seen.stamp,
+            except: Vec::new(),
+        }),
+        ..ChoiceOf::default()
+    };
+    assert_eq!(f.st.device_choice(&id, of).unwrap().games, panel.games);
+    let draft = Draft {
+        games: vec![panel.games[0].id.clone()],
+        all: vec![(ChoicePart::Dlc, Take::No)],
+        next: true,
+        ..Draft::default()
+    };
+    let space = f.st.device_draft_space(&id, &draft).unwrap();
+    assert_eq!((space.space.games, f.rows(&id).to_copy), (1, 0));
+    let picked = f.st.take_device_draft(&id, &draft).unwrap();
+    assert_eq!((picked.games, picked.to_copy), (1, 1));
+    let rows = f.rows(&id);
+    assert_eq!((rows.space, rows.to_copy), (space.space, 1));
+
+    // «Qué se lleva».
+    let whole = f.st.whole_library_space(&id).unwrap();
+    f.st.take_whole_library(&id, true).unwrap();
+    assert_eq!(f.rows(&id).space, whole);
+    let game = panel.games[0].id.as_str();
+    let part = ChoicePart::Dlc;
+    f.st.set_device_rule(&id, Some(game), &part, Some(Take::All))
+        .unwrap();
+    let said = f.st.device_answers(&id).unwrap();
+    assert_eq!((said.take_all, said.own.len()), (true, 1));
+    let sheet = f.st.game_on_devices(game).unwrap();
+    assert_eq!((sheet.len(), sheet[0].on.own), (1, true));
+    f.st.set_device_item(&id, game, "DLC/None.nsp", Some(true))
+        .unwrap();
+    let sheet = f.st.game_on_devices(game).unwrap();
+    assert_eq!(sheet[0].on.gone, ["DLC/None.nsp"]);
+    f.st.forget_device_answers(&id, game).unwrap();
+    f.st.set_device_rule(&id, None, &part, None).unwrap();
+    f.st.take_whole_library(&id, false).unwrap();
+    let said = f.st.device_answers(&id).unwrap();
+    assert!(!said.take_all && said.own.is_empty());
     assert_eq!((tree(&f.path("Uno")), tree(&f.path("Library"))), before);
 }
 

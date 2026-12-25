@@ -16,6 +16,7 @@ use super::detect::device_profiles;
 use super::doubt::{Content, Doubts, Holds, Twins};
 use super::evidence::{Evidence, FileEvidence, Gist};
 use super::facts::{stamp, Facts, Seen};
+use super::follow::Followed;
 use super::gather::is_learned;
 use super::parts::{game_parts, going_with, missing, stays, GameParts, Item};
 use super::space::{device_space_needed, going, one_of_each, Now, Space, Versions, Wanted};
@@ -130,6 +131,9 @@ pub struct RowsQuery {
     /// They are in the settings, not in the database.
     #[serde(skip)]
     pub versions: Versions,
+    /// Worked out apart: see [`super::follow::evaluate`].
+    #[serde(skip)]
+    pub followed: Followed,
 }
 
 /// A game as one side has it.
@@ -181,6 +185,8 @@ pub struct DeviceRow {
     pub all_updates: bool,
     /// Updates or DLC without their game: only by hand.
     pub alone: bool,
+    /// The followed collection that takes it, by its id.
+    pub collection: Option<String>,
     /// Another version or copy of it goes, or is there, instead.
     pub instead: Option<String>,
 }
@@ -228,6 +234,8 @@ pub struct DeviceRows {
     pub with_each: Vec<(ChoicePart, Take)>,
     /// Of all that goes on the device, whatever is shown.
     pub space: Space,
+    /// The collections the device follows, with what they hold.
+    pub followed: Followed,
     /// Which games of the library match, in every page: [`pick_filter`]
     /// takes those and no other.
     pub stamp: String,
@@ -346,7 +354,7 @@ pub fn pick_filter(
         .filter_map(|r| Some(r.library?.id))
         .filter(|id| !except.contains(id.as_str()))
         .collect();
-    let out = pick_in(&tx, device_id, &games, take, answer)?;
+    let out = pick_in(&tx, device_id, &games, take, answer, &shown.query.followed)?;
     tx.commit()?;
     Ok(out)
 }
@@ -358,12 +366,22 @@ fn tally(left: &mut BTreeMap<&'static str, Tally>, stays: &[Item]) {
     }
 }
 
+/// Every row, with what `base` knows that is not in the database.
+pub(super) fn whole(base: &RowsQuery) -> RowsQuery {
+    RowsQuery {
+        versions: base.versions.clone(),
+        followed: base.followed.clone(),
+        ..RowsQuery::default()
+    }
+}
+
 /// Notes in `picked` what will happen to the games that were just taken.
+/// Of `base`, only what is not in the database counts.
 pub fn outcome(
     db: &LibraryDb,
     device_id: &str,
     offline: &HashSet<String>,
-    versions: &Versions,
+    base: &RowsQuery,
     picked: &mut Picked,
 ) -> Result<(), DeviceError> {
     if picked.ids.is_empty() {
@@ -371,11 +389,7 @@ pub fn outcome(
     }
     let device = db.device(device_id)?;
     let _snapshot = db.conn().unchecked_transaction()?;
-    let q = RowsQuery {
-        versions: versions.clone(),
-        ..RowsQuery::default()
-    };
-    let rows = matching(db, &device, offline, &q)?.rows;
+    let rows = matching(db, &device, offline, &whole(base))?.rows;
     let ids: HashSet<&str> = picked.ids.iter().map(String::as_str).collect();
     let taken = |r: &&DeviceRow| (r.library.as_ref()).is_some_and(|l| ids.contains(&*l.id));
     for r in rows.iter().filter(taken) {
@@ -393,7 +407,7 @@ pub fn outcome(
 
 /// Every row that matches, in its order, without what only a shown one
 /// needs. It is called inside a transaction.
-fn matching(
+pub(super) fn matching(
     db: &LibraryDb,
     device: &Device,
     offline: &HashSet<String>,
@@ -514,6 +528,7 @@ fn matching(
             brings: Tally::default(),
             all_updates: false,
             alone: lib.is_some_and(|l| l.kind == GameKind::Unknown),
+            collection: None,
             instead: None,
         });
     }
@@ -565,6 +580,7 @@ fn matching(
             brings: Tally::default(),
             all_updates: false,
             alone: lib.kind == GameKind::Unknown,
+            collection: None,
             instead: None,
         });
     }
@@ -574,7 +590,7 @@ fn matching(
         .filter(|s| s.accepted == Some(false))
         .map(|s| s.system_id)
         .collect();
-    let rules = load_rules(db, device_id)?;
+    let rules = load_rules(db, device_id)?.with_members(q.followed.clone());
     let parts = game_parts(db, device, None)?;
     let space = decide(
         db, device, &rules, &parts, &off, &library, offline, q, &mut rows,
@@ -588,7 +604,8 @@ fn matching(
         if off.contains(&r.system_id) {
             return false;
         }
-        chosen += usize::from(matches!(r.goes, Goes::Picked | Goes::Everything));
+        let goes = matches!(r.goes, Goes::Picked | Goes::Collection | Goes::Everything);
+        chosen += usize::from(goes);
         let has = |s: &Option<RowSide>| s.as_ref().is_some_and(|s| fold(&s.title).contains(&text));
         if !text.is_empty() && !has(&r.library) && !has(&r.device) {
             return false;
@@ -642,6 +659,7 @@ fn matching(
             .map(|p| (p.clone(), resolve(&rules, "", "", &p).take))
             .filter(|(_, take)| *take != Take::No)
             .collect(),
+        followed: q.followed.clone(),
         stamp: stamp(of_library()),
         rows,
         counts,
@@ -685,6 +703,9 @@ fn decide(
     for r in rows.iter_mut().filter(|r| !off.contains(&r.system_id)) {
         let Some(lib) = &r.library else { continue };
         r.goes = goes(&lib.id);
+        if r.goes == Goes::Collection {
+            r.collection = rules.collection_of(&lib.id).map(str::to_string);
+        }
         if let Some(full) = demos.get(&lib.id).filter(|_| r.goes == Goes::No) {
             let demo = resolve(rules, &r.system_id, full, &ChoicePart::Demo);
             if demo.take != Take::No && goes(full).is_yes() {
@@ -761,6 +782,7 @@ fn decide(
         .map_or(0, |p| p.profile.slots.len());
     let going = going(db.conn(), rules, parts, &wanted)?;
     let mut space = device_space_needed(device, &going, images);
+    space.sure &= !q.followed.is_unsure();
     space.waiting = rows.iter().filter(|r| r.will == Will::Decide).count();
     Ok(space)
 }

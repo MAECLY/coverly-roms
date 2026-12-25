@@ -41,8 +41,12 @@ function goBack(from: Opener): void {
     if (o.menu && focused(document.getElementById(o.menu))) return;
     if (focused(o.el)) return;
   }
-  // It went with what it did (the bar of a selection that moved): the
-  // list it was about, or the title of the screen.
+  // It went with what it did (the bar of a selection that moved).
+  focusList();
+}
+
+/** The list that something was about, or the title of the screen. */
+export function focusList(): void {
   if (focused(document.querySelector('main [role="grid"]'))) return;
   const title = document.querySelector<HTMLElement>('main h1, h1');
   if (title && !title.hasAttribute('tabindex')) title.tabIndex = -1;

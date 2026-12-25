@@ -11,15 +11,14 @@ use std::sync::atomic::Ordering;
 
 use coverly_core::consoles::testing::nsp;
 use coverly_core::devices::choice::{
-    item_goes, load_rules, pick_games, resolve, set_item, set_rule, take_all, ChoicePart, From,
-    GameAnswer, Goes, Picked, Resolved, Rules, Take,
+    item_goes, load_rules, resolve, set_item, set_rule, take_all, ChoicePart, From, GameAnswer,
+    Goes, Picked, Resolved, Rules, Take,
 };
 use coverly_core::devices::gather::Again;
 use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::store_read;
 use coverly_core::devices::pairs::pair_by_hand;
 use coverly_core::devices::read::read_storage;
-use coverly_core::devices::space::Versions;
 use coverly_core::devices::store::DevicePatch;
 use coverly_core::devices::view::{
     outcome, pick_filter, DeviceRow, RowsQuery, Shown, Status, Tally, Todo, Will,
@@ -27,7 +26,7 @@ use coverly_core::devices::view::{
 use coverly_core::devices::{Device, DeviceError};
 use coverly_core::library::snapshot::GameKind;
 use devices_fx::{copy_tree, noise, put, tree, T};
-use pair::{all, Pair};
+use pair::{all, pick_games, Pair};
 
 /// Three games in the library, a new card with nothing on it.
 fn empty_card() -> (Pair, Device, Vec<String>) {
@@ -694,7 +693,7 @@ fn accepting_what_another_format_lacks_waits_and_is_not_done() {
     let none = GameAnswer::default();
     // One to copy, one to decide.
     let mut got = pick_games(&mut p.f.db, &d.id, &ids[1..3], true, &none).unwrap();
-    outcome(&p.f.db, &d.id, &p.offline, &Versions::default(), &mut got).unwrap();
+    outcome(&p.f.db, &d.id, &p.offline, &RowsQuery::default(), &mut got).unwrap();
     assert_eq!((got.games, got.to_copy, got.to_update), (2, 1, 0));
     assert_eq!(got.waiting, 1);
     let rows = p.rows(&d);

@@ -4,12 +4,16 @@
  * the card it writes only Coverly's own file, if it is kept there.
  */
 import { ArrowLeft, Ellipsis } from 'lucide-react';
-import { useContext, useEffect, useState, type JSX } from 'react';
+import { useContext, useEffect, useRef, useState, type JSX } from 'react';
 
 import {
   CardFileNotice,
   CardFilePanel,
 } from '@/components/devices/CardFilePanel';
+import {
+  ChoicePanel,
+  ChoicePanelFoot,
+} from '@/components/devices/choice/ChoicePanel';
 import { ChoiceFoot } from '@/components/devices/ChoiceFoot';
 import { CompareFilters } from '@/components/devices/CompareFilters';
 import { CompareTable } from '@/components/devices/CompareTable';
@@ -24,6 +28,7 @@ import { PairDialog } from '@/components/devices/PairDialog';
 import { QuestionTag } from '@/components/devices/Question';
 import { ReadLine } from '@/components/devices/ReadLine';
 import { SpaceBar } from '@/components/devices/SpaceBar';
+import { WhatGoes, WhatGoesFoot } from '@/components/devices/WhatGoes';
 import { UnreadFiles } from '@/components/devices/UnreadFiles';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -36,6 +41,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { focusList } from '@/components/ui/useReturnFocus';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
@@ -48,6 +54,7 @@ import {
   unreadFolders,
   someNames,
 } from '@/lib/devices';
+import { tallyText, withEach } from '@/lib/deviceChoice';
 import { formatDate, formatRelative } from '@/lib/format';
 import { counted } from '@/lib/storage';
 import { answerQuestion } from '@/stores/answerQuestion';
@@ -56,7 +63,9 @@ import {
   useDevicesStore,
   type ReadProgress,
 } from '@/stores/devicesStore';
+import { useLibraryStore } from '@/stores/libraryStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
+import { useDeviceChoiceStore } from '@/stores/deviceChoiceStore';
 import { useNavStore } from '@/stores/navStore';
 
 import '@/components/storage/storage.css';
@@ -86,6 +95,9 @@ export function DeviceScreen(): JSX.Element {
     s.view?.devices.find((d) => d.id === id),
   );
   const rows = useDevicesStore((s) => (s.rows?.id === id ? s.rows : null));
+  const panel = useDeviceChoiceStore((s) => (s.id === id ? s.panel : null));
+  // Closing it goes back to where it was opened from.
+  const inLibrary = useLibraryStore((s) => s.status === 'ready');
   const progress = useDevicesStore((s) => (id ? s.reading[id] : undefined));
   // Until the first event of a read that was already going.
   const reading =
@@ -95,7 +107,18 @@ export function DeviceScreen(): JSX.Element {
   >(null);
   // In state, not a ref: the table measures it as soon as it is there.
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  /** The device whose «Qué se lleva» is open. */
+  const [saysOf, setSaysOf] = useState<string | null>(null);
+  const says = saysOf !== null && saysOf === id && device && !panel;
   const back = () => useNavStore.getState().closeDevice();
+  const rowsError = useDevicesStore((s) => s.rowsError);
+  const choosing = panel !== null;
+  const chose = useRef(false);
+  // The table is back, and the button that closed the panel is gone.
+  useEffect(() => {
+    if (chose.current && !choosing) focusList();
+    chose.current = choosing;
+  }, [choosing]);
 
   useEffect(() => {
     if (id === null) return;
@@ -114,6 +137,10 @@ export function DeviceScreen(): JSX.Element {
     return () => {
       window.removeEventListener('focus', again);
       store().close();
+      // Not when it is only drawn again, with a panel that was opened first.
+      const nav = useNavStore.getState();
+      if (nav.screen !== 'device' || nav.deviceId !== id)
+        useDeviceChoiceStore.getState().close();
       store().clearError();
     };
   }, [id]);
@@ -122,10 +149,18 @@ export function DeviceScreen(): JSX.Element {
     <TooltipProvider>
       <main className="settings-screen">
         <header className="settings-header">
-          <Button onClick={back}>
-            <ArrowLeft aria-hidden />
-            {t('devices.back')}
-          </Button>
+          {says ? (
+            <Button onClick={() => setSaysOf(null)}>
+              <ArrowLeft aria-hidden />
+              {t('devices.goes.backTo', { name: device.nickname })}
+            </Button>
+          ) : (
+            // Not the second click of the one that closed «Qué se lleva».
+            <Button onClick={(e) => e.detail < 2 && back()}>
+              <ArrowLeft aria-hidden />
+              {t(inLibrary ? 'devices.backLibrary' : 'devices.back')}
+            </Button>
+          )}
           {device && (
             <>
               <h1 className="flex min-w-0 items-center gap-2.5">
@@ -139,6 +174,11 @@ export function DeviceScreen(): JSX.Element {
                 <DeviceState state={device.state} />
               </span>
               <span className="ml-auto flex items-center gap-2">
+                {!says && !panel && (
+                  <Button onClick={() => setSaysOf(device.id)}>
+                    {t('devices.goes.title')}
+                  </Button>
+                )}
                 {device.state !== 'offline' && (
                   <Button
                     variant="primary"
@@ -198,7 +238,12 @@ export function DeviceScreen(): JSX.Element {
         <div className="storage-body" ref={setScroller}>
           <div className="device-page">
             {listError && dialog === null && <Refusal error={listError} />}
-            {device ? (
+            {panel && rowsError && <Refusal error={rowsError} />}
+            {device && panel ? (
+              <ChoicePanel panel={panel} device={device} scroller={scroller} />
+            ) : says ? (
+              <WhatGoes device={device} rows={rows} />
+            ) : device ? (
               <Content
                 device={device}
                 reading={reading !== undefined}
@@ -219,7 +264,17 @@ export function DeviceScreen(): JSX.Element {
             )}
           </div>
         </div>
-        {device && rows && <ChoiceFoot name={device.nickname} rows={rows} />}
+        {device && panel && (
+          <ChoicePanelFoot panel={panel} device={device} rows={rows} />
+        )}
+        {device &&
+          rows &&
+          !panel &&
+          (says ? (
+            <WhatGoesFoot device={device} rows={rows} />
+          ) : (
+            <ChoiceFoot name={device.nickname} rows={rows} />
+          ))}
         {reading && <ReadLine progress={reading} />}
         {device && dialog === 'forget' && (
           <ForgetDeviceDialog
@@ -295,6 +350,9 @@ function Content({
   const query = useDevicesStore((s) => s.query);
   const taking = useDevicesStore((s) => s.taking);
   const failed = useDevicesStore((s) => s.failed[d.id]);
+  const asking = useDeviceChoiceStore((s) => s.asking);
+  const nothing = useDeviceChoiceStore((s) => s.nothing);
+  const { askTodo } = useDeviceChoiceStore.getState();
   const [pairing, setPairing] = useState<DeviceRow | null>(null);
   const store = useDevicesStore.getState;
   const name = d.nickname;
@@ -350,6 +408,7 @@ function Content({
             space={rows.space}
             device={d}
             chosen={rows.chosen}
+            followed={rows.followed}
             busy={taking}
           />
           <CompareFilters name={name} rows={rows} />
@@ -370,8 +429,42 @@ function Content({
           >
             {t(`devices.choice.${query.todo === 'lacking' ? 'seeAll' : 'see'}`)}
           </Button>
+          {rows.lacking > 0 && (
+            <Button
+              variant="link"
+              size="sm"
+              disabled={asking}
+              onClick={() => void askTodo(d.id, 'lacking')}
+            >
+              {t('devices.choice.chooseLacking')}
+            </Button>
+          )}
         </p>
       )}
+      {rows &&
+        rows.total > 0 &&
+        (query.todo === 'to-copy' || query.todo === 'to-update') && (
+          <p className="device-lacking">
+            {query.todo === 'to-update'
+              ? counted(t, 'devices.choice.news', rows.total, locale, {
+                  what: tallyText(t, rows.brings, locale),
+                })
+              : withEach(t, rows, rows.brings, locale)}
+            <Button
+              variant="link"
+              size="sm"
+              disabled={asking}
+              onClick={() =>
+                void askTodo(d.id, query.todo as 'to-copy' | 'to-update')
+              }
+            >
+              {t('devices.choice.change')}
+            </Button>
+            {nothing === query.todo && (
+              <span role="status">{t('devices.panel.nothing')}</span>
+            )}
+          </p>
+        )}
       {rows && rows.total > 0 && (
         <CompareTable
           rows={rows}

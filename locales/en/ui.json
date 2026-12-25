@@ -4209,7 +4209,8 @@
         "broken": "You want to take it, but the copy in the library seems incomplete. It will not be copied yet.",
         "maybe": "It has not been compared yet, so it may already be on {name}. For now it counts as if it were not.",
         "alone": "It is an update or a DLC without its game: it only goes if you choose it by itself.",
-        "allUpdates": "All its updates go: which one is the latest is not known."
+        "allUpdates": "All its updates go: which one is the latest is not known.",
+        "collection": "It goes because of the collection “{name}”."
       },
       "with": {
         "each": "With each game: {parts}.",
@@ -4258,7 +4259,207 @@
       "takenNothing": "{n} need nothing copied.",
       "takenNothingOne": "1 needs nothing copied.",
       "notYet": "Nothing has been copied yet.",
-      "stoppedNone": "None of them was chosen, so nothing changes."
-    }
+      "stoppedNone": "None of them was chosen, so nothing changes.",
+      "followed": {
+        "pending": "Still looking at which games are in “{name}”.",
+        "unknown": "Whether {n} games are in “{name}” is not known: their drive is not connected or could not be read.",
+        "unknownOne": "Whether 1 game is in “{name}” is not known: its drive is not connected or could not be read."
+      },
+      "chooseLacking": "Choose what to add",
+      "change": "Change what goes with them",
+      "news": "{n} games have something new: {what}.",
+      "newsOne": "1 game has something new: {what}.",
+      "off": "{n} games do not go: you turned their system off on {name}.",
+      "offOne": "It does not go: you turned its system off on {name}."
+    },
+    "panel": {
+      "title": {
+        "take": "Take {n} games",
+        "takeOne": "Take 1 game",
+        "lacking": "{n} games lack something",
+        "lackingOne": "1 game lacks something",
+        "news": "New for {n} games",
+        "newsOne": "New for 1 game",
+        "change": "What goes with {n} games",
+        "changeOne": "What goes with 1 game"
+      },
+      "forAll": "For all",
+      "part": {
+        "updates": "Updates",
+        "dlc": "DLC",
+        "art": "Cover"
+      },
+      "partName": "{part}, {chosen} of {total} chosen",
+      "chosen": "{chosen} of {total}",
+      "whichUpdates": "Which updates",
+      "take": {
+        "latest": "The newest",
+        "all": "All"
+      },
+      "games": "{n} games have it",
+      "gamesOne": "1 game has it",
+      "oneByOne": "One by one",
+      "filter": {
+        "label": "Which games are shown",
+        "all": "All",
+        "with": "With an update or DLC",
+        "own": "With their own answer"
+      },
+      "search": "Find a game",
+      "noMatch": "No game matches.",
+      "row": {
+        "pick": "Take {title}",
+        "open": "What goes with {title}",
+        "noUpdates": "No update",
+        "noDlc": "No DLC",
+        "update": "Update {version}",
+        "updateNo": "Without update {version}",
+        "updates": "Updates: {chosen} of {total}",
+        "dlc": "DLC: {chosen} of {total}",
+        "left": "Will not be taken",
+        "same": "Stays as it was"
+      },
+      "item": {
+        "update": "Update {version}",
+        "updateOld": "Update {version}, older",
+        "updateFile": "Update: {name}",
+        "dlc": "DLC: {name}",
+        "art": "Cover",
+        "of": "{item}, of {title}"
+      },
+      "own": "{n} games with their own answer",
+      "ownOne": "1 game with its own answer",
+      "see": "Show them",
+      "seeOne": "Show it",
+      "over": "Use the answer for all on those {n} too",
+      "overOne": "Use the answer for all on that one too",
+      "next": "Use it for the other games of {name} too",
+      "nextSays": "From now on, on {name}: {what}.",
+      "nextOthers": "{n} games that go already and have no answer of their own change too.",
+      "nextOthersOne": "1 game that goes already and has no answer of its own changes too.",
+      "nextOthersNone": "None of the games that go already changes.",
+      "nextOthersMaybe": "The games that go already and have no answer of their own change too.",
+      "nextWhat": {
+        "updates-no": "updates do not go unless you say so",
+        "updates-latest": "the newest update of each game goes",
+        "updates-all": "all updates go",
+        "dlc-no": "DLC does not go unless you say so",
+        "dlc-all": "DLC goes",
+        "art-no": "covers do not go unless you say so",
+        "art-all": "covers go"
+      },
+      "off": "{n} games are not in the list: you turned their system off on {name}.",
+      "offOne": "1 game is not in the list: you turned its system off on {name}.",
+      "nothing": "None of them has updates or DLC to choose.",
+      "cancel": "Cancel",
+      "add": "Add to the copy",
+      "save": "Save"
+    },
+    "goes": {
+      "title": "What goes",
+      "backTo": "Back to {name}",
+      "which": "Games that go",
+      "chosen": "Only what I choose",
+      "whole": "The whole library",
+      "wholeHint": "The whole library goes, and so does what you add later. The games that were already on {name} stay as they are.",
+      "follows": "Collections it follows",
+      "followsNone": "None",
+      "change": "Change…",
+      "each": "With each game",
+      "part": {
+        "art": "Covers",
+        "demo": "Demos",
+        "mods": "Mods",
+        "cheats": "Cheats",
+        "root": "Loose files"
+      },
+      "name": "{part}: {value}, {from}",
+      "take": {
+        "no": "no",
+        "all": "yes",
+        "latest": "the newest",
+        "every": "all of them"
+      },
+      "from": {
+        "device": "chosen here",
+        "normal": "Coverly's normal"
+      },
+      "back": "Back to the normal",
+      "backOf": "{part}: back to the normal",
+      "extras": "Extras",
+      "saves": "Saves",
+      "savesLater": "It will come with the saves.",
+      "notYet": "Coverly keeps what you say here, but it does not copy or count mods, cheats or extras yet.",
+      "emulators": "Which emulator you use",
+      "emulatorOf": "Emulator for {system}",
+      "emulatorNone": "I have not said",
+      "waiting": "{n} games have updates or DLC that stay in the library until you say.",
+      "waitingOne": "1 game has updates or DLC that stay in the library until you say.",
+      "hide": "Hide",
+      "more": "See {n} more",
+      "asDevice": "Back to what {name} says",
+      "asDeviceOf": "{title}: back to what {name} says",
+      "refused": "Does not go",
+      "partIs": "{part}: {value}",
+      "items": "{n} files chosen one by one",
+      "itemsOne": "1 file chosen apart",
+      "saving": "Saving…",
+      "ask": {
+        "title": "Take the whole library?",
+        "body": "Every game will be chosen, and so will the ones you add later. The ones that were already on {name} stay as they are. Nothing is copied yet.",
+        "games": "{n} games have something to copy.",
+        "gamesOne": "1 game has something to copy.",
+        "confirm": "Take the whole library"
+      },
+      "follow": {
+        "title": "Collections {name} follows",
+        "hint": "The games in these collections are chosen by themselves, and so are the ones you add later. If one leaves the collection it is no longer chosen, but it is not deleted from {name}.",
+        "nothing": "You have no collections yet."
+      }
+    },
+    "sheet": {
+      "title": "On {name}",
+      "take": {
+        "latest": "The newest",
+        "no": "No",
+        "all-updates": "All",
+        "all-dlc": "All",
+        "all-art": "Yes"
+      },
+      "addLacking": "Add what it lacks",
+      "goes": {
+        "picked": "Yes, you chose it.",
+        "as-is": "It is there, and stays as it is.",
+        "collection": "Yes, because of the collection “{collection}”.",
+        "everything": "Yes, the whole library goes.",
+        "with-its-game": "Yes, it goes with its game.",
+        "refused": "No. You said it does not go.",
+        "no": "It does not go.",
+        "off": "It does not go: you took its system off {name}.",
+        "unsure": "Not known yet: a collection of {name} depends on disks that were not looked at or are not connected."
+      },
+      "will": {
+        "copy": "Not copied yet.",
+        "complete": "It still lacks something.",
+        "decide": "What is there is not the same, or that is not known: it waits for a decision.",
+        "nothing": "There is nothing to copy."
+      },
+      "count": "{chosen} of {total}, {from}",
+      "from": {
+        "game": "chosen here",
+        "device": "as on {name}"
+      },
+      "partOn": "{part} on {name}",
+      "has": "{item}: already on {name}",
+      "maybeHas": "{item}: it is not known whether it is on {name}",
+      "stays": "{item}: stays in the library. {why}",
+      "gone": "You said something about “{item}”, which is no longer in the library.",
+      "adds": "With what is chosen, {size} of updates and DLC will be added.",
+      "takeIt": "Take it",
+      "takeTo": "Take to {name}",
+      "takeToWhich": "Take to",
+      "see": "See {name}"
+    },
+    "backLibrary": "Library"
   }
 }

@@ -20,6 +20,14 @@ import type {
   DeviceReadEvent,
   DeviceRows,
   DeviceRowsQuery,
+  DeviceAnswers,
+  GameOnDevice,
+  DeviceChoice,
+  DeviceChoiceOf,
+  DeviceDraft,
+  DeviceDraftSpace,
+  DeviceSpace,
+  DeviceTake,
   PickedGames,
   PickGames,
   DeviceSystem,
@@ -243,9 +251,45 @@ export interface Backend {
   readDevice(id: string, all: boolean): Promise<void>;
   stopDeviceRead(id: string): Promise<void>;
   /** A page of its table, as it was last read. */
-  deviceComparison(id: string, query: DeviceRowsQuery): Promise<DeviceRows>;
+  /** `fresh`: what it follows is worked out again. */
+  deviceComparison(
+    id: string,
+    query: DeviceRowsQuery,
+    fresh?: boolean,
+  ): Promise<DeviceRows>;
   /** Chooses games for a device, or stops taking them; nothing is copied. */
   pickDeviceGames(id: string, request: PickGames): Promise<PickedGames>;
+  /** Some games, with what may go with each one. */
+  deviceChoice(id: string, of: DeviceChoiceOf): Promise<DeviceChoice>;
+  /** The space that everything would take with a draft; nothing is stored. */
+  deviceDraftSpace(id: string, draft: DeviceDraft): Promise<DeviceDraftSpace>;
+  /** Stores a draft, all or nothing; nothing is copied. */
+  takeDeviceDraft(id: string, draft: DeviceDraft): Promise<PickedGames>;
+  /** What a device says of all that goes, and who says another thing. */
+  deviceAnswers(id: string): Promise<DeviceAnswers>;
+  /** `take` null: as inherited. Without `game`, of the device. */
+  setDeviceRule(
+    id: string,
+    game: string | null,
+    part: string,
+    take: DeviceTake | null,
+  ): Promise<void>;
+  /** Without `take`, as its part says. `item`: its path in the game. */
+  setDeviceItem(
+    id: string,
+    game: string,
+    item: string,
+    take: boolean | null,
+  ): Promise<void>;
+  /** One game on every device. */
+  gameOnDevices(game: string): Promise<GameOnDevice[]>;
+  /** The game goes as its device says. */
+  forgetDeviceAnswers(id: string, game: string): Promise<void>;
+  /** The space of everything with the whole library; nothing is stored. */
+  wholeLibrarySpace(id: string): Promise<DeviceSpace>;
+  takeWholeLibrary(id: string, on: boolean): Promise<void>;
+  /** The device follows these collections and no other. */
+  followDeviceCollections(id: string, collections: string[]): Promise<void>;
   /** Reads one game whole, on both sides. */
   checkDeviceGame(id: string, game: string): Promise<void>;
   /** `libraryGame` null: it is none of the library's. */

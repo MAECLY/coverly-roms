@@ -57,12 +57,23 @@ import {
   type DeviceRowSide,
   type DeviceItem,
   type DeviceRowsQuery,
+  type DeviceDraftSpace,
   type DeviceSpace,
+  type DeviceAnswers,
+  type GameOnDevice,
+  type DeviceChoice,
+  type DeviceOwnAnswer,
+  type DeviceSystemEmulator,
+  type DeviceChoiceGame,
+  type DeviceChoiceItem,
+  type DeviceDraft,
+  DEVICE_FROM,
   type PickedGames,
   type PickGames,
   type DeviceSystem,
   type DevicesView,
   type DeviceVolume,
+  type FollowedCollection,
 } from './deviceTypes';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
@@ -1459,7 +1470,7 @@ describe('wire contract', () => {
   it('«Dispositivos» uses the Rust spellings (devices spec §13)', () => {
     const keys = (v: object) => Object.keys(v).sort();
     const view = sample.devices_view as DevicesView;
-    expect(keys(view)).toEqual(['devices', 'volumes']);
+    expect(keys(view)).toEqual(['devices', 'looks', 'volumes']);
     expect(view.devices.map((d) => d.state).sort()).toEqual(
       [...DEVICE_STATES].sort(),
     );
@@ -1539,6 +1550,7 @@ describe('wire contract', () => {
       'also_on',
       'brings',
       'by_user',
+      'collection',
       'device',
       'from_card',
       'goes',
@@ -1582,6 +1594,7 @@ describe('wire contract', () => {
       'brings',
       'chosen',
       'counts',
+      'followed',
       'lacking',
       'rows',
       'space',
@@ -1595,6 +1608,27 @@ describe('wire contract', () => {
       'total',
       'with_each',
     ] satisfies (keyof DeviceRows)[]);
+    expect(table.followed).toEqual([
+      {
+        id: 'c1',
+        name: 'Para el tren',
+        system_key: null,
+        games: 12,
+        unknown: 0,
+        pending: false,
+      },
+      {
+        id: 'c2',
+        name: '',
+        system_key: 'favorites',
+        games: 0,
+        unknown: 3,
+        pending: true,
+      },
+    ] satisfies FollowedCollection[]);
+    expect(
+      table.rows.filter((r) => r.collection !== null).map((r) => r.goes),
+    ).toEqual(['collection']);
     expect(keys(table.space)).toEqual([
       'adds',
       'art',
@@ -1618,6 +1652,92 @@ describe('wire contract', () => {
       stays: table.stays,
       all_updates: 1,
     });
+    const sheet = sample.game_on_devices as unknown as GameOnDevice[];
+    expect(keys(sheet[0]!)).toEqual([
+      'alone',
+      'art_place',
+      'by',
+      'collection',
+      'device_id',
+      'goes',
+      'gone',
+      'instead',
+      'items',
+      'nickname',
+      'own',
+      'parts',
+      'there',
+      'unsure',
+      'will',
+    ] satisfies (keyof GameOnDevice)[]);
+    expect(sheet[0]!.by).toEqual({ name: '', system_key: 'favorites' });
+    const draft = sample.device_draft_space as unknown as DeviceDraftSpace;
+    expect(keys(draft)).toEqual(
+      [...keys(table.space), 'others' satisfies keyof DeviceDraftSpace].sort(),
+    );
+    expect(draft.others).toBe(38);
+    const answers = sample.device_rules as unknown as DeviceAnswers;
+    expect(keys(answers)).toEqual([
+      'emulators',
+      'own',
+      'parts',
+      'take_all',
+    ] satisfies (keyof DeviceAnswers)[]);
+    expect(answers.own[0] satisfies DeviceOwnAnswer | undefined).toEqual({
+      id: 'g1',
+      title: 'A',
+      system_id: 'gba',
+      refused: false,
+      parts: [['dlc', 'no']],
+      items: 2,
+    });
+    expect(
+      answers.emulators[0] satisfies DeviceSystemEmulator | undefined,
+    ).toEqual({
+      system_id: 'switch',
+      said: null,
+      may_be: [['eden', 'Eden']],
+      games: 3,
+    });
+    const panel = sample.device_choice as unknown as DeviceChoice;
+    expect(keys(panel)).toEqual([
+      'art_place',
+      'games',
+      'normal',
+      'off',
+    ] satisfies (keyof DeviceChoice)[]);
+    expect(keys(panel.games[0]!)).toEqual([
+      'art',
+      'art_bytes',
+      'bytes',
+      'goes',
+      'id',
+      'items',
+      'own',
+      'stays',
+      'sure_newest',
+      'system_id',
+      'there',
+      'title',
+    ] satisfies (keyof DeviceChoiceGame)[]);
+    expect(keys(panel.games[0]!.items[0]!)).toEqual([
+      'bytes',
+      'fit',
+      'newest',
+      'on_device',
+      'part',
+      'rel',
+      'take',
+      'version',
+    ] satisfies (keyof DeviceChoiceItem)[]);
+    expect(panel.normal.map(([, r]) => r.from)).toEqual([...DEVICE_FROM]);
+    expect(keys(requests.device_draft)).toEqual([
+      'all',
+      'games',
+      'keep',
+      'next',
+      'own',
+    ] satisfies (keyof DeviceDraft)[]);
     expect(keys(table.rows[0]!.library!)).toEqual([
       'bytes',
       'files',

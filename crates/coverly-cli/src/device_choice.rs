@@ -10,21 +10,26 @@ use coverly_core::devices::choice::{
     is_in_library, load_rules, pick_games, resolve, set_item, set_rule, take_all, ChoicePart, From,
     GameAnswer, Goes, Picked, Take,
 };
+use coverly_core::devices::follow::{follow, followed_collections, Followed, FollowedCollection};
 use coverly_core::devices::parts::{game_parts, Item};
 use coverly_core::devices::space::Space;
 use coverly_core::devices::view::{
     outcome, pick_filter, DeviceRow, RowsQuery, Shown, Status, Tally, Will,
 };
-use coverly_core::devices::ArtPlace;
+use coverly_core::devices::{ArtPlace, Device};
+use coverly_core::library::collections::SystemKey;
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
 use serde_json::json;
 
 use crate::device::{device, failure, locations, print_json, rows_now};
+use crate::library_collection::display_name;
 use crate::table::{human_bytes, one_line};
 use crate::{print_stdout, table, Failure};
 
 /// The games are named one by one, or are the ones of a system or a search.
+/// With --collection the device follows it: its games go, and the ones that
+/// enter it later.
 #[derive(Debug, Args)]
 #[command(group = clap::ArgGroup::new("which").required(true).multiple(true))]
 pub struct PickArgs {
@@ -41,6 +46,12 @@ pub struct PickArgs {
     /// Every game of the library with this in its title.
     #[arg(long, value_name = "TEXT", group = "which")]
     search: Option<String>,
+    /// Follow this collection of the library: a name (any case), its id or
+    /// @favorites. What goes with its games is said with `coverly device
+    /// rules`.
+    #[arg(long, value_name = "COLLECTION", group = "which",
+          conflicts_with_all = ["games", "system", "search", "updates", "dlc", "art", "items"])]
+    collection: Option<String>,
     /// Stop taking them. What is on the device stays there.
     #[arg(long, conflicts_with_all = ["updates", "dlc", "art", "items"])]
     no: bool,
@@ -281,6 +292,9 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
     if (args.search.as_ref()).is_some_and(|text| text.trim().is_empty()) {
         return Err(Failure::usage("--search needs a text"));
     }
+    if let Some(collection) = &args.collection {
+        return pick_collection(db, cache, args, &target, collection);
+    }
     let said = [
         (ChoicePart::Updates, args.updates),
         (ChoicePart::Dlc, args.dlc),
@@ -303,12 +317,11 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
                 )));
             }
         }
-        let (offline, versions) = locations(db)?;
+        let (offline, base) = locations(db, &target.id)?;
         let query = RowsQuery {
             system: args.system.clone(),
             text: args.search.clone().unwrap_or_default(),
-            versions,
-            ..RowsQuery::default()
+            ..base
         };
         let stamp = rows_now(db, cache, &target.id, &query)?.stamp;
         let rows = library_rows(db, cache, &target.id, &query)?;
@@ -324,7 +337,8 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
         let mut games = args.games.clone();
         games.sort();
         games.dedup();
-        pick_games(db, &target.id, &games, !args.no, &answer)
+        let (_, base) = locations(db, &target.id)?;
+        pick_games(db, &target.id, &games, !args.no, &answer, &base.followed)
     }
     .map_err(failure)?;
     let name = one_line(&target.nickname);
@@ -346,6 +360,75 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
         );
     }
     finish(db, cache, &target.id, args.json, picked, out)
+}
+
+/// The collection by its name; Favorites has none of its own.
+fn name_of(c: &FollowedCollection) -> String {
+    match c.system_key {
+        Some(_) => "Favorites".into(),
+        None => one_line(&c.name),
+    }
+}
+
+/// The device follows one more collection, or one less.
+fn pick_collection(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    args: &PickArgs,
+    target: &Device,
+    collection: &str,
+) -> Result<(), Failure> {
+    let c = db.collection_by_name(collection).map_err(|_| {
+        Failure::usage(format!(
+            "no collection {}; see `coverly library collection list`",
+            one_line(collection)
+        ))
+    })?;
+    if c.system_key == Some(SystemKey::Hidden) {
+        return Err(Failure::usage("the hidden games are not a list to take"));
+    }
+    let before = followed_collections(db, &target.id).map_err(failure)?;
+    let mut ids: Vec<String> = before.into_iter().map(|c| c.id).collect();
+    let followed = ids.contains(&c.id);
+    ids.retain(|id| *id != c.id);
+    if !args.no {
+        ids.push(c.id.clone());
+    }
+    follow(db, &target.id, &ids).map_err(failure)?;
+    let (_, now) = locations(db, &target.id)?;
+    let device = one_line(&target.nickname);
+    let name = one_line(&display_name(&c));
+    let mut out = match (args.no, followed) {
+        (true, false) => format!("{device} did not follow {name}, so nothing changed.\n"),
+        (true, true) => {
+            format!("{device} no longer follows {name}. What is on the device stays there.\n")
+        }
+        (false, _) => {
+            let games = (now.followed.collections().iter())
+                .find(|f| f.id == c.id)
+                .map_or(0, |f| f.games);
+            format!(
+                "{device} follows {name} ({}). Its games go, also the ones that enter it later, \
+                 but not the ones you said no to.\n",
+                games_text(games)
+            )
+        }
+    };
+    out.push_str(&unknown_text(&now.followed));
+    finish(db, cache, &target.id, args.json, Picked::default(), out)
+}
+
+/// The collections with games whose disk is away.
+fn unknown_text(followed: &Followed) -> String {
+    (followed.collections().iter().filter(|c| c.unknown > 0))
+        .map(|c| {
+            format!(
+                "Whether {} has {} is not known: their disk is not connected or could not be read.\n",
+                name_of(c),
+                games_text(c.unknown)
+            )
+        })
+        .collect()
 }
 
 fn say_kept(out: &mut String, picked: &Picked) {
@@ -373,6 +456,7 @@ fn finish(
     if json {
         return print_json(&json!({
             "device": id,
+            "collections": view.followed,
             "games": picked.games,
             "kept_own": picked.kept_own,
             "to_copy": view.to_copy,
@@ -426,8 +510,8 @@ fn finish(
 }
 
 fn told(db: &LibraryDb, id: &str, picked: &mut Picked) -> Result<(), Failure> {
-    let (offline, versions) = locations(db)?;
-    outcome(db, id, &offline, &versions, picked).map_err(failure)
+    let (offline, base) = locations(db, id)?;
+    outcome(db, id, &offline, &base, picked).map_err(failure)
 }
 
 fn space_text(s: &Space) -> String {
@@ -500,7 +584,9 @@ pub fn missing(db: &mut LibraryDb, cache: &Cache, args: &MissingArgs) -> Result<
                 parts: rest.into_iter().map(|p| (p, Take::No)).collect(),
                 ..GameAnswer::default()
             };
-            let picked = pick_games(db, &target.id, &games, true, &answer).map_err(failure)?;
+            let none = Followed::default();
+            let picked =
+                pick_games(db, &target.id, &games, true, &answer, &none).map_err(failure)?;
             all.games += picked.games;
             all.kept_own += picked.kept_own;
             all.ids.extend(picked.ids);
@@ -664,6 +750,7 @@ fn show_rules(
     changed: bool,
     changes: &[(ChoicePart, Option<Take>)],
 ) -> Result<(), Failure> {
+    let followed = locations(db, id)?.1.followed;
     let row = match &args.game {
         None => None,
         Some(game) => (library_rows(db, cache, id, &RowsQuery::default())?.into_iter())
@@ -708,6 +795,7 @@ fn show_rules(
             "game": args.game,
             "goes": row.as_ref().map(|r| r.goes),
             "all_games": rules.take_all,
+            "collections": followed,
             "parts": parts,
             "items": items,
             "with_own_answer": rules.exceptions().len(),
@@ -720,10 +808,11 @@ fn show_rules(
                 .library
                 .as_ref()
                 .map_or(String::new(), |l| one_line(&l.title));
-            let goes = if r.goes.is_yes() {
-                "goes"
-            } else {
-                "does not go"
+            let by = (followed.collections().iter()).find(|c| Some(&c.id) == r.collection.as_ref());
+            let goes = match by {
+                Some(c) => format!("goes, by the collection {}", name_of(c)),
+                None if r.goes.is_yes() => "goes".into(),
+                None => "does not go".into(),
             };
             let _ = writeln!(out, "{title} {goes}.\n");
         }
@@ -731,13 +820,21 @@ fn show_rules(
         None => {
             let which = match rules.take_all {
                 true => "Every game of the library goes",
+                false if !followed.collections().is_empty() => {
+                    "Only the games that are chosen go, and the ones of the collections it follows"
+                }
                 false => "Only the games that are chosen go",
             };
             let _ = writeln!(
                 out,
-                "{which}. {} with an answer of their own.\n",
+                "{which}. {} with an answer of their own.",
                 games_text(rules.exceptions().len())
             );
+            for c in followed.collections() {
+                let _ = writeln!(out, "Follows {} ({}).", name_of(c), games_text(c.games));
+            }
+            out.push_str(&unknown_text(&followed));
+            out.push('\n');
         }
     }
     let mut lines = vec![["PART", "GOES", "SAID BY"].map(String::from).to_vec()];

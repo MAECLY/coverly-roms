@@ -1,6 +1,6 @@
 # Devices (a card beside the library)
 
-> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. The only thing written on the device is Coverly's own small file, if the user keeps one there. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare), A2 (the card's own file) and B2a (choose what goes).
+> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. The only thing written on the device is Coverly's own small file, if the user keeps one there. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare), A2 (the card's own file) and B2 (choose what goes).
 
 ## Pipeline
 
@@ -77,6 +77,9 @@ Choosing changes Coverly's database only. Nothing copies to a device yet.
 choice.rs   which games go, and which of their parts: the rules and who said each one
 parts.rs    the updates and DLC of each game: fits there, is there, is missing
 space.rs    which version goes, and the blocks everything takes
+follow.rs   the collections a device follows, and the games they hold now
+draft.rs    the panel: the games being chosen, what is said of them, and their space before storing it
+answers.rs  «Qué se lleva»: what the device answers, and the games with an answer of their own
 view.rs     `goes`, `will`, `missing` and `stays` of each row; `pick_filter` for a whole filter; `outcome` of a pick
 ```
 
@@ -88,6 +91,11 @@ view.rs     `goes`, `will`, `missing` and `stays` of each row; `pick_filter` for
 - **One version of each game goes.** Releases of a region in other languages, `(En,Fr)` and `(Es,It)`, are two games here, though duplicates and versions treat them as one elsewhere. In order: the one on the card, the one chosen in the settings, the best dump (`dump_rank`, the order of duplicates), the highest revision, one in a connected location, the path.
 - **`device_space_needed` is the only sum of space**, for the screen and for the copy to come: whole blocks, folders, covers and the reserve. The cluster and the place of the covers are stored at each read, so it answers with the card away. A game that was not compared yet counts, and the figure is not `sure`. One that is there in another version or format, or that may be the same, is `Will::Decide`: `waiting`, out of the figure and always said.
 - **A filter is taken by its games, not by its count.** `pick_filter` receives the `stamp` of what was on screen, a hash of the ids, and refuses with `ChoiceChanged` if they are others.
+- **A followed collection is not stored as picks.** `device_collections` has only its id, and `evaluate` says which games it holds now. The app does it in the background ([`device_follow.rs`](../../src-tauri/src/device_follow.rs)), because a rule about art looks at the disks, and passes the result in `RowsQuery::followed`. A «no» of a game wins over its collection. If a disk that is away leaves a game undecided, the collection says so. Hidden cannot be followed; an `as_is` pick stays `as_is`; demos and updates without their game do not enter. What it knows is good while nothing that it came from changes: the collections, the disks, and, for a rule about tags, states or sheets, `facts_mark`. While a collection cannot say, the sheet of a game says that it is not known yet (`GameOn.unsure`), not that it does not go.
+- **The panel stores nothing until it is accepted.** `choice` gives the games with their updates and DLC, `draft_space` the figure of what is said so far, and `take_draft` stores it in one transaction. An answer equal to the inherited one is not stored, so a later change of the device reaches that game. What is stored is what was shown: a game with its own answer, on whatever part, does not follow what is said for all, also when the device says it from now on, and an answer about something that the panel did not show stays. `DraftSpace.others` counts the games that go already and would change with the device.
+- **The last word counts.** A «no» for a part of a game takes away what was said of its single items, and an item that says the same as its part is not stored.
+- **An answer and its origin go together** in every screen: the game, the device or what is normal. Going back to the inherited one deletes the row.
+- **«Llevar a…» in the library** and the block in the sheet of a game (`on_device`) use the same commands. They only write in the database, so no disk has to be connected.
 
 ## The folders a frontend reads
 

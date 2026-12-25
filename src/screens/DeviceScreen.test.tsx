@@ -739,20 +739,25 @@ describe('choosing what goes', () => {
     // One less, without having read them all.
     await user.click((await ticksOf())[0]!);
     expect(foot().getByText('3999 juegos elegidos')).toBeVisible();
-    const pick = vi.spyOn(b, 'pickDeviceGames');
+    const ask = vi.spyOn(b, 'deviceChoice');
+    const take = vi.spyOn(b, 'takeDeviceDraft');
     await user.click(
       foot().getByRole('button', { name: 'Llevar 3999 juegos' }),
     );
+    await user.click(
+      await screen.findByRole('button', { name: 'Añadir a la copia' }),
+    );
+    await screen.findByRole('group', { name: 'Juegos elegidos' });
     expect(
       await foot().findByText(
         '3999 juegos se copiarán a Mi Anbernic. Todavía no se ha copiado nada.',
       ),
     ).toBeVisible();
-    expect(pick).toHaveBeenCalledOnce();
-    expect(pick.mock.calls[0]![1]).toMatchObject({
-      take: true,
+    expect(ask.mock.calls[0]![1]).toMatchObject({
       filter: { query: { status: 'only-library' }, except: ['l-0'] },
     });
+    expect(take).toHaveBeenCalledOnce();
+    expect(take.mock.calls[0]![1].games).toHaveLength(3999);
     await waitFor(() => expect(rowsNow().to_copy).toBe(3999));
     expect(ticked()).toBe(0);
   });
@@ -824,10 +829,12 @@ describe('choosing what goes', () => {
     await open();
     await grid();
     await user.click(await pickAll());
-    b.pickDeviceGames = () =>
+    const changed = () =>
       Promise.reject(
         Object.assign(new Error('x'), { code: 'device-choice-changed' }),
       );
+    b.deviceChoice = changed;
+    b.pickDeviceGames = changed;
     await user.click(foot().getByRole('button', { name: /^Llevar/ }));
     expect(
       await screen.findByText(/^Los juegos de este filtro han cambiado/),
@@ -867,6 +874,9 @@ describe('choosing what goes', () => {
       expect(row).toHaveTextContent(/actualizaci|DLC/);
     await user.click(await pickAll());
     await user.click(foot().getByRole('button', { name: /^Llevar/ }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Añadir a la copia' }),
+    );
     // What is there in another format waits: it is counted, and said.
     await waitFor(() => expect(rowsNow().lacking).toBe(0));
     const { to_update, to_decide, space } = rowsNow();
@@ -1043,5 +1053,53 @@ describe('choosing what goes', () => {
     expect(
       foot().getByText(/^Carátulas: todavía no sabemos dónde las guarda/),
     ).toBeVisible();
+  });
+});
+
+describe('the followed collections', () => {
+  it('a row says which one takes it, and it can be stopped', async () => {
+    await open('followed');
+    const store = useDevicesStore.getState;
+    act(() => void store().setQuery({ todo: 'to-copy' }));
+    await waitFor(() => expect(store().rows!.rows[0]!.goes).toBe('collection'));
+    const first = within(await grid()).getAllByRole('button', {
+      name: /^Detalles/,
+    })[0]!;
+    await userEvent.click(first);
+    expect(
+      screen.getByText(/Va por la colección «Para la Anbernic»\./),
+    ).toBeInTheDocument();
+    await userEvent.click(within(await grid()).getAllByRole('checkbox')[1]!);
+    expect(button('No llevarlo')).toBeEnabled();
+    await userEvent.click(button('No llevarlo'));
+    expect(
+      await screen.findByText(/^1 juego ya no se llevará a Mi Anbernic/),
+    ).toBeInTheDocument();
+  });
+
+  it('what one of them does not know yet is said', async () => {
+    await open('followed');
+    expect(
+      await screen.findByText(
+        'Todavía estamos mirando qué juegos hay en «SNES sin portada».',
+      ),
+    ).toBeInTheDocument();
+    act(() => resetDevicesStore());
+    cleanup();
+    await open('followed', {
+      rows: (r) => ({
+        ...r,
+        followed: r.followed.map((c) => ({
+          ...c,
+          pending: false,
+          unknown: c.pending ? 3 : 0,
+        })),
+      }),
+    });
+    expect(
+      await screen.findByText(
+        'De 3 juegos no se sabe si están en «SNES sin portada»: su disco no está conectado o no se pudo leer.',
+      ),
+    ).toBeInTheDocument();
   });
 });

@@ -51,6 +51,11 @@ import type {
   DeviceProbe,
   DeviceReadEvent,
   DeviceRows,
+  DeviceAnswers,
+  GameOnDevice,
+  DeviceChoice,
+  DeviceDraftSpace,
+  DeviceSpace,
   PickedGames,
   DevicesView,
 } from './deviceTypes';
@@ -272,10 +277,27 @@ export function createTauriBackend(): Backend {
       call<DevicesView>('answer_device', { id, answer }),
     readDevice: (id, all) => call<void>('read_device', { id, all }),
     stopDeviceRead: (id) => call<void>('stop_device_read', { id }),
-    deviceComparison: (id, query) =>
-      call<DeviceRows>('device_comparison', { id, query }),
+    deviceComparison: (id, query, fresh = false) =>
+      call<DeviceRows>('device_comparison', { id, query, fresh }),
     pickDeviceGames: (id, request) =>
       call<PickedGames>('pick_device_games', { id, request }),
+    deviceChoice: (id, of) => call<DeviceChoice>('device_choice', { id, of }),
+    deviceDraftSpace: (id, draft) =>
+      call<DeviceDraftSpace>('device_draft_space', { id, draft }),
+    takeDeviceDraft: (id, draft) =>
+      call<PickedGames>('take_device_draft', { id, draft }),
+    deviceAnswers: (id) => call<DeviceAnswers>('device_answers', { id }),
+    setDeviceRule: (id, game, part, take) =>
+      call<void>('set_device_rule', { id, game, part, take }),
+    setDeviceItem: (id, game, item, take) =>
+      call<void>('set_device_item', { id, game, item, take }),
+    gameOnDevices: (game) => call<GameOnDevice[]>('game_on_devices', { game }),
+    forgetDeviceAnswers: (id, game) =>
+      call<void>('forget_device_answers', { id, game }),
+    wholeLibrarySpace: (id) => call<DeviceSpace>('whole_library_space', { id }),
+    takeWholeLibrary: (id, on) => call<void>('take_whole_library', { id, on }),
+    followDeviceCollections: (id, collections) =>
+      call<void>('follow_device_collections', { id, collections }),
     checkDeviceGame: (id, game) =>
       call<void>('check_device_game', { id, game }),
     pairDeviceGame: (game, libraryGame) =>

@@ -34,6 +34,7 @@ import { useSheetStore } from '@/stores/sheetStore';
 import { HeroImage } from '../HeroImage';
 import { GameLibraryBlock } from '../player/GameLibraryBlock';
 import { AchievementsBlock } from './AchievementsBlock';
+import { DevicesBlock } from './DevicesBlock';
 import { IntegrityBlock } from './IntegrityBlock';
 import { ReadonlyNote } from './SheetSection';
 import { SheetField } from './SheetField';
@@ -445,6 +446,9 @@ export function GameSheet({
               />
             )}
             <GameLibraryBlock view={view} entry={entry} headingLevel={3} />
+            {view.library && entry.game_id && (
+              <DevicesBlock key={entry.game_id} gameId={entry.game_id} />
+            )}
             <AchievementsBlock view={view} entry={entry} headingLevel={3} />
             <IntegrityBlock view={view} entry={entry} headingLevel={3} />
           </div>

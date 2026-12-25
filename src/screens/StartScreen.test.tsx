@@ -43,7 +43,8 @@ function renderApp(locale: 'en' | 'es' = 'en') {
 /** What is connected: the list of the drives, and the devices' own. */
 function drives(list: () => Volume[]) {
   backend.mountedVolumes = () => Promise.resolve(list());
-  backend.listDevices = () => Promise.resolve({ devices: [], volumes: [] });
+  backend.listDevices = () =>
+    Promise.resolve({ devices: [], volumes: [], looks: 0 });
 }
 
 describe('Start screen', () => {

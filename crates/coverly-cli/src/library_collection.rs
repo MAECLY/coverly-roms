@@ -202,7 +202,7 @@ fn now_unix() -> i64 {
 }
 
 /// Exit 2 for the refusals a person fixes by asking differently.
-fn failure(e: CollectionError) -> Failure {
+pub(crate) fn failure(e: CollectionError) -> Failure {
     let code = match &e {
         CollectionError::Db(_) => 1,
         _ => 2,
@@ -244,7 +244,7 @@ fn collection(db: &LibraryDb, name: &str) -> Result<Collection, Failure> {
 }
 
 /// A collection's name as the CLI prints it.
-fn display_name(c: &Collection) -> String {
+pub(crate) fn display_name(c: &Collection) -> String {
     match c.system_key {
         Some(SystemKey::Favorites) => "Favorites".into(),
         Some(SystemKey::Hidden) => "Hidden".into(),
@@ -252,7 +252,7 @@ fn display_name(c: &Collection) -> String {
     }
 }
 
-fn layout_of(lib: &Library) -> Profile {
+pub(crate) fn layout_of(lib: &Library) -> Profile {
     let cli = crate::settings::load_cli_settings();
     all_profiles(&cli.custom)
         .into_iter()

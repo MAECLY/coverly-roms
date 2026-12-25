@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 use coverly_core::dedupe::source::{DatLookup, NoDats};
+use coverly_core::devices::choice::{self, GameAnswer, Picked};
+use coverly_core::devices::follow::Followed;
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::store_read;
@@ -15,8 +17,8 @@ use coverly_core::devices::read::{read_storage, ReadEnv};
 use coverly_core::devices::store::NewDevice;
 use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{device_rows, DeviceRow, DeviceRows, RowsQuery};
-use coverly_core::devices::{Device, Place, PlaceRole};
-use coverly_core::library::ForbiddenDirs;
+use coverly_core::devices::{Device, DeviceError, Place, PlaceRole};
+use coverly_core::library::{ForbiddenDirs, LibraryDb};
 use coverly_core::systems::SystemDb;
 
 use crate::devices_fx::{put, T};
@@ -168,6 +170,17 @@ impl Pair {
         assert_eq!(rows.len(), 1, "{rows:#?}");
         rows.remove(0)
     }
+}
+
+/// Chooses games on a device that follows no collection.
+pub fn pick_games(
+    db: &mut LibraryDb,
+    device: &str,
+    games: &[String],
+    take: bool,
+    answer: &GameAnswer,
+) -> Result<Picked, DeviceError> {
+    choice::pick_games(db, device, games, take, answer, &Followed::default())
 }
 
 /// Every row.

@@ -846,6 +846,7 @@ fn json_has_a_pinned_shape() {
     assert_eq!(
         keys(&done),
         [
+            "collections",
             "device",
             "games",
             "kept_own",
@@ -889,6 +890,7 @@ fn json_has_a_pinned_shape() {
     let v = c.json(&["rules", &id]);
     let all = [
         "all_games",
+        "collections",
         "device",
         "game",
         "goes",
@@ -985,4 +987,87 @@ fn an_update_without_its_game_is_not_taken_by_a_system() {
         .assert()
         .success())
     .stdout(contains("3 games chosen").and(contains("without its game")));
+}
+
+#[test]
+fn pick_follows_a_collection() {
+    let c = Cards::new();
+    let id = c.choice();
+    let collection = |args: &[&str]| {
+        let mut all = vec!["library", "collection"];
+        all.extend(args);
+        c.run(&all).assert().success();
+    };
+    let of = |system: &str| format!(r#"{{"v":1,"all":[{{"field":"system","in":["{system}"]}}]}}"#);
+    collection(&["create", "De Switch", "--rule", &of("switch")]);
+    c.device(&["pick", &id, "--collection", "de switch"])
+        .assert()
+        .success()
+        .stdout(
+            contains(
+                "Uno follows De Switch (3 games). Its games go, also the ones that enter it later",
+            )
+            .and(contains("Nothing was written on the device.")),
+        );
+    assert_eq!(c.will(&id, "Aurora"), "collection copy");
+    // It was there: it stays as it is.
+    assert_eq!(c.will(&id, "Same"), "as-is nothing");
+    // A «no» of one game wins, and is kept while it is followed.
+    let aurora = c.game(&id, "Aurora");
+    c.json(&["pick", &id, "--game", &aurora, "--no"]);
+    assert_eq!(c.will(&id, "Aurora"), "refused nothing");
+    let v = c.json(&["rules", &id]);
+    assert_eq!(v["collections"][0]["name"], "De Switch");
+    assert_eq!(v["collections"][0]["games"], 3);
+    (c.device(&["rules", &id]).assert().success()).stdout(contains("Follows De Switch (3 games)."));
+    let bravo = c.game(&id, "Bravo");
+    (c.device(&["rules", &id, "--game", &bravo])
+        .assert()
+        .success())
+    .stdout(contains("Bravo goes, by the collection De Switch."));
+    // A second one is added, and one is left with --no.
+    collection(&["create", "De GBA", "--rule", &of("gba")]);
+    let v = c.json(&["pick", &id, "--collection", "De GBA"]);
+    assert_eq!(v["collections"].as_array().unwrap().len(), 2);
+    (c.device(&["pick", &id, "--collection", "De Switch", "--no"])
+        .assert()
+        .success())
+    .stdout(contains(
+        "Uno no longer follows De Switch. What is on the device stays there.",
+    ));
+    assert_eq!(c.will(&id, "Bravo"), "no nothing");
+    assert_eq!(c.will(&id, "B"), "collection copy");
+    // What goes with its games is said with `device rules`.
+    for args in [
+        &["pick", &id, "--collection", "De GBA", "--dlc", "none"][..],
+        &["pick", &id, "--collection", "De GBA", "--system", "gba"],
+        &["pick", &id, "--collection", "nope"],
+        &["pick", &id, "--collection", "@hidden"],
+    ] {
+        c.device(args).assert().code(2);
+    }
+}
+
+#[test]
+fn a_collection_that_needs_a_disk_that_is_away_says_it() {
+    let c = Cards::new();
+    let id = c.choice();
+    let rule = r#"{"v":1,"all":[{"field":"art","in":["missing-cover"]}]}"#;
+    let args = [
+        "library",
+        "collection",
+        "create",
+        "Sin caratula",
+        "--rule",
+        rule,
+    ];
+    c.run(&args).assert().success();
+    c.device(&["pick", &id, "--collection", "Sin caratula"])
+        .assert()
+        .success();
+    assert_eq!(c.will(&id, "Bravo"), "collection copy");
+    c.unplug("Library");
+    (c.device(&["rules", &id]).assert().success()).stdout(contains(
+        "Follows Sin caratula (0 games).\nWhether Sin caratula has 5 games is not known: their disk is not connected or could not be read.",
+    ));
 }

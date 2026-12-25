@@ -24,6 +24,8 @@ use crate::dedupe::view::{
     DEDUPE_PROGRESS_EVENT,
 };
 use crate::dedupe::DedupeEvents;
+use crate::device_choice::{ChoiceOf, GameOnDevice};
+use crate::device_follow::{follow_collections, look_again};
 use crate::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceChange, DeviceEvents, DeviceReadEvent,
     DevicesView, PickGames, PlaceView, ProbeView,
@@ -54,7 +56,10 @@ use crate::update::{
     UpdateProgressEvent,
 };
 use crate::AppHost;
-use coverly_core::devices::choice::Picked;
+use coverly_core::devices::answers::Answers;
+use coverly_core::devices::choice::{ChoicePart, Picked, Take};
+use coverly_core::devices::draft::{Choice, Draft, DraftSpace};
+use coverly_core::devices::space::Space;
 use coverly_core::devices::store::SystemPatch;
 use coverly_core::devices::view::{DeviceRows, RowsQuery};
 use coverly_core::library::reclaim::ReclaimItem;
@@ -447,14 +452,23 @@ pub async fn stop_device_read(app: AppHandle, id: String) -> Result<(), IpcError
     .await
 }
 
-/// A page of the table of a device, as it was last read.
+/// A page of the table of a device, as it was last read. `fresh`: what it
+/// follows is worked out again.
 #[tauri::command]
 pub async fn device_comparison(
     app: AppHandle,
     id: String,
     query: RowsQuery,
+    fresh: bool,
 ) -> Result<DeviceRows, IpcError> {
-    blocking(move || app.state::<AppState>().device_comparison(&id, query)).await
+    blocking(move || {
+        if fresh {
+            let (host, events) = device_host(&app);
+            look_again(&host, &id, &events)?;
+        }
+        app.state::<AppState>().device_comparison(&id, query)
+    })
+    .await
 }
 
 /// «Comprobar del todo»: one game, read whole in the background.
@@ -489,6 +503,112 @@ pub async fn pick_device_games(
     request: PickGames,
 ) -> Result<Picked, IpcError> {
     blocking(move || app.state::<AppState>().pick_device_games(&id, request)).await
+}
+
+/// The games of the panel «Llevar», with what may go with each one.
+#[tauri::command]
+pub async fn device_choice(app: AppHandle, id: String, of: ChoiceOf) -> Result<Choice, IpcError> {
+    blocking(move || app.state::<AppState>().device_choice(&id, of)).await
+}
+
+/// The space that everything would take with the draft of the panel.
+#[tauri::command]
+pub async fn device_draft_space(
+    app: AppHandle,
+    id: String,
+    draft: Draft,
+) -> Result<DraftSpace, IpcError> {
+    blocking(move || app.state::<AppState>().device_draft_space(&id, &draft)).await
+}
+
+/// Stores what the panel says, all or nothing. Nothing is copied.
+#[tauri::command]
+pub async fn take_device_draft(
+    app: AppHandle,
+    id: String,
+    draft: Draft,
+) -> Result<Picked, IpcError> {
+    blocking(move || app.state::<AppState>().take_device_draft(&id, &draft)).await
+}
+
+/// «Qué se lleva»: what a device says, and who says another thing.
+#[tauri::command]
+pub async fn device_answers(app: AppHandle, id: String) -> Result<Answers, IpcError> {
+    blocking(move || app.state::<AppState>().device_answers(&id)).await
+}
+
+/// Answers one part of a device, or of a game on it; none, as inherited.
+#[tauri::command]
+pub async fn set_device_rule(
+    app: AppHandle,
+    id: String,
+    game: Option<String>,
+    part: ChoicePart,
+    take: Option<Take>,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_device_rule(&id, game.as_deref(), &part, take)
+    })
+    .await
+}
+
+/// One game on every device, for its sheet.
+#[tauri::command]
+pub async fn game_on_devices(app: AppHandle, game: String) -> Result<Vec<GameOnDevice>, IpcError> {
+    blocking(move || app.state::<AppState>().game_on_devices(&game)).await
+}
+
+/// Answers one update or DLC of a game; none, as its part says.
+#[tauri::command]
+pub async fn set_device_item(
+    app: AppHandle,
+    id: String,
+    game: String,
+    item: String,
+    take: Option<bool>,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_device_item(&id, &game, &item, take)
+    })
+    .await
+}
+
+/// A game goes as its device says.
+#[tauri::command]
+pub async fn forget_device_answers(
+    app: AppHandle,
+    id: String,
+    game: String,
+) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().forget_device_answers(&id, &game)).await
+}
+
+/// The space that the whole library would take, before it is chosen.
+#[tauri::command]
+pub async fn whole_library_space(app: AppHandle, id: String) -> Result<Space, IpcError> {
+    blocking(move || app.state::<AppState>().whole_library_space(&id)).await
+}
+
+/// The whole library goes, or only what is chosen. Nothing is copied.
+#[tauri::command]
+pub async fn take_whole_library(app: AppHandle, id: String, on: bool) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().take_whole_library(&id, on)).await
+}
+
+/// The collections that a device follows: these and no other.
+#[tauri::command]
+pub async fn follow_device_collections(
+    app: AppHandle,
+    id: String,
+    collections: Vec<String>,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        follow_collections(&host, &id, &collections, &events)
+    })
+    .await
 }
 
 /// «Almacenamiento»: locations, games and systems with their sizes, and

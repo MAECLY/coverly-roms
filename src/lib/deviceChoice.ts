@@ -1,11 +1,15 @@
 // Choosing what goes on a device (devices spec §6 and §11.3): pure pieces.
 import type { TFunction } from '@/i18n/useT';
 import type {
+  DeviceChoiceGame,
+  DeviceItem,
+  DeviceOwnAnswer,
   DeviceRow,
   DeviceRows,
   DeviceSpace,
   DeviceStays,
   DeviceTally,
+  FollowedCollection,
   PickedGames,
 } from '@/ipc/types';
 
@@ -47,6 +51,21 @@ export function setTicks(
   return tickCount(next) <= 0 ? NO_TICKS : next;
 }
 
+/** The ticks of `now` that were not there `then`, when those were taken. */
+export function ticksSince(now: Ticks, then: Ticks): Ticks {
+  // A whole filter was taken: only what it left out is still to be taken.
+  if (then.all !== null && now.all === then.all) {
+    const later = [...then.ids].filter((id) => !now.ids.has(id));
+    return { all: null, ids: new Set(later) };
+  }
+  if (now.all === null)
+    return {
+      all: null,
+      ids: new Set([...now.ids].filter((id) => !isTicked(then, id))),
+    };
+  return setTicks(now, [...then.ids], false);
+}
+
 export const tickAll = (rows: DeviceRows): Ticks => ({
   all: { stamp: rows.stamp, games: rows.takeable },
   ids: new Set(),
@@ -63,7 +82,9 @@ export function canDo(
   return {
     take: known.some((r) => r.goes !== 'picked'),
     // A demo goes with its game, and what was there already stays.
-    stop: known.some((r) => r.goes === 'picked' || r.goes === 'everything'),
+    stop: known.some((r) =>
+      ['picked', 'collection', 'everything'].includes(r.goes),
+    ),
   };
 }
 
@@ -71,7 +92,11 @@ const list = (locale: string, parts: string[]) =>
   new Intl.ListFormat(locale).format(parts);
 
 /** «1 actualización y 2 DLC». */
-const tallyText = (t: TFunction, of: DeviceTally, locale: string): string =>
+export const tallyText = (
+  t: TFunction,
+  of: DeviceTally,
+  locale: string,
+): string =>
   list(
     locale,
     (['updates', 'dlc'] as const)
@@ -141,6 +166,77 @@ export function bringNotes(
   return notes;
 }
 
+/** The same of the games of the panel. */
+export function staysOf(games: readonly DeviceChoiceGame[]): {
+  stays: DeviceStays;
+  all_updates: number;
+} {
+  const stays: DeviceStays = {};
+  for (const { part, fit } of games.flatMap((g) => g.stays)) {
+    if (fit.kind === 'goes') continue;
+    const of = (stays[fit.kind] ??= { updates: 0, dlc: 0 });
+    of[part === 'updates' ? 'updates' : 'dlc'] += 1;
+  }
+  const several = (g: DeviceChoiceGame) =>
+    g.items.filter((i) => i.part === 'updates').length > 1;
+  return {
+    stays,
+    all_updates: games.filter((g) => !g.sure_newest && several(g)).length,
+  };
+}
+
+/** «Actualización 1.3» or «DLC: Extra Stages», of a file. */
+export function itemName(
+  t: TFunction,
+  { part, rel, version, newest }: Omit<DeviceItem, 'fit' | 'on_device'>,
+): string {
+  const say = (key: string, vars: Record<string, string>) =>
+    t(`devices.panel.item.${key}`, vars);
+  const file = rel.split('/').at(-1)!;
+  // Without its extension, and without what only identifies the file.
+  const bare = file
+    .replace(/\.[a-z0-9]{2,4}$/i, '')
+    .replace(/\s*\[[^\]]*\]/g, '')
+    .trim();
+  const name = bare || file;
+  if (part !== 'updates') return say('dlc', { name });
+  if (version === null) return say('updateFile', { name });
+  return say(newest ? 'update' : 'updateOld', { version });
+}
+
+/** The name of a part; an extra's is its folder, or the user's own. */
+export function partText(t: TFunction, part: string): string {
+  if (part === 'updates' || part === 'dlc')
+    return t(`devices.panel.part.${part}`);
+  if (part === 'extras:root') return t('devices.goes.part.root');
+  if (part.startsWith('extras:user:')) return part.slice(12);
+  if (part.startsWith('extras:')) return t(`extras.cat.${part.slice(7)}`);
+  return t(`devices.goes.part.${part}`);
+}
+
+/** What a game says apart from its device: «No se lleva. DLC: no». */
+export function ownText(
+  t: TFunction,
+  own: DeviceOwnAnswer,
+  locale: string,
+): string {
+  const say = (key: string, vars = {}) => t(`devices.goes.${key}`, vars);
+  return [
+    ...(own.refused ? [say('refused')] : []),
+    ...own.parts.map(([part, take]) =>
+      say('partIs', {
+        part: partText(t, part),
+        value: say(
+          `take.${part === 'updates' && take === 'all' ? 'every' : take}`,
+        ),
+      }),
+    ),
+    ...(own.items > 0
+      ? [counted(t, 'devices.goes.items', own.items, locale)]
+      : []),
+  ].join('. ');
+}
+
 /** What will happen to the games that were just taken: only the ones that
  * will be copied are said to be. */
 export function takenText(
@@ -200,6 +296,31 @@ export function withEach(
     t(`devices.choice.with.${part === 'updates' ? `updates-${take}` : part}`),
   );
   return t('devices.choice.with.each', { parts: list(locale, words) });
+}
+
+/** Favorites has no name of its own. */
+export const collectionName = (
+  t: TFunction,
+  c: Pick<FollowedCollection, 'name' | 'system_key'>,
+): string =>
+  c.system_key === null ? c.name : t(`collections.${c.system_key}`);
+
+/** What is not known yet of the followed collections, a line for each. */
+export function followedNotes(
+  t: TFunction,
+  followed: readonly FollowedCollection[],
+  locale: string,
+): string[] {
+  return followed.flatMap((c) => {
+    const name = collectionName(t, c);
+    if (c.pending) return [t('devices.choice.followed.pending', { name })];
+    if (c.unknown === 0) return [];
+    return [
+      counted(t, 'devices.choice.followed.unknown', c.unknown, locale, {
+        name,
+      }),
+    ];
+  });
 }
 
 /** Why the covers do not go, when the user wants them. */

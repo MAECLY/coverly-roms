@@ -94,6 +94,7 @@ coverly device compare ID --status only-library               # lo que no tiene
 coverly device compare ID --check --system gba                # lee enteros, en los dos sitios, los juegos que están en ambos
 coverly device pair ID GAME_ID GAME_ID_BIBLIOTECA             # estos dos son el mismo juego
 coverly device pick ID --system gba                           # elige qué va en él y mira si cabe; no se copia nada
+coverly device pick ID --collection "Para el tren"             # sigue una colección: van sus juegos, también los que entren después
 coverly device missing ID --take updates,dlc                  # elige las actualizaciones y los DLC que les faltan a sus juegos
 coverly device rules ID --skip dlc                            # qué va con cada juego; con --game, con uno
 coverly undo --list
@@ -152,6 +153,11 @@ Dice cuántos juegos se copiarán, cuántos esperan una decisión porque en el
 dispositivo hay otra versión u otro formato, y qué actualizaciones y DLC se
 quedan en la biblioteca, y por qué. Una actualización sin su juego solo se
 elige con `--game`.
+`--collection NOMBRE` hace que el dispositivo siga una colección de la
+biblioteca: van sus juegos, y también los que entren después. Un juego que sale
+de ella deja de estar elegido, y no se quita nada del dispositivo. Con `--no`
+deja de seguirla. No admite `--updates`, `--dlc`, `--art` ni `--item`: lo que
+va con sus juegos se dice con `device rules`.
 **`device missing`:** sin `--take` solo los muestra, también lo que ya
 está elegido; `--game ID` para algunos.
 **`device rules`:** sin opciones enseña qué va y quién lo dijo;

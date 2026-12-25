@@ -2,6 +2,7 @@
 //! one, compared game by game with the library. Nothing here writes on a
 //! device, not even a date, and only its own places are ever listed.
 
+pub mod answers;
 pub mod card_file;
 pub mod card_format;
 pub mod card_store;
@@ -10,8 +11,10 @@ pub mod compare;
 pub mod dates;
 pub mod detect;
 mod doubt;
+pub mod draft;
 pub mod evidence;
 mod facts;
+pub mod follow;
 pub mod gather;
 pub mod identity;
 pub mod kept;
@@ -34,6 +37,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::consoles::never_travels;
+use crate::library::collections::CollectionError;
 use crate::library::LibraryDbError;
 use crate::paths::is_plain_name;
 use crate::profiles::{art_is_here, Profile};
@@ -331,6 +335,16 @@ pub enum DeviceError {
     Db(#[from] LibraryDbError),
     #[error("reading the device: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl From<CollectionError> for DeviceError {
+    fn from(err: CollectionError) -> Self {
+        match err {
+            CollectionError::Db(e) => DeviceError::Db(e),
+            // The rest are about changing a collection.
+            _ => DeviceError::BadChoice,
+        }
+    }
 }
 
 impl From<rusqlite::Error> for DeviceError {

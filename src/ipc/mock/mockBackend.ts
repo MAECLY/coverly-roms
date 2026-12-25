@@ -1185,6 +1185,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
 
   const collections = createMockCollections({
     view: () => (current?.library ? current : null),
+    exists: () => libraryDb.roots().length > 0,
   });
   const player = createMockPlayer({
     view: () => (current?.library ? current : null),
@@ -1355,6 +1356,17 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     checkDeviceGame: devices.checkDeviceGame,
     pairDeviceGame: devices.pairDeviceGame,
     pickDeviceGames: devices.pickDeviceGames,
+    deviceChoice: devices.deviceChoice,
+    deviceDraftSpace: devices.deviceDraftSpace,
+    takeDeviceDraft: devices.takeDeviceDraft,
+    deviceAnswers: devices.deviceAnswers,
+    setDeviceItem: devices.setDeviceItem,
+    gameOnDevices: devices.gameOnDevices,
+    setDeviceRule: devices.setDeviceRule,
+    forgetDeviceAnswers: devices.forgetDeviceAnswers,
+    wholeLibrarySpace: devices.wholeLibrarySpace,
+    takeWholeLibrary: devices.takeWholeLibrary,
+    followDeviceCollections: devices.followDeviceCollections,
     onDevices: devices.onDevices,
     onDeviceRead: devices.onDeviceRead,
     libraryHome: libraryDb.libraryHome,

@@ -137,6 +137,9 @@ export interface DeviceVolume {
 export interface DevicesView {
   devices: DeviceCard[];
   volumes: DeviceVolume[];
+  /** It changes when a followed collection may hold other games: the open
+   * table is asked for again. */
+  looks: number;
 }
 
 /** What says which frontend a card is of. */
@@ -241,6 +244,7 @@ export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
 export const DEVICE_GOES = [
   'picked',
   'as-is',
+  'collection',
   'everything',
   'with-its-game',
   'refused',
@@ -346,8 +350,23 @@ export interface DeviceRow {
   all_updates: boolean;
   /** Updates or DLC without their game: only by hand. */
   alone: boolean;
+  /** The followed collection that takes it. */
+  collection: string | null;
   /** Another version or copy of it goes, or is there, instead. */
   instead: string | null;
+}
+
+/** A collection a device follows, with what it holds. */
+export interface FollowedCollection {
+  id: string;
+  /** Empty for Favorites. */
+  name: string;
+  system_key: 'favorites' | 'hidden' | null;
+  games: number;
+  /** How many games its rule could not decide. */
+  unknown: number;
+  /** The disks were not looked at yet, and its rule needs it. */
+  pending: boolean;
 }
 
 export interface DeviceRowsQuery {
@@ -385,6 +404,7 @@ export interface DeviceRows {
   chosen: number;
   /** What goes with a game that has no answer of its own; no «no». */
   with_each: [string, DeviceTake][];
+  followed: FollowedCollection[];
   /** Of all that goes on the device, whatever is shown. */
   space: DeviceSpace;
   /** Which games of the library match, in every page: a filter is only
@@ -411,6 +431,13 @@ export interface DeviceSpace {
   sure: boolean;
   /** The chosen games that wait for a decision: not in the figure. */
   waiting: number;
+}
+
+/** The space with a draft. */
+export interface DeviceDraftSpace extends DeviceSpace {
+  /** The games that go already, are not in the draft, and would change if
+   * the device said its `all` from now on. */
+  others: number;
 }
 
 /** How much of a part goes with a game. */
@@ -441,6 +468,125 @@ export type PickGames = {
       };
     }
 );
+
+/** Who gave an answer: they are always shown together. */
+export const DEVICE_FROM = ['normal', 'device', 'system', 'game'] as const;
+export interface DeviceResolved {
+  take: DeviceTake;
+  from: (typeof DEVICE_FROM)[number];
+}
+
+/** The games that a panel of what goes with each one is of. */
+export type DeviceChoiceOf =
+  | { games: string[] }
+  | {
+      filter: { query: DeviceRowsQuery; stamp: string; except: string[] };
+    };
+
+/** An update or a DLC that may go, and whether it does as things are. */
+export interface DeviceChoiceItem extends DeviceItem {
+  take: boolean;
+}
+
+export interface DeviceChoiceGame {
+  id: string;
+  title: string;
+  system_id: string;
+  /** Of the game itself; 0 when it is on the device. */
+  bytes: number;
+  there: boolean;
+  goes: DeviceGoes;
+  /** It was answered apart. */
+  own: boolean;
+  art: DeviceTake;
+  /** Its covers in the library; 0 when it gets none. */
+  art_bytes: number;
+  items: DeviceChoiceItem[];
+  /** The ones that stay in the library, and why. */
+  stays: DeviceItem[];
+  /** Which of its updates is the newest is known. */
+  sure_newest: boolean;
+}
+
+export interface DeviceChoice {
+  games: DeviceChoiceGame[];
+  /** Of a system that the device does not take: they are not in `games`. */
+  off: number;
+  /** What the device says of updates, DLC and covers. */
+  normal: [string, DeviceResolved][];
+  art_place: DeviceArtPlace | null;
+}
+
+/** A game that does not go as its device says. */
+export interface DeviceOwnAnswer {
+  id: string;
+  title: string;
+  system_id: string;
+  /** The user said that it does not go. */
+  refused: boolean;
+  parts: [string, DeviceTake][];
+  /** How many updates and DLC were answered by themselves. */
+  items: number;
+}
+
+/** A system whose emulator has to be said, or was said by the user. */
+export interface DeviceSystemEmulator {
+  system_id: string;
+  said: string | null;
+  /** By id and name. */
+  may_be: [string, string][];
+  /** How many games wait for it. */
+  games: number;
+}
+
+/** «Qué se lleva»: what the device says, and who says another thing. */
+export interface DeviceAnswers {
+  take_all: boolean;
+  parts: [string, DeviceResolved][];
+  own: DeviceOwnAnswer[];
+  emulators: DeviceSystemEmulator[];
+}
+
+/** A game of the library on one device, for its sheet. */
+export interface GameOnDevice {
+  device_id: string;
+  nickname: string;
+  /** The collection that takes it; Favorites has no name of its own. */
+  by: Pick<FollowedCollection, 'name' | 'system_key'> | null;
+  /** null: the device does not take its system. */
+  goes: DeviceRow['goes'] | null;
+  will: DeviceRow['will'];
+  there: boolean;
+  collection: string | null;
+  /** Something of it was answered apart. */
+  own: boolean;
+  /** An update or a DLC without its game. */
+  alone: boolean;
+  parts: [string, DeviceResolved][];
+  /** All of them, also the ones that are there or stay in the library. */
+  items: DeviceChoiceItem[];
+  /** Answered by themselves, and no longer in the library. */
+  gone: string[];
+  /** It does not go as far as it is known: a collection may take it. */
+  unsure: boolean;
+  /** Another version or copy of it goes, or is there, instead. */
+  instead: string | null;
+  art_place: DeviceChoice['art_place'];
+}
+
+/** What the user said in the panel. */
+export interface DeviceDraft {
+  /** The ones that are taken. */
+  games: string[];
+  /** What goes with them; the ones answered apart before keep theirs. */
+  all: [string, DeviceTake][];
+  /** Of one alone: it takes the place of what was said of it before. */
+  own: [string, DeviceGameAnswer][];
+  /** `all` is what the device says from now on. */
+  next: boolean;
+  /** Only what goes with them is answered: none is chosen by hand. */
+  keep: boolean;
+}
 
 export interface PickedGames {
   games: number;

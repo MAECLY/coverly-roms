@@ -7021,6 +7021,24 @@
       "unchecked": 1,
       "unsure": 1
     },
+    "followed": [
+      {
+        "games": 12,
+        "id": "c1",
+        "name": "Para el tren",
+        "pending": false,
+        "system_key": null,
+        "unknown": 0
+      },
+      {
+        "games": 0,
+        "id": "c2",
+        "name": "",
+        "pending": true,
+        "system_key": "favorites",
+        "unknown": 3
+      }
+    ],
     "lacking": 1,
     "rows": [
       {
@@ -7032,6 +7050,7 @@
           "updates": 0
         },
         "by_user": false,
+        "collection": null,
         "device": {
           "bytes": 1000,
           "files": 1,
@@ -7075,6 +7094,7 @@
           "updates": 0
         },
         "by_user": false,
+        "collection": null,
         "device": {
           "bytes": 1000,
           "files": 1,
@@ -7130,6 +7150,7 @@
           "updates": 0
         },
         "by_user": false,
+        "collection": "c1",
         "device": {
           "bytes": 1000,
           "files": 1,
@@ -7140,7 +7161,7 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
-        "goes": "everything",
+        "goes": "collection",
         "instead": "Aurora Tales (Rev 2)",
         "library": {
           "bytes": 1000,
@@ -7173,6 +7194,7 @@
           "updates": 0
         },
         "by_user": false,
+        "collection": null,
         "device": {
           "bytes": 1000,
           "files": 1,
@@ -7183,7 +7205,7 @@
           "title": "Aurora Tales"
         },
         "from_card": true,
-        "goes": "with-its-game",
+        "goes": "everything",
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7228,6 +7250,7 @@
           "updates": 0
         },
         "by_user": false,
+        "collection": null,
         "device": {
           "bytes": 1000,
           "files": 1,
@@ -7238,7 +7261,7 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
-        "goes": "refused",
+        "goes": "with-its-game",
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7271,9 +7294,10 @@
           "updates": 0
         },
         "by_user": false,
+        "collection": null,
         "device": null,
         "from_card": false,
-        "goes": "no",
+        "goes": "refused",
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7318,6 +7342,7 @@
           "updates": 0
         },
         "by_user": false,
+        "collection": null,
         "device": {
           "bytes": 1000,
           "files": 1,
@@ -7328,7 +7353,7 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
-        "goes": "picked",
+        "goes": "no",
         "instead": "Aurora Tales (Rev 2)",
         "library": null,
         "library_offline": false,
@@ -7353,6 +7378,7 @@
           "updates": 0
         },
         "by_user": false,
+        "collection": null,
         "device": {
           "bytes": 1000,
           "files": 1,
@@ -7363,7 +7389,7 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
-        "goes": "as-is",
+        "goes": "picked",
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7651,6 +7677,7 @@
         "unread_library": []
       }
     ],
+    "looks": 4,
     "volumes": [
       {
         "boot": false,
@@ -7720,5 +7747,142 @@
       "want": "off",
       "written_at": null
     }
-  ]
+  ],
+  "device_choice": {
+    "art_place": "card",
+    "games": [
+      {
+        "art": "all",
+        "art_bytes": 300000,
+        "bytes": 8000000,
+        "goes": "no",
+        "id": "g1",
+        "items": [
+          {
+            "bytes": 90000000,
+            "fit": {
+              "kind": "goes"
+            },
+            "newest": true,
+            "on_device": false,
+            "part": "dlc",
+            "rel": "DLC/Extra.nsp",
+            "take": false,
+            "version": null
+          }
+        ],
+        "own": true,
+        "stays": [],
+        "sure_newest": true,
+        "system_id": "gba",
+        "there": false,
+        "title": "A"
+      }
+    ],
+    "normal": [
+      [
+        "dlc",
+        {
+          "from": "normal",
+          "take": "no"
+        }
+      ],
+      [
+        "dlc",
+        {
+          "from": "device",
+          "take": "no"
+        }
+      ],
+      [
+        "dlc",
+        {
+          "from": "system",
+          "take": "no"
+        }
+      ],
+      [
+        "dlc",
+        {
+          "from": "game",
+          "take": "no"
+        }
+      ]
+    ],
+    "off": 1
+  },
+  "device_rules": {
+    "emulators": [
+      {
+        "games": 3,
+        "may_be": [["eden", "Eden"]],
+        "said": null,
+        "system_id": "switch"
+      }
+    ],
+    "own": [
+      {
+        "id": "g1",
+        "items": 2,
+        "parts": [["dlc", "no"]],
+        "refused": false,
+        "system_id": "gba",
+        "title": "A"
+      }
+    ],
+    "parts": [
+      [
+        "updates",
+        {
+          "from": "normal",
+          "take": "latest"
+        }
+      ]
+    ],
+    "take_all": false
+  },
+  "game_on_devices": [
+    {
+      "alone": false,
+      "art_place": "card",
+      "by": {
+        "name": "",
+        "system_key": "favorites"
+      },
+      "collection": "c1",
+      "device_id": "d1",
+      "goes": "collection",
+      "gone": ["DLC/Extra.nsp"],
+      "instead": "A (Rev 1)",
+      "items": [],
+      "nickname": "Mi Anbernic",
+      "own": true,
+      "parts": [
+        [
+          "dlc",
+          {
+            "from": "game",
+            "take": "no"
+          }
+        ]
+      ],
+      "there": false,
+      "unsure": false,
+      "will": "copy"
+    }
+  ],
+  "device_draft_space": {
+    "adds": 1000,
+    "art": 0,
+    "art_place": null,
+    "free": null,
+    "games": 1,
+    "heaviest": [],
+    "need": 2000,
+    "others": 38,
+    "short_by": 0,
+    "sure": false,
+    "total": null,
+    "waiting": 0
+  }
 }
