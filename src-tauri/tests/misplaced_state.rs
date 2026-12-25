@@ -207,6 +207,31 @@ fn a_folder_opens_again_as_the_frontend_its_owner_chose() {
     assert_eq!(open(&st, card.path()).profile.id, "anbernic-stock");
 }
 
+/// The same after a fill of RetroArch, whose pictures went to `RetroArch/`.
+#[test]
+fn a_card_filled_for_retroarch_opens_as_retroarch() {
+    let w = fill_world();
+    let st = state(&w);
+    let card = TempDir::new().unwrap();
+    let named = "thumbnails/Nintendo - Super Nintendo Entertainment System/Named_Boxarts";
+    for f in [
+        "snes/Zelda.sfc",
+        "snes/Imgs/Zelda.png",
+        "RetroArch/playlists/a.lpl",
+    ] {
+        write(card.path(), f, b"x");
+    }
+    st.open(
+        card.path(),
+        Some("retroarch"),
+        &SystemDb::builtin(),
+        &mut |_| {},
+    )
+    .unwrap();
+    write(card.path(), &format!("RetroArch/{named}/Zelda.png"), b"x");
+    assert_eq!(open(&st, card.path()).profile.id, "retroarch");
+}
+
 #[test]
 fn a_new_muos_card_says_so_until_it_has_a_catalogue() {
     let w = fill_world();
