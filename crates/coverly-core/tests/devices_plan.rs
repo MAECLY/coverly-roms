@@ -325,6 +325,42 @@ fn a_track_is_never_renamed() {
     assert!(matches!(why(&plan(&p, &d)), LeftOut::BadName { .. }));
 }
 
+/// The frontend of this card lists no `.m3u` of Neo Geo CD, and of PlayStation
+/// it does.
+#[test]
+fn a_playlist_that_is_not_listed_stays() {
+    let disc = |n: usize| {
+        format!(
+            "FILE \"Duo (Disc {n}).bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n"
+        )
+    };
+    let list = "Duo (Disc 1).cue\nDuo (Disc 2).cue\n";
+    let files = |system: &str| -> Vec<(String, Vec<u8>)> {
+        vec![
+            (format!("{system}/Duo (Disc 1).cue"), disc(1).into()),
+            (format!("{system}/Duo (Disc 1).bin"), noise(4704)),
+            (format!("{system}/Duo (Disc 2).cue"), disc(2).into()),
+            (format!("{system}/Duo (Disc 2).bin"), noise(7056)),
+            (format!("{system}/Duo.m3u"), list.into()),
+        ]
+    };
+    for (system, last, count) in [
+        ("psx", "roms/psx/Duo.m3u", 5),
+        ("neogeocd", "roms/neogeocd/Duo (Disc 2).cue", 4),
+    ] {
+        let own = files(system);
+        let own: Vec<File> = own.iter().map(|(r, b)| (r.as_str(), b.clone())).collect();
+        let (p, d) = wants(&own, &[]);
+        let plan_now = plan(&p, &d);
+        let files = to(only(&plan_now));
+        assert_eq!(
+            (files.len(), files.last()),
+            (count, Some(&last)),
+            "{files:?}"
+        );
+    }
+}
+
 #[test]
 fn a_name_taken_is_a_conflict() {
     // Another thing, in other case.
