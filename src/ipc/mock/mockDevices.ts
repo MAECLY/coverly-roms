@@ -10,6 +10,8 @@ import type {
   CardFile,
   CardState,
   DeviceCard,
+  DeviceChoiceOf,
+  DeviceDraft,
   DeviceItem,
   DeviceProbe,
   DeviceProof,
@@ -23,16 +25,29 @@ import type {
   DeviceSpace,
   DeviceStays,
   DeviceStep,
+  DeviceTake,
   DeviceTally,
   DeviceTodo,
   DevicesView,
   FollowedCollection,
   DeviceVolume,
+  PickedGames,
   ProfileChoice,
   QuestionWhy,
 } from '../deviceTypes';
 import { BackendError, toBackendError } from '../errors';
 import type { LibraryRoot } from '../types';
+import {
+  applyDraft,
+  ASKED,
+  choiceOf,
+  cloneRules,
+  itemGoes,
+  itemsOf,
+  noRules,
+  resolve,
+  type MockRules,
+} from './mockDeviceRules';
 import { MOCK_DEVICE } from './mockLibraryDb';
 
 export const MOCK_DEVICES_SCENARIOS = [
@@ -112,6 +127,9 @@ export type MockDevicesApi = Pick<
   | 'checkDeviceGame'
   | 'pairDeviceGame'
   | 'pickDeviceGames'
+  | 'deviceChoice'
+  | 'deviceDraftSpace'
+  | 'takeDeviceDraft'
   | 'onDevices'
   | 'onDeviceRead'
 > & {
@@ -431,6 +449,16 @@ export function createMockDevices(
   const onRead = new Set<(e: DeviceReadEvent) => void>();
   const rows = new Map<string, DeviceRow[]>();
   const added: AddDevice[] = [];
+  /** What each device says of what goes, and what each row may bring. */
+  const ruled = new Map<string, MockRules>();
+  const brought = new Map<string, DeviceItem[]>();
+  const rulesOf = (id: string): MockRules => {
+    const own = ruled.get(id) ?? noRules();
+    ruled.set(id, own);
+    return own;
+  };
+  const mayBring = (id: string) => (r: DeviceRow) =>
+    brought.get(`${id}|${r.library?.id}`) ?? [];
   /** The collections each device follows. */
   const follows = new Map<string, string[]>();
   if (scenario === 'followed')
@@ -650,7 +678,10 @@ export function createMockDevices(
           : 320;
     rows.set(
       d.id,
-      makeRows(scenario, now, count).map((r) => settle(d.id, r)),
+      makeRows(scenario, now, count).map((r, i) => {
+        if (r.library) brought.set(`${d.id}|${r.library.id}`, itemsOf(r, i));
+        return settle(d.id, r);
+      }),
     );
   }
 
@@ -668,7 +699,59 @@ export function createMockDevices(
     const free = r.goes === 'no' || r.goes === 'collection';
     const goes = !free ? r.goes : by === null ? 'no' : 'collection';
     const now = { ...r, goes, collection: goes === 'collection' ? by : null };
+    if (r.library && !r.alone) {
+      const rules = rulesOf(id);
+      const game = r.library.id;
+      const wanted = mayBring(id)(r).filter((i) => itemGoes(rules, game, i));
+      now.brings = tally(wanted);
+      if (r.device) now.missing = wanted;
+      now.all_updates = r.all_updates && now.brings.updates > 1;
+    }
     return { ...now, will: willOf(now) };
+  }
+
+  /** Stores a draft; how many kept their own answer. */
+  function take(id: string, draft: DeviceDraft): number {
+    const kept = applyDraft(rulesOf(id), draft);
+    const games = new Set(draft.games);
+    rows.set(
+      id,
+      (rows.get(id) ?? []).map((r) => {
+        const mine = r.library !== null && games.has(r.library.id);
+        const stays = draft.keep && r.goes === 'collection';
+        return settle(id, mine && !stays ? { ...r, goes: 'picked' } : r);
+      }),
+    );
+    return kept;
+  }
+
+  function outcome(now: DeviceRow[]): PickedGames {
+    const doing = (will: DeviceRow['will']) =>
+      now.filter((r) => r.will === will).length;
+    const { stays, all_updates } = sums(now);
+    return {
+      games: now.length,
+      kept_own: 0,
+      to_copy: doing('copy'),
+      to_update: doing('complete'),
+      waiting: doing('decide'),
+      stays,
+      all_updates,
+    };
+  }
+
+  /** The games that are named, or the ones of a filter. */
+  function namedBy(id: string, of: DeviceChoiceOf): Set<string> {
+    if ('games' in of) return new Set(of.games);
+    const { query, stamp, except } = of.filter;
+    const found = matching(id, query).shown.filter(
+      (r) => r.library !== null && !r.alone,
+    );
+    if (stampOf(found) !== stamp)
+      throw new BackendError('device-choice-changed');
+    const games = new Set(found.map((r) => r.library!.id));
+    for (const g of except) games.delete(g);
+    return games;
   }
 
   function followed(id: string): FollowedCollection[] {
@@ -1156,29 +1239,17 @@ export function createMockDevices(
         chosen: (rows.get(id) ?? []).filter((r) => WANTED.includes(r.goes))
           .length,
         followed: followed(id),
-        with_each: [
-          ['updates', 'latest'],
-          ['dlc', 'all'],
-          ['art', 'all'],
-        ],
+        with_each: ASKED.map((p): [string, DeviceTake] => [
+          p,
+          resolve(rulesOf(id), null, p).take,
+        ]).filter(([, take]) => take !== 'no'),
         space: space(id),
         stamp: stampOf(takeable),
       } satisfies DeviceRows);
     },
     async pickDeviceGames(id, request) {
       await host.tick();
-      let games: Set<string>;
-      if ('games' in request) games = new Set(request.games);
-      else {
-        const { query, stamp, except } = request.filter;
-        const found = matching(id, query).shown.filter(
-          (r) => r.library !== null && !r.alone,
-        );
-        if (stampOf(found) !== stamp)
-          throw new BackendError('device-choice-changed');
-        games = new Set(found.map((r) => r.library!.id));
-        for (const g of except) games.delete(g);
-      }
+      const games = namedBy(id, request);
       const before = rows.get(id) ?? [];
       const named = (r: DeviceRow) => !!r.library && games.has(r.library.id);
       const after = before.map((r) => {
@@ -1192,20 +1263,43 @@ export function createMockDevices(
       });
       rows.set(id, after);
       const now = request.take ? after.filter(named) : [];
-      const doing = (will: DeviceRow['will']) =>
-        now.filter((r) => r.will === will).length;
-      const { stays, all_updates } = sums(now);
       return {
-        games: request.take
-          ? now.length
-          : before.filter((r) => named(r) && WANTED.includes(r.goes)).length,
-        kept_own: 0,
-        to_copy: doing('copy'),
-        to_update: doing('complete'),
-        waiting: doing('decide'),
-        stays,
-        all_updates,
+        ...outcome(now),
+        ...(!request.take && {
+          games: before.filter((r) => named(r) && WANTED.includes(r.goes))
+            .length,
+        }),
       };
+    },
+    async deviceChoice(id, of) {
+      await host.tick();
+      const games = namedBy(id, of);
+      const mine = (rows.get(id) ?? []).filter(
+        (r) => r.library && games.has(r.library.id),
+      );
+      const title = (r: DeviceRow) => r.library!.title;
+      mine.sort((a, b) => title(a).localeCompare(title(b)));
+      const { art_place } = space(id);
+      return clone(choiceOf(rulesOf(id), mine, mayBring(id), art_place));
+    },
+    async deviceDraftSpace(id, draft) {
+      await host.tick();
+      const before = { rules: rulesOf(id), rows: rows.get(id) ?? [] };
+      ruled.set(id, cloneRules(before.rules));
+      take(id, draft);
+      const then = space(id);
+      ruled.set(id, before.rules);
+      rows.set(id, before.rows);
+      return then;
+    },
+    async takeDeviceDraft(id, draft) {
+      await host.tick();
+      const kept_own = take(id, draft);
+      const games = new Set(draft.games);
+      const now = (rows.get(id) ?? []).filter(
+        (r) => r.library && games.has(r.library.id),
+      );
+      return { ...outcome(now), kept_own };
     },
     checkDeviceGame(id, game) {
       const row = rows.get(id)?.find((r) => r.device?.id === game);

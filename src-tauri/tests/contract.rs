@@ -4627,9 +4627,10 @@ fn storage_views_match_the_shared_sample() {
 /// row per state and proof.
 fn device_samples() -> Value {
     use coverly_core::devices::card_file::CardState;
-    use coverly_core::devices::choice::{ChoicePart, Goes, Picked, Take};
+    use coverly_core::devices::choice::{ChoicePart, From, Goes, Picked, Resolved, Take};
     use coverly_core::devices::compare::Proof;
     use coverly_core::devices::detect::Marker;
+    use coverly_core::devices::draft::{Choice, ChoiceGame, ChoiceItem};
     use coverly_core::devices::follow::{Followed, FollowedCollection};
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
@@ -4975,6 +4976,39 @@ fn device_samples() -> Value {
             all_updates: 1,
             ids: Vec::new(),
         },
+        "device_choice": Choice {
+            games: vec![ChoiceGame {
+                id: "g1".into(),
+                title: "A".into(),
+                system_id: "gba".into(),
+                bytes: 8_000_000,
+                there: false,
+                goes: Goes::No,
+                own: true,
+                art: Take::All,
+                art_bytes: 300_000,
+                items: vec![ChoiceItem {
+                    item: Item {
+                        part: ChoicePart::Dlc,
+                        rel: "DLC/Extra.nsp".into(),
+                        bytes: 90_000_000,
+                        version: None,
+                        newest: true,
+                        fit: Fit::Goes,
+                        on_device: Some(false),
+                    },
+                    take: false,
+                }],
+                stays: vec![],
+                sure_newest: true,
+            }],
+            off: 1,
+            normal: [From::Normal, From::Device, From::System, From::Game]
+                .into_iter()
+                .map(|from| (ChoicePart::Dlc, Resolved { take: Take::No, from }))
+                .collect(),
+            art_place: Some(ArtPlace::Card),
+        },
         "device_read_events": [
             read.clone(),
             DeviceReadEvent {
@@ -5036,7 +5070,9 @@ fn print_device_samples() {
 #[test]
 fn rust_reads_the_shared_device_requests() {
     use coverly_core::devices::choice::{ChoicePart, Take};
+    use coverly_core::devices::draft::Draft;
     use coverly_core::devices::view::{RowsQuery, Status, Todo};
+    use coverly_roms_lib::device_choice::ChoiceOf;
     use coverly_roms_lib::devices::{AddDevice, Answer, CardFileAction, DeviceChange, PickGames};
     let req: Value =
         serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
@@ -5067,6 +5103,15 @@ fn rust_reads_the_shared_device_requests() {
         ("3f", Some(Todo::ToCopy))
     );
     assert_eq!(filter.except, ["g2"]);
+    let of: ChoiceOf = serde_json::from_value(req["device_choice_games"].clone()).unwrap();
+    assert_eq!((of.games.len(), of.filter), (1, None));
+    let of: ChoiceOf = serde_json::from_value(req["device_choice_filter"].clone()).unwrap();
+    assert_eq!(of.filter.map(|f| f.stamp).as_deref(), Some("3f"));
+    let draft: Draft = serde_json::from_value(req["device_draft"].clone()).unwrap();
+    assert_eq!(draft.games, ["g1", "g2"]);
+    assert_eq!(draft.all, [(ChoicePart::Dlc, Take::No)]);
+    assert_eq!(draft.own[0].1.items, [("DLC/Extra.nsp".into(), true)]);
+    assert!(draft.next && !draft.keep);
     let answers: Vec<Answer> = serde_json::from_value(req["device_answers"].clone()).unwrap();
     assert_eq!(answers.len(), 5);
     let actions: Vec<CardFileAction> =

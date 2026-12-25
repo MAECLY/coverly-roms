@@ -7747,5 +7747,68 @@
       "want": "off",
       "written_at": null
     }
-  ]
+  ],
+  "device_choice": {
+    "art_place": "card",
+    "games": [
+      {
+        "art": "all",
+        "art_bytes": 300000,
+        "bytes": 8000000,
+        "goes": "no",
+        "id": "g1",
+        "items": [
+          {
+            "bytes": 90000000,
+            "fit": {
+              "kind": "goes"
+            },
+            "newest": true,
+            "on_device": false,
+            "part": "dlc",
+            "rel": "DLC/Extra.nsp",
+            "take": false,
+            "version": null
+          }
+        ],
+        "own": true,
+        "stays": [],
+        "sure_newest": true,
+        "system_id": "gba",
+        "there": false,
+        "title": "A"
+      }
+    ],
+    "normal": [
+      [
+        "dlc",
+        {
+          "from": "normal",
+          "take": "no"
+        }
+      ],
+      [
+        "dlc",
+        {
+          "from": "device",
+          "take": "no"
+        }
+      ],
+      [
+        "dlc",
+        {
+          "from": "system",
+          "take": "no"
+        }
+      ],
+      [
+        "dlc",
+        {
+          "from": "game",
+          "take": "no"
+        }
+      ]
+    ],
+    "off": 1
+  }
 }

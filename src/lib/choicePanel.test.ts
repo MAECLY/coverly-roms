@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+
+import type {
+  DeviceChoice,
+  DeviceChoiceGame,
+  DeviceChoiceItem,
+} from '@/ipc/types';
+
+import {
+  applyOver,
+  applyToAll,
+  gameTick,
+  lineState,
+  nextChanges,
+  ownGames,
+  setGames,
+  setItem,
+  startPanel,
+  takenGames,
+  ticksOf,
+  toDraft,
+  type Panel,
+} from './choicePanel';
+
+const item = (
+  rel: string,
+  patch: Partial<DeviceChoiceItem> = {},
+): DeviceChoiceItem => ({
+  part: rel.startsWith('DLC') ? 'dlc' : 'updates',
+  rel,
+  bytes: 10,
+  version: null,
+  newest: true,
+  fit: { kind: 'goes' },
+  on_device: false,
+  take: patch.newest !== false,
+  ...patch,
+});
+
+const game = (
+  id: string,
+  items: DeviceChoiceItem[] = [],
+  patch: Partial<DeviceChoiceGame> = {},
+): DeviceChoiceGame => ({
+  id,
+  title: id.toUpperCase(),
+  system_id: 'gba',
+  bytes: 100,
+  there: false,
+  goes: 'no',
+  own: false,
+  art: 'all',
+  art_bytes: 1,
+  items,
+  stays: [],
+  sure_newest: true,
+  ...patch,
+});
+
+const choice = (games: DeviceChoiceGame[]): DeviceChoice => ({
+  games,
+  off: 0,
+  normal: [
+    ['updates', { take: 'latest', from: 'normal' }],
+    ['dlc', { take: 'all', from: 'normal' }],
+    ['art', { take: 'all', from: 'normal' }],
+  ],
+  art_place: 'card',
+});
+
+const there = { there: true, goes: 'as-is', bytes: 0, art_bytes: 0 } as const;
+const A = game('a', [
+  item('Updates/2'),
+  item('Updates/1', { newest: false }),
+  item('DLC/x'),
+  item('DLC/y'),
+]);
+const B = game('b', [item('DLC/z')]);
+const C = game('c');
+const on = (p: Panel, id: string) => [
+  ...ticksOf(
+    p,
+    p.choice.games.find((g) => g.id === id)!,
+  ).on,
+];
+
+describe('what goes with each game', () => {
+  it('what_is_new_starts_as_the_normal', () => {
+    const p = startPanel(choice([A, B, C]), 'take');
+    expect(on(p, 'a')).toEqual(['Updates/2', 'DLC/x', 'DLC/y']);
+    expect(lineState(p, 'dlc')).toEqual({
+      state: 'all',
+      chosen: 3,
+      total: 3,
+      games: 2,
+      bytes: 30,
+    });
+    // An old update that nobody asked for does not make it half.
+    expect(lineState(p, 'updates')).toMatchObject({ state: 'all', total: 1 });
+    expect(lineState(p, 'art')).toMatchObject({ state: 'all', games: 3 });
+    expect(takenGames(p)).toHaveLength(3);
+  });
+
+  it('an_answer_equal_to_the_normal_sends_nothing', () => {
+    let p = startPanel(choice([A, B, C]), 'take');
+    const nothing = {
+      games: ['a', 'b', 'c'],
+      all: [],
+      own: [],
+      next: false,
+      keep: false,
+    };
+    expect(toDraft(p)).toEqual(nothing);
+    p = applyToAll(applyToAll(p, 'dlc', 'no'), 'dlc', 'all');
+    p = setItem(setItem(p, 'a', 'DLC/x', false), 'a', 'DLC/x', true);
+    expect(toDraft(p)).toEqual(nothing);
+    expect(ownGames(p)).toEqual([]);
+  });
+
+  it('for_all_leaves_an_own_answer', () => {
+    let p = startPanel(choice([A, B, C]), 'take');
+    p = setItem(p, 'a', 'DLC/y', false);
+    expect(lineState(p, 'dlc')).toMatchObject({
+      state: 'some',
+      chosen: 2,
+      total: 3,
+    });
+    p = applyToAll(p, 'dlc', 'no');
+    expect(on(p, 'a')).toEqual(['Updates/2', 'DLC/x']);
+    expect(on(p, 'b')).toEqual([]);
+    expect(ownGames(p).map((g) => g.id)).toEqual(['a']);
+    expect(toDraft(p)).toMatchObject({
+      all: [['dlc', 'no']],
+      own: [
+        [
+          'a',
+          {
+            parts: [
+              ['updates', 'latest'],
+              ['dlc', 'no'],
+              ['art', 'all'],
+            ],
+            items: [['DLC/x', true]],
+          },
+        ],
+      ],
+    });
+  });
+
+  it('apply_to_those_too_changes_them', () => {
+    let p = startPanel(choice([A, B]), 'take');
+    p = applyToAll(setItem(p, 'a', 'DLC/y', false), 'dlc', 'no');
+    p = applyOver(p);
+    expect(on(p, 'a')).toEqual(['Updates/2']);
+    expect(ownGames(p)).toEqual([]);
+    expect(toDraft(p)).toMatchObject({ all: [['dlc', 'no']], own: [] });
+  });
+
+  it('an answer from before is kept, and is said again only when changed', () => {
+    const own = game('o', [item('DLC/q', { take: false })], { own: true });
+    let p = startPanel(choice([own, B]), 'take');
+    expect(on(p, 'o')).toEqual([]);
+    expect(ownGames(p).map((g) => g.id)).toEqual(['o']);
+    expect(toDraft(p)).toMatchObject({ games: ['o', 'b'], own: [] });
+    p = applyOver(p);
+    expect(on(p, 'o')).toEqual(['DLC/q']);
+    // Its answer is taken away, which has to be sent.
+    expect(toDraft(p).own.map(([id]) => id)).toEqual(['o']);
+  });
+
+  it('a_game_can_be_left_out', () => {
+    let p = startPanel(choice([A, B, C]), 'take');
+    p = setGames(p, ['a'], false);
+    expect(gameTick(p, A)).toBe(false);
+    expect(toDraft(p).games).toEqual(['b', 'c']);
+    expect(lineState(p, 'dlc')).toMatchObject({ total: 1, games: 1 });
+    // To tick one of its DLC takes it again.
+    p = setItem(p, 'a', 'DLC/x', true);
+    expect(toDraft(p).games).toEqual(['a', 'b', 'c']);
+  });
+
+  it('what_was_there_starts_unticked', () => {
+    const d = game('d', [item('Updates/2'), item('DLC/w')], there);
+    const e = game('e', [item('DLC/v')], there);
+    let p = startPanel(choice([d, e]), 'lacking');
+    expect(p.choice.games.some((g) => gameTick(p, g))).toBe(false);
+    expect(lineState(p, 'dlc')).toMatchObject({ state: 'none', total: 2 });
+    expect(toDraft(p).games).toEqual([]);
+    // One game takes what is normal; a line, its part of them all.
+    const one = setGames(p, ['d'], true);
+    expect(on(one, 'd')).toEqual(['Updates/2', 'DLC/w']);
+    expect(toDraft(one).games).toEqual(['d']);
+    p = applyToAll(p, 'dlc', 'all');
+    expect(toDraft(p).games).toEqual(['d', 'e']);
+    // Of a part that a game does not have nothing is answered.
+    expect(toDraft(p).own).toEqual([
+      [
+        'd',
+        {
+          parts: [
+            ['updates', 'no'],
+            ['dlc', 'all'],
+          ],
+          items: [],
+          over_own: true,
+        },
+      ],
+      ['e', { parts: [['dlc', 'all']], items: [], over_own: true }],
+    ]);
+  });
+
+  it('a game that goes already is answered when all of it is unticked', () => {
+    const f = game('f', [item('DLC/u')], { ...there, goes: 'collection' });
+    let p = startPanel(choice([f]), 'news');
+    p = setGames(p, ['f'], false);
+    expect(gameTick(p, f)).toBe(false);
+    expect(toDraft(p)).toMatchObject({
+      games: ['f'],
+      own: [['f', { parts: expect.arrayContaining([['dlc', 'no']]) }]],
+      keep: true,
+    });
+  });
+
+  it('for_the_next_ones_changes_the_device_and_starts_off', () => {
+    let p = startPanel(choice([A, B]), 'take');
+    expect(p.next).toBe(false);
+    expect(nextChanges(p)).toEqual([]);
+    p = { ...applyToAll(p, 'dlc', 'no'), next: true };
+    expect(nextChanges(p)).toEqual([['dlc', 'no']]);
+    expect(toDraft(p)).toMatchObject({ all: [['dlc', 'no']], next: true });
+    // Nothing is left to say of the next ones.
+    p = applyToAll(p, 'dlc', 'all');
+    expect(toDraft(p).next).toBe(false);
+  });
+});

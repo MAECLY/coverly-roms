@@ -20,6 +20,10 @@ import type {
   DeviceReadEvent,
   DeviceRows,
   DeviceRowsQuery,
+  DeviceChoice,
+  DeviceChoiceOf,
+  DeviceDraft,
+  DeviceSpace,
   PickedGames,
   PickGames,
   DeviceSystem,
@@ -251,6 +255,12 @@ export interface Backend {
   ): Promise<DeviceRows>;
   /** Chooses games for a device, or stops taking them; nothing is copied. */
   pickDeviceGames(id: string, request: PickGames): Promise<PickedGames>;
+  /** Some games, with what may go with each one. */
+  deviceChoice(id: string, of: DeviceChoiceOf): Promise<DeviceChoice>;
+  /** The space that everything would take with a draft; nothing is stored. */
+  deviceDraftSpace(id: string, draft: DeviceDraft): Promise<DeviceSpace>;
+  /** Stores a draft, all or nothing; nothing is copied. */
+  takeDeviceDraft(id: string, draft: DeviceDraft): Promise<PickedGames>;
   /** Reads one game whole, on both sides. */
   checkDeviceGame(id: string, game: string): Promise<void>;
   /** `libraryGame` null: it is none of the library's. */

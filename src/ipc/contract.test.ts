@@ -58,6 +58,11 @@ import {
   type DeviceItem,
   type DeviceRowsQuery,
   type DeviceSpace,
+  type DeviceChoice,
+  type DeviceChoiceGame,
+  type DeviceChoiceItem,
+  type DeviceDraft,
+  DEVICE_FROM,
   type PickedGames,
   type PickGames,
   type DeviceSystem,
@@ -1642,6 +1647,45 @@ describe('wire contract', () => {
       stays: table.stays,
       all_updates: 1,
     });
+    const panel = sample.device_choice as unknown as DeviceChoice;
+    expect(keys(panel)).toEqual([
+      'art_place',
+      'games',
+      'normal',
+      'off',
+    ] satisfies (keyof DeviceChoice)[]);
+    expect(keys(panel.games[0]!)).toEqual([
+      'art',
+      'art_bytes',
+      'bytes',
+      'goes',
+      'id',
+      'items',
+      'own',
+      'stays',
+      'sure_newest',
+      'system_id',
+      'there',
+      'title',
+    ] satisfies (keyof DeviceChoiceGame)[]);
+    expect(keys(panel.games[0]!.items[0]!)).toEqual([
+      'bytes',
+      'fit',
+      'newest',
+      'on_device',
+      'part',
+      'rel',
+      'take',
+      'version',
+    ] satisfies (keyof DeviceChoiceItem)[]);
+    expect(panel.normal.map(([, r]) => r.from)).toEqual([...DEVICE_FROM]);
+    expect(keys(requests.device_draft)).toEqual([
+      'all',
+      'games',
+      'keep',
+      'next',
+      'own',
+    ] satisfies (keyof DeviceDraft)[]);
     expect(keys(table.rows[0]!.library!)).toEqual([
       'bytes',
       'files',

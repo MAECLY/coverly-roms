@@ -462,6 +462,68 @@ export type PickGames = {
     }
 );
 
+/** Who gave an answer: they are always shown together. */
+export const DEVICE_FROM = ['normal', 'device', 'system', 'game'] as const;
+export interface DeviceResolved {
+  take: DeviceTake;
+  from: (typeof DEVICE_FROM)[number];
+}
+
+/** The games that a panel of what goes with each one is of. */
+export type DeviceChoiceOf =
+  | { games: string[] }
+  | {
+      filter: { query: DeviceRowsQuery; stamp: string; except: string[] };
+    };
+
+/** An update or a DLC that may go, and whether it does as things are. */
+export interface DeviceChoiceItem extends DeviceItem {
+  take: boolean;
+}
+
+export interface DeviceChoiceGame {
+  id: string;
+  title: string;
+  system_id: string;
+  /** Of the game itself; 0 when it is on the device. */
+  bytes: number;
+  there: boolean;
+  goes: DeviceGoes;
+  /** It was answered apart. */
+  own: boolean;
+  art: DeviceTake;
+  /** Its covers in the library; 0 when it gets none. */
+  art_bytes: number;
+  items: DeviceChoiceItem[];
+  /** The ones that stay in the library, and why. */
+  stays: DeviceItem[];
+  /** Which of its updates is the newest is known. */
+  sure_newest: boolean;
+}
+
+export interface DeviceChoice {
+  games: DeviceChoiceGame[];
+  /** Of a system that the device does not take: they are not in `games`. */
+  off: number;
+  /** What the device says of updates, DLC and covers. */
+  normal: [string, DeviceResolved][];
+  art_place: DeviceArtPlace | null;
+}
+
+/** What the user said in the panel. */
+export interface DeviceDraft {
+  /** The ones that are taken. */
+  games: string[];
+  /** What goes with them; the ones answered apart before keep theirs. */
+  all: [string, DeviceTake][];
+  /** Of one alone: it takes the place of what was said of it before. */
+  own: [string, DeviceGameAnswer][];
+  /** `all` is what the device says from now on. */
+  next: boolean;
+  /** Only what goes with them is answered: none is chosen by hand. */
+  keep: boolean;
+}
+
 export interface PickedGames {
   games: number;
   /** They go, with the answer they had of their own. */
