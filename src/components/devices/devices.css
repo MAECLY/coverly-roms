@@ -577,6 +577,10 @@
   gap: 0.375rem;
   font: var(--cr-type-app-base);
 }
+/* It takes the focus of a button that goes. */
+.on-device h3 {
+  outline: none;
+}
 .on-device__line,
 .on-device__item {
   margin: 0;
