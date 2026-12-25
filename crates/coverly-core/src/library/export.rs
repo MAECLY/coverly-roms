@@ -112,6 +112,10 @@ pub const KNOWN_TABLES: &[&str] = &[
     "device_item_rules",
     "device_item_rules_game",
     "device_collections",
+    "device_left",
+    "device_left_game",
+    "device_held",
+    "device_held_game",
     "file_evidence",
 ];
 

@@ -151,7 +151,7 @@ fn a_choice_goes_with_its_device_and_with_its_game() {
     let dir = tempfile::tempdir().unwrap();
     file(dir.path(), 9, &[SCHEMA_V9, IN_USE, DEVICE]);
     let db = LibraryDb::open(dir.path()).unwrap();
-    let fill = "INSERT INTO device_picks SELECT 'd1', id, 1, 0 FROM games;
+    let fill = "INSERT INTO device_picks (device_id, game_id, take) SELECT 'd1', id, 1 FROM games;
         INSERT INTO device_rules (device_id, game_id, part, take) SELECT 'd1', id, 'updates', 2 FROM games;
         INSERT INTO device_item_rules SELECT 'd1', id, 'DLC/x', 1 FROM games;
         INSERT INTO device_collections VALUES ('d1', 'c1');";

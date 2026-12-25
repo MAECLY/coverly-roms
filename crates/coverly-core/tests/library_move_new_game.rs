@@ -16,7 +16,7 @@ const DISKS: [&str; 3] = ["A", "B", "C"];
 const NIGHT: &str = "SNES/Night.sfc";
 const DATE: u64 = 851_385_600;
 /// What the library keeps about a game, by the column that says whose it is.
-const KINDS: [(&str, &str); 11] = [
+const KINDS: [(&str, &str); 13] = [
     ("game_tags", "tag_id"),
     ("collection_members", "substr(collection_id, 3)"),
     ("game_play", "value"),
@@ -28,6 +28,8 @@ const KINDS: [(&str, &str); 11] = [
     ("device_picks", "device_id"),
     ("device_rules", "device_id"),
     ("device_item_rules", "device_id"),
+    ("device_left", "storage_id"),
+    ("device_held", "storage_id"),
 ];
 
 fn look(f: &mut Fx, now: i64) {
@@ -63,7 +65,11 @@ fn say(f: &mut Fx, id: &str, path: &Path, word: &str) {
            VALUES ('{id}','cover','{word}','user',1,1);
          INSERT INTO devices (id,library_id,position,nickname,icon,profile_id,added_at)
            VALUES ('{word}','{lib}',0,'{word}','handheld','batocera',1);
-         INSERT INTO device_picks VALUES ('{word}','{id}',1,0);
+         INSERT INTO device_storages (id,device_id,position,kind,volume_id,volume_weak,rel_path,last_path)
+           VALUES ('{word}','{word}',0,'path','v',0,'','');
+         INSERT INTO device_left VALUES ('{word}','a','{id}','base',1,1,'','',1,'j');
+         INSERT INTO device_held VALUES ('{word}','{id}',1);
+         INSERT INTO device_picks (device_id,game_id,take) VALUES ('{word}','{id}',1);
          INSERT INTO device_rules (device_id,game_id,part,take) VALUES ('{word}','{id}','dlc',0);
          INSERT INTO device_item_rules VALUES ('{word}','{id}','DLC/{word}.nsp',1);"
     );
@@ -553,7 +559,7 @@ fn a_pick_as_is_does_not_count_as_said() {
             let sql = format!(
                 "INSERT INTO devices (id,library_id,position,nickname,icon,profile_id,added_at)
                    VALUES ('d','{lib}',0,'d','handheld','batocera',1);
-                 INSERT INTO device_picks VALUES ('d','{new}',1,{as_is});"
+                 INSERT INTO device_picks (device_id,game_id,take,as_is) VALUES ('d','{new}',1,{as_is});"
             );
             f.db.conn_mut().execute_batch(&sql).unwrap();
         }
