@@ -4,7 +4,6 @@ import {
   useContext,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type JSX,
@@ -26,6 +25,7 @@ import { useDevicesStore, type OpenRows } from '@/stores/devicesStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 import { CompareDetail } from './CompareDetail';
+import { useScrollMargin } from './useScrollMargin';
 
 const ROW_H = 40;
 const HEAD_H = 36;
@@ -75,7 +75,7 @@ export function CompareTable({
   const { more, setQuery, pair, tick, tickAll } = useDevicesStore.getState();
   const grid = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const [margin, setMargin] = useState(0);
+  const margin = useScrollMargin(list, scroller);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [cursor, setCursor] = useState(0);
   /** Where a range starts: a game, as the rows may move. */
@@ -88,28 +88,6 @@ export function CompareTable({
   useEffect(() => {
     anchor.current = null;
   }, [query]);
-
-  // Where the list starts inside the scroll; a notice above it may go.
-  useLayoutEffect(() => {
-    const box = scroller;
-    if (!box) return;
-    const read = () => {
-      const el = list.current;
-      if (!el) return;
-      setMargin(
-        Math.round(
-          el.getBoundingClientRect().top -
-            box.getBoundingClientRect().top +
-            box.scrollTop,
-        ),
-      );
-    };
-    read();
-    const observer = new ResizeObserver(read);
-    observer.observe(box);
-    if (box.firstElementChild) observer.observe(box.firstElementChild);
-    return () => observer.disconnect();
-  }, [scroller]);
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual is not memoisable by the React Compiler
   const virtualizer = useVirtualizer({

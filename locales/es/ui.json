@@ -4264,7 +4264,90 @@
         "pending": "Todavía estamos mirando qué juegos hay en «{name}».",
         "unknown": "De {n} juegos no se sabe si están en «{name}»: su disco no está conectado o no se pudo leer.",
         "unknownOne": "De 1 juego no se sabe si está en «{name}»: su disco no está conectado o no se pudo leer."
-      }
+      },
+      "chooseLacking": "Elegir qué añadir",
+      "change": "Cambiar qué va con ellos",
+      "news": "{n} juegos tienen algo nuevo: {what}.",
+      "newsOne": "1 juego tiene algo nuevo: {what}."
+    },
+    "panel": {
+      "title": {
+        "take": "Llevar {n} juegos",
+        "takeOne": "Llevar 1 juego",
+        "lacking": "A {n} juegos les falta algo",
+        "lackingOne": "A 1 juego le falta algo",
+        "news": "Novedades para {n} juegos",
+        "newsOne": "Novedades para 1 juego",
+        "change": "Qué va con {n} juegos",
+        "changeOne": "Qué va con 1 juego"
+      },
+      "forAll": "Para todos",
+      "part": {
+        "updates": "Actualizaciones",
+        "dlc": "DLC",
+        "art": "Carátula"
+      },
+      "partName": "{part}, {chosen} de {total} elegidos",
+      "chosen": "{chosen} de {total}",
+      "whichUpdates": "Qué actualizaciones",
+      "take": {
+        "latest": "La última",
+        "all": "Todas"
+      },
+      "games": "{n} juegos tienen",
+      "gamesOne": "1 juego tiene",
+      "oneByOne": "Uno por uno",
+      "filter": {
+        "label": "Qué juegos se ven",
+        "all": "Todos",
+        "with": "Con actualización o DLC",
+        "own": "Con su propia elección"
+      },
+      "search": "Buscar un juego",
+      "noMatch": "Ningún juego coincide.",
+      "row": {
+        "pick": "Llevar {title}",
+        "open": "Qué va con {title}",
+        "noUpdates": "Sin actualización",
+        "noDlc": "Sin DLC",
+        "update": "Actualización {version}",
+        "updateNo": "Sin la actualización {version}",
+        "updates": "Actualizaciones: {chosen} de {total}",
+        "dlc": "DLC: {chosen} de {total}",
+        "left": "No se llevará",
+        "same": "Se queda como estaba"
+      },
+      "item": {
+        "update": "Actualización {version}",
+        "updateOld": "Actualización {version}, anterior",
+        "updateFile": "Actualización: {name}",
+        "dlc": "DLC: {name}",
+        "art": "Carátula",
+        "of": "{item}, de {title}"
+      },
+      "own": "{n} juegos con su propia elección",
+      "ownOne": "1 juego con su propia elección",
+      "see": "Verlos",
+      "seeOne": "Verlo",
+      "over": "Aplicar lo de todos también a esos {n}",
+      "overOne": "Aplicar lo de todos también a ese",
+      "next": "Usarlo también para los próximos juegos de {name}",
+      "nextSays": "Desde ahora, en {name}: {what}.",
+      "nextWhat": {
+        "updates-no": "las actualizaciones no van salvo que lo digas",
+        "updates-latest": "va la última actualización de cada juego",
+        "updates-all": "van todas las actualizaciones",
+        "dlc-no": "los DLC no van salvo que lo digas",
+        "dlc-all": "van los DLC",
+        "art-no": "las carátulas no van salvo que lo digas",
+        "art-all": "van las carátulas"
+      },
+      "off": "{n} juegos no están en la lista: quitaste su sistema de {name}.",
+      "offOne": "1 juego no está en la lista: quitaste su sistema de {name}.",
+      "nothing": "Ninguno tiene actualizaciones ni DLC que elegir.",
+      "cancel": "Cancelar",
+      "add": "Añadir a la copia",
+      "save": "Guardar"
     }
   }
 }

@@ -10,9 +10,9 @@ import type {
 
 export const ASKED_PARTS = ['updates', 'dlc', 'art'] as const;
 export type AskedPart = (typeof ASKED_PARTS)[number];
-/** Games to take, what they had there lacks, or what is new of the ones
- * that go. */
-export type PanelKind = 'take' | 'lacking' | 'news';
+/** Games to take, what they had there lacks, or, of the ones that go
+ * already, what is new of them or what goes with them. */
+export type PanelKind = 'take' | 'lacking' | 'news' | 'change';
 
 /** What goes with one game: its updates and DLC by `rel`, and its cover. */
 export interface GameTicks {
@@ -275,6 +275,6 @@ export function toDraft(panel: Panel): DeviceDraft {
     all,
     own,
     next: panel.next && all.length > 0,
-    keep: panel.kind === 'news',
+    keep: panel.kind === 'news' || panel.kind === 'change',
   };
 }

@@ -12,6 +12,7 @@ import type {
   CardFileAction,
   DeviceAnswer,
   DeviceChange,
+  DeviceChoiceOf,
   DeviceReadEvent,
   DeviceRow,
   DeviceRows,
@@ -93,6 +94,8 @@ interface DevicesState {
   tickAll(on: boolean): void;
   /** The ticked games go on the device, or stop going. */
   take(on: boolean): Promise<void>;
+  /** What the panel stored, to say it. */
+  tookDraft(id: string, done: PickedGames): Promise<void>;
   clearError(): void;
 }
 
@@ -127,6 +130,21 @@ function without<T>(from: Record<string, T>, id: string): Record<string, T> {
 }
 
 const rowKey = (r: DeviceRow) => `${r.library?.id ?? ''}|${r.device?.id ?? ''}`;
+
+/** The ticked games, as the backend is asked for them. */
+export const tickedGames = ({
+  ticks: { all, ids },
+  query,
+}: Pick<DevicesState, 'ticks' | 'query'>): DeviceChoiceOf =>
+  all
+    ? {
+        filter: {
+          query: { ...query, offset: 0, limit: 0 },
+          stamp: all.stamp,
+          except: [...ids],
+        },
+      }
+    : { games: [...ids] };
 
 export const useDevicesStore = create<DevicesState>()((set, get) => {
   function show(view: DevicesView) {
@@ -351,19 +369,10 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
         taken: null,
       })),
     async take(on) {
-      const { id, ticks, query, taking } = get();
+      const { id, taking } = get();
       if (id === null || taking) return;
       set({ taking: true, rowsError: null });
-      const { all, ids } = ticks;
-      const which = all
-        ? {
-            filter: {
-              query: { ...query, offset: 0, limit: 0 },
-              stamp: all.stamp,
-              except: [...ids],
-            },
-          }
-        : { games: [...ids] };
+      const which = tickedGames(get());
       let error: BackendError | null = null;
       try {
         const done = await (
@@ -380,6 +389,11 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
       if (get().id === id) await refresh();
       set({ taking: false });
       if (error && get().id === id) set({ rowsError: error });
+    },
+    async tookDraft(id, done) {
+      if (get().id !== id) return;
+      set({ ticks: NO_TICKS, taken: { ...done, take: true } });
+      await refresh();
     },
     clearError: () => set({ error: null }),
   };

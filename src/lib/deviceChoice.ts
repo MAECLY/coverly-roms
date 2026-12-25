@@ -1,6 +1,8 @@
 // Choosing what goes on a device (devices spec §6 and §11.3): pure pieces.
 import type { TFunction } from '@/i18n/useT';
 import type {
+  DeviceChoiceGame,
+  DeviceItem,
   DeviceRow,
   DeviceRows,
   DeviceSpace,
@@ -74,7 +76,11 @@ const list = (locale: string, parts: string[]) =>
   new Intl.ListFormat(locale).format(parts);
 
 /** «1 actualización y 2 DLC». */
-const tallyText = (t: TFunction, of: DeviceTally, locale: string): string =>
+export const tallyText = (
+  t: TFunction,
+  of: DeviceTally,
+  locale: string,
+): string =>
   list(
     locale,
     (['updates', 'dlc'] as const)
@@ -142,6 +148,44 @@ export function bringNotes(
   if (all_updates > 0)
     notes.push(counted(t, 'devices.choice.allUpdates', all_updates, locale));
   return notes;
+}
+
+/** The same of the games of the panel. */
+export function staysOf(games: readonly DeviceChoiceGame[]): {
+  stays: DeviceStays;
+  all_updates: number;
+} {
+  const stays: DeviceStays = {};
+  for (const { part, fit } of games.flatMap((g) => g.stays)) {
+    if (fit.kind === 'goes') continue;
+    const of = (stays[fit.kind] ??= { updates: 0, dlc: 0 });
+    of[part === 'updates' ? 'updates' : 'dlc'] += 1;
+  }
+  const several = (g: DeviceChoiceGame) =>
+    g.items.filter((i) => i.part === 'updates').length > 1;
+  return {
+    stays,
+    all_updates: games.filter((g) => !g.sure_newest && several(g)).length,
+  };
+}
+
+/** «Actualización 1.3» or «DLC: Extra Stages», of a file. */
+export function itemName(
+  t: TFunction,
+  { part, rel, version, newest }: Omit<DeviceItem, 'fit' | 'on_device'>,
+): string {
+  const say = (key: string, vars: Record<string, string>) =>
+    t(`devices.panel.item.${key}`, vars);
+  const file = rel.split('/').at(-1)!;
+  // Without its extension, and without what only identifies the file.
+  const bare = file
+    .replace(/\.[a-z0-9]{2,4}$/i, '')
+    .replace(/\s*\[[^\]]*\]/g, '')
+    .trim();
+  const name = bare || file;
+  if (part !== 'updates') return say('dlc', { name });
+  if (version === null) return say('updateFile', { name });
+  return say(newest ? 'update' : 'updateOld', { version });
 }
 
 /** What will happen to the games that were just taken: only the ones that

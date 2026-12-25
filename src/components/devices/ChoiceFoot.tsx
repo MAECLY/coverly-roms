@@ -13,7 +13,12 @@ import {
   withEach,
 } from '@/lib/deviceChoice';
 import { counted } from '@/lib/storage';
-import { useDevicesStore, type OpenRows } from '@/stores/devicesStore';
+import { useDeviceChoiceStore } from '@/stores/deviceChoiceStore';
+import {
+  tickedGames,
+  useDevicesStore,
+  type OpenRows,
+} from '@/stores/devicesStore';
 
 /** What can be done with the ticked rows, and what was just done. It only
  * chooses: nothing is copied from here. */
@@ -27,7 +32,8 @@ export function ChoiceFoot({
   const t = useT();
   const locale = useContext(LocaleContext);
   const ticks = useDevicesStore((s) => s.ticks);
-  const taking = useDevicesStore((s) => s.taking);
+  const asking = useDeviceChoiceStore((s) => s.asking);
+  const taking = useDevicesStore((s) => s.taking) || asking;
   const taken = useDevicesStore((s) => s.taken);
   const { take, tickAll } = useDevicesStore.getState();
   const foot = useRef<HTMLDivElement>(null);
@@ -45,10 +51,21 @@ export function ChoiceFoot({
       : taken?.take
         ? bringNotes(t, taken, locale)
         : [];
+  /** The panel opens when there is something to choose with them. */
+  const ask = async () => {
+    const got = await useDeviceChoiceStore
+      .getState()
+      .ask(rows.id, tickedGames(useDevicesStore.getState()), 'take');
+    if (got === 'open') return;
+    // That they are not the ones that were ticked is said by it too.
+    if (got === 'nothing' || got.code === 'device-choice-changed')
+      await take(true);
+    else useDevicesStore.setState({ rowsError: got });
+  };
   /** The buttons go when it is done: the keys stay here. */
   const choose = (on: boolean) => {
     foot.current?.focus({ preventScroll: true });
-    void take(on);
+    void (on ? ask() : take(false));
   };
   return (
     <div

@@ -4264,7 +4264,90 @@
         "pending": "Still looking at which games are in “{name}”.",
         "unknown": "Whether {n} games are in “{name}” is not known: their drive is not connected or could not be read.",
         "unknownOne": "Whether 1 game is in “{name}” is not known: its drive is not connected or could not be read."
-      }
+      },
+      "chooseLacking": "Choose what to add",
+      "change": "Change what goes with them",
+      "news": "{n} games have something new: {what}.",
+      "newsOne": "1 game has something new: {what}."
+    },
+    "panel": {
+      "title": {
+        "take": "Take {n} games",
+        "takeOne": "Take 1 game",
+        "lacking": "{n} games lack something",
+        "lackingOne": "1 game lacks something",
+        "news": "New for {n} games",
+        "newsOne": "New for 1 game",
+        "change": "What goes with {n} games",
+        "changeOne": "What goes with 1 game"
+      },
+      "forAll": "For all",
+      "part": {
+        "updates": "Updates",
+        "dlc": "DLC",
+        "art": "Cover"
+      },
+      "partName": "{part}, {chosen} of {total} chosen",
+      "chosen": "{chosen} of {total}",
+      "whichUpdates": "Which updates",
+      "take": {
+        "latest": "The newest",
+        "all": "All"
+      },
+      "games": "{n} games have it",
+      "gamesOne": "1 game has it",
+      "oneByOne": "One by one",
+      "filter": {
+        "label": "Which games are shown",
+        "all": "All",
+        "with": "With an update or DLC",
+        "own": "With their own answer"
+      },
+      "search": "Find a game",
+      "noMatch": "No game matches.",
+      "row": {
+        "pick": "Take {title}",
+        "open": "What goes with {title}",
+        "noUpdates": "No update",
+        "noDlc": "No DLC",
+        "update": "Update {version}",
+        "updateNo": "Without update {version}",
+        "updates": "Updates: {chosen} of {total}",
+        "dlc": "DLC: {chosen} of {total}",
+        "left": "Will not be taken",
+        "same": "Stays as it was"
+      },
+      "item": {
+        "update": "Update {version}",
+        "updateOld": "Update {version}, older",
+        "updateFile": "Update: {name}",
+        "dlc": "DLC: {name}",
+        "art": "Cover",
+        "of": "{item}, of {title}"
+      },
+      "own": "{n} games with their own answer",
+      "ownOne": "1 game with its own answer",
+      "see": "Show them",
+      "seeOne": "Show it",
+      "over": "Use the answer for all on those {n} too",
+      "overOne": "Use the answer for all on that one too",
+      "next": "Use it for the next games of {name} too",
+      "nextSays": "From now on, on {name}: {what}.",
+      "nextWhat": {
+        "updates-no": "updates do not go unless you say so",
+        "updates-latest": "the newest update of each game goes",
+        "updates-all": "all updates go",
+        "dlc-no": "DLC does not go unless you say so",
+        "dlc-all": "DLC goes",
+        "art-no": "covers do not go unless you say so",
+        "art-all": "covers go"
+      },
+      "off": "{n} games are not in the list: you turned their system off on {name}.",
+      "offOne": "1 game is not in the list: you turned its system off on {name}.",
+      "nothing": "None of them has updates or DLC to choose.",
+      "cancel": "Cancel",
+      "add": "Add to the copy",
+      "save": "Save"
     }
   }
 }

@@ -10,6 +10,10 @@ import {
   CardFileNotice,
   CardFilePanel,
 } from '@/components/devices/CardFilePanel';
+import {
+  ChoicePanel,
+  ChoicePanelFoot,
+} from '@/components/devices/choice/ChoicePanel';
 import { ChoiceFoot } from '@/components/devices/ChoiceFoot';
 import { CompareFilters } from '@/components/devices/CompareFilters';
 import { CompareTable } from '@/components/devices/CompareTable';
@@ -48,6 +52,7 @@ import {
   unreadFolders,
   someNames,
 } from '@/lib/devices';
+import { tallyText, withEach } from '@/lib/deviceChoice';
 import { formatDate, formatRelative } from '@/lib/format';
 import { counted } from '@/lib/storage';
 import { answerQuestion } from '@/stores/answerQuestion';
@@ -57,6 +62,7 @@ import {
   type ReadProgress,
 } from '@/stores/devicesStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
+import { useDeviceChoiceStore } from '@/stores/deviceChoiceStore';
 import { useNavStore } from '@/stores/navStore';
 
 import '@/components/storage/storage.css';
@@ -86,6 +92,7 @@ export function DeviceScreen(): JSX.Element {
     s.view?.devices.find((d) => d.id === id),
   );
   const rows = useDevicesStore((s) => (s.rows?.id === id ? s.rows : null));
+  const panel = useDeviceChoiceStore((s) => (s.id === id ? s.panel : null));
   const progress = useDevicesStore((s) => (id ? s.reading[id] : undefined));
   // Until the first event of a read that was already going.
   const reading =
@@ -114,6 +121,7 @@ export function DeviceScreen(): JSX.Element {
     return () => {
       window.removeEventListener('focus', again);
       store().close();
+      useDeviceChoiceStore.getState().close();
       store().clearError();
     };
   }, [id]);
@@ -198,7 +206,9 @@ export function DeviceScreen(): JSX.Element {
         <div className="storage-body" ref={setScroller}>
           <div className="device-page">
             {listError && dialog === null && <Refusal error={listError} />}
-            {device ? (
+            {device && panel ? (
+              <ChoicePanel panel={panel} device={device} scroller={scroller} />
+            ) : device ? (
               <Content
                 device={device}
                 reading={reading !== undefined}
@@ -219,7 +229,13 @@ export function DeviceScreen(): JSX.Element {
             )}
           </div>
         </div>
-        {device && rows && <ChoiceFoot name={device.nickname} rows={rows} />}
+        {device &&
+          rows &&
+          (panel ? (
+            <ChoicePanelFoot panel={panel} device={device} rows={rows} />
+          ) : (
+            <ChoiceFoot name={device.nickname} rows={rows} />
+          ))}
         {reading && <ReadLine progress={reading} />}
         {device && dialog === 'forget' && (
           <ForgetDeviceDialog
@@ -295,6 +311,9 @@ function Content({
   const query = useDevicesStore((s) => s.query);
   const taking = useDevicesStore((s) => s.taking);
   const failed = useDevicesStore((s) => s.failed[d.id]);
+  const asking = useDeviceChoiceStore((s) => s.asking);
+  const nothing = useDeviceChoiceStore((s) => s.nothing);
+  const { askTodo } = useDeviceChoiceStore.getState();
   const [pairing, setPairing] = useState<DeviceRow | null>(null);
   const store = useDevicesStore.getState;
   const name = d.nickname;
@@ -371,8 +390,42 @@ function Content({
           >
             {t(`devices.choice.${query.todo === 'lacking' ? 'seeAll' : 'see'}`)}
           </Button>
+          {rows.lacking > 0 && (
+            <Button
+              variant="link"
+              size="sm"
+              disabled={asking}
+              onClick={() => void askTodo(d.id, 'lacking')}
+            >
+              {t('devices.choice.chooseLacking')}
+            </Button>
+          )}
         </p>
       )}
+      {rows &&
+        rows.total > 0 &&
+        (query.todo === 'to-copy' || query.todo === 'to-update') && (
+          <p className="device-lacking">
+            {query.todo === 'to-update'
+              ? counted(t, 'devices.choice.news', rows.total, locale, {
+                  what: tallyText(t, rows.brings, locale),
+                })
+              : withEach(t, rows, rows.brings, locale)}
+            <Button
+              variant="link"
+              size="sm"
+              disabled={asking}
+              onClick={() =>
+                void askTodo(d.id, query.todo as 'to-copy' | 'to-update')
+              }
+            >
+              {t('devices.choice.change')}
+            </Button>
+            {nothing === query.todo && (
+              <span role="status">{t('devices.panel.nothing')}</span>
+            )}
+          </p>
+        )}
       {rows && rows.total > 0 && (
         <CompareTable
           rows={rows}
