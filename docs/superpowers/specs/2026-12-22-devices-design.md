@@ -1409,14 +1409,14 @@ The unit is the game (V28), and these steps are done whole for each one before t
 |---|---|---|
 | `device list` | Devices, connected or not, last read | A1 |
 | `device add PATH [--name N] [--profile ID] [--icon ID] [--folder SYSTEM=NAME]…` | Adds it, in the database only; without a sure profile it refuses and lists the possible ones | A1 |
-| `device set ID [--name] [--icon] [--profile] [--folder SYSTEM=NAME]` | Corrects it, in the database | A1 |
+| `device set ID [--name] [--icon] [--profile] [--folder SYSTEM=NAME] [--emulator SYSTEM=ID]` | Corrects it, in the database; `--emulator` from B2a | A1 |
 | `device forget ID` | Deletes it from Coverly only | A1 |
 | `device compare ID [--status S] [--system X] [--check] [--stored] [--fresh]` | Reads the card and shows the table; `--check` reads whole files, `--stored` shows the last read, `--fresh` ignores what is stored. It writes nothing on the card. From A2, `--update-card-file` updates Coverly's own file at the end | A1 |
 | `device pair ID GAME LIBRARY-GAME`, `device split ID GAME` | They are, or are not, the same game | A1 |
 | `device card-file ID [--create \| --update \| --delete \| --off] [--apply]` | Shows it. With an option, prints what it would write or delete, and does it only with `--apply` | A2 |
-| `device pick ID (--game G… \| --system X \| --collection C \| --search T) [--no] [--updates latest\|all\|none] [--dlc all\|none] [--art yes\|no] [--item PATH=yes\|no]` | One game or many, with what goes with them (V48) | B2 |
-| `device missing ID [--take updates,dlc,art] [--game G…]` | What the games there lack, and takes it for all or for some | B2 |
-| `device rules ID [--system X] [--game G] [--take PART] [--skip PART] [--inherit PART]` | Reads or changes what goes; `--system` from B3 | B2 |
+| `device pick ID (--game G… \| --system X \| --collection C \| --search T) [--no] [--updates latest\|all\|none] [--dlc all\|none] [--art yes\|no] [--item PATH=yes\|no]` | One game or many, with what goes with them (V48). `--collection` from B2b | B2 |
+| `device missing ID [--take updates,dlc,art] [--game G…]` | What the games there lack, and takes it for all or for some. `art` from C1b, the first that knows which covers are missing | B2 |
+| `device rules ID [--games all\|chosen] [--system X] [--game G] [--take PART] [--skip PART] [--inherit PART]` | Reads or changes what goes; `--games` is «toda la biblioteca» or only what is chosen; `--system` from B3 | B2 |
 | `device template list`, `apply ID NAME`, `save ID NAME` | Templates | B3 |
 | `device sync ID [--apply] [--resume JOB] [--large]` | Copies. Conflicts stay as they are; it never removes and never changes a version | C1a |
 | `device change ID --game G… [--apply]` | Changes a version for the library's (V30) | C2 |
@@ -1428,7 +1428,7 @@ Undo is the existing `coverly undo`. Exit codes are the ones in use: 2 for a wro
 
 ### App commands (new, in `src-tauri/src/devices.rs`)
 
-Tanda A1: `list_devices`, `probe_device`, `add_device`, `update_device`, `forget_device`, `read_device`, `stop_device_read`, `check_device_game`, `answer_device`, `device_comparison`, `pair_device_game`. A2: `device_card_file`. Later: `pick_device_games`, `device_choice` (the panel of 11.5.1), `device_rules`, `set_device_rule`, `device_space`, `device_templates`, `plan_device_sync`, `apply_device_sync`, `plan_device_removal`, `devices_overview`. Every one enters `contract.sample.json`, `contract.requests.json` and the mock (`src/ipc/mock/mockDevices.ts`, new). Card arrivals reuse `LocationMonitor`. The table travels in pages, already filtered and sorted by the core.
+Tanda A1: `list_devices`, `probe_device`, `add_device`, `update_device`, `forget_device`, `read_device`, `stop_device_read`, `check_device_game`, `answer_device`, `device_comparison`, `pair_device_game`. A2: `device_card_file`. B2a: `pick_device_games`; each page of `device_comparison` brings the space. Later: `device_choice` (the panel of 11.5.1), `device_rules`, `set_device_rule`, `device_space`, `device_templates`, `plan_device_sync`, `apply_device_sync`, `plan_device_removal`, `devices_overview`. Every one enters `contract.sample.json`, `contract.requests.json` and the mock (`src/ipc/mock/mockDevices.ts`, new). Card arrivals reuse `LocationMonitor`. The table travels in pages, already filtered and sorted by the core.
 
 ## 14. Errors
 

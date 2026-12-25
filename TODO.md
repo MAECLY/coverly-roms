@@ -916,12 +916,21 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 
 Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 1).
 
-- [ ] **B2:** la raya de las carátulas en «Anbernic con Android»: «Todavía no sabemos dónde guarda las carátulas esta consola» (V19).
+- [x] **B2:** la raya de las carátulas en «Anbernic con Android»: «Todavía no sabemos dónde guarda las carátulas esta consola» (V19).
 - [ ] **Antes de publicar una versión con dispositivos: B2a y B2b salen juntas.** Con B2a sola, qué va con cada juego solo se cambia en la línea de comandos.
 - [ ] **En las notas de esa versión: volver a la 0.6.1.** La 0.6.1 no abre una biblioteca que esta versión ya abrió: lo dice y no cambia nada. Para volver hay que poner a mano la copia de `backups/` de antes del cambio, que dura alrededor de una semana de uso, y se pierde lo hecho desde entonces.
 - [ ] **C1a: «lo quitaste» (V29) para los juegos que ya estaban en la tarjeta.** Hasta entonces salen en «Solo en la biblioteca». Todo lo que hace falta está guardado: la elección `as_is` de `device_picks`, que ninguna lectura borra, y la fila de `device_games` con su juego y su `missing_since`. Hay que mirarlas antes de ofrecer un juego, también con «toda la biblioteca», y pasarlo a `device_held`.
 - [ ] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
 - [ ] **C1b:** poner el arte y las listas en las carpetas propias del dispositivo, que pueden estar en otra raíz (V18).
+
+### Límites conocidos de la tanda B2a
+
+- Mods, trucos y extras: `device rules` guarda lo que se diga, pero no cuentan en el espacio y nada los usa todavía (B3 y C1b).
+- Qué carátulas le faltan a un dispositivo no se sabe hasta C1b. En el espacio cuentan con un máximo de 512 KB por imagen, y solo si van en la tarjeta.
+- Un disco que comparten dos listas `.m3u` se cuenta una vez. Si solo se elige la segunda lista, el espacio sale corto en ese disco.
+- Solo se sabe cuál es la última actualización en Switch, 3DS, Wii U y PS4. En los demás sistemas van todas.
+- Marcar un juego y ver el espacio nuevo tarda 163 ms con 12.000 juegos si todos tienen una actualización y un DLC (objetivo, 100 ms). Con 600 que los tengan, la lectura baja a 78 ms. Si se nota, guardar los totales por juego en memoria (diseño §15).
+- `coverly device missing --take dlc` elige el juego con sus DLC y deja escrito que sus actualizaciones no van, si también le faltan. Para cambiarlo: `--take updates` o `device rules --game`.
 
 ### Límites conocidos de la tanda B1b
 

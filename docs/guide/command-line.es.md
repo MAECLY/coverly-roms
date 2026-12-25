@@ -93,6 +93,9 @@ coverly device compare ID                                     # lo lee y muestra
 coverly device compare ID --status only-library               # lo que no tiene
 coverly device compare ID --check --system gba                # lee enteros, en los dos sitios, los juegos que están en ambos
 coverly device pair ID GAME_ID GAME_ID_BIBLIOTECA             # estos dos son el mismo juego
+coverly device pick ID --system gba                           # elige qué va en él y mira si cabe; no se copia nada
+coverly device missing ID --take updates,dlc                  # elige las actualizaciones y los DLC que les faltan a sus juegos
+coverly device rules ID --skip dlc                            # qué va con cada juego; con --game, con uno
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```
@@ -138,6 +141,21 @@ tarjeta), `--fresh` (lee otra vez todos los archivos),
 `--accept-missing` (faltan muchos juegos, y es correcto), `--json`.
 **`device set`**, **`split`** y **`forget`** corrigen un dispositivo, separan
 dos juegos y olvidan un dispositivo; no se toca ninguno de sus archivos.
+`set --emulator SISTEMA=ID` dice qué emulador abre un sistema en él: sin eso,
+puede que Coverly no sepa si sus actualizaciones y DLC pueden ir.
+
+**`device pick`:** `--game ID` (repetible), o `--system` y `--search` (juntos,
+los juegos que cumplen los dos); `--no` para no llevarlos más,
+`--updates latest|all|none`, `--dlc all|none`, `--art yes|no`,
+`--item RUTA=yes|no` para una actualización o un DLC de un juego, `--json`.
+**`device missing`:** sin `--take` solo los muestra; `--game ID` para algunos.
+**`device rules`:** sin opciones enseña qué va y quién lo dijo;
+`--games all|chosen` (toda la biblioteca, o lo que elijas), `--take`, `--skip`
+e `--inherit` (vuelve a lo que diga el dispositivo) con `updates`,
+`updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` o `extras:manuals`.
+Estos tres solo cambian la lista de Coverly. Coverly todavía no copia a un
+dispositivo, y lo que digas de mods, trucos y extras se guarda sin contarlo en
+el espacio.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep RUTA` (esta copia se queda; repetible),
