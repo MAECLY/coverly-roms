@@ -28,6 +28,7 @@ import { PairDialog } from '@/components/devices/PairDialog';
 import { QuestionTag } from '@/components/devices/Question';
 import { ReadLine } from '@/components/devices/ReadLine';
 import { SpaceBar } from '@/components/devices/SpaceBar';
+import { WhatGoes, WhatGoesFoot } from '@/components/devices/WhatGoes';
 import { UnreadFiles } from '@/components/devices/UnreadFiles';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -102,6 +103,9 @@ export function DeviceScreen(): JSX.Element {
   >(null);
   // In state, not a ref: the table measures it as soon as it is there.
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  /** The device whose «Qué se lleva» is open. */
+  const [saysOf, setSaysOf] = useState<string | null>(null);
+  const says = saysOf !== null && saysOf === id && device && !panel;
   const back = () => useNavStore.getState().closeDevice();
 
   useEffect(() => {
@@ -130,10 +134,17 @@ export function DeviceScreen(): JSX.Element {
     <TooltipProvider>
       <main className="settings-screen">
         <header className="settings-header">
-          <Button onClick={back}>
-            <ArrowLeft aria-hidden />
-            {t('devices.back')}
-          </Button>
+          {says ? (
+            <Button onClick={() => setSaysOf(null)}>
+              <ArrowLeft aria-hidden />
+              {t('devices.goes.backTo', { name: device.nickname })}
+            </Button>
+          ) : (
+            <Button onClick={back}>
+              <ArrowLeft aria-hidden />
+              {t('devices.back')}
+            </Button>
+          )}
           {device && (
             <>
               <h1 className="flex min-w-0 items-center gap-2.5">
@@ -147,6 +158,11 @@ export function DeviceScreen(): JSX.Element {
                 <DeviceState state={device.state} />
               </span>
               <span className="ml-auto flex items-center gap-2">
+                {!says && !panel && (
+                  <Button onClick={() => setSaysOf(device.id)}>
+                    {t('devices.goes.title')}
+                  </Button>
+                )}
                 {device.state !== 'offline' && (
                   <Button
                     variant="primary"
@@ -208,6 +224,8 @@ export function DeviceScreen(): JSX.Element {
             {listError && dialog === null && <Refusal error={listError} />}
             {device && panel ? (
               <ChoicePanel panel={panel} device={device} scroller={scroller} />
+            ) : says ? (
+              <WhatGoes device={device} rows={rows} />
             ) : device ? (
               <Content
                 device={device}
@@ -233,6 +251,8 @@ export function DeviceScreen(): JSX.Element {
           rows &&
           (panel ? (
             <ChoicePanelFoot panel={panel} device={device} rows={rows} />
+          ) : says ? (
+            <WhatGoesFoot device={device} rows={rows} />
           ) : (
             <ChoiceFoot name={device.nickname} rows={rows} />
           ))}

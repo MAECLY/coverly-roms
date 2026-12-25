@@ -4348,6 +4348,68 @@
       "cancel": "Cancelar",
       "add": "Añadir a la copia",
       "save": "Guardar"
+    },
+    "goes": {
+      "title": "Qué se lleva",
+      "backTo": "Volver a {name}",
+      "which": "Se llevan",
+      "chosen": "Solo lo que elija",
+      "whole": "Toda la biblioteca",
+      "wholeHint": "Va toda la biblioteca, también lo que añadas después. Los juegos que ya estaban en {name} se quedan como están.",
+      "follows": "Colecciones que sigue",
+      "followsNone": "Ninguna",
+      "change": "Cambiar…",
+      "each": "Con cada juego",
+      "part": {
+        "art": "Carátulas",
+        "demo": "Demos",
+        "mods": "Mods",
+        "cheats": "Trucos",
+        "root": "Archivos sueltos"
+      },
+      "name": "{part}: {value}, {from}",
+      "take": {
+        "no": "no",
+        "all": "sí",
+        "latest": "la última",
+        "every": "todas"
+      },
+      "from": {
+        "device": "elegido aquí",
+        "normal": "lo normal en Coverly"
+      },
+      "back": "Volver a lo normal",
+      "backOf": "{part}: volver a lo normal",
+      "extras": "Extras",
+      "saves": "Partidas",
+      "savesLater": "Llegará con las partidas.",
+      "notYet": "Coverly guarda lo que digas aquí, pero todavía no copia ni cuenta los mods, los trucos ni los extras.",
+      "emulators": "Qué emulador usas",
+      "emulatorOf": "Emulador de {system}",
+      "emulatorNone": "No lo he dicho",
+      "waiting": "{n} juegos tienen actualizaciones o DLC que se quedan en la biblioteca hasta que lo digas.",
+      "waitingOne": "1 juego tiene actualizaciones o DLC que se quedan en la biblioteca hasta que lo digas.",
+      "hide": "Ocultar",
+      "more": "Ver {n} más",
+      "asDevice": "Volver a lo de {name}",
+      "asDeviceOf": "{title}: volver a lo de {name}",
+      "refused": "No se lleva",
+      "partIs": "{part}: {value}",
+      "items": "{n} archivos elegidos uno a uno",
+      "itemsOne": "1 archivo elegido aparte",
+      "saving": "Guardando…",
+      "ask": {
+        "title": "¿Llevar toda la biblioteca?",
+        "body": "Se elegirán todos los juegos, también los que añadas después. Los que ya estaban en {name} se quedan como están. Todavía no se copia nada.",
+        "games": "Hay {n} juegos con algo por copiar.",
+        "gamesOne": "Hay 1 juego con algo por copiar.",
+        "confirm": "Llevar toda la biblioteca"
+      },
+      "follow": {
+        "title": "Colecciones que sigue {name}",
+        "hint": "Los juegos de estas colecciones se eligen solos, también los que añadas después. Si uno sale de la colección deja de estar elegido, pero no se borra de {name}.",
+        "nothing": "Todavía no tienes colecciones."
+      }
     }
   }
 }

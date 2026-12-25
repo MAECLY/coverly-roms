@@ -4348,6 +4348,68 @@
       "cancel": "Cancel",
       "add": "Add to the copy",
       "save": "Save"
+    },
+    "goes": {
+      "title": "What goes",
+      "backTo": "Back to {name}",
+      "which": "Games that go",
+      "chosen": "Only what I choose",
+      "whole": "The whole library",
+      "wholeHint": "The whole library goes, and so does what you add later. The games that were already on {name} stay as they are.",
+      "follows": "Collections it follows",
+      "followsNone": "None",
+      "change": "Change…",
+      "each": "With each game",
+      "part": {
+        "art": "Covers",
+        "demo": "Demos",
+        "mods": "Mods",
+        "cheats": "Cheats",
+        "root": "Loose files"
+      },
+      "name": "{part}: {value}, {from}",
+      "take": {
+        "no": "no",
+        "all": "yes",
+        "latest": "the newest",
+        "every": "all of them"
+      },
+      "from": {
+        "device": "chosen here",
+        "normal": "Coverly's normal"
+      },
+      "back": "Back to the normal",
+      "backOf": "{part}: back to the normal",
+      "extras": "Extras",
+      "saves": "Saves",
+      "savesLater": "It will come with the saves.",
+      "notYet": "Coverly keeps what you say here, but it does not copy or count mods, cheats or extras yet.",
+      "emulators": "Which emulator you use",
+      "emulatorOf": "Emulator for {system}",
+      "emulatorNone": "I have not said",
+      "waiting": "{n} games have updates or DLC that stay in the library until you say.",
+      "waitingOne": "1 game has updates or DLC that stay in the library until you say.",
+      "hide": "Hide",
+      "more": "See {n} more",
+      "asDevice": "Back to what {name} says",
+      "asDeviceOf": "{title}: back to what {name} says",
+      "refused": "Does not go",
+      "partIs": "{part}: {value}",
+      "items": "{n} files chosen one by one",
+      "itemsOne": "1 file chosen apart",
+      "saving": "Saving…",
+      "ask": {
+        "title": "Take the whole library?",
+        "body": "Every game will be chosen, and so will the ones you add later. The ones that were already on {name} stay as they are. Nothing is copied yet.",
+        "games": "{n} games have something to copy.",
+        "gamesOne": "1 game has something to copy.",
+        "confirm": "Take the whole library"
+      },
+      "follow": {
+        "title": "Collections {name} follows",
+        "hint": "The games in these collections are chosen by themselves, and so are the ones you add later. If one leaves the collection it is no longer chosen, but it is not deleted from {name}.",
+        "nothing": "You have no collections yet."
+      }
     }
   }
 }

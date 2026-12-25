@@ -3,6 +3,7 @@ import type { TFunction } from '@/i18n/useT';
 import type {
   DeviceChoiceGame,
   DeviceItem,
+  DeviceOwnAnswer,
   DeviceRow,
   DeviceRows,
   DeviceSpace,
@@ -186,6 +187,39 @@ export function itemName(
   if (part !== 'updates') return say('dlc', { name });
   if (version === null) return say('updateFile', { name });
   return say(newest ? 'update' : 'updateOld', { version });
+}
+
+/** The name of a part; an extra's is its folder, or the user's own. */
+export function partText(t: TFunction, part: string): string {
+  if (part === 'updates' || part === 'dlc')
+    return t(`devices.panel.part.${part}`);
+  if (part === 'extras:root') return t('devices.goes.part.root');
+  if (part.startsWith('extras:user:')) return part.slice(12);
+  if (part.startsWith('extras:')) return t(`extras.cat.${part.slice(7)}`);
+  return t(`devices.goes.part.${part}`);
+}
+
+/** What a game says apart from its device: «No se lleva. DLC: no». */
+export function ownText(
+  t: TFunction,
+  own: DeviceOwnAnswer,
+  locale: string,
+): string {
+  const say = (key: string, vars = {}) => t(`devices.goes.${key}`, vars);
+  return [
+    ...(own.refused ? [say('refused')] : []),
+    ...own.parts.map(([part, take]) =>
+      say('partIs', {
+        part: partText(t, part),
+        value: say(
+          `take.${part === 'updates' && take === 'all' ? 'every' : take}`,
+        ),
+      }),
+    ),
+    ...(own.items > 0
+      ? [counted(t, 'devices.goes.items', own.items, locale)]
+      : []),
+  ].join('. ');
 }
 
 /** What will happen to the games that were just taken: only the ones that

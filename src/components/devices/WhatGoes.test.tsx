@@ -1,0 +1,241 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import App from '@/App';
+import { I18nProvider } from '@/i18n/I18nProvider';
+import { setBackend } from '@/ipc/backend';
+import { FIXTURE_NOW } from '@/ipc/mock/fixture';
+import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
+import type { MockDevicesScenario } from '@/ipc/mock/mockDevices';
+import { resetDeviceChoiceStore } from '@/stores/deviceChoiceStore';
+import { resetDevicesStore, useDevicesStore } from '@/stores/devicesStore';
+import { resetLibraryStore } from '@/stores/libraryStore';
+import { resetMyLibraryStore } from '@/stores/myLibraryStore';
+import { resetNavStore, useNavStore } from '@/stores/navStore';
+import { stubLayout } from '@/test/layout';
+
+let unstub: () => void;
+let b: MockBackend;
+const user = userEvent.setup();
+const rows = () => useDevicesStore.getState().rows!;
+
+function reset() {
+  resetNavStore();
+  resetDevicesStore();
+  resetDeviceChoiceStore();
+  resetMyLibraryStore();
+  resetLibraryStore();
+}
+beforeEach(() => {
+  unstub = stubLayout(1200, 800);
+  reset();
+});
+afterEach(() => {
+  act(reset);
+  unstub();
+  vi.restoreAllMocks();
+  setBackend(null);
+});
+
+async function open(
+  scenario: MockDevicesScenario = 'two',
+  before?: (b: MockBackend) => Promise<unknown>,
+) {
+  b = createMockBackend({
+    delayMs: 0,
+    now: FIXTURE_NOW,
+    storage: null,
+    devices: scenario,
+    library: 'two-roots',
+  });
+  setBackend(b);
+  await before?.(b);
+  useNavStore.getState().openDevice('dev-1');
+  render(
+    <I18nProvider locale="es">
+      <App />
+    </I18nProvider>,
+  );
+  await waitFor(() => expect(rows()).not.toBeNull());
+  await user.click(screen.getByRole('button', { name: 'Qué se lleva' }));
+  await screen.findByRole('heading', { name: 'Qué se lleva' });
+  await tick('DLC');
+}
+const tick = (part: string) =>
+  screen.findByRole('checkbox', { name: new RegExp(`^${part}:`) });
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+/** The first games of the library that are not on the device. */
+const some = async (n: number) => {
+  const query = {
+    status: 'only-library' as const,
+    todo: null,
+    chosen: false,
+    system: null,
+    text: '',
+    by_size: false,
+    offset: 0,
+    limit: n,
+  };
+  const { rows } = await b.deviceComparison('dev-1', query);
+  return rows.map((r) => r.library!);
+};
+
+describe('what goes on a device', () => {
+  it('the origin is in the accessible name', async () => {
+    await open();
+    const dlc = await tick('DLC');
+    expect(dlc).toHaveAccessibleName('DLC: sí, lo normal en Coverly');
+    await user.click(dlc);
+    await waitFor(() =>
+      expect(dlc).toHaveAccessibleName('DLC: no, elegido aquí'),
+    );
+    expect(dlc).not.toBeChecked();
+    expect(await tick('Actualizaciones')).toHaveAccessibleName(
+      'Actualizaciones: la última, lo normal en Coverly',
+    );
+  });
+
+  it('back to the normal deletes the answer', async () => {
+    await open();
+    await user.click(await tick('DLC'));
+    const set = vi.spyOn(b, 'setDeviceRule');
+    await user.click(
+      await screen.findByRole('button', { name: 'DLC: volver a lo normal' }),
+    );
+    expect(set).toHaveBeenCalledWith('dev-1', null, 'dlc', null);
+    await waitFor(async () =>
+      expect(await tick('DLC')).toHaveAccessibleName(/lo normal en Coverly$/),
+    );
+    expect(screen.queryByRole('button', { name: /volver a lo normal/ })).toBe(
+      null,
+    );
+  });
+
+  it('changing the device leaves the exceptions and counts them', async () => {
+    let title = '';
+    await open('two', async (b) => {
+      const [game] = await some(1);
+      title = game!.title;
+      await b.setDeviceRule('dev-1', game!.id, 'dlc', 'no');
+    });
+    expect(screen.getByText('1 juego con su propia elección')).toBeVisible();
+    await user.click(await tick('DLC'));
+    await waitFor(async () => expect(await tick('DLC')).not.toBeChecked());
+    await user.click(await tick('DLC'));
+    await waitFor(async () => expect(await tick('DLC')).toBeChecked());
+    await user.click(button('Verlo'));
+    const own = within(screen.getByRole('list', { name: /propia elección/ }));
+    expect(own.getByText(title)).toBeVisible();
+    expect(own.getByText('DLC: no')).toBeVisible();
+    await user.click(
+      own.getByRole('button', { name: `${title}: volver a lo de Mi Anbernic` }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText(/con su propia elección/)).toBeNull(),
+    );
+  });
+
+  it('the whole library asks first with its space', async () => {
+    await open();
+    const take = vi.spyOn(b, 'takeWholeLibrary');
+    const then = await b.wholeLibrarySpace('dev-1');
+    await user.click(screen.getByRole('radio', { name: 'Toda la biblioteca' }));
+    const ask = within(await screen.findByRole('alertdialog'));
+    expect(
+      ask.getByText(`Hay ${then.games} juegos con algo por copiar.`),
+    ).toBeVisible();
+    expect(ask.getByRole('img', { name: /por copiar, de/ })).toBeVisible();
+    expect(take).not.toHaveBeenCalled();
+    await user.click(ask.getByRole('button', { name: 'Cancelar' }));
+    expect(take).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('radio', { name: 'Solo lo que elija' }),
+    ).toBeChecked();
+
+    await user.click(screen.getByRole('radio', { name: 'Toda la biblioteca' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Llevar toda la biblioteca' }),
+    );
+    await waitFor(() => expect(rows().space.games).toBe(then.games));
+    expect(
+      screen.getByRole('radio', { name: 'Toda la biblioteca' }),
+    ).toBeChecked();
+    // The other way there is nothing to be asked.
+    await user.click(screen.getByRole('radio', { name: 'Solo lo que elija' }));
+    await waitFor(() => expect(rows().space.games).toBe(0));
+  });
+
+  it('a dash gives its reason, without having to point at it', async () => {
+    // This one keeps the covers in a place that is not known.
+    await open('two');
+    expect(screen.queryByRole('checkbox', { name: /^Carátulas/ })).toBeNull();
+    expect(
+      screen.getByText(/todavía no sabemos dónde las guarda esta consola/),
+    ).toBeVisible();
+  });
+
+  it('saves cannot be chosen', async () => {
+    await open();
+    expect(screen.queryByRole('checkbox', { name: /^Partidas/ })).toBeNull();
+    expect(screen.getByText('Llegará con las partidas.')).toBeVisible();
+  });
+
+  it('what is not copied yet says so', async () => {
+    await open();
+    expect(
+      screen.getByText(
+        'Coverly guarda lo que digas aquí, pero todavía no copia ni cuenta los mods, los trucos ni los extras.',
+      ),
+    ).toBeVisible();
+    await user.click(button('Extras'));
+    await user.click(await tick('Manuales'));
+    await waitFor(async () =>
+      expect(await tick('Manuales')).toHaveAccessibleName(
+        'Manuales: sí, elegido aquí',
+      ),
+    );
+  });
+
+  it('a system without an emulator can be told', async () => {
+    await open('chosen');
+    const update = vi.spyOn(b, 'updateDevice');
+    const which = screen.getByRole('combobox', { name: /^Emulador de/ });
+    expect(screen.getByText(/^3 juegos/)).toBeVisible();
+    await user.selectOptions(which, 'Eden');
+    expect(update).toHaveBeenCalledWith('dev-1', {
+      systems: [
+        { system_id: 'switch', accepted: null, emulator: 'eden', folder: null },
+      ],
+    });
+    await waitFor(() => expect(screen.queryByText(/^3 juegos/)).toBeNull());
+    expect(which).toHaveValue('eden');
+  });
+
+  it('the collections are chosen together', async () => {
+    await open();
+    await user.click(button('Cambiar…'));
+    const ask = within(await screen.findByRole('dialog'));
+    await user.click(
+      await ask.findByRole('checkbox', { name: 'Para la Anbernic' }),
+    );
+    // Hidden ones never go by themselves.
+    expect(ask.queryByRole('checkbox', { name: 'Ocultos' })).toBeNull();
+    const follow = vi.spyOn(b, 'followDeviceCollections');
+    await user.click(ask.getByRole('button', { name: 'Guardar' }));
+    expect(follow).toHaveBeenCalledWith('dev-1', ['c-anbernic']);
+    expect(await screen.findByText('Para la Anbernic')).toBeVisible();
+    await waitFor(() => expect(rows().space.games).toBeGreaterThan(0));
+  });
+
+  it('goes back to the table, and an error is said', async () => {
+    await open();
+    b.setDeviceRule = () =>
+      Promise.reject(Object.assign(new Error('x'), { code: 'db-busy' }));
+    await user.click(await tick('DLC'));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(await tick('DLC')).toBeChecked();
+    await user.click(button('Volver a Mi Anbernic'));
+    expect(await screen.findByRole('grid')).toBeVisible();
+  });
+});
