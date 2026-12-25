@@ -4208,6 +4208,7 @@
         "missing": "Le falta en {name}: {files}.",
         "file": "{file} ({size})",
         "instead": "De este juego va, o ya está en {name}, otra copia u otra versión: {title}.",
+        "otherThere": "Quieres llevarlo, pero en {name} ya hay otra copia u otra versión de este juego: {title}. Por ahora no se copia.",
         "refused": "Dijiste que no se lleve.",
         "broken": "Quieres llevarlo, pero la copia de la biblioteca parece incompleta. Todavía no se copiará.",
         "maybe": "Todavía no se ha comparado, así que puede que ya esté en {name}. Por ahora cuenta como si no estuviera.",
@@ -4252,6 +4253,8 @@
       "keptOwnOne": "1 sigue con su propia elección.",
       "stopped": "{n} juegos ya no se llevarán a {name}. No se ha borrado nada.",
       "stoppedOne": "1 juego ya no se llevará a {name}. No se ha borrado nada.",
+      "freed": "{n} juegos ya no salen en «Lo quitaste» y no se llevan a {name}.",
+      "freedOne": "1 juego ya no sale en «Lo quitaste» y no se lleva a {name}.",
       "foot": "Juegos elegidos",
       "stays": {
         "line": "Se queda en la biblioteca: {what}. {why}",
@@ -4481,6 +4484,7 @@
       "gone": "Dijiste algo de «{item}», que ya no está en la biblioteca.",
       "adds": "Con lo elegido se añadirán {size} de actualizaciones y DLC.",
       "takeIt": "Llevarlo",
+      "heldOther": "Quitaste {title} de {name}, así que esta otra versión tampoco se copia sola. Si la quieres, elígela en la tabla de {name}.",
       "takeTo": "Llevar a {name}",
       "takeToWhich": "Llevar a",
       "see": "Ver {name}"

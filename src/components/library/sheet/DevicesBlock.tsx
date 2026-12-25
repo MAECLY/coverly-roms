@@ -114,8 +114,12 @@ function OnDevice({
           .filter((i) => goesNow(i) && i.take)
           .reduce((n, i) => n + i.bytes, 0)
       : 0;
-  const pick = (take: boolean) =>
+  /** The buttons change when it is stored: the keys stay here. */
+  const stay = () => title.current?.focus({ preventScroll: true });
+  const pick = (take: boolean) => {
+    stay();
     act((b) => b.pickDeviceGames(device_id, { games: [gameId], take }));
+  };
 
   const button =
     goes === null || goes === 'with-its-game' ? null : held ? (
@@ -166,7 +170,11 @@ function OnDevice({
       {on.instead !== null && (
         <p className="device-note">
           {t(
-            `devices.choice.detail.${on.held_since === null ? 'instead' : 'heldOther'}`,
+            on.held_since === null
+              ? 'devices.choice.detail.instead'
+              : wanted
+                ? 'devices.sheet.heldOther'
+                : 'devices.choice.detail.heldOther',
             { name, title: on.instead },
           )}
         </p>
@@ -198,8 +206,7 @@ function OnDevice({
           variant="link"
           size="sm"
           onClick={() => {
-            // It goes when it is stored.
-            title.current?.focus({ preventScroll: true });
+            stay();
             act((b) => b.forgetDeviceAnswers(device_id, gameId));
           }}
         >

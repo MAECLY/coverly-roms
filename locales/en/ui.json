@@ -4208,6 +4208,7 @@
         "missing": "Missing on {name}: {files}.",
         "file": "{file} ({size})",
         "instead": "Another copy or version of this game goes, or is already on {name}: {title}.",
+        "otherThere": "You want to take it, but another copy or version of this game is already on {name}: {title}. For now it is not copied.",
         "refused": "You said not to take it.",
         "broken": "You want to take it, but the copy in the library seems incomplete. It will not be copied yet.",
         "maybe": "It has not been compared yet, so it may already be on {name}. For now it counts as if it were not.",
@@ -4252,6 +4253,8 @@
       "keptOwnOne": "1 keeps its own choice.",
       "stopped": "{n} games will no longer go to {name}. Nothing was deleted.",
       "stoppedOne": "1 game will no longer go to {name}. Nothing was deleted.",
+      "freed": "{n} games are no longer listed under “You removed it” and do not go to {name}.",
+      "freedOne": "1 game is no longer listed under “You removed it” and does not go to {name}.",
       "foot": "Chosen games",
       "stays": {
         "line": "Stays in the library: {what}. {why}",
@@ -4481,6 +4484,7 @@
       "gone": "You said something about “{item}”, which is no longer in the library.",
       "adds": "With what is chosen, {size} of updates and DLC will be added.",
       "takeIt": "Take it",
+      "heldOther": "You removed {title} from {name}, so this other version is not copied by itself either. If you want it, choose it in the table of {name}.",
       "takeTo": "Take to {name}",
       "takeToWhich": "Take to",
       "see": "See {name}"
