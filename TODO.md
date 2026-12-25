@@ -889,6 +889,22 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 - «Leer todo otra vez» pedido mientras otra lectura está en marcha no actualiza la ficha al terminar. En la ventana no se puede pedir: el botón está apagado.
 - En la línea de comandos, `card-file` sin `--apply` dice «It would write» también cuando después no podría: ficha de otra versión, algo que no es de Coverly o tarjeta protegida.
 
+### Límites conocidos de la tanda B1
+
+- Las copias de un formato hechas antes conservan sus rutas; se cambian a mano a `{system_folder}`. Una copia de ES-DE, nueva o vieja, no sigue la carpeta `ES-DE/` cuando aparece.
+- Si ES-DE tiene su carpeta de medios (`MediaDirectory`) fuera de la tarjeta, se escribe donde lo hacía la 0.6.0 y no se ofrece mover nada.
+- En Batocera y Knulli, al organizar, los juegos de Amiga van a `amiga500`; uno AGA necesita `amiga1200` y hay que moverlo a mano.
+- En Batocera y Knulli, los juegos de CPS1, CPS2 y CPS3 van a `fbneo`; un set hecho para MAME puede no abrir ahí.
+- Una carpeta de juegos que el frontend no lista (`ROMs/a2600` en ES-DE) se sigue usando y Coverly lo dice, pero no ofrece cambiarle el nombre: esos juegos no salen en el frontend.
+- muOS: la carpeta `splash/`, donde van los fondos, ya no sale en su documentación. Se sigue escribiendo como en la 0.6.0; falta verlo en una consola.
+- Un sistema que el frontend no tiene conserva sus imágenes viejas sin ofrecer moverlas.
+- Una tarjeta de Knulli o ES-DE con carpetas `Imgs` de otro firmware se abre como Anbernic, igual que en la 0.6.0.
+- Organizar con el paso de duplicados apagado puede hacer una segunda copia de un juego si está en la más antigua de dos carpetas del mismo sistema.
+- En muOS, FBNeo y MAME comparten la imagen de un juego con el mismo nombre: al cambiarla en uno, la fila del otro no se actualiza hasta releer la carpeta.
+- Mover muchas imágenes tarda: cada una se apunta en el disco antes de moverse (unos 5 ms por imagen; 36.000, 3 minutos y medio en el disco del ordenador). Deshacerlo mira la carpeta entera por cada una, como al deshacer cualquier movimiento: con miles en una sola carpeta tarda más que en proporción.
+- Abrir una tarjeta con imágenes por mover tarda un 16 % más que en la 0.6.0 (12.000 juegos: 0,45 s en vez de 0,39 s), hasta que se mueven.
+- Si una tarjeta se saca a mitad de un movimiento de imágenes, el movimiento no se reanuda: se vuelve a ofrecer lo que falta.
+
 ### Cómo lo resuelve hoy la gente (investigación)
 
 - **Syncthing** es lo más usado entre portátiles retro, pero exige firmware personalizado (Knulli lo trae instalado; en el firmware de fábrica de Anbernic no se puede) y se recomienda sincronizar solo las partidas, no la carpeta de ROMs entera, porque bloquea la SD durante minutos u horas ([Knulli](https://knulli.org/configure/syncthing/), [Retro Game Corps](https://retrogamecorps.com/2024/08/11/guide-using-syncthing-with-retro-handhelds/)).

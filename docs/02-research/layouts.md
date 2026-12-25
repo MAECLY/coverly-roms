@@ -2,6 +2,8 @@
 
 > Generated from research workflow `wf_46f73971-0a2` (2026-10-15): one research agent + one skeptical verifier per topic. Claims: 20 verified, 9 corrected, 1 unverifiable.
 
+> The folder name each frontend uses for each system was checked again on 2026-12-24: see [the devices dossier](devices-storage-layouts.md).
+
 ## Summary
 
 I checked every claim against fresh shallow clones in /private/tmp/claude-501/-Users-miguelangelesparzacalero-Documents-GitHub/35b7c020-f2ae-412f-b757-99c24a9a498b/scratchpad/research-clones/verify-layouts (Onion, spruceOS, MinUI, NextUI, mini-scraper, batocera-emulationstation, libretro-thumbnails, ES-DE) and against the live web pages.

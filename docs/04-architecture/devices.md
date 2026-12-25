@@ -69,6 +69,10 @@ card_file.rs     the gate, update_card_file, delete_card_file, look_at_card_file
 - **It is a note, not a proof.** The id is one more clue for `resolve_storage`: two cards with one id, an older copy, or one that went on elsewhere are asked about. A fact it tells holds while the file has the same size and date, and 32 games at random are read each time to check it. A whole-file checksum that another computer read is shown as «Al día, según la ficha de la tarjeta», never as checked.
 - A copy that is damaged is ignored and written again. Anything with that name that Coverly did not make is never touched. No text of the file is shown, logged or put in an error.
 
+## The folders a frontend reads
+
+`profiles/frontends.rs` holds the folder names each frontend lists, with their source, and `profiles/` uses them for art and for organising. The «Dispositivos» screens write no art: the offer to move covers belongs to a folder opened as a library ([guide](../guide/layouts-and-systems.md#the-folder-each-frontend-reads)). A device keeps the profile it was added with, so one added as `batocera` does not become `knulli` by itself.
+
 ## What is never listed
 
 - Outside the places, only the names at the root are looked at, to recognise the frontend. A card with an `Android` folder is not even listed there.
