@@ -3437,6 +3437,13 @@ impl AppState {
         self.jobs.begin_manual_owned()
     }
 
+    /// The guard of a copy to a device: the files of the library stay where
+    /// they are until it drops.
+    pub(crate) fn copy_guard(&self) -> Result<crate::jobs::OwnedManualWrite, IpcError> {
+        self.ids.stop();
+        self.jobs.begin_manual_owned()
+    }
+
     /// Applies plan `plan_id` with `decisions` on a worker thread (the
     /// backend re-plans from its own survey). Fills and other writes are
     /// refused until it ends; progress and the end arrive through

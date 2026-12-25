@@ -262,6 +262,12 @@ fn keep_for_later(library_dir: &Path, storage: &str, job: &DeviceJob) {
     };
 }
 
+/// Since when a job waits for its card to come back, to be looked at.
+pub fn look_waits(library_dir: &Path, storage: &str) -> Option<std::time::SystemTime> {
+    let note = note_of(library_dir, storage)?;
+    fs::metadata(note).and_then(|m| m.modified()).ok()
+}
+
 /// The first time that a card is connected after a job: the same look, only
 /// reading. `None`: there is nothing to look at.
 pub fn look_again(

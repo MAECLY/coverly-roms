@@ -1,0 +1,952 @@
+//! Copying to a device (devices spec §11.4): the list, the question of which
+//! card it is, the copy in its own thread, going on with one that stopped,
+//! undoing it, and ejecting the card. One at a time.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use coverly_core::devices::card_file::WriteEnv;
+use coverly_core::devices::copy::{copy_games, CopyEnv, CopyProgress, CopyReport, CopyWhy, Paused};
+use coverly_core::devices::detect::device_profiles;
+use coverly_core::devices::finish::{finish_job, look_again, look_waits, FinishEnv, SecondLook};
+use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameState};
+use coverly_core::devices::leave::{ask_to_write, Asked, CardFace, WriteLeave, WriteProof};
+use coverly_core::devices::plan::{plan_sync, DevicePlan, PlanQuery};
+use coverly_core::devices::read::ReadEnv;
+use coverly_core::devices::resume::{looks_as_left, resume_copy, LeftSays};
+use coverly_core::devices::store::{DevicePatch, SystemPatch};
+use coverly_core::devices::undo::{close_job, undo_copy, DeviceUndo};
+use coverly_core::devices::{Device, DeviceError, DeviceStorage};
+use coverly_core::library::roots::is_within;
+use coverly_core::library::LibraryDb;
+use coverly_core::organize::large_transfer_threshold;
+use coverly_core::systems::SystemDb;
+use coverly_core::volumes::eject::{eject, EjectError};
+use serde::{Deserialize, Serialize};
+
+use crate::devices::{code, start, storage, tell, DeviceEvents, DevicesView, Work, EVERY};
+use crate::error::IpcError;
+use crate::jobs::OwnedManualWrite;
+use crate::locations::StateHost;
+use crate::state::AppState;
+
+const WAIT: Duration = Duration::from_millis(50);
+
+/// A copy that stopped, on the card of its device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DeviceJobCard {
+    pub job: String,
+    pub done: usize,
+    pub of: usize,
+}
+
+/// «Is it this card?», with what is on it now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CopyQuestion {
+    pub nickname: String,
+    pub face: CardFace,
+}
+
+/// What would be copied, and what it needs before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CopyPlan {
+    /// To copy this list, and no other.
+    pub token: String,
+    pub plan: DevicePlan,
+    /// `None`: the card says by itself which one it is.
+    pub question: Option<CopyQuestion>,
+    /// It is so much that it is asked twice.
+    pub large: bool,
+    /// Somebody tried its frontend on a console (spec V52).
+    pub tried: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum CopyAnswer {
+    Started,
+    /// Something changed since the list: this is the one of now.
+    Expired {
+        plan: Box<CopyPlan>,
+    },
+    /// Which card it is has to be said, with this `token`.
+    Ask {
+        token: String,
+        question: CopyQuestion,
+    },
+    /// Few of the files that the job left are on that card.
+    NotDoneHere {
+        there: usize,
+        of: usize,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobGoes {
+    On,
+    Back,
+}
+
+/// To go on with a job, or to undo it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct JobRequest {
+    pub job: String,
+    /// Of the question that was said yes to.
+    pub token: Option<String>,
+    /// Only to undo: also when most of it is not there any more.
+    pub only_what_matches: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CopyKind {
+    Copy,
+    Undo,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CopyState {
+    Running,
+    /// All is copied: it is looked at again, and the table is read.
+    Finishing,
+    Ended,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct NotCopied {
+    pub title: String,
+    pub why: CopyWhy,
+}
+
+/// How a copy or an undo ended, by the titles of its games.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct CopyEnd {
+    pub job: String,
+    pub of: usize,
+    /// Copied, or undone.
+    pub done: Vec<String>,
+    pub failed: Vec<NotCopied>,
+    /// They were not on the card any more.
+    pub gone: Vec<String>,
+    /// They stay on the card: they are not as they were left.
+    pub changed: Vec<String>,
+    /// They stay on the card: the library does not have them any more.
+    pub only_copy: Vec<String>,
+    /// They stay on the card until their disk of the library is there.
+    pub waiting: Vec<String>,
+    /// The ones that a copy that stopped has not copied.
+    pub left: usize,
+    pub paused: Option<Paused>,
+    /// The name of the location that is not there, if that stopped it.
+    pub library: Option<String>,
+    /// The card does not keep what is written on it.
+    pub not_kept: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DeviceCopyView {
+    /// The device.
+    pub id: String,
+    pub nickname: String,
+    pub kind: CopyKind,
+    pub state: CopyState,
+    /// From 1; 0 before the first one.
+    pub game: usize,
+    pub games: usize,
+    pub title: String,
+    pub bytes: u64,
+    pub total: u64,
+    pub end: Option<CopyEnd>,
+    pub error: Option<IpcError>,
+}
+
+/// The card that is held while a question about it is on screen.
+struct Question {
+    token: String,
+    of: Of,
+    asked: Asked,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Of {
+    Device(String),
+    Job(String),
+}
+
+#[derive(Default)]
+struct Slot {
+    question: Option<Question>,
+    /// The list on screen: its token, its device and its stamp.
+    list: Option<(String, String, String)>,
+    view: Option<DeviceCopyView>,
+    cancel: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+pub(crate) struct Copying {
+    slot: Mutex<Slot>,
+    running: AtomicBool,
+    tokens: AtomicU64,
+}
+
+impl Copying {
+    fn lock(&self) -> MutexGuard<'_, Slot> {
+        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn is_running(&self) -> bool {
+        self.running.load(Ordering::SeqCst)
+    }
+
+    fn token(&self) -> String {
+        self.tokens.fetch_add(1, Ordering::Relaxed).to_string()
+    }
+}
+
+/// Marks that a copy runs until it drops, also when its thread panics.
+struct Running<H: StateHost> {
+    host: H,
+    _library: OwnedManualWrite,
+}
+
+impl<H: StateHost> Drop for Running<H> {
+    fn drop(&mut self) {
+        let copying = &self.host.state().devices.copying;
+        copying.running.store(false, Ordering::SeqCst);
+        let mut slot = copying.lock();
+        if let Some(v) = slot.view.as_mut().filter(|v| v.state != CopyState::Ended) {
+            v.state = CopyState::Ended;
+            v.error = Some(IpcError::Io("the copy ended before its time".into()));
+        }
+    }
+}
+
+enum Job {
+    Copy(Box<DevicePlan>),
+    On(String),
+    Back { job: String, only: bool },
+}
+
+enum Done {
+    Copy(CopyReport),
+    Undo(DeviceUndo),
+}
+
+impl AppState {
+    /// The locations that are connected, by id.
+    fn connected_roots(&self, db: &LibraryDb) -> Result<HashMap<String, PathBuf>, IpcError> {
+        let roots = db.roots(&*self.resolver())?.into_iter();
+        Ok(roots.filter_map(|r| Some((r.id, r.path?))).collect())
+    }
+
+    /// Refused while something is being copied to `id`.
+    pub(crate) fn not_copying(&self, id: &str) -> Result<(), IpcError> {
+        let copying = &self.devices.copying;
+        let of = |v: &DeviceCopyView| v.id == id;
+        match copying.is_running() && copying.lock().view.as_ref().is_some_and(of) {
+            true => Err(IpcError::JobRunning),
+            false => Ok(()),
+        }
+    }
+
+    /// The copy to a storage that stopped, if nothing is copying now.
+    pub(crate) fn waiting_job(&self, storage: &str) -> Result<Option<DeviceJobCard>, IpcError> {
+        if self.devices.copying.is_running() {
+            return Ok(None);
+        }
+        let data_dir = self.base_dirs().1;
+        let Some(job) = paused_job(data_dir, storage)? else {
+            return Ok(None);
+        };
+        // One whose plan cannot be read is still there, to be closed.
+        let read = device_job(data_dir, &job).ok();
+        let is_done = |g: &&coverly_core::devices::journal::JobGame| g.state == GameState::Done;
+        Ok(Some(DeviceJobCard {
+            job,
+            done: (read.iter()).flat_map(|j| &j.games).filter(is_done).count(),
+            of: read.map_or(0, |j| j.planned.len()),
+        }))
+    }
+
+    pub fn device_copy(&self) -> Option<DeviceCopyView> {
+        self.devices.copying.lock().view.clone()
+    }
+
+    /// The list or the question is closed, and the card is let go.
+    pub fn close_device_sync(&self) {
+        let mut slot = self.devices.copying.lock();
+        (slot.question, slot.list) = (None, None);
+    }
+
+    pub fn stop_device_sync(&self) {
+        let slot = self.devices.copying.lock();
+        slot.cancel.store(true, Ordering::Relaxed);
+    }
+
+    /// What `id` would get now. The card is held while it has to be asked
+    /// which one it is.
+    pub fn plan_device_sync(&self, id: &str) -> Result<CopyPlan, IpcError> {
+        if self.devices.copying.is_running() {
+            return Err(IpcError::JobRunning);
+        }
+        self.close_device_sync();
+        let (db, _) = self.require_library_db()?;
+        let device = db.device(id)?;
+        let stored = storage(&device)?;
+        if self.waiting_job(&stored.id)?.is_some() {
+            return Err(IpcError::DeviceJobWaiting);
+        }
+        {
+            let inner = self.devices.lock();
+            if inner.is_reading(id) {
+                return Err(IpcError::JobRunning);
+            }
+            if let Some(many) = inner.many_missing(id) {
+                return Err(many);
+            }
+        }
+        if stored.last_read_at.is_none() {
+            return Err(IpcError::BadRequest("the device was never read".into()));
+        }
+        let asked = self.ask(&db, &stored.id)?;
+        let plan = self.plan_of(&db, &device, &asked)?;
+        let tried = (device_profiles().iter())
+            .any(|p| p.profile.id == device.profile_id && p.tried.is_some());
+        let token = self.devices.copying.token();
+        let proven = asked.proof() == WriteProof::Proven;
+        let shown = CopyPlan {
+            token: token.clone(),
+            question: (!proven).then(|| CopyQuestion {
+                nickname: device.nickname.clone(),
+                face: asked.face().clone(),
+            }),
+            large: plan.space.adds >= large_transfer_threshold(),
+            tried,
+            plan,
+        };
+        let mut slot = self.devices.copying.lock();
+        slot.list = Some((token.clone(), id.to_string(), shown.plan.stamp.clone()));
+        // One that proves itself is held from the button on.
+        slot.question = (!proven).then(|| Question {
+            token,
+            of: Of::Device(id.to_string()),
+            asked,
+        });
+        Ok(shown)
+    }
+
+    fn ask(&self, db: &LibraryDb, storage: &str) -> Result<Asked, IpcError> {
+        let env = WriteEnv {
+            resolver: &*self.resolver(),
+            answers: &self.devices.answers(),
+            forbidden: &self.forbidden_dirs(),
+        };
+        Ok(ask_to_write(db, storage, &env)?)
+    }
+
+    fn plan_of(
+        &self,
+        db: &LibraryDb,
+        device: &Device,
+        asked: &Asked,
+    ) -> Result<DevicePlan, IpcError> {
+        let (_, base) = self.query_for_device(db, &device.id)?;
+        let query = PlanQuery {
+            systems: &SystemDb::builtin(),
+            resolver: &*self.resolver(),
+            roots: &self.connected_roots(db)?,
+            base: &base,
+            cancel: &AtomicBool::new(false),
+        };
+        Ok(plan_sync(db, device, asked.path(), &query)?)
+    }
+
+    fn accept(
+        &self,
+        db: &mut LibraryDb,
+        asked: Asked,
+        stored: &DeviceStorage,
+        said_yes: bool,
+    ) -> Result<WriteLeave, IpcError> {
+        let r = self.resolver();
+        let env = WriteEnv {
+            resolver: &*r,
+            answers: &self.devices.answers(),
+            forbidden: &self.forbidden_dirs(),
+        };
+        let leave = asked.accept(db, &env, said_yes)?;
+        if said_yes {
+            self.devices.confirm(db, &*r, leave.path(), stored)?;
+        }
+        Ok(leave)
+    }
+
+    /// The device that is now the card of `job`. One that was forgotten and
+    /// added again is another one, on the same place of the same volume.
+    fn storage_of(&self, db: &LibraryDb, job: &DeviceJob) -> Result<(Device, String), IpcError> {
+        let mut same = None;
+        for device in db.devices()? {
+            for s in &device.storages {
+                if s.id == job.tag.storage {
+                    return Ok((device.clone(), s.id.clone()));
+                }
+                if s.volume_id == job.tag.volume_id && s.rel_path == job.tag.rel_path {
+                    same = Some((device.clone(), s.id.clone()));
+                }
+            }
+        }
+        same.ok_or(IpcError::DeviceNotConnected)
+    }
+
+    /// «Darlo por terminado».
+    pub fn close_device_job(&self, job: &str) -> Result<DevicesView, IpcError> {
+        close_job(self.library_dir(), self.base_dirs().1, job)?;
+        let mut slot = self.devices.copying.lock();
+        let of = |v: &DeviceCopyView| v.end.as_ref().is_some_and(|e| e.job == job);
+        if !self.devices.copying.is_running() && slot.view.as_ref().is_some_and(of) {
+            slot.view = None;
+        }
+        drop(slot);
+        log::info!("copy {job} closed");
+        self.list_devices()
+    }
+
+    /// The folder a system gets, which the card does not have. It is made
+    /// when something is copied to it.
+    pub fn set_device_folder(&self, id: &str, system: &str, folder: &str) -> Result<(), IpcError> {
+        self.not_copying(id)?;
+        let (mut db, _) = self.require_library_db()?;
+        let device = db.device(id)?;
+        let known = db.device_systems(&device.id)?;
+        let before = known.into_iter().find(|s| s.system_id == system);
+        let patch = SystemPatch {
+            folder: Some(folder.trim().to_string()),
+            ..before.unwrap_or(SystemPatch {
+                system_id: system.to_string(),
+                accepted: None,
+                emulator: None,
+                folder: None,
+            })
+        };
+        db.update_device(
+            id,
+            &DevicePatch {
+                systems: vec![patch],
+                ..DevicePatch::default()
+            },
+        )?;
+        Ok(())
+    }
+
+    /// Lets go of the card, and asks the system to eject it.
+    pub fn eject_device(&self, id: &str) -> Result<(), IpcError> {
+        self.eject_with(id, &eject)
+    }
+
+    pub fn eject_with(
+        &self,
+        id: &str,
+        eject: &dyn Fn(&std::path::Path) -> Result<(), EjectError>,
+    ) -> Result<(), IpcError> {
+        self.not_copying(id)?;
+        self.close_device_sync();
+        let (db, _) = self.require_library_db()?;
+        let device = db.device(id)?;
+        let path = self.ask_path(&db, &storage(&device)?.id)?;
+        let mounted = self.resolver().mounted();
+        let mount = (mounted.into_iter().map(|m| m.mount))
+            .filter(|m| is_within(&path, m))
+            .max_by_key(|m| m.components().count())
+            .ok_or(IpcError::DeviceNotEjected)?;
+        // The disk of the computer, or of its library.
+        let own = self.forbidden_dirs();
+        let roots = self.connected_roots(&db)?;
+        let ours = own.home.iter().chain(&own.app).chain(roots.values());
+        if ours.into_iter().any(|p| is_within(p, &mount)) {
+            return Err(IpcError::DeviceNotEjected);
+        }
+        self.wait_for_reads(id);
+        let done = eject(&mount);
+        self.nudge_monitor();
+        done.map_err(|e| {
+            log::info!("device {id} not ejected: {e}");
+            match e {
+                EjectError::InUse { by } => IpcError::DeviceInUse { by },
+                _ => IpcError::DeviceNotEjected,
+            }
+        })
+    }
+
+    fn ask_path(&self, db: &LibraryDb, storage: &str) -> Result<PathBuf, IpcError> {
+        use coverly_core::devices::identity::{resolve_storage, StorageMatch};
+        match resolve_storage(db, &*self.resolver(), storage, &self.devices.answers())? {
+            StorageMatch::Sure { path, .. } => Ok(path),
+            StorageMatch::Ask(_) => Err(IpcError::DeviceNeedsAnswer),
+            StorageMatch::Offline => Err(IpcError::DeviceNotConnected),
+        }
+    }
+
+    /// Stops what is read of `id`, and waits until it has ended. True: there
+    /// was something.
+    fn wait_for_reads(&self, id: &str) -> bool {
+        let mut any = false;
+        loop {
+            {
+                let mut inner = self.devices.lock();
+                any |= inner.is_reading(id);
+                // One that begins meanwhile, too.
+                inner.stop(id);
+                if !inner.is_at(id) {
+                    return any;
+                }
+            }
+            std::thread::sleep(WAIT);
+        }
+    }
+
+    /// The first read of a connection looks at the last copy again.
+    pub(crate) fn look_at_last_copy(
+        &self,
+        db: &LibraryDb,
+        device: &Device,
+        cancel: &AtomicBool,
+    ) -> Result<(), IpcError> {
+        let stored = &storage(device)?.id;
+        let since = self.devices.lock().since(&device.id);
+        let waits = look_waits(self.library_dir(), stored)
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|t| since.is_some_and(|s| s > t.as_secs() as i64));
+        if !waits {
+            return Ok(());
+        }
+        let job = self.last_job(stored);
+        let look = self.with_finish(db, &device.id, cancel, |env| look_again(db, stored, env))?;
+        if look == Some(SecondLook::Bad) {
+            self.not_kept(&device.id, job.map(|j| copied(&j)).unwrap_or_default());
+        }
+        Ok(())
+    }
+
+    fn last_job(&self, storage: &str) -> Option<DeviceJob> {
+        let data_dir = self.base_dirs().1;
+        let jobs = coverly_core::write::list_jobs(data_dir).ok()?;
+        let of = |j: &&coverly_core::write::JobSummary| {
+            j.device.as_ref().is_some_and(|d| d.storage == storage) && !j.undone
+        };
+        let last = jobs.iter().filter(of).max_by(|a, b| a.job.cmp(&b.job))?;
+        device_job(data_dir, &last.job).ok()
+    }
+
+    fn not_kept(&self, id: &str, games: Vec<String>) {
+        log::warn!("device {id}: the card does not keep what is written on it");
+        self.devices.lock().not_kept.insert(id.into(), games);
+    }
+
+    fn with_finish<T>(
+        &self,
+        db: &LibraryDb,
+        id: &str,
+        cancel: &AtomicBool,
+        f: impl FnOnce(&FinishEnv) -> Result<T, DeviceError>,
+    ) -> Result<T, IpcError> {
+        let (r, systems) = (self.resolver(), SystemDb::builtin());
+        let (answers, forbidden) = (self.devices.answers(), self.forbidden_dirs());
+        let roots = self.connected_roots(db)?;
+        let seed = self.devices.lock().seed(id);
+        let done = self.with_dats(|dats| {
+            f(&FinishEnv {
+                read: ReadEnv {
+                    resolver: &*r,
+                    systems: &systems,
+                    answers: &answers,
+                    cancel,
+                },
+                forbidden: &forbidden,
+                dats,
+                seed,
+                library_dir: self.library_dir(),
+                data_dir: self.base_dirs().1,
+                roots: &roots,
+            })
+        });
+        Ok(done?)
+    }
+}
+
+/// The titles of what a job has on the card.
+fn copied(job: &DeviceJob) -> Vec<String> {
+    (job.games.iter())
+        .filter(|g| g.state == GameState::Done)
+        .filter_map(|g| g.open.as_ref().map(|o| o.title.clone()))
+        .collect()
+}
+
+/// Copies the list `token` to `id`, if it is still the one of now.
+pub fn apply_device_sync<H: StateHost + Clone>(
+    host: &H,
+    id: &str,
+    token: &str,
+    said_yes: bool,
+    large: bool,
+    events: &Arc<dyn DeviceEvents>,
+) -> Result<CopyAnswer, IpcError> {
+    let state = host.state();
+    if state.devices.copying.is_running() {
+        return Err(IpcError::JobRunning);
+    }
+    let (list, question) = {
+        let mut slot = state.devices.copying.lock();
+        (slot.list.take(), slot.question.take())
+    };
+    let expired = || {
+        let plan = Box::new(state.plan_device_sync(id)?);
+        Ok(CopyAnswer::Expired { plan })
+    };
+    let Some((_, _, stamp)) = list.filter(|(t, d, _)| t == token && d == id) else {
+        return expired();
+    };
+    let (mut db, _) = state.require_library_db()?;
+    let device = db.device(id)?;
+    let stored = storage(&device)?.clone();
+    if state.devices.lock().is_reading(id) {
+        return Err(IpcError::JobRunning);
+    }
+    let asked = match question.filter(|q| q.token == token) {
+        // It was shown a card, and that one is still held.
+        Some(q) => q.asked,
+        None => state.ask(&db, &stored.id)?,
+    };
+    let plan = state.plan_of(&db, &device, &asked)?;
+    if plan.stamp != stamp {
+        drop(asked);
+        return expired();
+    }
+    if plan.games.is_empty() || plan.space.short_by > 0 {
+        return Err(IpcError::BadRequest("that list cannot be copied".into()));
+    }
+    if plan.space.adds >= large_transfer_threshold() && !large {
+        return Err(IpcError::BadRequest(
+            "a copy so large is asked twice".into(),
+        ));
+    }
+    let running = begin(host, &device, CopyKind::Copy, plan.games.len())?;
+    let leave = state.accept(&mut db, asked, &stored, said_yes);
+    let leave = leave.inspect_err(|_| forget_view(state))?;
+    run(running, device, leave, Job::Copy(Box::new(plan)), events);
+    Ok(CopyAnswer::Started)
+}
+
+/// Goes on with a job, or undoes it, asking which card it is when the card
+/// does not say so by itself: in each job, and not once for all.
+pub fn go_on<H: StateHost + Clone>(
+    host: &H,
+    goes: JobGoes,
+    request: &JobRequest,
+    events: &Arc<dyn DeviceEvents>,
+) -> Result<CopyAnswer, IpcError> {
+    let state = host.state();
+    if state.devices.copying.is_running() {
+        return Err(IpcError::JobRunning);
+    }
+    let question = {
+        let mut slot = state.devices.copying.lock();
+        slot.list = None;
+        slot.question.take()
+    };
+    let of = Of::Job(request.job.clone());
+    let said = question.filter(|q| request.token.as_ref() == Some(&q.token) && q.of == of);
+    let job = device_job(state.base_dirs().1, &request.job)?;
+    let (mut db, _) = state.require_library_db()?;
+    let (device, storage_id) = state.storage_of(&db, &job)?;
+    let stored = db.device_storage(&storage_id)?;
+    let said_yes = said.is_some();
+    let asked = match said {
+        Some(q) => q.asked,
+        None => state.ask(&db, &storage_id)?,
+    };
+    let left = looks_as_left(asked.path(), &job);
+    let says = left.says();
+    if says == LeftSays::NotDoneHere && !(goes == JobGoes::Back && request.only_what_matches) {
+        return Ok(CopyAnswer::NotDoneHere {
+            there: left.there,
+            of: left.of,
+        });
+    }
+    let sure = asked.proof() == WriteProof::Proven
+        && says == LeftSays::Same
+        && storage_id == job.tag.storage;
+    if !said_yes && !sure {
+        let token = state.devices.copying.token();
+        let question = CopyQuestion {
+            nickname: device.nickname.clone(),
+            face: asked.face().clone(),
+        };
+        state.devices.copying.lock().question = Some(Question {
+            token: token.clone(),
+            of,
+            asked,
+        });
+        return Ok(CopyAnswer::Ask { token, question });
+    }
+    let (kind, what) = match goes {
+        JobGoes::On => (CopyKind::Copy, Job::On(request.job.clone())),
+        JobGoes::Back => {
+            let (job, only) = (request.job.clone(), request.only_what_matches);
+            (CopyKind::Undo, Job::Back { job, only })
+        }
+    };
+    let running = begin(host, &device, kind, job.planned.len())?;
+    let leave = state.accept(&mut db, asked, &stored, said_yes);
+    let leave = leave.inspect_err(|_| forget_view(state))?;
+    run(running, device, leave, what, events);
+    Ok(CopyAnswer::Started)
+}
+
+fn forget_view(state: &AppState) {
+    state.devices.copying.lock().view = None;
+}
+
+/// Nobody else writes from here on, and the next reads wait.
+fn begin<H: StateHost + Clone>(
+    host: &H,
+    device: &Device,
+    kind: CopyKind,
+    games: usize,
+) -> Result<Running<H>, IpcError> {
+    let state = host.state();
+    let library = state.copy_guard()?;
+    let copying = &state.devices.copying;
+    if copying.running.swap(true, Ordering::SeqCst) {
+        return Err(IpcError::JobRunning);
+    }
+    let mut slot = copying.lock();
+    slot.cancel = Arc::default();
+    slot.view = Some(DeviceCopyView {
+        id: device.id.clone(),
+        nickname: device.nickname.clone(),
+        kind,
+        state: CopyState::Running,
+        game: 0,
+        games,
+        title: String::new(),
+        bytes: 0,
+        total: 0,
+        end: None,
+        error: None,
+    });
+    drop(slot);
+    Ok(Running {
+        host: host.clone(),
+        _library: library,
+    })
+}
+
+fn run<H: StateHost + Clone>(
+    running: Running<H>,
+    device: Device,
+    leave: WriteLeave,
+    job: Job,
+    events: &Arc<dyn DeviceEvents>,
+) {
+    let events = Arc::clone(events);
+    let spawned = std::thread::Builder::new()
+        .name("coverly-copy".into())
+        .spawn(move || {
+            let host = running.host.clone();
+            let state = host.state();
+            let had_read = state.wait_for_reads(&device.id);
+            say(state, &*events, |_| {});
+            tell(state, &*events);
+            let ended = perform(state, &device, leave, job, &*events);
+            let (end, error) = match ended {
+                Ok(end) => (Some(end), None),
+                Err(e) => {
+                    log::warn!("copy to device {}: {}", device.id, code(&e));
+                    (None, Some(e))
+                }
+            };
+            let mut view = state.device_copy();
+            if let Some(v) = &mut view {
+                v.state = CopyState::Ended;
+                (v.end, v.error) = (end, error);
+            }
+            state.devices.copying.lock().view = view.clone();
+            // The app is free before it is told so.
+            drop(running);
+            if had_read {
+                start(&host, &device.id, Work::Read { all: false }, &events);
+            }
+            tell(state, &*events);
+            if let Some(view) = view {
+                events.copy(view);
+            }
+        });
+    if let Err(e) = spawned {
+        log::warn!("the copy could not start: {e}");
+    }
+}
+
+/// Changes what is told of the copy, and tells it.
+fn say(state: &AppState, events: &dyn DeviceEvents, change: impl FnOnce(&mut DeviceCopyView)) {
+    let view = {
+        let mut slot = state.devices.copying.lock();
+        let Some(view) = &mut slot.view else { return };
+        change(view);
+        view.clone()
+    };
+    events.copy(view);
+}
+
+fn perform(
+    state: &AppState,
+    device: &Device,
+    leave: WriteLeave,
+    job: Job,
+    events: &dyn DeviceEvents,
+) -> Result<CopyEnd, IpcError> {
+    let (mut db, _) = state.require_library_db()?;
+    let cancel = Arc::clone(&state.devices.copying.lock().cancel);
+    let r = state.resolver();
+    let (answers, forbidden) = (state.devices.answers(), state.forbidden_dirs());
+    let roots = state.connected_roots(&db)?;
+    let last = Mutex::new((0, None::<Instant>));
+    let progress = |p: CopyProgress| {
+        let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
+        let soon = last.1.is_some_and(|t| t.elapsed() < EVERY);
+        if soon && last.0 == p.game && p.bytes < p.total {
+            return;
+        }
+        *last = (p.game, Some(Instant::now()));
+        say(state, events, |v| {
+            (v.game, v.games, v.title) = (p.game, p.games, p.title);
+            (v.bytes, v.total) = (p.bytes, p.total);
+        });
+    };
+    let env = CopyEnv {
+        write: WriteEnv {
+            resolver: &*r,
+            answers: &answers,
+            forbidden: &forbidden,
+        },
+        library_dir: state.library_dir(),
+        data_dir: state.base_dirs().1,
+        roots: &roots,
+        cancel: &cancel,
+        progress: &progress,
+    };
+    let stored = leave.storage().to_string();
+    let done = match &job {
+        Job::Copy(plan) => Done::Copy(copy_games(&mut db, leave, plan, &env)?),
+        Job::On(job) => Done::Copy(resume_copy(&mut db, leave, job, &env)?),
+        Job::Back { job, only } => {
+            // How it was, to name its games when nothing of it is left.
+            let before = device_job(state.base_dirs().1, job)?;
+            let undone = undo_copy(&mut db, leave, job, *only, &env)?;
+            return Ok(finish(
+                state,
+                device,
+                &mut db,
+                &stored,
+                before,
+                Done::Undo(undone),
+                events,
+            ));
+        }
+    };
+    let Done::Copy(report) = &done else {
+        unreachable!("an undo has returned")
+    };
+    let after = device_job(state.base_dirs().1, &report.job)?;
+    Ok(finish(state, device, &mut db, &stored, after, done, events))
+}
+
+/// Checks and reads what the job touched. What it did is told all the same
+/// when that cannot be done.
+fn finish(
+    state: &AppState,
+    device: &Device,
+    db: &mut LibraryDb,
+    stored: &str,
+    job: DeviceJob,
+    done: Done,
+    events: &dyn DeviceEvents,
+) -> CopyEnd {
+    // «Parar» was of the copy; another one ends this too.
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.devices.copying.lock().cancel = Arc::clone(&cancel);
+    say(state, events, |v| v.state = CopyState::Finishing);
+    let titles: HashMap<&str, &str> = (job.planned.iter())
+        .map(|g| (&*g.game, &*g.title))
+        .collect();
+    let title = |id: &String| titles.get(&**id).map_or(id.clone(), |t| t.to_string());
+    let named = |ids: &[String]| ids.iter().map(title).collect::<Vec<String>>();
+    let mut end = CopyEnd {
+        job: job.job.clone(),
+        of: job.planned.len(),
+        ..CopyEnd::default()
+    };
+    match &done {
+        Done::Copy(r) => {
+            log::info!("copy {}: {} games, {} left", r.job, r.done.len(), r.left);
+            (end.done, end.gone) = (named(&r.done), named(&r.gone));
+            end.failed = (r.failed.iter())
+                .map(|(id, why)| NotCopied {
+                    title: title(id),
+                    why: *why,
+                })
+                .collect();
+            (end.left, end.paused) = (r.left, r.paused.clone());
+        }
+        Done::Undo(u) => {
+            log::info!("copy {} undone: {} games", u.job, u.undone.len());
+            (end.done, end.gone) = (named(&u.undone), named(&u.gone));
+            (end.changed, end.only_copy) = (named(&u.changed), named(&u.only_copy));
+            (end.waiting, end.paused) = (named(&u.waiting), u.paused.clone());
+        }
+    }
+    if let Some(Paused::Library { root_id }) = &end.paused {
+        let roots = db.roots(&*state.resolver()).unwrap_or_default();
+        let root = roots.into_iter().find(|r| &r.id == root_id);
+        end.library = root.and_then(|r| r.label);
+    }
+    if end.paused != Some(Paused::Card) {
+        let looked = with_finish_mut(state, db, &device.id, &cancel, stored, &job);
+        match looked {
+            Ok(look) => end.not_kept = look == SecondLook::Bad,
+            Err(e) => log::info!("device {}: not read after: {}", device.id, code(&e)),
+        }
+    }
+    end.not_kept |= end.paused == Some(Paused::CardFailed);
+    match &done {
+        _ if end.not_kept => state.not_kept(&device.id, end.done.clone()),
+        Done::Copy(_) => {
+            state.devices.lock().not_kept.remove(&device.id);
+        }
+        Done::Undo(_) => {}
+    }
+    end
+}
+
+fn with_finish_mut(
+    state: &AppState,
+    db: &mut LibraryDb,
+    id: &str,
+    cancel: &AtomicBool,
+    stored: &str,
+    job: &DeviceJob,
+) -> Result<SecondLook, IpcError> {
+    // The environment reads the database of its own.
+    let (other, _) = state.require_library_db()?;
+    state.with_finish(&other, id, cancel, |env| {
+        let done = finish_job(db, stored, job, env)?;
+        if let Some(e) = &done.card_file {
+            log::info!("device {id}: file of the card not written: {e}");
+        }
+        Ok(done.look)
+    })
+}

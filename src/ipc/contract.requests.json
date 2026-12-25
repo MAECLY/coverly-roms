@@ -642,5 +642,10 @@
   "device_rule": {
     "part": "extras:manuals",
     "take": "all"
+  },
+  "device_job": {
+    "job": "20261225-101500-000000000",
+    "token": "2",
+    "only_what_matches": true
   }
 }

@@ -61,6 +61,11 @@ import type {
   DevicesView,
 } from './deviceTypes';
 import type {
+  DeviceCopyAnswer,
+  DeviceCopyPlan,
+  DeviceCopyView,
+} from './deviceCopyTypes';
+import type {
   AddFinishedEvent,
   AddFinishedEventWire,
   AddPlanView,
@@ -133,6 +138,7 @@ export const SCAN_PROGRESS_EVENT = 'library-scan-progress';
 export const LOCATIONS_EVENT = 'library-locations';
 export const DEVICES_EVENT = 'devices';
 export const DEVICE_READ_EVENT = 'device-read';
+export const DEVICE_COPY_EVENT = 'device-copy';
 export const JOB_PROGRESS_EVENT = 'fill-job-progress';
 export const JOB_CHANGED_EVENT = 'fill-job-changed';
 export const ENTRIES_UPDATED_EVENT = 'library-entries-updated';
@@ -308,6 +314,27 @@ export function createTauriBackend(): Backend {
     onDevices: (cb) => listen<DevicesView>(DEVICES_EVENT, (e) => cb(e.payload)),
     onDeviceRead: (cb) =>
       listen<DeviceReadEvent>(DEVICE_READ_EVENT, (e) => cb(e.payload)),
+    planDeviceSync: (id) => call<DeviceCopyPlan>('plan_device_sync', { id }),
+    applyDeviceSync: (id, token, saidYes, large) =>
+      call<DeviceCopyAnswer>('apply_device_sync', {
+        id,
+        token,
+        saidYes,
+        large,
+      }),
+    closeDeviceSync: () => call<void>('close_device_sync'),
+    stopDeviceSync: () => call<void>('stop_device_sync'),
+    resumeDeviceSync: (request) =>
+      call<DeviceCopyAnswer>('resume_device_sync', { request }),
+    undoDeviceSync: (request) =>
+      call<DeviceCopyAnswer>('undo_device_sync', { request }),
+    closeDeviceJob: (job) => call<DevicesView>('close_device_job', { job }),
+    deviceCopy: () => call<DeviceCopyView | null>('device_copy'),
+    ejectDevice: (id) => call<void>('eject_device', { id }),
+    setDeviceFolder: (id, system, folder) =>
+      call<void>('set_device_folder', { id, system, folder }),
+    onDeviceCopy: (cb) =>
+      listen<DeviceCopyView>(DEVICE_COPY_EVENT, (e) => cb(e.payload)),
     libraryStorage: () => call<StorageView>('library_storage'),
     setMainLocation: (id) => call<StorageView>('set_main_location', { id }),
     setLocationRule: (system, id) =>

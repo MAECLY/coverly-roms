@@ -1,5 +1,6 @@
 /* Devices: mirror of coverly_core::devices::{view,detect,store} and
  * src-tauri/src/devices.rs (devices spec §13). */
+import type { DeviceJob } from './deviceCopyTypes';
 
 /** A backend error inside a payload; `toBackendError` reads it. */
 export interface WireError {
@@ -122,6 +123,10 @@ export interface DeviceCard {
   places: DevicePlace[];
   systems: DeviceSystem[];
   card_file: CardFile;
+  /** A copy to it that stopped before its end. */
+  job: DeviceJob | null;
+  /** Games of the last copy, if the card does not keep them as written. */
+  not_kept: string[];
 }
 
 /** A connected card that was not added. */
@@ -271,8 +276,10 @@ export const DEVICE_BOTH = [
 ] as const;
 export type DeviceBoth = (typeof DEVICE_BOTH)[number];
 
-/** What the user says of a game to decide; neither removes anything. */
-export type DeviceDecision = 'keep-theirs' | 'both';
+/** What the user says of a game to decide; none removes anything.
+ * `anyway`: one that seems cut in the library is copied as it is. */
+export const DEVICE_DECISIONS = ['keep-theirs', 'both', 'anyway'] as const;
+export type DeviceDecision = (typeof DEVICE_DECISIONS)[number];
 
 /** The games that were decided, and the ones that could not be so. */
 export interface DecidedGames {

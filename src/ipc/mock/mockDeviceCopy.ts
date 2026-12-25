@@ -1,0 +1,513 @@
+/**
+ * Copying to a mock device (devices spec §11.4). A scenario says how the
+ * card behaves; the list itself comes from the rows of `mockDevices`.
+ */
+import type { Backend } from '../backend';
+import type {
+  DeviceCopyAnswer,
+  DeviceCopyEnd,
+  DeviceCopyPlan,
+  DeviceCopyQuestion,
+  DeviceCopyView,
+  DeviceJobRequest,
+  LeftGame,
+} from '../deviceCopyTypes';
+import type { DeviceCard, DeviceRow, DeviceSpace } from '../deviceTypes';
+import { BackendError } from '../errors';
+
+export const MOCK_COPY_SCENARIOS = [
+  'copy',
+  // Of the list.
+  'copy-left',
+  'copy-large',
+  'copy-expired',
+  // Of how it ends.
+  'copy-slow',
+  'copy-unplugged',
+  'copy-full',
+  'copy-failed',
+  'copy-not-kept',
+  'copy-in-use',
+  // Of a job that stopped before.
+  'copy-paused',
+  'copy-paused-offline',
+  'copy-other-card',
+  'copy-undone-partly',
+] as const;
+export type MockCopyScenario = (typeof MOCK_COPY_SCENARIOS)[number];
+
+export const MOCK_COPY_JOB = '20261225-101500-000000000';
+
+export type MockDeviceCopyApi = Pick<
+  Backend,
+  | 'planDeviceSync'
+  | 'applyDeviceSync'
+  | 'closeDeviceSync'
+  | 'stopDeviceSync'
+  | 'resumeDeviceSync'
+  | 'undoDeviceSync'
+  | 'closeDeviceJob'
+  | 'deviceCopy'
+  | 'ejectDevice'
+  | 'setDeviceFolder'
+  | 'onDeviceCopy'
+>;
+
+export interface MockCopyHost {
+  scenario: string;
+  tick(): Promise<void>;
+  find(id: string): DeviceCard;
+  set(id: string, patch: Partial<DeviceCard>): void;
+  tell(): void;
+  view: Backend['listDevices'];
+  rows(id: string): DeviceRow[];
+  setRows(id: string, rows: DeviceRow[]): void;
+  space(id: string): DeviceSpace;
+}
+
+const GB = 1_000_000_000;
+
+const LEFT: LeftGame['why'][] = [
+  { kind: 'too-big', file: 'Ember Harbor.iso' },
+  { kind: 'too-big', file: 'Glass Harbor.iso' },
+  { kind: 'incomplete', file: null },
+  { kind: 'incomplete', file: 'Iron Harbor (Disc 2).chd' },
+  { kind: 'needs-extracting' },
+  { kind: 'name-taken', path: 'Roms/GBA/Lunar Harbor.gba' },
+  { kind: 'offline', root_id: 'root-2' },
+  { kind: 'ask-folder', proposed: 'PSP' },
+];
+
+export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
+  const { scenario, find } = host;
+  const onCopy = new Set<(v: DeviceCopyView) => void>();
+  /** The cards that were said to be the one. */
+  const proven = new Set<string>();
+  const folders = new Set<string>();
+  let view: DeviceCopyView | null = null;
+  let token = 0;
+  let shown: { token: string; id: string } | null = null;
+  let question: string | null = null;
+  let expires = scenario === 'copy-expired';
+  let stopped = false;
+  /** What a job that stopped left to be done, and what it did. */
+  let job: { id: string; done: string[]; left: string[] } | null = null;
+
+  const wanted = (id: string) => host.rows(id).filter((r) => r.will === 'copy');
+  const say = (v: DeviceCopyView) => {
+    view = v;
+    onCopy.forEach((cb) => cb(structuredClone(v)));
+  };
+  const idle = () => {
+    if (view && view.state !== 'ended') throw new BackendError('job-running');
+  };
+  const connected = (id: string) => {
+    if (find(id).path === null) throw new BackendError('device-not-connected');
+  };
+
+  if (scenario.startsWith('copy-paused') || scenario === 'copy-other-card') {
+    const titles = wanted('dev-1').map((r) => r.library!.title);
+    job = { id: 'dev-1', done: titles.slice(0, 7), left: titles.slice(7) };
+    settle();
+  }
+  if (scenario === 'copy-not-kept')
+    host.set('dev-1', {
+      not_kept: wanted('dev-1')
+        .slice(0, 2)
+        .map((r) => r.library!.title),
+    });
+
+  /** The card says which job waits on it. */
+  function settle() {
+    for (const id of ['dev-1'])
+      host.set(id, {
+        job: job && {
+          job: MOCK_COPY_JOB,
+          done: job.done.length,
+          of: job.done.length + job.left.length,
+        },
+      });
+  }
+
+  function ask(id: string): DeviceCopyQuestion {
+    const d = find(id);
+    return {
+      nickname: d.nickname,
+      face: {
+        name: 'ROMS',
+        total: d.total,
+        free: d.free,
+        games: host
+          .rows(id)
+          .filter((r) => r.device)
+          .slice(0, 3)
+          .map((r) => r.device!.title),
+      },
+    };
+  }
+
+  function plan(id: string): DeviceCopyPlan {
+    const d = find(id);
+    const rows = wanted(id);
+    const why = (at: number): LeftGame['why'] | undefined => {
+      if (scenario !== 'copy-left') return undefined;
+      const w = LEFT[at];
+      if (w?.kind === 'ask-folder' && folders.has(rows[at]!.system_id))
+        return undefined;
+      return w?.kind === 'incomplete' && rows[at]!.library!.incomplete === false
+        ? undefined
+        : w;
+    };
+    const root = d.places.find((p) => p.role === 'roms')?.rel_path ?? 'Roms';
+    const going = rows.filter((_, at) => !why(at));
+    token += 1;
+    shown = { token: String(token), id };
+    const space = host.space(id);
+    const adds =
+      scenario === 'copy-large'
+        ? 62 * GB
+        : going.reduce((n, r) => n + r.library!.bytes, 0);
+    const need = adds + 100_000_000;
+    return {
+      token: String(token),
+      question: proven.has(id) ? null : ask(id),
+      large: adds >= 50 * GB,
+      tried: d.profile_id === 'anbernic-stock',
+      plan: {
+        storage: `s-${id}`,
+        games: going.map((r, at) => ({
+          game: r.library!.id,
+          title: r.library!.title,
+          system: r.system_id,
+          files: [
+            {
+              root_id: 'root-1',
+              from: r.library!.rel_path,
+              to: `${root}/${r.system_id.toUpperCase()}/${r.library!.rel_path.split('/').at(-1)}`,
+              size: r.library!.bytes,
+              mtime_ns: 0,
+            },
+          ],
+          new_folder: null,
+          renamed:
+            scenario === 'copy-left' && at === 1
+              ? `${r.library!.title} - Special.${r.library!.format}`
+              : null,
+          warn:
+            scenario === 'copy-left' && at < 2
+              ? [{ kind: 'shows-not-known' as const }]
+              : [],
+        })),
+        left: rows.flatMap((r, at) => {
+          const w = why(at);
+          return w
+            ? [
+                {
+                  game: r.library!.id,
+                  title: r.library!.title,
+                  system: r.system_id,
+                  why: w,
+                },
+              ]
+            : [];
+        }),
+        never:
+          scenario === 'copy-left'
+            ? { licences: 2, bios: 1, saves: 0 }
+            : { licences: 0, bios: 0, saves: 0 },
+        space: {
+          ...space,
+          games: going.length,
+          adds,
+          art: 0,
+          need,
+          free: scenario === 'copy-large' ? 212 * GB : d.free,
+          total: scenario === 'copy-large' ? 512 * GB : d.total,
+          short_by:
+            d.free === null || scenario === 'copy-large'
+              ? 0
+              : Math.max(0, need - d.free),
+        },
+        stamp: String(going.length),
+      },
+    };
+  }
+
+  const blank = (id: string, kind: DeviceCopyView['kind'], games: number) =>
+    ({
+      id,
+      nickname: find(id).nickname,
+      kind,
+      state: 'running',
+      game: 0,
+      games,
+      title: '',
+      bytes: 0,
+      total: 0,
+      end: null,
+      error: null,
+    }) satisfies DeviceCopyView;
+
+  const NO_END: DeviceCopyEnd = {
+    job: MOCK_COPY_JOB,
+    of: 0,
+    done: [],
+    failed: [],
+    gone: [],
+    changed: [],
+    only_copy: [],
+    waiting: [],
+    left: 0,
+    paused: null,
+    library: null,
+    not_kept: false,
+  };
+
+  /** Copies `titles`, one after another, as the scenario says. */
+  async function copy(id: string, before: string[], titles: string[]) {
+    const again = before.length > 0;
+    const bytesOf = new Map(
+      wanted(id).map((r) => [r.library!.title, r.library!.bytes]),
+    );
+    const size = (t: string) => bytesOf.get(t) ?? 8_000_000;
+    const total = titles.reduce((n, t) => n + size(t), 0);
+    const base = blank(id, 'copy', titles.length);
+    const done = [...before];
+    let bytes = 0;
+    let paused: DeviceCopyEnd['paused'] = null;
+    for (const [at, title] of titles.entries()) {
+      for (const part of [0, 0.5, 1]) {
+        say({
+          ...base,
+          game: at + 1,
+          title,
+          bytes: bytes + Math.round(size(title) * part),
+          total,
+        });
+        await host.tick();
+      }
+      // It holds here until it is stopped.
+      while (scenario === 'copy-slow' && at === 6 && !stopped)
+        await new Promise((r) => setTimeout(r, 25));
+      if (stopped) paused = { kind: 'stopped' };
+      else if (!again && at === 7 && scenario === 'copy-unplugged')
+        paused = { kind: 'card' };
+      else if (!again && at === 7 && scenario === 'copy-full')
+        paused = { kind: 'full' };
+      if (paused) break;
+      bytes += size(title);
+      done.push(title);
+    }
+    const failed =
+      scenario === 'copy-failed' && !again ? done.splice(3, 1) : [];
+    if (!paused) {
+      say({ ...base, game: titles.length, state: 'finishing', bytes, total });
+      await host.tick();
+    }
+    const now = new Set(done);
+    host.setRows(
+      id,
+      host.rows(id).map((r) =>
+        r.will === 'copy' && now.has(r.library!.title)
+          ? {
+              ...r,
+              status: 'same',
+              will: 'nothing',
+              proof: 'full',
+              whole: true,
+              device: { ...r.library!, id: `d-${r.library!.id.slice(2)}` },
+            }
+          : r,
+      ),
+    );
+    const left = titles.filter((t) => !now.has(t) && !failed.includes(t));
+    job = paused ? { id, done, left } : { id, done, left: [] };
+    if (paused?.kind === 'card')
+      host.set(id, { state: 'offline', path: null, connected_since: null });
+    settleIf(paused !== null);
+    say({
+      ...base,
+      game: titles.length,
+      state: 'ended',
+      bytes,
+      total,
+      end: {
+        ...NO_END,
+        of: before.length + titles.length,
+        done,
+        failed: failed.map((title) => ({ title, why: 'unreadable' })),
+        left: left.length,
+        paused,
+      },
+    });
+    host.tell();
+  }
+
+  function settleIf(waits: boolean) {
+    const now = job;
+    if (!waits) job = null;
+    settle();
+    job = now;
+  }
+
+  async function undo(id: string, titles: string[]) {
+    const base = blank(id, 'undo', titles.length);
+    for (const [at, title] of titles.entries()) {
+      say({ ...base, game: at + 1, title, bytes: at, total: titles.length });
+      await host.tick();
+    }
+    const partly = scenario === 'copy-undone-partly';
+    const gone = partly ? titles.slice(-3) : [];
+    const back = new Set(titles.filter((t) => !gone.includes(t)));
+    host.setRows(
+      id,
+      host
+        .rows(id)
+        .map((r) =>
+          r.library && back.has(r.library.title) && r.goes === 'picked'
+            ? { ...r, status: 'only-library', will: 'copy', device: null }
+            : r,
+        ),
+    );
+    job = null;
+    settle();
+    say({
+      ...base,
+      game: titles.length,
+      state: 'ended',
+      end: { ...NO_END, of: titles.length, done: [...back], gone },
+    });
+    host.tell();
+  }
+
+  async function go(
+    request: DeviceJobRequest,
+    run: (id: string) => void,
+    back: boolean,
+  ): Promise<DeviceCopyAnswer> {
+    await host.tick();
+    idle();
+    if (!job || request.job !== MOCK_COPY_JOB)
+      throw new BackendError('bad-request', 'no such job');
+    const { id } = job;
+    connected(id);
+    if (scenario === 'copy-other-card' && !(back && request.only_what_matches))
+      return { kind: 'not-done-here', there: 1, of: 7 };
+    if (question === null || request.token !== question) {
+      token += 1;
+      question = String(token);
+      return { kind: 'ask', token: question, question: ask(id) };
+    }
+    question = null;
+    stopped = false;
+    run(id);
+    return { kind: 'started' };
+  }
+
+  return {
+    async planDeviceSync(id) {
+      await host.tick();
+      idle();
+      connected(id);
+      if (find(id).job) throw new BackendError('device-job-waiting');
+      return plan(id);
+    },
+    async applyDeviceSync(id, given, saidYes, large) {
+      await host.tick();
+      idle();
+      connected(id);
+      const mine = shown?.token === given && shown.id === id;
+      shown = null;
+      if (!mine || expires) {
+        if (expires) {
+          // One was removed from what goes, and another one was added.
+          const rows = host.rows(id);
+          const out = rows.findIndex((r) => r.will === 'copy');
+          const into = rows.findIndex(
+            (r) => r.status === 'only-library' && r.goes === 'no',
+          );
+          host.setRows(
+            id,
+            rows.map((r, at) =>
+              at === out
+                ? { ...r, goes: 'no', will: 'nothing' }
+                : at === into
+                  ? { ...r, goes: 'picked', will: 'copy' }
+                  : r,
+            ),
+          );
+        }
+        expires = false;
+        return { kind: 'expired', plan: plan(id) };
+      }
+      const now = plan(id);
+      if (now.question && !saidYes)
+        throw new BackendError('device-needs-answer');
+      if (now.large && !large)
+        throw new BackendError('bad-request', 'a copy so large is asked twice');
+      proven.add(id);
+      stopped = false;
+      const titles = now.plan.games.map((g) => g.title);
+      say(blank(id, 'copy', titles.length));
+      void copy(id, [], titles);
+      return { kind: 'started' };
+    },
+    closeDeviceSync() {
+      shown = null;
+      question = null;
+      return Promise.resolve();
+    },
+    stopDeviceSync() {
+      stopped = true;
+      return Promise.resolve();
+    },
+    resumeDeviceSync: (request) =>
+      go(
+        request,
+        (id) => {
+          const { done, left } = job!;
+          say(blank(id, 'copy', left.length));
+          void copy(id, done, left);
+        },
+        false,
+      ),
+    undoDeviceSync: (request) =>
+      go(
+        request,
+        (id) => {
+          const { done } = job!;
+          say(blank(id, 'undo', done.length));
+          void undo(id, done);
+        },
+        true,
+      ),
+    async closeDeviceJob() {
+      await host.tick();
+      job = null;
+      settle();
+      if (view?.state === 'ended') view = null;
+      host.tell();
+      return host.view();
+    },
+    deviceCopy: () => Promise.resolve(structuredClone(view)),
+    async ejectDevice(id) {
+      await host.tick();
+      idle();
+      connected(id);
+      if (scenario === 'copy-in-use')
+        throw new BackendError('device-in-use', 'Finder');
+      host.set(id, { state: 'offline', path: null, connected_since: null });
+      host.tell();
+    },
+    async setDeviceFolder(_id, system, folder) {
+      await host.tick();
+      if (/^\/|\.\./.test(folder.trim()) || folder.trim() === '')
+        throw new BackendError('device-bad-folder', folder);
+      folders.add(system);
+    },
+    onDeviceCopy(cb) {
+      onCopy.add(cb);
+      return Promise.resolve(() => void onCopy.delete(cb));
+    },
+  };
+}

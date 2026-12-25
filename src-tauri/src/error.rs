@@ -333,6 +333,21 @@ pub enum IpcError {
     /// says so.
     #[error("{missing} of {before} games are missing")]
     DeviceManyMissing { missing: usize, before: usize },
+    /// Nothing can be written on the card (devices spec §11.4).
+    #[error("nothing can be written on that card")]
+    DeviceReadOnly,
+    /// A copy to the device stopped halfway: it goes on, is undone or is
+    /// closed before another one.
+    #[error("a copy to that device did not end")]
+    DeviceJobWaiting,
+    /// The card of a job is at another place now.
+    #[error("the card is at another place")]
+    DeviceOtherPlace,
+    /// A program has the card open; `by` is its name, when it is known.
+    #[error("a program is using the card")]
+    DeviceInUse { by: Option<String> },
+    #[error("the card could not be ejected")]
+    DeviceNotEjected,
     /// A library check is already running (tanda D §7.1).
     #[error("a check is already running")]
     Busy,

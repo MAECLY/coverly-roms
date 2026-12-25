@@ -997,6 +997,7 @@ impl AppState {
         use crate::dedupe::view::DedupeJobState;
         use crate::organize::view::OrganizeJobState;
         self.jobs().busy()
+            || self.devices.copying.is_running()
             || self
                 .organize_job()
                 .is_some_and(|j| j.state == OrganizeJobState::Applying)

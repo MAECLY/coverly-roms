@@ -55,6 +55,11 @@ import {
   wouldChange,
   type MockRules,
 } from './mockDeviceRules';
+import {
+  createMockDeviceCopy,
+  MOCK_COPY_SCENARIOS,
+  type MockDeviceCopyApi,
+} from './mockDeviceCopy';
 import { MOCK_DEVICE } from './mockLibraryDb';
 
 export const MOCK_DEVICES_SCENARIOS = [
@@ -99,6 +104,7 @@ export const MOCK_DEVICES_SCENARIOS = [
   'looks-library',
   'anbernic-android',
   'two-cards',
+  ...MOCK_COPY_SCENARIOS,
 ] as const;
 export type MockDevicesScenario = (typeof MOCK_DEVICES_SCENARIOS)[number];
 
@@ -148,10 +154,11 @@ export type MockDevicesApi = Pick<
   | 'followDeviceCollections'
   | 'onDevices'
   | 'onDeviceRead'
-> & {
-  /** Every request to add one (tests). */
-  added: AddDevice[];
-};
+> &
+  MockDeviceCopyApi & {
+    /** Every request to add one (tests). */
+    added: AddDevice[];
+  };
 
 const DAY = 86_400;
 const MB = 1_000_000;
@@ -354,6 +361,14 @@ function makeRows(
       row.goes = 'picked';
     else if (scenario === 'chosen' && status === 'only-library' && i % 40 === 9)
       row.held_since = now - 2 * DAY;
+    // Twelve to copy, of some systems.
+    if (scenario.startsWith('copy')) {
+      row.goes = status === 'only-library' && i < 36 ? 'picked' : row.goes;
+      if (scenario === 'copy-left' && (i === 6 || i === 9))
+        row.library!.incomplete = true;
+      row.brings = tally([]);
+      row.stays = [];
+    }
     // The same game was removed after the user had chosen it.
     if (scenario === 'chosen' && i === 129) row.goes = 'picked';
     // Another version of it is there; and of one that is cut.
@@ -566,6 +581,8 @@ export function createMockDevices(
     ],
     systems: [],
     card_file: patch.path === null ? { ...NO_FILE, state: null } : NO_FILE,
+    job: null,
+    not_kept: [],
     ...patch,
   });
   const KEPT: CardFile = {
@@ -735,6 +752,11 @@ export function createMockDevices(
             unknown_folders:
               scenario === 'two' ? ['Mis juegos de PS1', 'Homebrew'] : [],
             card_file: scenario === 'two' ? KEPT : NO_FILE,
+            ...(scenario === 'copy-paused-offline' && {
+              state: 'offline' as const,
+              path: null,
+              connected_since: null,
+            }),
           }),
           ...(scenario === 'up-to-date' ? [] : [ayaneo]),
         ];
@@ -1250,6 +1272,17 @@ export function createMockDevices(
 
   return {
     added,
+    ...createMockDeviceCopy({
+      scenario,
+      tick: host.tick,
+      find,
+      set,
+      tell,
+      view: () => Promise.resolve(view()),
+      rows: (id) => rows.get(id) ?? [],
+      setRows: (id, now) => void rows.set(id, now),
+      space,
+    }),
     listDevices: () => Promise.resolve(view()),
     async probeDevice(path, choice) {
       await host.tick();
@@ -1483,6 +1516,12 @@ export function createMockDevices(
       const games = namedBy(id, request);
       let done = 0;
       const said = (r: DeviceRow): DeviceRow => {
+        if (request.decision === 'anyway') {
+          if (!r.library?.incomplete || !games.has(r.library.id)) return r;
+          done += 1;
+          const library = { ...r.library, incomplete: false };
+          return settle(id, { ...r, library, goes: 'picked' });
+        }
         if (!r.library || !games.has(r.library.id) || r.both === null) return r;
         if (request.decision === 'keep-theirs') {
           done += 1;
@@ -1657,12 +1696,15 @@ export function createMockDevices(
       return Promise.resolve();
     },
     onDevices(cb) {
-      onView.add(cb);
-      return Promise.resolve(() => void onView.delete(cb));
+      // Its own: the same function may listen twice, and stop once.
+      const own = (v: DevicesView) => cb(v);
+      onView.add(own);
+      return Promise.resolve(() => void onView.delete(own));
     },
     onDeviceRead(cb) {
-      onRead.add(cb);
-      return Promise.resolve(() => void onRead.delete(cb));
+      const own = (e: DeviceReadEvent) => cb(e);
+      onRead.add(own);
+      return Promise.resolve(() => void onRead.delete(own));
     },
   };
 }

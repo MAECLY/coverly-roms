@@ -4637,7 +4637,7 @@ fn device_samples() -> Value {
     use coverly_core::devices::space::Space;
     use coverly_core::devices::store::SystemPatch;
     use coverly_core::devices::view::{
-        Both, Decided, DeviceRow, DeviceRows, RowSide, Status, Tally, Will,
+        Both, Decided, Decision, DeviceRow, DeviceRows, RowSide, Status, Tally, Will,
     };
     use coverly_core::devices::{ArtPlace, CardWant};
     use coverly_core::library::collections::SystemKey;
@@ -4714,6 +4714,8 @@ fn device_samples() -> Value {
         places: vec![place.clone()],
         systems: vec![],
         card_file: card_file.clone(),
+        job: None,
+        not_kept: vec![],
     };
     let question = |why: &str| QuestionView {
         why: why.into(),
@@ -4737,6 +4739,12 @@ fn device_samples() -> Value {
                 answered: true,
                 unknown_folders: vec!["Mis juegos".into()],
                 skipped_links: vec!["Roms/GB".into()],
+                job: Some(coverly_roms_lib::device_copy::DeviceJobCard {
+                    job: "20261225-101500-000000000".into(),
+                    done: 7,
+                    of: 12,
+                }),
+                not_kept: vec!["Copper Fields".into()],
                 unread_files: vec!["Roms/GBA/A.gba".into()],
                 unread_library: vec!["PS1/B.chd".into()],
                 problem: Some(IpcError::DeviceManyMissing {
@@ -5126,6 +5134,174 @@ fn device_samples() -> Value {
             IpcError::DeviceManyMissing { missing: 60, before: 220 },
             IpcError::DeviceCardFile { why: "read-only".into() },
             IpcError::DeviceChoiceChanged,
+            IpcError::DeviceReadOnly,
+            IpcError::DeviceJobWaiting,
+            IpcError::DeviceOtherPlace,
+            IpcError::DeviceInUse { by: Some("Finder".into()) },
+            IpcError::DeviceNotEjected,
+        ],
+        "device_decisions": [Decision::KeepTheirs, Decision::Both, Decision::Anyway],
+        "device_copy": device_copy_samples(),
+    })
+}
+
+/// Copying to a device (devices spec §11.4).
+fn device_copy_samples() -> Value {
+    use coverly_core::devices::copy::{CopyWhy, Paused};
+    use coverly_core::devices::leave::CardFace;
+    use coverly_core::devices::plan::{
+        DevicePlan, LeftGame, LeftOut, NeverTally, PlannedFile, PlannedGame, Warn,
+    };
+    use coverly_core::devices::space::Space;
+    use coverly_roms_lib::device_copy::{
+        CopyAnswer, CopyEnd, CopyKind, CopyPlan, CopyQuestion, CopyState, DeviceCopyView, NotCopied,
+    };
+
+    let question = CopyQuestion {
+        nickname: "RG Rotate".into(),
+        face: CardFace {
+            name: Some("ROMS".into()),
+            total: Some(64_000_000_000),
+            free: Some(18_200_000_000),
+            games: vec!["Aurora Tales".into()],
+        },
+    };
+    let file = |text: &str| text.to_string();
+    let left = [
+        LeftOut::Hidden { ext: "cia".into() },
+        LeftOut::NoFolder,
+        LeftOut::AskFolder {
+            proposed: "SNES".into(),
+        },
+        LeftOut::TooBig {
+            file: file("a.iso"),
+        },
+        LeftOut::BadName {
+            file: file("a?.gba"),
+        },
+        LeftOut::NameTaken {
+            path: file("roms/a.gba"),
+        },
+        LeftOut::NameInCopy {
+            path: file("roms/a.gba"),
+        },
+        LeftOut::FolderFull,
+        LeftOut::Incomplete { file: None },
+        LeftOut::Licence,
+        LeftOut::NeedsExtracting,
+        LeftOut::Unreadable,
+        LeftOut::Offline {
+            root_id: "r1".into(),
+        },
+        LeftOut::Missing,
+        LeftOut::Held,
+        LeftOut::ToDecide,
+    ];
+    let plan = CopyPlan {
+        token: "1".into(),
+        plan: DevicePlan {
+            storage: "s1".into(),
+            games: vec![PlannedGame {
+                game: "g1".into(),
+                title: "Copper Fields".into(),
+                system: "snes".into(),
+                files: vec![PlannedFile {
+                    root_id: "r1".into(),
+                    from: "SNES/Copper Fields.sfc".into(),
+                    to: "roms/snes/Copper Fields.sfc".into(),
+                    size: 2_097_152,
+                    mtime_ns: 1_700_000_000_000_000_000,
+                }],
+                new_folder: None,
+                renamed: Some("Copper Fields.sfc".into()),
+                warn: vec![
+                    Warn::ShowsNotKnown,
+                    Warn::NotOnAndroid { ext: "zso".into() },
+                ],
+            }],
+            left: (left.into_iter())
+                .map(|why| LeftGame {
+                    game: "g2".into(),
+                    title: "Aurora Tales".into(),
+                    system: "3ds".into(),
+                    why,
+                })
+                .collect(),
+            never: NeverTally {
+                licences: 2,
+                bios: 1,
+                saves: 0,
+            },
+            space: Space {
+                games: 1,
+                adds: 2_097_152,
+                need: 12_582_912,
+                free: Some(18_200_000_000),
+                total: Some(64_000_000_000),
+                sure: true,
+                ..Space::default()
+            },
+            stamp: "40".into(),
+        },
+        question: Some(question.clone()),
+        large: false,
+        tried: false,
+    };
+    let view = DeviceCopyView {
+        id: "d1".into(),
+        nickname: "RG Rotate".into(),
+        kind: CopyKind::Copy,
+        state: CopyState::Running,
+        game: 3,
+        games: 12,
+        title: "Copper Fields".into(),
+        bytes: 1_000,
+        total: 2_000,
+        end: None,
+        error: None,
+    };
+    json!({
+        "plan": plan,
+        "answers": [
+            CopyAnswer::Started,
+            CopyAnswer::Expired { plan: Box::new(plan.clone()) },
+            CopyAnswer::Ask { token: "2".into(), question },
+            CopyAnswer::NotDoneHere { there: 1, of: 6 },
+        ],
+        "views": [
+            view.clone(),
+            DeviceCopyView { state: CopyState::Finishing, ..view.clone() },
+            DeviceCopyView {
+                kind: CopyKind::Undo,
+                state: CopyState::Ended,
+                end: Some(CopyEnd {
+                    job: "20261225-101500-000000000".into(),
+                    of: 12,
+                    done: vec!["Copper Fields".into()],
+                    failed: vec![NotCopied {
+                        title: "Aurora Tales".into(),
+                        why: CopyWhy::ReadBack,
+                    }],
+                    left: 4,
+                    paused: Some(Paused::Library { root_id: "r1".into() }),
+                    library: Some("Disco".into()),
+                    ..CopyEnd::default()
+                }),
+                ..view.clone()
+            },
+            DeviceCopyView {
+                state: CopyState::Ended,
+                error: Some(IpcError::DeviceNotConnected),
+                ..view
+            },
+        ],
+        "pauses": [
+            Paused::Card, Paused::CardFailed, Paused::Full, Paused::ReadOnly,
+            Paused::ComputerFull, Paused::Library { root_id: "r1".into() }, Paused::Stopped,
+        ],
+        "whys": [
+            CopyWhy::Missing, CopyWhy::Changed, CopyWhy::Unreadable, CopyWhy::NameTaken,
+            CopyWhy::BadName, CopyWhy::TooBig, CopyWhy::FolderFull, CopyWhy::ReadBack,
         ],
     })
 }
@@ -5224,4 +5400,7 @@ fn rust_reads_the_shared_device_requests() {
     let actions: Vec<CardFileAction> =
         serde_json::from_value(req["device_card_file_actions"].clone()).unwrap();
     assert_eq!(actions.len(), 4);
+    let job: coverly_roms_lib::device_copy::JobRequest =
+        serde_json::from_value(req["device_job"].clone()).unwrap();
+    assert!(job.only_what_matches && job.token.as_deref() == Some("2"));
 }
