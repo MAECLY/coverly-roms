@@ -187,4 +187,21 @@ describe('jobs panel across locations', () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it('a move of pictures has its name and its undo, not a resume', () => {
+    useJobStore.setState({
+      history: [hist({ job: 'c1', kind: 'covers', complete: false })],
+    });
+    panel(twoLocationView());
+    const row = within(
+      screen.getByRole('list', { name: 'Historial' }),
+    ).getByRole('listitem');
+    expect(row).toHaveTextContent('Imágenes movidas de carpeta');
+    expect(within(row).queryByRole('button', { name: 'Reanudar' })).toBeNull();
+    expect(
+      within(row).getByRole('button', {
+        name: /^Deshacer las imágenes movidas/,
+      }),
+    ).toBeEnabled();
+  });
 });

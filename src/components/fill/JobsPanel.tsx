@@ -244,9 +244,17 @@ export function JobsPanel({
     try {
       const b = await getBackend();
       const result = await b.organizeUndo(job, includeLater);
-      moved.current = true;
-      // Its copies are back: the toolbar's count no longer holds.
       const undone = history.find((h) => h.job === job);
+      // Only pictures went back: the games are where they were.
+      if (undone?.kind === 'covers')
+        useLibraryStore
+          .getState()
+          .applyArtPlaces(
+            view.generation,
+            await b.refreshArtPlaces(view.generation),
+          );
+      else moved.current = true;
+      // Its copies are back: the toolbar's count no longer holds.
       if (undone?.kind === 'dedupe')
         useDedupeStore.getState().forgetCount(undone.root);
       setOrganizeUndo({
@@ -308,6 +316,7 @@ export function JobsPanel({
       return h.game
         ? t(`jobs.extrasUndo.${part}Of`, { game: h.game, date })
         : t(`jobs.extrasUndo.${part}`, { date });
+    if (h.kind === 'covers') return t(`jobs.coversUndo.${part}`, { date });
     if (part === 'label')
       return t(
         h.kind === 'dedupe'
@@ -712,6 +721,7 @@ export function JobsPanel({
                         h.kind !== 'structure' &&
                         // An Extras change is undone or kept, never resumed.
                         h.kind !== 'extras' &&
+                        h.kind !== 'covers' &&
                         !h.complete &&
                         !h.undone &&
                         h.undoable && (

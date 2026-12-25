@@ -74,6 +74,16 @@ describe('Fill wizard', () => {
     vi.restoreAllMocks();
   });
 
+  it('warns on a muOS card without a catalogue: it may be the second', async () => {
+    const said =
+      'Si esta es la segunda tarjeta, muOS usará sus carátulas en lugar de las de la primera.';
+    await setup({ library: 'muos-new-card' }, 'es');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Rellenar arte que falta' }),
+    );
+    expect(await screen.findByText(said)).toBeVisible();
+  });
+
   it('walks the wizard to a dry-run summary and runs it', async () => {
     const { view } = await setup();
     await userEvent.click(

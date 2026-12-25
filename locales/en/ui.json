@@ -528,6 +528,40 @@
       "body": "Covers in {location} kept in the {layout} layout: {n}. The library doesn't read that layout, so those games show without a cover here. Nothing was deleted.",
       "open": "Open the folder with its covers"
     },
+    "misplaced": {
+      "note": "{frontend} doesn't see {n} pictures in this folder: they are kept under another folder name.",
+      "noteOne": "{frontend} doesn't see 1 picture in this folder: it is kept under another folder name.",
+      "see": "See and move…",
+      "menu": "Pictures {frontend} doesn't see…",
+      "title": "Move pictures to the {frontend} folder",
+      "from": "From",
+      "to": "To",
+      "what": "{pictures} of {games}. No game is changed and nothing is replaced, and it can be undone.",
+      "pictures": "{n} pictures",
+      "picturesOne": "1 picture",
+      "games": "{n} games",
+      "gamesOne": "1 game",
+      "left": "{n} stay where they are: there is already another picture with that name.",
+      "leftOne": "1 stays where it is: there is already another picture with that name.",
+      "stayed": "{n} stay where they were.",
+      "stayedOne": "1 stays where it was.",
+      "untested": "Not tested on a handheld: check on yours that they show.",
+      "move": "Move {n} pictures",
+      "moveOne": "Move 1 picture",
+      "notNow": "Not now",
+      "preparing": "Looking for the pictures…",
+      "progress": "{done} of {total}",
+      "stop": "Stop",
+      "moved": "{n} pictures moved",
+      "movedOne": "1 picture moved",
+      "undo": "Undo",
+      "close": "Close",
+      "undone": "The pictures are back in their earlier folder.",
+      "kept": "{n} did not go back because they changed.",
+      "keptOne": "1 did not go back because it changed.",
+      "more": "And {n} more folders the same way.",
+      "moreOne": "And one more folder the same way."
+    },
     "emptySystem": {
       "title": "No {system} games yet",
       "libraryTitle": "No games in your library yet",
@@ -1459,7 +1493,8 @@
     "discard": "Discard the plan",
     "failed": "The dry run failed: {detail}",
     "sourceDown": "{source} is not responding right now, so art it does have may be missing here. Nothing is wrong with your games: repeat the fill later.",
-    "pausedHint": "The dry run paused. Resume it when the connection is back."
+    "pausedHint": "The dry run paused. Resume it when the connection is back.",
+    "muosSecondCard": "If this is the second card, muOS will use its artwork instead of the first card's."
   },
   "jobs": {
     "resume": "Resume",
@@ -1536,7 +1571,8 @@
       "organize": "Organisation",
       "dedupe": "Duplicates",
       "extras": "Extras",
-      "structure": "Library structure"
+      "structure": "Library structure",
+      "covers": "Pictures moved to another folder"
     },
     "extrasOf": "Extras of {game}",
     "extrasUndo": {
@@ -1563,7 +1599,11 @@
     "moved": "{n} games moved from {from} to {to}",
     "movedOne": "1 game moved from {from} to {to}",
     "reclaimed": "Space: {n} items set aside",
-    "reclaimedOne": "Space: 1 item set aside"
+    "reclaimedOne": "Space: 1 item set aside",
+    "coversUndo": {
+      "label": "Undo the pictures moved on {date}",
+      "title": "Undo the pictures moved on {date}?"
+    }
   },
   "review": {
     "title": "Review doubtful matches",

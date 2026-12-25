@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
 import type {
+  ArtPlaces,
   ChildView,
   EntryArtUpdate,
   LibraryView,
@@ -56,6 +57,8 @@ interface LibraryState {
   forget(path: string): Promise<void>;
   /** Shows an error raised outside `open()` (e.g. the folder picker). */
   fail(e: unknown): void;
+  /** Where the pictures are now, after a move or its undo. */
+  applyArtPlaces(generation: number, places: ArtPlaces): void;
   /** New art marks of rewritten entries; another generation is ignored. */
   applyArtUpdates(generation: number, updates: readonly EntryArtUpdate[]): void;
   /** The updates and DLC of entry `entryId` with new art marks (the
@@ -260,6 +263,13 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     });
     dropArtUrls(generation, [...byId.keys()]);
     set({ view: { ...view, entries } });
+  },
+  applyArtPlaces(generation, { entries, locations }) {
+    get().applyArtUpdates(generation, entries);
+    const view = get().view;
+    if (!view || view.generation !== generation || locations.length === 0)
+      return;
+    set({ view: { ...view, locations } });
   },
   applyChildren(generation, entryId, children) {
     const view = get().view;

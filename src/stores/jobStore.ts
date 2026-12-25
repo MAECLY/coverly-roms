@@ -190,7 +190,13 @@ export const useJobStore = create<JobStore>()((set, get) => {
         const b = await getBackend();
         const undo = await b.undoLastJob(generation);
         useLibraryStore.getState().applyArtUpdates(generation, undo.entries);
-        set({ lastUndo: undo, history: await b.jobHistory() });
+        const history = await b.jobHistory();
+        set({ lastUndo: undo, history });
+        // A move of pictures: their folder is the old one again.
+        if (history.find((h) => h.job === undo.job)?.kind === 'covers')
+          useLibraryStore
+            .getState()
+            .applyArtPlaces(generation, await b.refreshArtPlaces(generation));
         return true;
       } catch (e) {
         set({ error: toBackendError(e) });
