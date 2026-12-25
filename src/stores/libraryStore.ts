@@ -59,6 +59,10 @@ interface LibraryState {
   fail(e: unknown): void;
   /** Where the pictures are now, after a move or its undo. */
   applyArtPlaces(generation: number, places: ArtPlaces): void;
+  /** Reads again how many covers the frontend does not see, after a change
+   * of covers. Nothing to read when there were none, unless `always`: an
+   * undo can bring them back. */
+  recountMisplaced(always?: boolean): Promise<void>;
   /** New art marks of rewritten entries; another generation is ignored. */
   applyArtUpdates(generation: number, updates: readonly EntryArtUpdate[]): void;
   /** The updates and DLC of entry `entryId` with new art marks (the
@@ -270,6 +274,21 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
     if (!view || view.generation !== generation || locations.length === 0)
       return;
     set({ view: { ...view, locations } });
+  },
+  async recountMisplaced(always = false) {
+    const view = get().view;
+    if (!view) return;
+    if (!always && !view.locations.some((l) => l.misplaced ?? l.new_catalogue))
+      return;
+    try {
+      const b = await getBackend();
+      get().applyArtPlaces(
+        view.generation,
+        await b.refreshArtPlaces(view.generation),
+      );
+    } catch {
+      // A drive that left: the number is read again when it is back.
+    }
   },
   applyChildren(generation, entryId, children) {
     const view = get().view;

@@ -77,8 +77,13 @@ impl MisplacedView {
     }
 }
 
+/// Whether a fill would make the first catalogue of a muOS card.
+pub(super) fn new_catalogue(root: &Path, profile: &Profile) -> bool {
+    profile.id == "muos" && !has_catalogue(root)
+}
+
 /// Whether muOS keeps its pictures on the card at `root`.
-pub(super) fn has_catalogue(root: &Path) -> bool {
+fn has_catalogue(root: &Path) -> bool {
     let inside = |dir: PathBuf, name: &str| {
         let mut entries = std::fs::read_dir(dir).ok()?.flatten();
         let found = entries.find(|e| e.file_name().eq_ignore_ascii_case(name))?;
@@ -129,6 +134,7 @@ fn read_again(session: &Session, systems: &SystemDb) -> (Session, Vec<EntryArtUp
     let art = resolve_art(&scan, &session.profile, systems, &Media::ALL);
     let mut next = session.clone();
     next.misplaced = MisplacedView::of(&session.root, &session.profile, &art);
+    next.new_catalogue = new_catalogue(&session.root, &session.profile);
     let mut updates = Vec::new();
     for (id, rom) in order.into_iter().zip(art.iter().flat_map(|s| &s.roms)) {
         let paths = present_paths(&rom.art);

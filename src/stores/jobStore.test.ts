@@ -61,6 +61,86 @@ describe('blocksUpdate', () => {
   });
 });
 
+describe('covers a frontend does not see', () => {
+  afterEach(() => {
+    useJobStore.getState().reset();
+    resetLibraryStore();
+    setBackend(null);
+  });
+
+  const offer = (pictures: number) => ({
+    profile: 'ES-DE',
+    games: pictures,
+    pictures,
+    left: 0,
+    bytes: 1,
+    from: 'a',
+    to: 'b',
+    more_folders: 0,
+    fitted: false,
+  });
+  const base = twoLocationView();
+  const at = (pictures: number | null) => [
+    {
+      ...base.locations[0]!,
+      ...(pictures === null ? {} : { misplaced: offer(pictures) }),
+    },
+    base.locations[1]!,
+  ];
+  const count = () =>
+    useLibraryStore.getState().view?.locations[0]?.misplaced?.pictures;
+
+  it('are counted again when a job ends, not while it writes', async () => {
+    let changed: ((v: JobView) => void) | null = null;
+    const off = () => Promise.resolve(() => undefined);
+    const refreshArtPlaces = vi
+      .fn()
+      .mockResolvedValue({ entries: [], locations: at(5) });
+    setBackend({
+      onJobChanged: (cb: (v: JobView) => void) => {
+        changed = cb;
+        return off();
+      },
+      onJobProgress: off,
+      onEntriesUpdated: off,
+      fillJob: () => Promise.resolve(null),
+      refreshArtPlaces,
+    } as unknown as Backend);
+    useLibraryStore.setState({ view: { ...base, locations: at(7) } });
+    await useJobStore.getState().connect();
+    const job = (state: JobState) =>
+      ({
+        id: 1,
+        state,
+        generation: base.generation,
+        locations_written: [],
+      }) as unknown as JobView;
+    changed!(job('gathering'));
+    changed!(job('planned'));
+    changed!(job('applying'));
+    expect(refreshArtPlaces).not.toHaveBeenCalled();
+    changed!(job('done'));
+    await waitFor(() => expect(count()).toBe(5));
+    expect(refreshArtPlaces).toHaveBeenCalledTimes(1);
+  });
+
+  it('are not looked for when there were none', async () => {
+    const refreshArtPlaces = vi.fn();
+    setBackend({ refreshArtPlaces } as unknown as Backend);
+    useLibraryStore.setState({ view: { ...base, locations: at(null) } });
+    await useLibraryStore.getState().recountMisplaced();
+    expect(refreshArtPlaces).not.toHaveBeenCalled();
+  });
+
+  it('keep the last number when the disk cannot be read', async () => {
+    const refreshArtPlaces = vi.fn().mockRejectedValue(new Error('gone'));
+    setBackend({ refreshArtPlaces } as unknown as Backend);
+    useLibraryStore.setState({ view: { ...base, locations: at(7) } });
+    await useLibraryStore.getState().recountMisplaced();
+    expect(count()).toBe(7);
+  });
+});
+
 describe('job store across locations (library A.2)', () => {
   afterEach(() => {
     useJobStore.getState().reset();

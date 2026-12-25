@@ -92,6 +92,19 @@ fn the_offer_counts_what_the_plan_moves_and_opening_never_moves() {
 }
 
 #[test]
+fn a_removed_cover_is_no_longer_offered() {
+    let (w, card) = (fill_world(), card());
+    let st = state(&w);
+    let view = open(&st, card.path());
+    let pong = id_of(&view, "Pong");
+    st.remove_entry_art(view.generation, pong, Media::Cover)
+        .unwrap();
+    let places = st.refresh_art_places(view.generation).unwrap();
+    let offer = places.locations[0].misplaced.clone().unwrap();
+    assert_eq!(offer.pictures, 2);
+}
+
+#[test]
 fn moving_refreshes_the_library_and_undo_brings_the_offer_back() {
     let (w, card) = (fill_world(), card());
     let st = state(&w);
@@ -244,7 +257,11 @@ fn a_new_muos_card_says_so_until_it_has_a_catalogue() {
     };
     assert!(open("muos").locations[0].new_catalogue);
     assert!(!open("anbernic-stock").locations[0].new_catalogue);
+    let view = open("muos");
     fs::create_dir_all(card.path().join("MUOS/info/catalogue")).unwrap();
+    // After a fill made it, without opening the card again.
+    let places = st.refresh_art_places(view.generation).unwrap();
+    assert!(!places.locations[0].new_catalogue);
     assert!(!open("muos").locations[0].new_catalogue);
 }
 

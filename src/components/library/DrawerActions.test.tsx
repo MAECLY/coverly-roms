@@ -1,10 +1,10 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '@/App';
 import { I18nProvider } from '@/i18n/I18nProvider';
-import { setBackend } from '@/ipc/backend';
+import { getBackend, setBackend } from '@/ipc/backend';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import {
   createMockBackend,
@@ -101,6 +101,22 @@ describe('Drawer art actions', () => {
     expect(
       within(drawer).queryByRole('button', { name: 'Replace' }),
     ).toBeNull();
+  });
+
+  it('counts again the covers a frontend does not see once one is removed', async () => {
+    const view = await setup({ library: 'misplaced-covers' });
+    const again = vi.spyOn(await getBackend(), 'refreshArtPlaces');
+    const drawer = show(view.entries.find((e) => e.art.cover === 'present')!);
+    await userEvent.click(
+      await within(drawer).findByRole('button', { name: 'Remove' }),
+    );
+    expect(again).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(
+        screen.getByRole('alertdialog', { name: 'Remove this image?' }),
+      ).getByRole('button', { name: 'Remove image' }),
+    );
+    await waitFor(() => expect(again).toHaveBeenCalledWith(view.generation));
   });
 
   it('drops the “In use” tag once the image is removed', async () => {
