@@ -21,7 +21,9 @@ import type {
   DeviceRowsQuery,
   DeviceStatus,
   DeviceSpace,
+  DeviceStays,
   DeviceStep,
+  DeviceTally,
   DeviceTodo,
   DevicesView,
   DeviceVolume,
@@ -215,31 +217,38 @@ function makeRows(
   count: number,
 ): DeviceRow[] {
   const proofs: DeviceProof[] = ['prefix', 'declared', 'title', 'full'];
+  const chosen = scenario === 'chosen' || scenario === 'space-unknown';
   return Array.from({ length: count }, (_, i): DeviceRow => {
+    // An update whose game is not in the library.
+    const alone = scenario === 'chosen' && i === 13;
     const status: DeviceStatus =
       scenario === 'up-to-date'
         ? 'same'
-        : scenario === 'cut-games' && i % 9 === 0
-          ? 'incomplete'
-          : i % 3 === 0
-            ? 'only-library'
-            : i % 23 === 1
-              ? 'only-device'
-              : i % 41 === 2
-                ? 'other-format'
-                : i % 43 === 4
-                  ? 'other-version'
-                  : i % 59 === 5
-                    ? 'unsure'
-                    : i % 61 === 7
-                      ? 'incomplete'
-                      : i % 97 === 8
-                        ? 'unchecked'
-                        : 'same';
+        : alone
+          ? 'only-library'
+          : scenario === 'cut-games' && i % 9 === 0
+            ? 'incomplete'
+            : i % 3 === 0
+              ? 'only-library'
+              : i % 23 === 1
+                ? 'only-device'
+                : i % 41 === 2
+                  ? 'other-format'
+                  : i % 43 === 4
+                    ? 'other-version'
+                    : i % 59 === 5
+                      ? 'unsure'
+                      : i % 61 === 7
+                        ? 'incomplete'
+                        : i % 97 === 8
+                          ? 'unchecked'
+                          : 'same';
     const both = status !== 'only-library' && status !== 'only-device';
     const cut = status === 'incomplete';
     const library = status === 'only-device' ? null : side('l', i);
-    let device = status === 'only-library' ? null : side('d', i);
+    // Of one that was not compared, a file of the card may be it.
+    const maybe = status === 'unchecked' && i % 2 === 1;
+    let device = status === 'only-library' || maybe ? null : side('d', i);
     if (device && cut)
       device = {
         ...device,
@@ -259,13 +268,26 @@ function makeRows(
         rel_path: device.rel_path.replace(/(\.\w+)$/, ' (Europe)$1'),
       };
     const proof = both && status !== 'unchecked' ? proofs[i % 4]! : null;
+    const missing =
+      scenario !== 'up-to-date' &&
+      ((status === 'same' && i % 11 === 1) || status === 'other-format')
+        ? lacking(i)
+        : [];
+    const everyUpdate = status === 'only-library' && i % 45 === 30;
     const row: DeviceRow = {
       goes: goesAtFirst(status),
       will: 'nothing',
-      missing:
-        status === 'same' && i % 11 === 1 && scenario !== 'up-to-date'
-          ? lacking(i)
-          : [],
+      missing,
+      stays: status === 'only-library' && i % 21 === 6 ? staying() : [],
+      brings:
+        status === 'only-library'
+          ? {
+              updates: everyUpdate ? 3 : alone || i % 5 === 0 ? 1 : 0,
+              dlc: i % 12 === 0 ? 2 : 0,
+            }
+          : tally(missing),
+      all_updates: everyUpdate,
+      alone,
       instead: null,
       status,
       proof,
@@ -279,16 +301,15 @@ function makeRows(
       by_user: false,
       library_offline: library !== null && i % 71 === 3,
       unread_library: null,
-      unread_device: status === 'unchecked' ? device!.rel_path : null,
+      unread_device: status === 'unchecked' ? side('d', i).rel_path : null,
       also_on:
         status === 'only-library' && i % 15 === 0 ? ['Mi Anbernic SP'] : [],
     };
-    const chosen = scenario === 'chosen' || scenario === 'space-unknown';
     if (
       (scenario === 'no-room' && status === 'only-library') ||
       (chosen && i % 24 === 0) ||
       (chosen && row.missing.length > 0 && i % 4 === 1) ||
-      (chosen && status === 'other-version')
+      (chosen && (status === 'other-version' || maybe))
     )
       row.goes = 'picked';
     return { ...row, will: willOf(row) };
@@ -304,7 +325,7 @@ function goesAtFirst(status: DeviceStatus): DeviceRow['goes'] {
 
 function willOf(r: DeviceRow): DeviceRow['will'] {
   if (r.goes !== 'picked' || !r.library) return 'nothing';
-  if (r.status === 'only-library') return 'copy';
+  if (r.status === 'only-library' || !r.device) return 'copy';
   if (r.status !== 'same') return 'decide';
   return r.missing.length > 0 ? 'complete' : 'nothing';
 }
@@ -312,6 +333,7 @@ function willOf(r: DeviceRow): DeviceRow['will'] {
 function todoOf(r: DeviceRow): DeviceTodo | null {
   if (r.will === 'copy') return 'to-copy';
   if (r.will === 'complete') return 'to-update';
+  if (r.will === 'decide') return 'to-decide';
   return r.goes === 'as-is' && r.missing.length > 0 ? 'lacking' : null;
 }
 
@@ -330,6 +352,46 @@ function lacking(i: number): DeviceItem[] {
     ...(i % 2 === 0 ? [item('updates', 30 * MB)] : []),
     ...(i % 3 !== 0 ? [item('dlc', 120 * MB)] : []),
   ];
+}
+
+function tally(items: DeviceItem[]): DeviceTally {
+  const updates = items.filter((m) => m.part === 'updates').length;
+  return { updates, dlc: items.length - updates };
+}
+
+/** What the emulator of the device installs by itself. */
+function staying(): DeviceItem[] {
+  return [
+    {
+      part: 'updates',
+      rel: 'Updates/v1.1.pkg',
+      bytes: 40 * MB,
+      version: '1.1',
+      newest: true,
+      fit: { kind: 'installed-in-emulator' },
+      on_device: false,
+    },
+  ];
+}
+
+/** What goes with some rows, and what stays in the library. */
+function sums(rows: DeviceRow[]) {
+  const stays: DeviceStays = {};
+  const brings: DeviceTally = { updates: 0, dlc: 0 };
+  for (const r of rows) {
+    brings.updates += r.brings.updates;
+    brings.dlc += r.brings.dlc;
+    for (const m of r.stays) {
+      if (m.fit.kind === 'goes') continue;
+      const t = (stays[m.fit.kind] ??= { updates: 0, dlc: 0 });
+      t[m.part === 'updates' ? 'updates' : 'dlc'] += 1;
+    }
+  }
+  return {
+    brings,
+    stays,
+    all_updates: rows.filter((r) => r.all_updates).length,
+  };
 }
 
 function clone<T>(v: T): T {
@@ -563,14 +625,15 @@ export function createMockDevices(
   /** What copying takes, of all that goes. */
   function space(id: string): DeviceSpace {
     const d = find(id);
-    const go = (rows.get(id) ?? []).filter(
-      (r) => r.will === 'copy' || r.will === 'complete',
-    );
+    const all = rows.get(id) ?? [];
+    const go = all.filter((r) => r.will === 'copy' || r.will === 'complete');
     const of = new Map<string, number>();
     for (const r of go) {
       const bytes =
         r.will === 'copy'
-          ? r.library!.bytes
+          ? r.library!.bytes +
+            r.brings.updates * 30 * MB +
+            r.brings.dlc * 120 * MB
           : r.missing.reduce((n, m) => n + m.bytes, 0);
       of.set(r.system_id, (of.get(r.system_id) ?? 0) + bytes);
     }
@@ -588,7 +651,8 @@ export function createMockDevices(
       total: d.total,
       short_by: d.free === null ? 0 : Math.max(0, need - d.free),
       heaviest: [...of].sort((a, b) => b[1] - a[1]).slice(0, 3),
-      sure: d.free !== null,
+      sure: go.every((r) => r.status !== 'unchecked'),
+      waiting: all.filter((r) => r.will === 'decide').length,
     };
   }
 
@@ -1012,7 +1076,7 @@ export function createMockDevices(
       const { shown, mine, counts, systems } = matching(id, q);
       const doing = (what: DeviceTodo) =>
         mine.filter((r) => todoOf(r) === what).length;
-      const takeable = shown.filter((r) => r.library !== null);
+      const takeable = shown.filter((r) => r.library !== null && !r.alone);
       return clone({
         rows: shown.slice(q.offset, q.offset + q.limit),
         total: shown.length,
@@ -1021,6 +1085,8 @@ export function createMockDevices(
         to_copy: doing('to-copy'),
         to_update: doing('to-update'),
         lacking: doing('lacking'),
+        to_decide: doing('to-decide'),
+        ...sums(takeable),
         takeable: takeable.length,
         chosen: (rows.get(id) ?? []).filter((r) => r.goes === 'picked').length,
         with_each: [
@@ -1039,22 +1105,36 @@ export function createMockDevices(
       else {
         const { query, stamp, except } = request.filter;
         const found = matching(id, query).shown.filter(
-          (r) => r.library !== null,
+          (r) => r.library !== null && !r.alone,
         );
         if (stampOf(found) !== stamp)
           throw new BackendError('device-choice-changed');
         games = new Set(found.map((r) => r.library!.id));
         for (const g of except) games.delete(g);
       }
-      rows.set(
-        id,
-        (rows.get(id) ?? []).map((r) => {
-          if (!r.library || !games.has(r.library.id)) return r;
-          const goes = request.take ? ('picked' as const) : ('no' as const);
-          return { ...r, goes, will: willOf({ ...r, goes }) };
-        }),
-      );
-      return { games: games.size, kept_own: 0 };
+      const before = rows.get(id) ?? [];
+      const named = (r: DeviceRow) => !!r.library && games.has(r.library.id);
+      const after = before.map((r) => {
+        if (!named(r)) return r;
+        const goes = request.take ? ('picked' as const) : goesAtFirst(r.status);
+        return { ...r, goes, will: willOf({ ...r, goes }) };
+      });
+      rows.set(id, after);
+      const now = request.take ? after.filter(named) : [];
+      const doing = (will: DeviceRow['will']) =>
+        now.filter((r) => r.will === will).length;
+      const { stays, all_updates } = sums(now);
+      return {
+        games: request.take
+          ? now.length
+          : before.filter((r) => named(r) && r.goes === 'picked').length,
+        kept_own: 0,
+        to_copy: doing('copy'),
+        to_update: doing('complete'),
+        waiting: doing('decide'),
+        stays,
+        all_updates,
+      };
     },
     checkDeviceGame(id, game) {
       const row = rows.get(id)?.find((r) => r.device?.id === game);

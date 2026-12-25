@@ -3,7 +3,15 @@ import { useContext, useRef, type JSX } from 'react';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import { canDo, noCovers, tickCount, withEach } from '@/lib/deviceChoice';
+import {
+  bringNotes,
+  canDo,
+  noCovers,
+  takenText,
+  tickCount,
+  tickedBring,
+  withEach,
+} from '@/lib/deviceChoice';
 import { counted } from '@/lib/storage';
 import { useDevicesStore, type OpenRows } from '@/stores/devicesStore';
 
@@ -30,12 +38,13 @@ export function ChoiceFoot({
   if (n === 0 && !taken) return null;
   const can = canDo(ticks, rows);
   const covers = noCovers(t, rows);
-  const said = !taken
-    ? ''
-    : [
-        count(taken.take ? 'taken' : 'stopped', taken.games),
-        taken.kept_own > 0 ? count('keptOwn', taken.kept_own) : '',
-      ].join(' ');
+  const bring = tickedBring(ticks, rows);
+  const notes =
+    n > 0
+      ? bringNotes(t, bring, locale)
+      : taken?.take
+        ? bringNotes(t, taken, locale)
+        : [];
   /** The buttons go when it is done: the keys stay here. */
   const choose = (on: boolean) => {
     foot.current?.focus({ preventScroll: true });
@@ -52,7 +61,7 @@ export function ChoiceFoot({
       <div className="device-choice__line">
         <span role="status" className="tabular-nums">
           {n === 0
-            ? said
+            ? taken && takenText(t, taken, name, locale)
             : count(ticks.all && ticks.ids.size === 0 ? 'all' : 'picked', n)}
         </span>
         {n > 0 && (
@@ -84,10 +93,13 @@ export function ChoiceFoot({
           </>
         )}
       </div>
-      {n > 0 && can.take && (
+      {(n > 0 ? can.take : notes.length > 0) && (
         <p className="device-choice__with">
-          <span>{withEach(t, rows, locale)}</span>
-          {covers && <span>{covers}</span>}
+          {n > 0 && <span>{withEach(t, rows, bring.brings, locale)}</span>}
+          {notes.map((note) => (
+            <span key={note}>{note}</span>
+          ))}
+          {n > 0 && covers && <span>{covers}</span>}
         </p>
       )}
     </div>

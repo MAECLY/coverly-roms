@@ -38,6 +38,7 @@ import {
   DEVICE_WILLS,
   DEVICE_STATES,
   DEVICE_STATUSES,
+  DEVICE_STAYS,
   DEVICE_STEPS,
   CARD_FILE_ACTIONS,
   CARD_STATES,
@@ -1527,13 +1528,16 @@ describe('wire contract', () => {
       'unknown_folders',
     ] satisfies (keyof DeviceProbe)[]);
     expect(sample.device_markers).toEqual([...DEVICE_MARKERS]);
-    const table = sample.device_rows as DeviceRows;
+    const table = sample.device_rows as unknown as DeviceRows;
     expect(table.rows.map((r) => r.status)).toEqual([...DEVICE_STATUSES]);
     expect(new Set(table.rows.map((r) => r.proof))).toEqual(
       new Set([...DEVICE_PROOFS, null]),
     );
     expect(keys(table.rows[0]!)).toEqual([
+      'all_updates',
+      'alone',
       'also_on',
+      'brings',
       'by_user',
       'device',
       'from_card',
@@ -1546,6 +1550,7 @@ describe('wire contract', () => {
       'proof',
       'read_at',
       'status',
+      'stays',
       'system_id',
       'unread_device',
       'unread_library',
@@ -1569,16 +1574,23 @@ describe('wire contract', () => {
       'version',
     ] satisfies (keyof DeviceItem)[]);
     expect([item.part, item.fit]).toEqual(['dlc', { kind: 'goes' }]);
+    const stay = table.rows.flatMap((r) => r.stays)[0]!;
+    expect(stay.fit).toEqual({ kind: 'installed-in-emulator' });
+    expect(Object.keys(table.stays).sort()).toEqual([...DEVICE_STAYS].sort());
     expect(keys(table)).toEqual([
+      'all_updates',
+      'brings',
       'chosen',
       'counts',
       'lacking',
       'rows',
       'space',
       'stamp',
+      'stays',
       'systems',
       'takeable',
       'to_copy',
+      'to_decide',
       'to_update',
       'total',
       'with_each',
@@ -1594,11 +1606,17 @@ describe('wire contract', () => {
       'short_by',
       'sure',
       'total',
+      'waiting',
     ] satisfies (keyof DeviceSpace)[]);
     expect(sample.device_art_places).toEqual([...DEVICE_ART_PLACES]);
     expect(sample.device_picked satisfies PickedGames).toEqual({
       games: 38,
       kept_own: 3,
+      to_copy: 30,
+      to_update: 2,
+      waiting: 4,
+      stays: table.stays,
+      all_updates: 1,
     });
     expect(keys(table.rows[0]!.library!)).toEqual([
       'bytes',

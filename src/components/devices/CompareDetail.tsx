@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { DeviceCard, DeviceRow, DeviceRowSide } from '@/ipc/types';
+import { bringNotes, bringOf } from '@/lib/deviceChoice';
 import { cutWhere } from '@/lib/deviceStatus';
 import { formatOf } from '@/lib/devices';
 import { formatDate, formatDecimalSize } from '@/lib/format';
@@ -83,13 +84,15 @@ export function CompareDetail({
       t('devices.detail.readOn', { date: formatDate(row.read_at, locale) }),
     );
 
-  if (row.will === 'decide')
-    notes.push(
-      t(
-        `devices.choice.detail.${row.status === 'unsure' || row.status === 'unchecked' || row.status === 'incomplete' ? 'incomplete' : 'decide'}`,
-        { name },
-      ),
-    );
+  if (row.will === 'decide') {
+    const known =
+      row.status === 'other-version' || row.status === 'other-format';
+    const why = !own ? 'broken' : known ? 'decide' : 'incomplete';
+    notes.push(t(`devices.choice.detail.${why}`, { name }));
+  }
+  if (row.will === 'copy' && row.status === 'unchecked')
+    notes.push(t('devices.choice.detail.maybe', { name }));
+  if (row.alone) notes.push(t('devices.choice.detail.alone'));
   if (row.instead !== null)
     notes.push(
       t('devices.choice.detail.instead', { name, title: row.instead }),
@@ -109,6 +112,11 @@ export function CompareDetail({
         ),
       }),
     );
+
+  notes.push(
+    ...bringNotes(t, { stays: bringOf([row]).stays, all_updates: 0 }, locale),
+  );
+  if (row.all_updates) notes.push(t('devices.choice.detail.allUpdates'));
 
   /** Reading it whole says more than what is known. */
   const checkable =

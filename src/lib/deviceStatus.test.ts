@@ -35,6 +35,10 @@ const same = (
   goes: 'no',
   will: 'nothing',
   missing: [],
+  stays: [],
+  brings: { updates: 0, dlc: 0 },
+  all_updates: false,
+  alone: false,
   instead: null,
   ...over,
 });

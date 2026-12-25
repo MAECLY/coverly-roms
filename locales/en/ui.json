@@ -4053,7 +4053,8 @@
       "incomplete": "Seems incomplete",
       "unchecked": "Not checked",
       "to-copy": "To copy",
-      "to-update": "To update"
+      "to-update": "To update",
+      "to-decide": "To decide"
     },
     "table": {
       "label": "Comparison of {name} with the library",
@@ -4173,7 +4174,9 @@
         "seen": "Space on {date}.",
         "nothing": "Nothing to copy.",
         "none": "You have not chosen what to take yet. Tick the games you want and press “Take”.",
-        "counting": "Working it out…"
+        "counting": "Working it out…",
+        "waiting": "{n} chosen games wait for a decision and are not in the figure.",
+        "waitingOne": "1 chosen game waits for a decision and is not in the figure."
       },
       "lacking": "{n} games are missing something.",
       "lackingOne": "1 game is missing something.",
@@ -4189,11 +4192,12 @@
         "title": "What will happen",
         "copy": "It will be copied",
         "complete": "Will be added: {what}",
-        "decide": "Nothing yet",
+        "decide": "To be decided",
         "refused": "Not taken",
         "instead": "Instead, {title}",
         "lacking": "Nothing. Missing: {what}",
-        "nothing": "Nothing"
+        "nothing": "Nothing",
+        "stays": "Stays in the library"
       },
       "detail": {
         "decide": "You want to take it, but what is on {name} is not the same. Both stay as they are.",
@@ -4201,7 +4205,11 @@
         "missing": "Missing on {name}: {files}.",
         "file": "{file} ({size})",
         "instead": "Another copy or version of this game goes, or is already on {name}: {title}.",
-        "refused": "You said not to take it."
+        "refused": "You said not to take it.",
+        "broken": "You want to take it, but the copy in the library seems incomplete. It will not be copied yet.",
+        "maybe": "It has not been compared yet, so it may already be on {name}. For now it counts as if it were not.",
+        "alone": "It is an update or a DLC without its game: it only goes if you choose it by itself.",
+        "allUpdates": "All its updates go: which one is the latest is not known."
       },
       "with": {
         "each": "With each game: {parts}.",
@@ -4226,13 +4234,31 @@
       "takeOne": "Take 1 game",
       "stop": "Do not take them",
       "stopOne": "Do not take it",
-      "taken": "{n} games will go to {name}. Nothing has been copied yet.",
-      "takenOne": "1 game will go to {name}. Nothing has been copied yet.",
+      "taken": "{n} games will be copied to {name}.",
+      "takenOne": "1 game will be copied to {name}.",
       "keptOwn": "{n} keep their own choice.",
       "keptOwnOne": "1 keeps its own choice.",
       "stopped": "{n} games will no longer go to {name}. Nothing was deleted.",
       "stoppedOne": "1 game will no longer go to {name}. Nothing was deleted.",
-      "foot": "Chosen games"
+      "foot": "Chosen games",
+      "stays": {
+        "line": "Stays in the library: {what}. {why}",
+        "installed-in-emulator": "It is installed inside the emulator.",
+        "extract-first": "It has to be extracted first.",
+        "not-supported": "The emulator of this console does not use it.",
+        "no-emulator": "We do not know which emulator this console uses.",
+        "not-known": "We do not know where the emulator of this console looks for it."
+      },
+      "allUpdates": "All the updates of {n} games go: which one is the latest is not known.",
+      "allUpdatesOne": "All the updates of 1 game go: which one is the latest is not known.",
+      "takenUpdate": "{n} will get what they are missing on {name}.",
+      "takenUpdateOne": "1 will get what it is missing on {name}.",
+      "takenWaiting": "{n} wait for a decision.",
+      "takenWaitingOne": "1 waits for a decision.",
+      "takenNothing": "{n} need nothing copied.",
+      "takenNothingOne": "1 needs nothing copied.",
+      "notYet": "Nothing has been copied yet.",
+      "stoppedNone": "None of them was chosen, so nothing changes."
     }
   }
 }

@@ -253,12 +253,35 @@ export const DEVICE_WILLS = ['copy', 'complete', 'nothing', 'decide'] as const;
 export type DeviceWill = (typeof DEVICE_WILLS)[number];
 
 /** The rows with something to do. */
-export const DEVICE_TODOS = ['to-copy', 'to-update', 'lacking'] as const;
+export const DEVICE_TODOS = [
+  'to-copy',
+  'to-update',
+  'lacking',
+  'to-decide',
+] as const;
 export type DeviceTodo = (typeof DEVICE_TODOS)[number];
 
 /** Where the frontend of a card keeps the covers. */
 export const DEVICE_ART_PLACES = ['card', 'internal', 'unknown'] as const;
 export type DeviceArtPlace = (typeof DEVICE_ART_PLACES)[number];
+
+/** A number of updates and of DLC. */
+export interface DeviceTally {
+  updates: number;
+  dlc: number;
+}
+
+/** Why an update or a DLC stays in the library. */
+export const DEVICE_STAYS = [
+  'installed-in-emulator',
+  'extract-first',
+  'not-supported',
+  'no-emulator',
+  'not-known',
+] as const;
+export type DeviceStays = Partial<
+  Record<(typeof DEVICE_STAYS)[number], DeviceTally>
+>;
 
 /** An update or a DLC of a game. */
 export interface DeviceItem {
@@ -268,8 +291,9 @@ export interface DeviceItem {
   bytes: number;
   version: string | null;
   newest: boolean;
-  fit: { kind: string; why?: unknown };
-  /** Null: a file of the device that was not read yet may be it. */
+  fit: { kind: 'goes' | (typeof DEVICE_STAYS)[number]; why?: unknown };
+  /** Null: a file of the device that was not read yet may be it, or has its
+   * version written in another way. */
   on_device: boolean | null;
 }
 
@@ -314,6 +338,14 @@ export interface DeviceRow {
   will: DeviceWill;
   /** What it lacks of what the user wants there. */
   missing: DeviceItem[];
+  /** What the user wants there and stays in the library. */
+  stays: DeviceItem[];
+  /** What goes with it, or is added to it, when it is taken. */
+  brings: DeviceTally;
+  /** All its updates go: which one is the newest is not known. */
+  all_updates: boolean;
+  /** Updates or DLC without their game: only by hand. */
+  alone: boolean;
   /** Another version or copy of it goes, or is there, instead. */
   instead: string | null;
 }
@@ -341,8 +373,14 @@ export interface DeviceRows {
   to_copy: number;
   to_update: number;
   lacking: number;
-  /** Of the rows that match, the ones that can be chosen. */
+  to_decide: number;
+  /** Of the rows that match, the ones that a whole filter takes. */
   takeable: number;
+  /** Of those, what goes with them, what stays in the library and how many
+   * take every update. */
+  brings: DeviceTally;
+  stays: DeviceStays;
+  all_updates: number;
   /** How many games the user chose, whatever is shown. */
   chosen: number;
   /** What goes with a game that has no answer of its own; no «no». */
@@ -369,7 +407,10 @@ export interface DeviceSpace {
   short_by: number;
   /** The systems that take the most. */
   heaviest: [string, number][];
+  /** Everything that goes was compared and has a size. */
   sure: boolean;
+  /** The chosen games that wait for a decision: not in the figure. */
+  waiting: number;
 }
 
 /** How much of a part goes with a game. */
@@ -405,6 +446,12 @@ export interface PickedGames {
   games: number;
   /** They go, with the answer they had of their own. */
   kept_own: number;
+  /** What will happen to the ones that were taken now. */
+  to_copy: number;
+  to_update: number;
+  waiting: number;
+  stays: DeviceStays;
+  all_updates: number;
 }
 
 export const DEVICE_STEPS = [

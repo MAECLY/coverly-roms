@@ -33,7 +33,11 @@ const FIRST: readonly DeviceStatus[] = [
   'other-version',
 ];
 /** What there is to do; the other filters are what each game is. */
-const TODO = ['to-copy', 'to-update'] as const satisfies readonly DeviceTodo[];
+const TODO = [
+  'to-copy',
+  'to-update',
+  'to-decide',
+] as const satisfies readonly DeviceTodo[];
 const MORE: readonly DeviceStatus[] = [
   'other-format',
   'unsure',
@@ -96,7 +100,12 @@ export function CompareFilters({
       status: s === '' || todo ? null : (s as DeviceStatus),
     });
   };
-  const toDo = { 'to-copy': rows.to_copy, 'to-update': rows.to_update };
+  const toDo = {
+    'to-copy': rows.to_copy,
+    'to-update': rows.to_update,
+    'to-decide': rows.to_decide,
+  };
+  const waits = rows.to_decide > 0 || query.todo === 'to-decide';
   const more =
     query.status && MORE.includes(query.status) ? query.status : null;
 
@@ -110,7 +119,7 @@ export function CompareFilters({
         value={query.todo ?? query.status ?? ''}
         onValueChange={choose}
       >
-        {TODO.map((s) => (
+        {TODO.filter((s) => s !== 'to-decide' || waits).map((s) => (
           <ToggleGroupItem key={s} value={s}>
             {t(`devices.filter.${s}`)}{' '}
             <span className="font-mono text-caption">{n.format(toDo[s])}</span>

@@ -745,7 +745,7 @@ describe('choosing what goes', () => {
     );
     expect(
       await foot().findByText(
-        '3999 juegos se llevarán a Mi Anbernic. Todavía no se ha copiado nada.',
+        '3999 juegos se copiarán a Mi Anbernic. Todavía no se ha copiado nada.',
       ),
     ).toBeVisible();
     expect(pick).toHaveBeenCalledOnce();
@@ -867,10 +867,147 @@ describe('choosing what goes', () => {
       expect(row).toHaveTextContent(/actualizaci|DLC/);
     await user.click(await pickAll());
     await user.click(foot().getByRole('button', { name: /^Llevar/ }));
-    await waitFor(() => expect(rowsNow().to_update).toBe(lacking));
+    // What is there in another format waits: it is counted, and said.
+    await waitFor(() => expect(rowsNow().lacking).toBe(0));
+    const { to_update, to_decide, space } = rowsNow();
+    expect(to_decide).toBeGreaterThan(0);
+    expect(to_update + to_decide).toBe(lacking);
+    expect(space.waiting).toBe(to_decide);
+    expect(
+      screen.getByText(
+        `A ${to_update} se les añadirá lo que les falta en Mi Anbernic. ${to_decide} esperan una decisión. Todavía no se ha copiado nada.`,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        `${to_decide} juegos elegidos esperan una decisión y no están en la cifra.`,
+      ),
+    ).toBeVisible();
     // Nothing matches any more, and there is a way back.
     await user.click(await screen.findByRole('button', { name: 'Ver todos' }));
     expect(await grid()).toBeInTheDocument();
+  });
+
+  it('what waits for a decision has its filter', async () => {
+    await open('chosen');
+    await grid();
+    const { to_decide } = rowsNow();
+    await show(new RegExp(`^Por decidir ${to_decide}`));
+    await waitFor(() => expect(rowsNow().total).toBe(to_decide));
+    expect(
+      within(await grid()).getAllByText('Por decidir').length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('is never «nothing to copy» while something waits', async () => {
+    await open('chosen', {
+      rows: (r) => ({
+        ...r,
+        chosen: 3,
+        space: { ...r.space, games: 0, adds: 0, art: 0, waiting: 3 },
+      }),
+    });
+    await grid();
+    expect(screen.queryByText('Nada por copiar.')).toBeNull();
+    expect(
+      screen.getByText(
+        '3 juegos elegidos esperan una decisión y no están en la cifra.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('what was not compared yet counts, and the figure is not sure', async () => {
+    await open('chosen');
+    expect(screen.getByText('La cifra es aproximada.')).toBeVisible();
+    await user.click(button('Más'));
+    await user.click(
+      screen.getByRole('menuitemradio', { name: /^Sin comprobar/ }),
+    );
+    await waitFor(() => expect(rowsNow().total).toBeLessThan(10));
+    const row = rowsNow().rows.find((r) => !r.device)!;
+    expect([row.status, row.goes, row.will]).toEqual([
+      'unchecked',
+      'picked',
+      'copy',
+    ]);
+    await user.click(button(`Detalles de ${row.library!.title}`));
+    expect(
+      screen.getByText(/Por ahora cuenta como si no estuviera\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/Se quedan los dos como están/)).toBeNull();
+  });
+
+  it('the foot promises only what goes, and says what stays', async () => {
+    await open();
+    await grid();
+    await show(/^Solo en la biblioteca/);
+    await waitFor(() =>
+      expect(rowsNow().total).toBe(rowsNow().counts['only-library']),
+    );
+    const { library } = rowsNow().rows.find(
+      (r) => r.brings.updates + r.brings.dlc === 0 && r.stays.length > 0,
+    )!;
+    act(() => useDevicesStore.getState().tick([library!.id], true));
+    expect(foot().getByText('Va solo el juego, sin nada más.')).toBeVisible();
+    expect(
+      foot().getByText(
+        'Se queda en la biblioteca: 1 actualización. Se instala dentro del emulador.',
+      ),
+    ).toBeVisible();
+    // All of the filter, in every page.
+    await user.click(await pickAll());
+    const { stays, all_updates } = rowsNow();
+    expect(
+      foot().getByText(
+        `Se queda en la biblioteca: ${stays['installed-in-emulator']!.updates} actualizaciones. Se instala dentro del emulador.`,
+      ),
+    ).toBeVisible();
+    expect(
+      foot().getByText(
+        `De ${all_updates} juegos van todas las actualizaciones: no se sabe cuál es la última.`,
+      ),
+    ).toBeVisible();
+  });
+
+  it('an update without its game is only ticked by hand', async () => {
+    await open('chosen');
+    await grid();
+    await show(/^Solo en la biblioteca/);
+    await waitFor(() =>
+      expect(rowsNow().total).toBe(rowsNow().counts['only-library']),
+    );
+    const { total, takeable, rows } = rowsNow();
+    expect(takeable).toBe(total - 1);
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Buscar un juego' }),
+      rows.find((r) => r.alone)!.library!.title,
+    );
+    await waitFor(() => expect(rowsNow().rows.some((r) => r.alone)).toBe(true));
+    await waitFor(() => expect(rowsNow().total).toBeLessThan(5));
+    const { title } = rowsNow().rows.find((r) => r.alone)!.library!;
+    const box = () => screen.getByRole('checkbox', { name: `Elegir ${title}` });
+    await user.click(box());
+    expect([ticked(), box().getAttribute('aria-checked')]).toEqual([1, 'true']);
+  });
+
+  it('shift and an arrow start at the row that has the focus', async () => {
+    await open();
+    const table = await grid();
+    await show(/^Solo en la biblioteca/);
+    await waitFor(() =>
+      expect(rowsNow().total).toBe(rowsNow().counts['only-library']),
+    );
+    await user.click((await ticksOf())[0]!);
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    // The first one, the fifth and the sixth.
+    expect(ticked()).toBe(3);
+    // Another filter: where the range began is no longer there.
+    await show(/^Al día/);
+    await waitFor(() => expect(rowsNow().total).toBe(rowsNow().counts['same']));
+    act(() => table.focus());
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(ticked()).toBe(2);
   });
 
   it('nothing chosen is said, and how to begin', async () => {

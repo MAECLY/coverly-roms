@@ -4053,7 +4053,8 @@
       "incomplete": "Parece incompleto",
       "unchecked": "Sin comprobar",
       "to-copy": "Por copiar",
-      "to-update": "Por actualizar"
+      "to-update": "Por actualizar",
+      "to-decide": "Por decidir"
     },
     "table": {
       "label": "Comparación de {name} con la biblioteca",
@@ -4173,7 +4174,9 @@
         "seen": "Espacio del {date}.",
         "nothing": "Nada por copiar.",
         "none": "Todavía no has elegido qué llevar. Marca los juegos que quieras y pulsa «Llevar».",
-        "counting": "Calculando…"
+        "counting": "Calculando…",
+        "waiting": "{n} juegos elegidos esperan una decisión y no están en la cifra.",
+        "waitingOne": "1 juego elegido espera una decisión y no está en la cifra."
       },
       "lacking": "A {n} juegos les falta algo.",
       "lackingOne": "A 1 juego le falta algo.",
@@ -4189,11 +4192,12 @@
         "title": "Qué pasará",
         "copy": "Se copiará",
         "complete": "Se añadirá: {what}",
-        "decide": "Nada todavía",
+        "decide": "Por decidir",
         "refused": "No se lleva",
         "instead": "En su lugar, {title}",
         "lacking": "Nada. Le falta: {what}",
-        "nothing": "Nada"
+        "nothing": "Nada",
+        "stays": "Se queda en la biblioteca"
       },
       "detail": {
         "decide": "Quieres llevarlo, pero lo que hay en {name} no es lo mismo. Se quedan los dos como están.",
@@ -4201,7 +4205,11 @@
         "missing": "Le falta en {name}: {files}.",
         "file": "{file} ({size})",
         "instead": "De este juego va, o ya está en {name}, otra copia u otra versión: {title}.",
-        "refused": "Dijiste que no se lleve."
+        "refused": "Dijiste que no se lleve.",
+        "broken": "Quieres llevarlo, pero la copia de la biblioteca parece incompleta. Todavía no se copiará.",
+        "maybe": "Todavía no se ha comparado, así que puede que ya esté en {name}. Por ahora cuenta como si no estuviera.",
+        "alone": "Es una actualización o un DLC sin su juego: solo va si lo eliges uno a uno.",
+        "allUpdates": "Van todas sus actualizaciones: no se sabe cuál es la última."
       },
       "with": {
         "each": "Con cada juego: {parts}.",
@@ -4226,13 +4234,31 @@
       "takeOne": "Llevar 1 juego",
       "stop": "No llevarlos",
       "stopOne": "No llevarlo",
-      "taken": "{n} juegos se llevarán a {name}. Todavía no se ha copiado nada.",
-      "takenOne": "1 juego se llevará a {name}. Todavía no se ha copiado nada.",
+      "taken": "{n} juegos se copiarán a {name}.",
+      "takenOne": "1 juego se copiará a {name}.",
       "keptOwn": "{n} siguen con su propia elección.",
       "keptOwnOne": "1 sigue con su propia elección.",
       "stopped": "{n} juegos ya no se llevarán a {name}. No se ha borrado nada.",
       "stoppedOne": "1 juego ya no se llevará a {name}. No se ha borrado nada.",
-      "foot": "Juegos elegidos"
+      "foot": "Juegos elegidos",
+      "stays": {
+        "line": "Se queda en la biblioteca: {what}. {why}",
+        "installed-in-emulator": "Se instala dentro del emulador.",
+        "extract-first": "Antes hay que extraerlo.",
+        "not-supported": "El emulador de esta consola no lo usa.",
+        "no-emulator": "No sabemos qué emulador usa esta consola.",
+        "not-known": "No sabemos dónde lo busca el emulador de esta consola."
+      },
+      "allUpdates": "De {n} juegos van todas las actualizaciones: no se sabe cuál es la última.",
+      "allUpdatesOne": "De 1 juego van todas las actualizaciones: no se sabe cuál es la última.",
+      "takenUpdate": "A {n} se les añadirá lo que les falta en {name}.",
+      "takenUpdateOne": "A 1 se le añadirá lo que le falta en {name}.",
+      "takenWaiting": "{n} esperan una decisión.",
+      "takenWaitingOne": "1 espera una decisión.",
+      "takenNothing": "{n} no necesitan que se copie nada.",
+      "takenNothingOne": "1 no necesita que se copie nada.",
+      "notYet": "Todavía no se ha copiado nada.",
+      "stoppedNone": "Ninguno estaba elegido, así que no cambia nada."
     }
   }
 }

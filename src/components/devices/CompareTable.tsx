@@ -18,7 +18,7 @@ import { SlotMark, type SlotState } from '@/components/ui/slot-mark';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { DeviceCard, DeviceRow, DeviceRowSide } from '@/ipc/types';
-import { isTicked, tickCount, willText } from '@/lib/deviceChoice';
+import { isRowTicked, tickCount, willText } from '@/lib/deviceChoice';
 import { formatOf } from '@/lib/devices';
 import { statusWords } from '@/lib/deviceStatus';
 import { formatDecimalSize } from '@/lib/format';
@@ -69,7 +69,8 @@ export function CompareTable({
   const locale = useContext(LocaleContext);
   const id = useId();
   const names = useMyLibraryStore((s) => s.systemNames);
-  const bySize = useDevicesStore((s) => s.query.by_size);
+  const query = useDevicesStore((s) => s.query);
+  const bySize = query.by_size;
   const ticks = useDevicesStore((s) => s.ticks);
   const { more, setQuery, pair, tick, tickAll } = useDevicesStore.getState();
   const grid = useRef<HTMLDivElement>(null);
@@ -82,6 +83,11 @@ export function CompareTable({
   const games = rows.rows;
   const active = Math.min(cursor, Math.max(0, games.length - 1));
   const name = device.nickname;
+
+  // Other rows: the range does not begin where it did.
+  useEffect(() => {
+    anchor.current = null;
+  }, [query]);
 
   // Where the list starts inside the scroll; a notice above it may go.
   useLayoutEffect(() => {
@@ -156,12 +162,17 @@ export function CompareTable({
       : -1;
     if (from >= 0) {
       const [a, b] = [Math.min(from, index), Math.max(from, index)];
-      const ids = games.slice(a, b + 1).flatMap((r) => r.library?.id ?? []);
+      const ids = games
+        .slice(a, b + 1)
+        .flatMap((r) =>
+          r.library && !(ticks.all && r.alone) ? r.library.id : [],
+        );
       if (ids.length > 0) tick(ids, true);
       return;
     }
     anchor.current = keyOf(at);
-    if (at.library) tick([at.library.id], !isTicked(ticks, at.library.id));
+    if (at.library && !(ticks.all && at.alone))
+      tick([at.library.id], !isRowTicked(ticks, at));
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -180,9 +191,14 @@ export function CompareTable({
     const go = (index: number) => {
       const to = Math.max(0, Math.min(games.length - 1, index));
       if (e.shiftKey && games[active]) {
-        anchor.current ??= keyOf(games[active]);
+        // From the row that has the focus, unless a range goes on.
+        if (!games.some((r) => keyOf(r) === anchor.current))
+          anchor.current = keyOf(games[active]);
         pick(to, true);
-      } else setCursor(to);
+      } else {
+        anchor.current = null;
+        setCursor(to);
+      }
       virtualizer.scrollToIndex(to);
     };
     if (e.key === 'ArrowDown') go(active + 1);
@@ -200,7 +216,6 @@ export function CompareTable({
   const ticked = tickCount(ticks);
   const everyOne = ticks.all !== null && ticks.ids.size === 0;
   const sort = (by_size: boolean) => {
-    anchor.current = null;
     setCursor(0);
     void setQuery({ by_size });
   };
@@ -272,7 +287,7 @@ export function CompareTable({
           const system = names[r.system_id] ?? r.system_id;
           const will = willText(t, r, locale);
           const doing = r.will !== 'nothing';
-          const on = r.library !== null && isTicked(ticks, r.library.id);
+          const on = isRowTicked(ticks, r);
           return (
             <div
               key={key}
@@ -302,6 +317,7 @@ export function CompareTable({
                         title: side.title,
                       })}
                       checked={on}
+                      disabled={r.alone && ticks.all !== null}
                       onClick={(e) => pick(item.index, e.shiftKey)}
                     />
                   )}
@@ -315,6 +331,7 @@ export function CompareTable({
                       title: side.title,
                     })}
                     onClick={() => {
+                      anchor.current = null;
                       toRow(item.index);
                       toggle(item.index);
                     }}

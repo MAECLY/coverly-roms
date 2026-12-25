@@ -1,6 +1,13 @@
 // Choosing what goes on a device (devices spec §6 and §11.3): pure pieces.
 import type { TFunction } from '@/i18n/useT';
-import type { DeviceRow, DeviceRows, DeviceSpace } from '@/ipc/types';
+import type {
+  DeviceRow,
+  DeviceRows,
+  DeviceSpace,
+  DeviceStays,
+  DeviceTally,
+  PickedGames,
+} from '@/ipc/types';
 
 import { counted } from './storage';
 
@@ -17,6 +24,12 @@ export const NO_TICKS: Ticks = { all: null, ids: new Set() };
 
 export const isTicked = ({ all, ids }: Ticks, id: string) =>
   (all !== null) !== ids.has(id);
+
+/** A whole filter does not take an update without its game. */
+export const isRowTicked = (ticks: Ticks, row: DeviceRow) =>
+  row.library !== null &&
+  !(ticks.all !== null && row.alone) &&
+  isTicked(ticks, row.library.id);
 
 export const tickCount = ({ all, ids }: Ticks) =>
   all ? all.games - ids.size : ids.size;
@@ -45,9 +58,7 @@ export function canDo(
   ticks: Ticks,
   rows: DeviceRows,
 ): { take: boolean; stop: boolean } {
-  const known = rows.rows.filter(
-    (r) => r.library !== null && isTicked(ticks, r.library.id),
-  );
+  const known = rows.rows.filter((r) => isRowTicked(ticks, r));
   if (known.length < tickCount(ticks)) return { take: true, stop: true };
   return {
     take: known.some((r) => r.goes !== 'picked'),
@@ -60,15 +71,97 @@ const list = (locale: string, parts: string[]) =>
   new Intl.ListFormat(locale).format(parts);
 
 /** «1 actualización y 2 DLC». */
-export function lacks(t: TFunction, row: DeviceRow, locale: string): string {
-  const of = (part: string) =>
-    row.missing.filter((m) => m.part === part).length;
-  return list(
+const tallyText = (t: TFunction, of: DeviceTally, locale: string): string =>
+  list(
     locale,
     (['updates', 'dlc'] as const)
-      .filter((p) => of(p) > 0)
-      .map((p) => counted(t, `devices.choice.lacks.${p}`, of(p), locale)),
+      .filter((p) => of[p] > 0)
+      .map((p) => counted(t, `devices.choice.lacks.${p}`, of[p], locale)),
   );
+
+const lacks = (t: TFunction, row: DeviceRow, locale: string): string => {
+  const updates = row.missing.filter((m) => m.part === 'updates').length;
+  return tallyText(t, { updates, dlc: row.missing.length - updates }, locale);
+};
+
+/** What goes with some games, and what stays in the library. */
+export type Bringing = Pick<DeviceRows, 'brings' | 'stays' | 'all_updates'>;
+
+function add(to: Bringing, r: DeviceRow, times: 1 | -1): void {
+  to.brings.updates += times * r.brings.updates;
+  to.brings.dlc += times * r.brings.dlc;
+  if (r.all_updates) to.all_updates += times;
+  for (const { part, fit } of r.stays) {
+    if (fit.kind === 'goes') continue;
+    const of = (to.stays[fit.kind] ??= { updates: 0, dlc: 0 });
+    of[part === 'updates' ? 'updates' : 'dlc'] += times;
+  }
+}
+
+export function bringOf(rows: readonly DeviceRow[]): Bringing {
+  const out: Bringing = {
+    brings: { updates: 0, dlc: 0 },
+    stays: {},
+    all_updates: 0,
+  };
+  for (const r of rows) add(out, r, 1);
+  return out;
+}
+
+/** Of the ticked ones. Of a whole filter, what the core says of it but for
+ * the ones that were taken off, which were read to be taken off. */
+export function tickedBring(ticks: Ticks, rows: DeviceRows): Bringing {
+  const named = rows.rows.filter(
+    (r) => r.library !== null && ticks.ids.has(r.library.id),
+  );
+  if (!ticks.all) return bringOf(named);
+  const { brings, stays, all_updates } = rows;
+  const out = structuredClone({ brings, stays, all_updates });
+  for (const r of named) add(out, r, -1);
+  return out;
+}
+
+/** What stays in the library, one line for each reason (spec V24), and
+ * when every update goes. */
+export function bringNotes(
+  t: TFunction,
+  { stays, all_updates }: { stays: DeviceStays; all_updates: number },
+  locale: string,
+): string[] {
+  const notes = Object.entries(stays)
+    .filter(([, n]) => n.updates + n.dlc > 0)
+    .map(([why, n]) =>
+      t('devices.choice.stays.line', {
+        what: tallyText(t, n, locale),
+        why: t(`devices.choice.stays.${why}`),
+      }),
+    );
+  if (all_updates > 0)
+    notes.push(counted(t, 'devices.choice.allUpdates', all_updates, locale));
+  return notes;
+}
+
+/** What will happen to the games that were just taken: only the ones that
+ * will be copied are said to be. */
+export function takenText(
+  t: TFunction,
+  taken: PickedGames & { take: boolean },
+  name: string,
+  locale: string,
+): string {
+  const say = (key: string, n: number) =>
+    n > 0 ? counted(t, `devices.choice.${key}`, n, locale, { name }) : '';
+  const { games, to_copy, to_update, waiting } = taken;
+  const said = taken.take
+    ? [
+        say('taken', to_copy),
+        say('takenUpdate', to_update),
+        say('takenWaiting', waiting),
+        say('takenNothing', games - to_copy - to_update - waiting),
+        t('devices.choice.notYet'),
+      ]
+    : [games > 0 ? say('stopped', games) : t('devices.choice.stoppedNone')];
+  return [...said, say('keptOwn', taken.kept_own)].filter(Boolean).join(' ');
 }
 
 /** «Qué pasará». */
@@ -80,19 +173,27 @@ export function willText(t: TFunction, row: DeviceRow, locale: string): string {
   if (row.will === 'decide') return say('decide');
   if (row.goes === 'refused') return say('refused');
   if (row.instead !== null) return say('instead', { title: row.instead });
+  if (row.alone && row.goes !== 'no' && row.stays.length > 0)
+    return say('stays');
   if (row.goes === 'as-is' && row.missing.length > 0)
     return say('lacking', { what: lacks(t, row, locale) });
   return say('nothing');
 }
 
-/** «Con cada juego: su última actualización, sus DLC y su carátula». */
+/** «Con cada juego: su última actualización, sus DLC y su carátula», of what
+ * those games have and goes. */
 export function withEach(
   t: TFunction,
   { with_each, space }: Pick<DeviceRows, 'with_each' | 'space'>,
+  brings: DeviceTally,
   locale: string,
 ): string {
-  const parts = with_each.filter(
-    ([part]) => part !== 'art' || space.art_place === 'card',
+  const parts = with_each.filter(([part]) =>
+    part === 'art'
+      ? space.art_place === 'card'
+      : part === 'updates' || part === 'dlc'
+        ? brings[part] > 0
+        : true,
   );
   if (parts.length === 0) return t('devices.choice.with.alone');
   const words = parts.map(([part, take]) =>

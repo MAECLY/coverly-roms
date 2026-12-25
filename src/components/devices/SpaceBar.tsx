@@ -5,6 +5,7 @@ import { useT } from '@/i18n/useT';
 import type { DeviceCard, DeviceSpace } from '@/ipc/types';
 import { spaceParts } from '@/lib/deviceChoice';
 import { formatDate, formatDecimalSize } from '@/lib/format';
+import { counted } from '@/lib/storage';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 const pct = (part: number) => `${(part * 100).toFixed(3)}%`;
@@ -48,7 +49,9 @@ export function SpaceBar({
       }),
     );
   if (space.free === null) notes.push(say('unknown', { name }));
-  else if (space.games > 0 && !space.sure) notes.push(say('approx'));
+  if (space.games > 0 && !space.sure) notes.push(say('approx'));
+  if (space.waiting > 0)
+    notes.push(counted(t, 'devices.choice.bar.waiting', space.waiting, locale));
   if (device.path === null && parts && device.last_read_at !== null)
     notes.push(say('seen', { date: formatDate(device.last_read_at, locale) }));
 
@@ -114,7 +117,7 @@ export function SpaceBar({
                 {say('short', { short: size(space.short_by) })}
               </strong>
             )}
-            {space.games === 0 && (
+            {space.games === 0 && space.waiting === 0 && (
               <span>{say(chosen === 0 ? 'none' : 'nothing')}</span>
             )}
             {!parts && adds > 0 && (
