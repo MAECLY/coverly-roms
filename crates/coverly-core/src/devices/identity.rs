@@ -235,6 +235,8 @@ pub struct Answers(Vec<Answer>);
 #[derive(Clone, Debug)]
 struct Answer {
     volume_id: String,
+    /// Its number, if known: the id may be the one of the slot.
+    serial: Option<u32>,
     mount: PathBuf,
     place: PathBuf,
     storage: String,
@@ -282,6 +284,7 @@ impl Answers {
         }
         self.0.push(Answer {
             volume_id: v.id,
+            serial: r.serial(place),
             mount: v.mount,
             place: place.to_path_buf(),
             storage: storage.id.clone(),
@@ -309,11 +312,19 @@ impl Answers {
     }
 
     /// What was said of `storage` at `place`, if it still holds.
-    fn about(&self, v: &VolumeIdentity, place: &Path, storage: &DeviceStorage) -> Option<bool> {
+    fn about(
+        &self,
+        r: &dyn VolumeResolver,
+        v: &VolumeIdentity,
+        place: &Path,
+        storage: &DeviceStorage,
+    ) -> Option<bool> {
         let a = (self.0.iter()).find(|a| {
             a.storage == storage.id && a.place == place && a.volume_id == v.id && a.mount == v.mount
         })?;
-        let holds = a.signature == signature(place, &a.sample)
+        let same_number = (a.serial.zip(r.serial(place))).is_none_or(|(then, now)| then == now);
+        let holds = same_number
+            && a.signature == signature(place, &a.sample)
             && (a.sample == storage.sample || {
                 let found = (storage.sample.iter()).filter(|f| is_there(place, f));
                 found.count() * 100 >= storage.sample.len() * PERCENT
@@ -443,7 +454,7 @@ pub fn resolve_storage(
             continue;
         };
         let v = &volume.identity;
-        match answers.about(v, &place, target) {
+        match answers.about(r, v, &place, target) {
             Some(true) => {
                 return Ok(StorageMatch::Sure {
                     path: place,
@@ -456,7 +467,7 @@ pub fn resolve_storage(
         // The user said it is another of them, or that it is not one.
         let said = |s: &DeviceStorage| {
             let there = real_dir(&volume.mount, &s.rel_path).ok()?;
-            answers.about(v, &there, s)
+            answers.about(r, v, &there, s)
         };
         let here = |s: &&DeviceStorage| s.rel_path == target.rel_path;
         if all.iter().filter(here).any(|s| said(s) == Some(true)) {
