@@ -157,7 +157,8 @@ pub struct Rules {
     device: HashMap<ChoicePart, Take>,
     systems: HashMap<String, HashMap<ChoicePart, Take>>,
     games: HashMap<String, HashMap<ChoicePart, Take>>,
-    items: HashMap<String, HashMap<String, bool>>,
+    /// By [`item_key`]: its path as it was kept, and the answer.
+    items: HashMap<String, HashMap<String, (String, bool)>>,
 }
 
 /// The first that says something: the game, its system, the device.
@@ -219,12 +220,12 @@ impl Rules {
     }
 
     pub fn item_rule(&self, game: &str, item: &str) -> Option<bool> {
-        self.items.get(game)?.get(&item_key(item)).copied()
+        Some(self.items.get(game)?.get(&item_key(item))?.1)
     }
 
     /// The single items the user answered of a game, as they are kept.
     pub fn items_of(&self, game: &str) -> impl Iterator<Item = (&str, bool)> {
-        (self.items.get(game).into_iter().flatten()).map(|(item, take)| (item.as_str(), *take))
+        (self.items.get(game).into_iter().flatten()).map(|(_, (item, take))| (item.as_str(), *take))
     }
 
     /// The games with an answer of their own: on a part, on an item, or a
@@ -301,7 +302,8 @@ fn rules_of(conn: &Connection, device: &str) -> Result<Rules, DeviceError> {
     let mut rows = query.query([device])?;
     while let Some(r) = rows.next()? {
         let items = out.items.entry(r.get(0)?).or_default();
-        items.insert(item_key(&r.get::<_, String>(1)?), r.get(2)?);
+        let item: String = r.get(1)?;
+        items.insert(item_key(&item), (item, r.get(2)?));
     }
     Ok(out)
 }

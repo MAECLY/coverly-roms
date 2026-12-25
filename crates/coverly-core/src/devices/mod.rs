@@ -17,6 +17,7 @@ pub mod identity;
 pub mod kept;
 pub mod listing;
 pub mod pairs;
+pub mod parts;
 pub mod places;
 pub mod read;
 pub mod store;
