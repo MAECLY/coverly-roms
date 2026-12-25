@@ -433,6 +433,13 @@ export interface DeviceSpace {
   waiting: number;
 }
 
+/** The space with a draft. */
+export interface DeviceDraftSpace extends DeviceSpace {
+  /** The games that go already, are not in the draft, and would change if
+   * the device said its `all` from now on. */
+  others: number;
+}
+
 /** How much of a part goes with a game. */
 export type DeviceTake = 'no' | 'latest' | 'all';
 
@@ -560,6 +567,10 @@ export interface GameOnDevice {
   items: DeviceChoiceItem[];
   /** Answered by themselves, and no longer in the library. */
   gone: string[];
+  /** It does not go as far as it is known: a collection may take it. */
+  unsure: boolean;
+  /** Another version or copy of it goes, or is there, instead. */
+  instead: string | null;
   art_place: DeviceChoice['art_place'];
 }
 

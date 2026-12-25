@@ -4631,7 +4631,7 @@ fn device_samples() -> Value {
     use coverly_core::devices::choice::{ChoicePart, From, Goes, Picked, Resolved, Take};
     use coverly_core::devices::compare::Proof;
     use coverly_core::devices::detect::Marker;
-    use coverly_core::devices::draft::{Choice, ChoiceGame, ChoiceItem, GameOn};
+    use coverly_core::devices::draft::{Choice, ChoiceGame, ChoiceItem, DraftSpace, GameOn};
     use coverly_core::devices::follow::{Followed, FollowedCollection};
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
@@ -5001,6 +5001,8 @@ fn device_samples() -> Value {
                 )],
                 items: vec![],
                 gone: vec!["DLC/Extra.nsp".into()],
+                unsure: false,
+                instead: Some("A (Rev 1)".into()),
                 art_place: Some(ArtPlace::Card),
             },
         }],
@@ -5027,6 +5029,22 @@ fn device_samples() -> Value {
                 may_be: vec![("eden", "Eden")],
                 games: 3,
             }],
+        },
+        "device_draft_space": DraftSpace {
+            space: Space {
+                games: 1,
+                adds: 1_000,
+                art: 0,
+                art_place: None,
+                need: 2_000,
+                free: None,
+                total: None,
+                short_by: 0,
+                heaviest: vec![],
+                sure: false,
+                waiting: 0,
+            },
+            others: 38,
         },
         "device_choice": Choice {
             games: vec![ChoiceGame {

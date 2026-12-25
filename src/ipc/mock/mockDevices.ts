@@ -51,6 +51,7 @@ import {
   resolve,
   setItem,
   setPart,
+  wouldChange,
   type MockRules,
 } from './mockDeviceRules';
 import { MOCK_DEVICE } from './mockLibraryDb';
@@ -752,7 +753,7 @@ export function createMockDevices(
 
   /** Stores a draft; how many kept their own answer. */
   function take(id: string, draft: DeviceDraft): number {
-    const kept = applyDraft(rulesOf(id), draft);
+    const kept = applyDraft(rulesOf(id), draft, (g) => bringOf(id, g));
     const games = new Set(draft.games);
     rows.set(
       id,
@@ -854,6 +855,12 @@ export function createMockDevices(
   }
 
   const gameOf = (id: string, game: string) => rowOf(id, game).library!.id;
+  const bringOf = (id: string, game: string) =>
+    brought.get(`${id}|${game}`) ?? [];
+  const isOff = (id: string, r: DeviceRow) =>
+    find(id).systems.some(
+      (s) => s.system_id === r.system_id && s.accepted === false,
+    );
 
   function sheetOf(d: DeviceCard, game: string): GameOnDevice {
     const r = rowOf(d.id, game);
@@ -879,6 +886,10 @@ export function createMockDevices(
         take: itemGoes(rules, id, i),
       })),
       gone: said.filter((rel) => !here.has(rel)),
+      unsure:
+        r.goes === 'no' &&
+        followed(d.id).some((c) => c.pending || c.unknown > 0),
+      instead: r.instead,
       art_place: space(d.id).art_place,
     };
   }
@@ -1406,13 +1417,15 @@ export function createMockDevices(
     async deviceChoice(id, of) {
       await host.tick();
       const games = namedBy(id, of);
-      const mine = (rows.get(id) ?? []).filter(
+      const all = (rows.get(id) ?? []).filter(
         (r) => r.library && games.has(r.library.id),
       );
+      const mine = all.filter((r) => !isOff(id, r));
       const title = (r: DeviceRow) => r.library!.title;
       mine.sort((a, b) => title(a).localeCompare(title(b)));
       const { art_place } = space(id);
-      return clone(choiceOf(rulesOf(id), mine, mayBring(id), art_place));
+      const off = all.length - mine.length;
+      return clone(choiceOf(rulesOf(id), mine, mayBring(id), art_place, off));
     },
     async deviceDraftSpace(id, draft) {
       await host.tick();
@@ -1422,7 +1435,22 @@ export function createMockDevices(
       const then = space(id);
       ruled.set(id, before.rules);
       rows.set(id, before.rows);
-      return then;
+      const mine = new Set(draft.games);
+      const others = before.rows.filter(
+        (r) =>
+          r.library !== null &&
+          !r.alone &&
+          WANTED.includes(r.goes) &&
+          !mine.has(r.library.id) &&
+          wouldChange(
+            before.rules,
+            draft.all,
+            r.library.id,
+            mayBring(id)(r),
+            r.device === null && then.art_place === 'card',
+          ),
+      );
+      return { ...then, others: others.length };
     },
     async takeDeviceDraft(id, draft) {
       await host.tick();
@@ -1440,12 +1468,13 @@ export function createMockDevices(
     async setDeviceRule(id, game, part, value) {
       await host.tick();
       const mine = game === null ? null : gameOf(id, game);
-      setPart(rulesOf(id), mine, part, value);
+      setPart(rulesOf(id), mine, part, value, mine ? bringOf(id, mine) : []);
       settleAll(id);
     },
     async setDeviceItem(id, game, item, value) {
       await host.tick();
-      setItem(rulesOf(id), gameOf(id, game), item, value);
+      const mine = gameOf(id, game);
+      setItem(rulesOf(id), mine, item, value, bringOf(id, mine));
       settleAll(id);
     },
     async gameOnDevices(game) {

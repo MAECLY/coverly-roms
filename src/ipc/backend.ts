@@ -25,6 +25,7 @@ import type {
   DeviceChoice,
   DeviceChoiceOf,
   DeviceDraft,
+  DeviceDraftSpace,
   DeviceSpace,
   DeviceTake,
   PickedGames,
@@ -261,7 +262,7 @@ export interface Backend {
   /** Some games, with what may go with each one. */
   deviceChoice(id: string, of: DeviceChoiceOf): Promise<DeviceChoice>;
   /** The space that everything would take with a draft; nothing is stored. */
-  deviceDraftSpace(id: string, draft: DeviceDraft): Promise<DeviceSpace>;
+  deviceDraftSpace(id: string, draft: DeviceDraft): Promise<DeviceDraftSpace>;
   /** Stores a draft, all or nothing; nothing is copied. */
   takeDeviceDraft(id: string, draft: DeviceDraft): Promise<PickedGames>;
   /** What a device says of all that goes, and who says another thing. */

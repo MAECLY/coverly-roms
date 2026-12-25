@@ -59,15 +59,20 @@ export function itemGoes(
 ): boolean {
   const own = rules.games.get(game)?.items.get(item.rel);
   if (own !== undefined) return own;
-  const { take } = resolve(rules, game, item.part);
-  return take === 'all' || (take === 'latest' && item.newest);
+  return goesBy(resolve(rules, game, item.part).take, item);
 }
 
+const goesBy = (take: DeviceTake, item: DeviceItem) =>
+  take === 'all' || (take === 'latest' && item.newest);
+
+/** `items`: the ones of the game. A «no» takes the place of what was said
+ * of each one, and what is the same as the part is no answer. */
 export function setPart(
   rules: MockRules,
   game: string | null,
   part: string,
   take: DeviceTake | null,
+  items: readonly DeviceItem[] = [],
 ): void {
   const inherited =
     game === null ? (NORMAL[part] ?? 'no') : resolve(rules, null, part).take;
@@ -80,6 +85,10 @@ export function setPart(
   const own = rules.games.get(game) ?? { parts: new Map(), items: new Map() };
   if (keep) own.parts.set(part, take);
   else own.parts.delete(part);
+  if (take !== null)
+    for (const i of items.filter((x) => x.part === part))
+      if (take === 'no' || own.items.get(i.rel) === goesBy(take, i))
+        own.items.delete(i.rel);
   rules.games.set(game, own);
   tidy(rules, game);
 }
@@ -89,9 +98,13 @@ export function setItem(
   game: string,
   rel: string,
   take: boolean | null,
+  items: readonly DeviceItem[] = [],
 ): void {
   const own = rules.games.get(game) ?? { parts: new Map(), items: new Map() };
-  if (take === null) own.items.delete(rel);
+  const item = items.find((i) => i.rel === rel);
+  const same =
+    item && goesBy(resolve(rules, game, item.part).take, item) === take;
+  if (take === null || same) own.items.delete(rel);
   else own.items.set(rel, take);
   rules.games.set(game, own);
   tidy(rules, game);
@@ -136,25 +149,60 @@ export function itemsOf(r: DeviceRow, i: number): DeviceItem[] {
 }
 
 /** `take_draft` of the core. */
-export function applyDraft(rules: MockRules, draft: DeviceDraft): number {
+export function applyDraft(
+  rules: MockRules,
+  draft: DeviceDraft,
+  /** The updates and DLC of a game that the panel shows. */
+  itemsOf: (game: string) => readonly DeviceItem[],
+): number {
+  const before = cloneRules(rules);
   if (draft.next)
     for (const [part, take] of draft.all) setPart(rules, null, part, take);
   const apart = new Map(draft.own);
   let kept = 0;
   for (const id of draft.games) {
     const own = apart.get(id);
-    if (own) {
-      rules.games.delete(id);
-      answer(rules, id, own);
-    } else if (isOwn(rules, id)) kept += 1;
-    else for (const [part, take] of draft.all) setPart(rules, id, part, take);
+    if (own) answer(rules, id, own, itemsOf(id));
+    else if (isOwn(before, id)) {
+      kept += 1;
+      // It was shown as it is: what it took from the device is its own now.
+      if (draft.next)
+        for (const [part] of draft.all)
+          if (!before.games.get(id)!.parts.has(part))
+            setPart(rules, id, part, resolve(before, id, part).take);
+    } else for (const [part, take] of draft.all) setPart(rules, id, part, take);
   }
   return kept;
 }
 
-function answer(rules: MockRules, id: string, said: DeviceGameAnswer) {
+/** Only what was shown is answered again. */
+function answer(
+  rules: MockRules,
+  id: string,
+  said: DeviceGameAnswer,
+  items: readonly DeviceItem[],
+) {
+  for (const i of items) setItem(rules, id, i.rel, null);
   for (const [part, take] of said.parts) setPart(rules, id, part, take);
-  for (const [rel, take] of said.items) setItem(rules, id, rel, take);
+  for (const [rel, take] of said.items) setItem(rules, id, rel, take, items);
+}
+
+/** Whether what goes with a game would change with other answers of the
+ * device. */
+export function wouldChange(
+  rules: MockRules,
+  all: DeviceDraft['all'],
+  game: string,
+  items: readonly DeviceItem[],
+  covers: boolean,
+): boolean {
+  const then = cloneRules(rules);
+  for (const [part, take] of all) setPart(then, null, part, take);
+  const art = (r: MockRules) => resolve(r, game, 'art').take;
+  return (
+    items.some((i) => itemGoes(rules, game, i) !== itemGoes(then, game, i)) ||
+    (covers && art(rules) !== art(then))
+  );
 }
 
 export const cloneRules = (r: MockRules): MockRules => ({
@@ -174,6 +222,7 @@ export function choiceOf(
   rows: readonly DeviceRow[],
   items: (r: DeviceRow) => DeviceItem[],
   art_place: DeviceChoice['art_place'],
+  off: number,
 ): DeviceChoice {
   return {
     games: rows.map((r) => {
@@ -194,7 +243,7 @@ export function choiceOf(
         sure_newest: !(items(r).filter((i) => i.part === 'updates').length > 2),
       };
     }),
-    off: 0,
+    off,
     normal: ASKED.map((p) => [p, resolve(rules, null, p)]),
     art_place,
   };

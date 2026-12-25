@@ -57,6 +57,7 @@ import {
   type DeviceRowSide,
   type DeviceItem,
   type DeviceRowsQuery,
+  type DeviceDraftSpace,
   type DeviceSpace,
   type DeviceAnswers,
   type GameOnDevice,
@@ -1660,14 +1661,21 @@ describe('wire contract', () => {
       'device_id',
       'goes',
       'gone',
+      'instead',
       'items',
       'nickname',
       'own',
       'parts',
       'there',
+      'unsure',
       'will',
     ] satisfies (keyof GameOnDevice)[]);
     expect(sheet[0]!.by).toEqual({ name: '', system_key: 'favorites' });
+    const draft = sample.device_draft_space as unknown as DeviceDraftSpace;
+    expect(keys(draft)).toEqual(
+      [...keys(table.space), 'others' satisfies keyof DeviceDraftSpace].sort(),
+    );
+    expect(draft.others).toBe(38);
     const answers = sample.device_rules as unknown as DeviceAnswers;
     expect(keys(answers)).toEqual([
       'emulators',

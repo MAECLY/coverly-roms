@@ -7853,6 +7853,7 @@
       "device_id": "d1",
       "goes": "collection",
       "gone": ["DLC/Extra.nsp"],
+      "instead": "A (Rev 1)",
       "items": [],
       "nickname": "Mi Anbernic",
       "own": true,
@@ -7866,7 +7867,22 @@
         ]
       ],
       "there": false,
+      "unsure": false,
       "will": "copy"
     }
-  ]
+  ],
+  "device_draft_space": {
+    "adds": 1000,
+    "art": 0,
+    "art_place": null,
+    "free": null,
+    "games": 1,
+    "heaviest": [],
+    "need": 2000,
+    "others": 38,
+    "short_by": 0,
+    "sure": false,
+    "total": null,
+    "waiting": 0
+  }
 }

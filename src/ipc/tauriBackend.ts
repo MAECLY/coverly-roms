@@ -54,6 +54,7 @@ import type {
   DeviceAnswers,
   GameOnDevice,
   DeviceChoice,
+  DeviceDraftSpace,
   DeviceSpace,
   PickedGames,
   DevicesView,
@@ -282,7 +283,7 @@ export function createTauriBackend(): Backend {
       call<PickedGames>('pick_device_games', { id, request }),
     deviceChoice: (id, of) => call<DeviceChoice>('device_choice', { id, of }),
     deviceDraftSpace: (id, draft) =>
-      call<DeviceSpace>('device_draft_space', { id, draft }),
+      call<DeviceDraftSpace>('device_draft_space', { id, draft }),
     takeDeviceDraft: (id, draft) =>
       call<PickedGames>('take_device_draft', { id, draft }),
     deviceAnswers: (id) => call<DeviceAnswers>('device_answers', { id }),
