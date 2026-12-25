@@ -43,6 +43,9 @@ pub struct MisplacedView {
     pub to: String,
     /// How many other folders have some too.
     pub more_folders: u32,
+    /// Larger covers are reduced on the way: the frontend shows them at
+    /// their own size.
+    pub fitted: bool,
 }
 
 impl MisplacedView {
@@ -69,6 +72,7 @@ impl MisplacedView {
             from: folder(&first.from),
             to: folder(&first.to),
             more_folders: count(folders.len() - 1),
+            fitted: plan.moves.iter().any(|m| m.fit.is_some()),
         })
     }
 }

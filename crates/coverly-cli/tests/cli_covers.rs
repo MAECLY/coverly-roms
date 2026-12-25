@@ -111,6 +111,23 @@ fn with_apply_they_move_and_undo_returns_them() {
     assert_eq!(tree(lib.path()), before);
 }
 
+/// muOS shows a cover at its own size: a large one is reduced as it moves.
+#[test]
+fn on_muos_it_says_that_large_covers_are_reduced() {
+    let (lib, data) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    put(lib.path(), "ROMS/snes/Zelda.sfc");
+    put(lib.path(), "MUOS/info/catalogue/snes/box/Zelda.png");
+    covers(lib.path(), data.path())
+        .assert()
+        .success()
+        .stdout(contains("Nintendo SNES - SFC/box").and(contains("reduced to 250x360")));
+    covers(lib.path(), data.path())
+        .arg("--json")
+        .assert()
+        .success()
+        .stdout(contains("max_size"));
+}
+
 #[test]
 fn what_stays_is_said_with_its_reason() {
     let data = TempDir::new().unwrap();

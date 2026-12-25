@@ -157,6 +157,13 @@ fn as_text(root: &Path, profile: &Profile, plan: &MovePlan, done: Option<&MovedC
             profile.name
         ),
     };
+    if let Some((w, h)) = plan.moves.iter().find_map(|m| m.fit) {
+        let _ = writeln!(
+            text,
+            "{} shows covers at their own size: larger ones are reduced to {w}x{h}. Undo gives back the originals.",
+            profile.name
+        );
+    }
     if !left.is_empty() {
         let verb = if left.len() == 1 { "stays" } else { "stay" };
         let _ = writeln!(text, "{} {verb}:", left.len());
@@ -180,6 +187,7 @@ fn as_json(
             "media": m.media.key(),
             "from": rel(root, &m.from),
             "to": rel(root, &m.to),
+            "max_size": m.fit.map(|(w, h)| [w, h]),
         })
     };
     let left = done.map_or(&plan.left, |d| &d.left);

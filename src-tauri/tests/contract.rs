@@ -3256,6 +3256,7 @@ fn misplaced_sample() -> MisplacedView {
         from: "downloaded_media/a2600/covers".into(),
         to: "downloaded_media/atari2600/covers".into(),
         more_folders: 4,
+        fitted: true,
     }
 }
 

@@ -1,6 +1,7 @@
 //! Moving the pictures that are where an earlier version wrote them to the
 //! folder the frontend reads (devices spec V18). Only pictures of games
 //! that are there move; nothing is replaced, and one undo puts all back.
+//! On muOS a large one is also reduced ([`super::own_size`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -9,8 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{key, ArtState, Misplaced, SystemArt, IMAGE_EXTS};
-use crate::profiles::Media;
-use crate::write::{Collision, JobKind, JobMeta, JournalTag, MoveOutcome, WriteError, Writer};
+use crate::image::{probe_dimensions, process_image, Fit, ImageLimits, OutputSpec};
+use crate::profiles::{ImageFormat, Media};
+use crate::write::{
+    Collision, JobKind, JobMeta, JournalTag, MoveOutcome, OverwritePolicy, WriteError,
+    WriteOutcome, Writer,
+};
 
 /// Why a picture stays where it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,9 +149,9 @@ pub fn move_covers(
         if let Some(why) = why {
             done.left.push((m.clone(), why));
         } else {
-            match writer.move_file_indexed(&m.from, &m.to, Collision::Skip, Some(n)) {
-                Ok(MoveOutcome::SkippedExists { .. }) => done.left.push((m.clone(), Left::Taken)),
-                Ok(_) => {
+            match move_one(&mut writer, m, n) {
+                Ok(false) => done.left.push((m.clone(), Left::Taken)),
+                Ok(true) => {
                     done.moved += 1;
                     emptied.extend(m.from.parent().map(Path::to_path_buf));
                 }
@@ -195,6 +200,50 @@ pub fn move_covers(
         Some(e) => Err(e),
         None => Ok(done),
     }
+}
+
+/// Moves one picture; `false` when its place is taken. One larger than its
+/// box is written there reduced, and only then is the original taken away,
+/// into the backup of the job: a cut in between leaves both, and the undo
+/// gives back its bytes.
+fn move_one(writer: &mut Writer, m: &Misplaced, n: usize) -> Result<bool, WriteError> {
+    if let Some(bytes) = m.fit.and_then(|size| reduced(m, size)) {
+        if let Some(dir) = m.to.parent() {
+            writer.ensure_dir(dir)?;
+        }
+        if let WriteOutcome::SkippedExists { .. } =
+            writer.write(&m.to, &bytes, OverwritePolicy::Never)?
+        {
+            return Ok(false);
+        }
+        writer.remove(&m.from)?;
+        return Ok(true);
+    }
+    let moved = writer.move_file_indexed(&m.from, &m.to, Collision::Skip, Some(n))?;
+    Ok(!matches!(moved, MoveOutcome::SkippedExists { .. }))
+}
+
+/// The picture reduced to `size`, in the format of its name. `None` when it
+/// fits, or when it is not one Coverly can read or write: it moves as it is.
+fn reduced(m: &Misplaced, size: (u32, u32)) -> Option<Vec<u8>> {
+    let format = match m.to.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => ImageFormat::Png,
+        "jpg" | "jpeg" => ImageFormat::Jpg,
+        _ => return None,
+    };
+    let bytes = fs::read(&m.from).ok()?;
+    let (width, height) = probe_dimensions(&bytes)?;
+    if width <= size.0 && height <= size.1 {
+        return None;
+    }
+    let spec = OutputSpec {
+        format,
+        max_size: Some(size),
+        fit: Fit::Contain,
+        jpeg_quality: 90,
+    };
+    let image = process_image(&bytes, &spec, &ImageLimits::default()).ok()?;
+    Some(image.bytes)
 }
 
 /// Which folders are links, each asked once.

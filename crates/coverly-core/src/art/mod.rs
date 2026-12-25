@@ -91,6 +91,9 @@ pub struct Misplaced {
     pub from: PathBuf,
     /// Where the frontend looks for it, in the same format.
     pub to: PathBuf,
+    /// The box a larger one is reduced to on the way, for a frontend that
+    /// shows pictures at their own size.
+    pub fit: Option<(u32, u32)>,
 }
 
 /// Art status of one system folder.
@@ -238,6 +241,7 @@ pub fn resolve_art(
                                     media: m,
                                     to: like(to, &path),
                                     from: path.clone(),
+                                    fit: slot.max_size.filter(|_| own_size(profile, m)),
                                 });
                             }
                         }
@@ -469,6 +473,13 @@ fn templates<'a>(
     std::iter::once(&slot.template)
         .chain(old)
         .map(String::as_str)
+}
+
+/// Whether the frontend shows the picture of `media` as large as it is, so
+/// that a cover of an earlier version would hide the list of games. Only
+/// muOS, with its factory settings; ES-DE and RetroArch scale.
+pub fn own_size(profile: &Profile, media: Media) -> bool {
+    profile.id == "muos" && media.is_legacy()
 }
 
 /// Whether the folder of `template` without subfolders holds the ones of

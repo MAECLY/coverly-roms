@@ -348,6 +348,7 @@ const MISPLACED_KEYS = [
   'from',
   'to',
   'more_folders',
+  'fitted',
 ] as const;
 const COVERS_MOVED_KEYS = [
   'job',

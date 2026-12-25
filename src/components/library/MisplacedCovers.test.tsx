@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,6 +22,7 @@ const misplaced = {
   from: 'downloaded_media/a2600/covers',
   to: 'downloaded_media/atari2600/covers',
   more_folders: 4,
+  fitted: false,
 };
 const base = twoLocationView();
 const location = {
@@ -50,12 +51,12 @@ function fake(patch: Partial<Backend>) {
   } as unknown as Backend);
 }
 
-const dialog = (onClose = vi.fn()) => {
+const dialog = (onClose = vi.fn(), offer = misplaced) => {
   render(
     <I18nProvider locale="es">
       <MisplacedCoversDialog
         view={view}
-        location={location}
+        location={{ ...location, misplaced: offer }}
         onClose={onClose}
       />
     </I18nProvider>,
@@ -123,6 +124,15 @@ describe('MisplacedCoversNote', () => {
 });
 
 describe('MisplacedCoversDialog', () => {
+  it('says that muOS gets the larger ones reduced, and only there', () => {
+    const says = /más grandes se ajustan al tamaño de muOS/;
+    dialog();
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/se ajustan/);
+    cleanup();
+    dialog(vi.fn(), { ...misplaced, profile: 'muOS', fitted: true });
+    expect(screen.getByRole('dialog')).toHaveTextContent(says);
+  });
+
   it('shows what would move before moving, and moves with the keyboard', async () => {
     const move = vi.fn().mockResolvedValue(moved());
     fake({ moveMisplacedCovers: move });
