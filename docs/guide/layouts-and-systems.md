@@ -31,8 +31,8 @@ lists, as `genesis` for the Mega Drive in ES-DE, the art goes under that one.
   on the same card; else `ES-DE/downloaded_media` when there is an `ES-DE`
   folder; else `downloaded_media` when it exists. If ES-DE is set to use a
   folder outside the card, Coverly writes where version 0.6.0 did.
-- **RetroArch.** `RetroArch/thumbnails` when there is a `RetroArch` folder; else
-  `thumbnails`.
+- **RetroArch.** `RetroArch/thumbnails` when there is a `RetroArch` folder with
+  `thumbnails`, `playlists` or `saves` in it; else `thumbnails`.
 - **muOS.** With two cards, muOS reads the catalogue of the second if there is
   one. Coverly says so before it makes one.
 

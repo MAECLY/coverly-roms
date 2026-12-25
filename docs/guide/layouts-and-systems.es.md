@@ -33,8 +33,8 @@ van con ese nombre.
   está en la misma tarjeta; si no, `ES-DE/downloaded_media` cuando hay una
   carpeta `ES-DE`; si no, `downloaded_media` cuando existe. Si ES-DE usa una
   carpeta de fuera de la tarjeta, Coverly escribe donde lo hacía la 0.6.0.
-- **RetroArch.** `RetroArch/thumbnails` cuando hay una carpeta `RetroArch`; si no,
-  `thumbnails`.
+- **RetroArch.** `RetroArch/thumbnails` cuando hay una carpeta `RetroArch` con
+  `thumbnails`, `playlists` o `saves` dentro; si no, `thumbnails`.
 - **muOS.** Con dos tarjetas, muOS lee el catálogo de la segunda si lo tiene.
   Coverly lo avisa antes de crearlo.
 
