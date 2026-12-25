@@ -5,7 +5,7 @@ mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use coverly_core::art::{resolve_art, ArtState, RomArt, SystemArt};
+use coverly_core::art::{resolve_art, target_path, ArtState, RomArt, SystemArt};
 use coverly_core::profiles::Media;
 use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::systems::SystemDb;
@@ -257,6 +257,53 @@ fn esde_art_under_downloaded_media() {
         snes.orphans,
         [root.join("downloaded_media/snes/screenshots/Stray.png")]
     );
+}
+
+/// Folder of the cover of a game of `system` in `folder`, or `None`.
+fn cover_folder(profile_id: &str, system: &str, folder: &str) -> Option<String> {
+    let p = profile(profile_id);
+    let root = Path::new("lib");
+    let dir = root.join(&p.roms_root).join(folder);
+    let db = SystemDb::builtin();
+    let system = db.get(system).unwrap();
+    let path = target_path(root, &p, &dir, system, Path::new(""), "x", Media::Cover)?;
+    let system_dir = path.parent()?.parent()?;
+    Some(system_dir.file_name()?.to_string_lossy().into_owned())
+}
+
+#[test]
+fn esde_art_goes_where_esde_looks() {
+    for (system, folder, want) in [
+        ("a2600", "atari2600", "atari2600"),
+        ("gamecube", "gc", "gc"),
+        ("3ds", "n3ds", "n3ds"),
+        ("snes", "snes", "snes"),
+        // The folder of the game, when ES-DE has it: spelled as it does.
+        ("megadrive", "genesis", "genesis"),
+        ("megadrive", "GENESIS", "genesis"),
+        ("megadrive", "megadrive", "megadrive"),
+        // Another one: the name ES-DE has for the system.
+        ("a2600", "a2600", "atari2600"),
+        ("snes", "Super Nintendo", "snes"),
+    ] {
+        let got = cover_folder("esde", system, folder);
+        assert_eq!(got.as_deref(), Some(want), "{system} in {folder}");
+    }
+}
+
+#[test]
+fn muos_art_goes_to_its_catalogue() {
+    let snes = cover_folder("muos", "snes", "SFC").unwrap();
+    assert_eq!(snes, "Nintendo SNES - SFC");
+    let ngp = cover_folder("muos", "ngp", "NGP");
+    assert!(ngp.is_some());
+    assert_eq!(cover_folder("muos", "ngpc", "NGPC"), ngp);
+}
+
+#[test]
+fn a_system_the_frontend_does_not_have_has_no_place_for_art() {
+    assert_eq!(cover_folder("muos", "ps2", "PS2"), None);
+    assert_eq!(cover_folder("esde", "hbmame", "hbmame"), None);
 }
 
 #[test]

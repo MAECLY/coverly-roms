@@ -1,6 +1,7 @@
 //! Folder names organise creates for each system (spec §8.1).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use super::{FolderNaming, Profile, ProfileFolder};
 use crate::systems::{Family, System, SystemDb};
@@ -81,6 +82,34 @@ pub fn system_folder(
         on_device,
         shown_as: None,
     }
+}
+
+/// The folder the frontend keeps the art of `system` in, whose games are in
+/// `system_dir` (`{system_folder}`; devices spec V18): what the profile
+/// says, else the folder of the games when the frontend lists that name
+/// (ES-DE has both `megadrive` and `genesis`), spelled as it does, else the
+/// frontend's own name. `None` when it has none: it would show no art. A
+/// profile that lists nothing takes the folder of the games.
+pub fn art_folder(profile: &Profile, system: &System, system_dir: &Path) -> Option<String> {
+    if !profile.art_folders.is_empty() {
+        return profile.art_folders.get(&system.id).cloned();
+    }
+    let games = system_dir.file_name().map(|n| n.to_string_lossy());
+    if profile.known_folders.is_empty() {
+        return games.map(|n| n.into_owned());
+    }
+    let listed = |name: &str| {
+        (profile.known_folders.iter())
+            .find(|k| k.eq_ignore_ascii_case(name))
+            .cloned()
+    };
+    games
+        .and_then(|n| listed(&n))
+        .or_else(|| match profile.folders.get(&system.id) {
+            Some(ProfileFolder::Named(name)) => listed(name),
+            Some(ProfileFolder::Absent) => None,
+            None => listed(&system.id),
+        })
 }
 
 /// `Id` falls back to the first alias when the id itself is not an alias

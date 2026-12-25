@@ -1425,6 +1425,10 @@ export interface ProfileFile {
   /** Systems kept in another system's folder (system id → host id, e.g.
    * `ngpc → ngp` on Anbernic cards); absent = none. */
   host_folders?: Record<string, string>;
+  /** Folder the frontend keeps the art of a system in, for
+   * `{system_folder}` (system id → name, muOS); absent = the folder of the
+   * games. */
+  art_folders?: Record<string, string>;
   /** Where disc games are extracted; absent = flat without `.m3u`. */
   disc_layout?: DiscLayout;
   /** Containers whose cartridge ROMs move as they are; absent = zip, 7z. */

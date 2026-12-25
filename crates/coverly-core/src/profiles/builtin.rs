@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::frontends::{BATOCERA_OLDER, BATOCERA_SYSTEMS, ESDE_SYSTEMS, KNULLI_SYSTEMS};
+use super::frontends::{
+    BATOCERA_OLDER, BATOCERA_SYSTEMS, ESDE_SYSTEMS, KNULLI_SYSTEMS, MUOS_CATALOGUE,
+};
 use super::{
     default_accepts_containers, default_container_overrides, DiscLayout, FolderNaming, ImageFormat,
     Media, MediaSlot, Profile, ProfileFolder,
@@ -664,6 +666,10 @@ pub fn builtin_profiles() -> Vec<Profile> {
         },
         Profile {
             folders: folders(Some(MUOS)),
+            art_folders: MUOS_CATALOGUE
+                .iter()
+                .map(|(id, name)| (id.to_string(), name.to_string()))
+                .collect(),
             ..profile(
                 "muos",
                 "muOS",
@@ -673,17 +679,17 @@ pub fn builtin_profiles() -> Vec<Profile> {
                 &[
                     (
                         Media::Cover,
-                        "{root}/MUOS/info/catalogue/{system_id}/box/{stem}.png",
+                        "{root}/MUOS/info/catalogue/{system_folder}/box/{stem}.png",
                     ),
                     (
                         Media::Screenshot,
-                        "{root}/MUOS/info/catalogue/{system_id}/preview/{stem}.png",
+                        "{root}/MUOS/info/catalogue/{system_folder}/preview/{stem}.png",
                     ),
                     // muOS shows `splash/` full screen: the background slot
                     // (art follow-ups, item 5).
                     (
                         Media::Background,
-                        "{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png",
+                        "{root}/MUOS/info/catalogue/{system_folder}/splash/{stem}.png",
                     ),
                 ],
                 None,
@@ -725,37 +731,37 @@ pub fn builtin_profiles() -> Vec<Profile> {
                 &[
                     (
                         Media::Cover,
-                        "{root}/downloaded_media/{system_id}/covers/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/covers/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Screenshot,
-                        "{root}/downloaded_media/{system_id}/screenshots/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/screenshots/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Title,
-                        "{root}/downloaded_media/{system_id}/titlescreens/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/titlescreens/{rel_dir}/{stem}.png",
                     ),
                     // ES-DE's own folders for logos and backgrounds (art
                     // slots spec D17).
                     (
                         Media::Logo,
-                        "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/marquees/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Background,
-                        "{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/fanart/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::BoxBack,
-                        "{root}/downloaded_media/{system_id}/backcovers/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/backcovers/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Box3d,
-                        "{root}/downloaded_media/{system_id}/3dboxes/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/3dboxes/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Physical,
-                        "{root}/downloaded_media/{system_id}/physicalmedia/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/physicalmedia/{rel_dir}/{stem}.png",
                     ),
                 ],
                 None,
@@ -809,6 +815,14 @@ pub fn builtin_profiles() -> Vec<Profile> {
     ];
     for p in &mut profiles {
         p.emulators = default_emulators(&p.id);
+        // Up to 0.6.0 the art went under Coverly's own ids.
+        p.old_slots = (p.slots.iter())
+            .filter(|(_, slot)| slot.template.contains("{system_folder}"))
+            .map(|(m, slot)| {
+                let old = slot.template.replace("{system_folder}", "{system_id}");
+                (*m, vec![old])
+            })
+            .collect();
     }
     profiles
 }
@@ -1025,6 +1039,8 @@ fn profile(
         arcade_order: strings(&DEFAULT_ARCADE),
         known_folders: Vec::new(),
         older_folders: BTreeMap::new(),
+        art_folders: BTreeMap::new(),
+        old_slots: HashMap::new(),
         disc_layout: FLAT,
         accepts_containers: default_accepts_containers(),
         container_overrides: default_container_overrides(),
@@ -1064,6 +1080,7 @@ mod tests {
                 rel_dir: Path::new(rel_dir),
                 stem: "Zelda (USA)",
                 system_id: "snes",
+                system_folder: Some("snes"),
                 libretro: Some("Nintendo - Super Nintendo Entertainment System"),
             },
         )
@@ -1081,6 +1098,7 @@ mod tests {
                 rel_dir: Path::new(rel_dir),
                 stem: "Zelda (USA)",
                 system_id: "snes",
+                system_folder: Some("snes"),
                 libretro: Some("Nintendo - Super Nintendo Entertainment System"),
             },
         )
@@ -1347,6 +1365,7 @@ mod tests {
                 rel_dir: Path::new(""),
                 stem,
                 system_id: "snes",
+                system_folder: Some("snes"),
                 libretro: Some("Nintendo - Super Nintendo Entertainment System"),
             },
         )

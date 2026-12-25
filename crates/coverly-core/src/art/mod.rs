@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::profiles::{render, ImageFormat, Media, MediaSlot, Profile, TemplateVars};
+use crate::profiles::{art_folder, render, ImageFormat, Media, MediaSlot, Profile, TemplateVars};
 use crate::scan::{LibraryScan, RomEntry, ScanWarning, SystemScan};
 use crate::systems::{System, SystemDb};
 
@@ -338,8 +338,8 @@ struct Expected {
 
 /// Where the profile stores `media` for the ROM `rel_dir`/`stem` of
 /// `system` (whose folder is `system_dir`), or `None` when the profile
-/// cannot store that media or the template needs a libretro name the
-/// system lacks. The path is rendered, not checked against the disk.
+/// cannot store that media or the template needs a libretro name or an
+/// art folder the system lacks. The path is rendered, not checked against the disk.
 pub fn target_path(
     root: &Path,
     profile: &Profile,
@@ -392,7 +392,8 @@ pub fn unsanitised_target_path(
 }
 
 /// Renders a slot `template` for the ROM `rel_dir`/`stem`: `None` when
-/// the template needs a libretro name the system lacks. `rel_dir` is used
+/// the template needs a libretro name or an art folder the system lacks.
+/// `rel_dir` is used
 /// only when the profile mirrors subfolders.
 fn render_slot(
     root: &Path,
@@ -406,6 +407,11 @@ fn render_slot(
     if template.contains("{libretro}") && system.libretro.is_none() {
         return None;
     }
+    let folder = if template.contains("{system_folder}") {
+        Some(art_folder(profile, system, system_dir)?)
+    } else {
+        None
+    };
     let rel_dir = if profile.mirror_subdirs {
         rel_dir
     } else {
@@ -419,6 +425,7 @@ fn render_slot(
             rel_dir,
             stem,
             system_id: &system.id,
+            system_folder: folder.as_deref(),
             libretro: system.libretro.as_deref(),
         },
     ))

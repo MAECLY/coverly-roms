@@ -2,7 +2,7 @@
 //! in the custom profiles folder. Files are untrusted: size-capped,
 //! validated, skipped with a warning when bad. Built-ins stay read-only.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::naming::validate_folder_override;
 use super::{
-    builtin_profiles, render, BezelRatio, DiscLayout, FolderNaming, ImageFormat, Media, MediaSlot,
-    Profile, ProfileFolder, TemplateVars, LIBRARY_PROFILE_ID,
+    art_folder, builtin_profiles, render, BezelRatio, DiscLayout, FolderNaming, ImageFormat, Media,
+    MediaSlot, Profile, ProfileFolder, TemplateVars, LIBRARY_PROFILE_ID,
 };
 pub use super::{default_accepts_containers, default_container_overrides};
 use crate::archive::ContainerKind;
@@ -25,13 +25,14 @@ pub const PROFILES_DIR: &str = "profiles";
 /// Larger files are not profiles.
 pub const MAX_PROFILE_BYTES: u64 = 64 * 1024;
 /// Template tokens (see [`render`]).
-pub const TOKENS: [&str; 7] = [
+pub const TOKENS: [&str; 8] = [
     "{root}",
     "{system_dir}",
     "{rel_dir}",
     "{stem}",
     "{libretro_stem}",
     "{system_id}",
+    "{system_folder}",
     "{libretro}",
 ];
 
@@ -76,6 +77,11 @@ pub struct ProfileFile {
     /// on Anbernic cards (`ngpc → ngp`): a copy of such a layout keeps them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub host_folders: BTreeMap<String, String>,
+    /// Folder the frontend keeps the art of a system in, for
+    /// `{system_folder}` (system id → name; muOS's catalogue). Without
+    /// any, it is the folder of the games.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub art_folders: BTreeMap<String, String>,
     /// Where disc games are extracted (spec §8.2), e.g.
     /// `[disc_layout]` `kind = "game-folder"` `m3u_for_multi = true`.
     #[serde(default, skip_serializing_if = "is_default_layout")]
@@ -188,6 +194,7 @@ impl ProfileFile {
                 })
                 .collect(),
             host_folders: p.host_folders.clone(),
+            art_folders: p.art_folders.clone(),
             disc_layout: p.disc_layout,
             accepts_containers: p.accepts_containers.clone(),
             container_overrides: p.container_overrides.clone(),
@@ -244,6 +251,9 @@ impl ProfileFile {
             arcade_order: vec!["fbneo".to_string(), "mame".to_string()],
             known_folders: Vec::new(),
             older_folders: BTreeMap::new(),
+            art_folders: self.art_folders.clone(),
+            // The file is the user's: Coverly never moved its places.
+            old_slots: HashMap::new(),
             disc_layout: self.disc_layout,
             accepts_containers: self.accepts_containers.clone(),
             container_overrides: self.container_overrides.clone(),
@@ -503,6 +513,11 @@ pub fn validate_profile(p: &ProfileFile, builtin_ids: &[String]) -> Vec<FieldErr
             ));
         }
     }
+    for (system_id, name) in &p.art_folders {
+        if db.get(system_id).is_none_or(|s| s.id != *system_id) || !plain_name(name) {
+            out.push(FieldError::new(format!("art_folders.{system_id}"), Invalid));
+        }
+    }
     for (system_id, suffix) in &p.folder_game_suffix {
         if db.get(system_id).is_none_or(|s| s.id != *system_id) || !valid_folder_suffix(suffix) {
             out.push(FieldError::new(
@@ -572,6 +587,13 @@ pub fn preview_paths(
         if media_of(key).is_none() || template_error(slot).is_some() {
             continue;
         }
+        let folder = match system {
+            Some(system) => art_folder(&layout, system, &system_dir),
+            None => Some(ex.system_folder.trim().to_string()),
+        };
+        if slot.template.contains("{system_folder}") && folder.is_none() {
+            continue;
+        }
         let path = render(
             &slot.template,
             &TemplateVars {
@@ -580,6 +602,7 @@ pub fn preview_paths(
                 rel_dir: Path::new(ex.rel_dir.trim().trim_matches('/')),
                 stem: &stem,
                 system_id: system.map_or("unknown", |s| s.id.as_str()),
+                system_folder: folder.as_deref(),
                 libretro: system.and_then(|s| s.libretro.as_deref()),
             },
         );
