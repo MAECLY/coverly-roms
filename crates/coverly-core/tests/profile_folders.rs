@@ -5,8 +5,9 @@
 
 use std::collections::BTreeMap;
 
+use coverly_core::profiles::frontends::{BATOCERA_SYSTEMS, ESDE_SYSTEMS, KNULLI_SYSTEMS};
 use coverly_core::profiles::naming::{system_folder, validate_folder_override};
-use coverly_core::profiles::{builtin_profiles, ProfileFolder};
+use coverly_core::profiles::{builtin_profiles, FolderNaming, ProfileFolder};
 use coverly_core::systems::SystemDb;
 
 const RESERVED: [&str; 22] = [
@@ -75,15 +76,96 @@ fn retroarch_has_no_table_and_anbernic_is_all_absent() {
 
 #[test]
 fn existing_systems_keep_their_folders() {
-    // No pre-batch system is in the tables (D5): same names as before.
+    // The common ones have the same name in every frontend.
     let db = SystemDb::builtin();
     let none = BTreeMap::new();
     for p in builtin_profiles() {
-        for id in ["snes", "psx", "gba", "msx", "pcengine", "a800"] {
+        for id in ["snes", "psx", "gba", "pcengine"] {
             assert!(!p.folders.contains_key(id), "{} {id}", p.id);
-            let _ = system_folder(&p, db.get(id).unwrap(), &db, &none);
+            if p.system_folder == FolderNaming::Id {
+                let choice = system_folder(&p, db.get(id).unwrap(), &db, &none);
+                assert_eq!(choice.folder, id, "{}", p.id);
+            }
         }
     }
+}
+
+#[test]
+fn every_system_has_a_folder_its_frontend_lists_or_none() {
+    let db = SystemDb::builtin();
+    let none = BTreeMap::new();
+    for (id, listed) in [
+        ("esde", ESDE_SYSTEMS),
+        ("batocera", BATOCERA_SYSTEMS),
+        ("knulli", KNULLI_SYSTEMS),
+    ] {
+        let p = builtin(id);
+        for s in db.all() {
+            let c = system_folder(&p, s, &db, &none);
+            let shown = listed.contains(&c.folder.as_str());
+            assert_eq!(c.on_device, Some(shown), "{id} {}: {}", s.id, c.folder);
+            let absent = p.folders.get(&s.id) == Some(&ProfileFolder::Absent);
+            assert_eq!(shown, !absent, "{id} {}: {}", s.id, c.folder);
+        }
+    }
+}
+
+#[test]
+fn folders_have_the_name_of_each_frontend() {
+    let db = SystemDb::builtin();
+    let none = BTreeMap::new();
+    for (system, esde, batocera, knulli) in [
+        ("a2600", "atari2600", "atari2600", "atari2600"),
+        ("a800", "atari800", "atari800", "atari800"),
+        ("gw", "gameandwatch", "gameandwatch", "gameandwatch"),
+        ("neocd", "neogeocd", "neogeocd", "neogeocd"),
+        ("lynx", "atarilynx", "lynx", "lynx"),
+        ("wonderswan", "wonderswan", "wswan", "wswan"),
+        ("wonderswancolor", "wonderswancolor", "wswanc", "wswanc"),
+        ("vic20", "vic20", "c20", "c20"),
+        ("msx", "msx", "msx1", "msx1"),
+        ("amiga", "amiga", "amiga500", "amiga500"),
+        ("segacd", "segacd", "megacd", "segacd"),
+        ("odyssey2", "odyssey2", "odyssey2", "o2em"),
+        ("bbcmicro", "bbcmicro", "bbcmicro", "bbc"),
+        ("cps1", "cps1", "fbneo", "fbneo"),
+        ("cps3", "cps3", "fbneo", "fbneo"),
+    ] {
+        for (id, want) in [("esde", esde), ("batocera", batocera), ("knulli", knulli)] {
+            let c = system_folder(&builtin(id), db.get(system).unwrap(), &db, &none);
+            assert_eq!(c.folder, want, "{id} {system}");
+        }
+    }
+}
+
+#[test]
+fn a_folder_of_an_earlier_version_still_resolves() {
+    let db = SystemDb::builtin();
+    let p = builtin("batocera");
+    for (name, id) in [
+        ("o2em", "odyssey2"),
+        ("bbc", "bbcmicro"),
+        ("segacd", "segacd"),
+        // What Coverly 0.6.0 made.
+        ("a2600", "a2600"),
+        ("wonderswan", "wonderswan"),
+        ("cps1", "cps1"),
+    ] {
+        let found = db.resolve_folder_in(Some(&p), name).map(|s| s.id.as_str());
+        assert_eq!(found, Some(id), "{name}");
+    }
+    assert_eq!(p.older_folders["odyssey2"], ["o2em"]);
+}
+
+#[test]
+fn a_folder_name_the_user_chose_still_counts() {
+    // It was valid before `cps1` had a host in Batocera.
+    let db = SystemDb::builtin();
+    let p = builtin("batocera");
+    let user = BTreeMap::from([("cps1".to_string(), "CPS1".to_string())]);
+    assert!(validate_folder_override(&db, &p, "cps1", "CPS1").is_ok());
+    let c = system_folder(&p, db.get("cps1").unwrap(), &db, &user);
+    assert_eq!((c.folder.as_str(), c.host), ("CPS1", None));
 }
 
 #[test]
@@ -108,16 +190,14 @@ fn a_named_folder_wins_over_global_aliases_under_its_profile_only() {
     );
     let choice = system_folder(&p, db.get("snes").unwrap(), &db, &BTreeMap::new());
     assert_eq!(choice.folder, "GBA");
-    assert_eq!(choice.on_device, None);
+    assert_eq!(choice.on_device, Some(true));
 }
 
 #[test]
 fn absent_folder_keeps_the_rule_name_and_is_not_on_device() {
     let db = SystemDb::builtin();
-    let mut p = builtin_profiles()
-        .into_iter()
-        .find(|p| p.id == "esde")
-        .unwrap();
+    // A layout whose folders are not all known.
+    let mut p = builtin("muos");
     p.folders.insert("snes".into(), ProfileFolder::Absent);
     let none = BTreeMap::new();
     let choice = system_folder(&p, db.get("snes").unwrap(), &db, &none);
@@ -464,12 +544,12 @@ fn nintendo_3ds_folders_resolve() {
 }
 
 #[test]
-fn ps4_folder_suffix_and_dlc_folder_are_on_batocera_only() {
+fn ps4_folder_suffix_and_dlc_folder_are_on_batocera_and_knulli_only() {
     // Systems batch 3 D16: Batocera lists a PS4 game folder only when it
     // ends in `.ps4` and reads DLC from `roms/ps4/DLC/<TITLE_ID>/`. ES-DE's
     // PS4 entries are `.ps4` serial files: no suffix, still `.ps3`.
     for p in builtin_profiles() {
-        let batocera = p.id == "batocera";
+        let batocera = ["batocera", "knulli"].contains(&p.id.as_str());
         assert_eq!(
             p.folder_game_suffix.get("ps4").map(String::as_str),
             batocera.then_some(".ps4"),

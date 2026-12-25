@@ -53,6 +53,7 @@ import {
   readMockLibrary,
   type MockLibraryScenario,
 } from './mockLibraryDb';
+import { createMockMisplaced } from './mockMisplaced';
 import {
   createMockOrganize,
   MOCK_DEVICE,
@@ -430,7 +431,114 @@ const MUOS_FOLDERS = {
   // Systems batch 2 (spec §6).
   '3ds': '3ds',
 };
+/** `MUOS_CATALOGUE` of `profiles/frontends.rs`. */
+const MUOS_ART_FOLDERS = {
+  '3do': 'The 3DO Company - 3DO',
+  '3ds': 'Nintendo 3DS',
+  a2600: 'Atari 2600',
+  a5200: 'Atari 5200',
+  a7800: 'Atari 7800',
+  a800: 'Atari 800',
+  amiga: 'Commodore Amiga',
+  amstradcpc: 'Amstrad',
+  arduboy: 'Arduboy',
+  atarist: 'Atari ST-STE-TT-Falcon',
+  atomiswave: 'Sega Atomiswave Naomi',
+  c128: 'Commodore C128',
+  c64: 'Commodore C64',
+  cavestory: 'Cave Story',
+  cdi: 'Philips CDi',
+  channelf: 'Fairchild Channel F',
+  coco: 'Dragon and Tandy',
+  colecovision: 'ColecoVision',
+  cps1: 'Arcade',
+  cps2: 'Arcade',
+  cps3: 'Arcade',
+  doom: 'Doom',
+  dos: 'PC DOS',
+  dragon: 'Dragon and Tandy',
+  dreamcast: 'Sega Dreamcast',
+  easyrpg: 'RPG Maker 2000 - 2003',
+  fbneo: 'Arcade',
+  fds: 'Nintendo Famicom Disk System',
+  gamegear: 'Sega Game Gear',
+  gb: 'Nintendo Game Boy',
+  gba: 'Nintendo Game Boy Advance',
+  gbc: 'Nintendo Game Boy Color',
+  gw: 'Handheld Electronic - Game and Watch',
+  hbmame: 'Arcade',
+  intellivision: 'Mattel Intellivision',
+  jaguar: 'Atari Jaguar',
+  lowresnx: 'LowRes NX',
+  lynx: 'Atari Lynx',
+  mame: 'Arcade',
+  mastersystem: 'Sega Master System',
+  megadrive: 'Sega Mega Drive - Genesis',
+  megaduck: 'Mega Duck - Cougar Boy',
+  msx: 'Microsoft MSX',
+  msx2: 'Microsoft MSX',
+  n64: 'Nintendo N64',
+  n64dd: 'Nintendo N64',
+  naomi: 'Sega Atomiswave Naomi',
+  nds: 'Nintendo DS',
+  neocd: 'SNK Neo Geo CD',
+  neogeo: 'SNK Neo Geo',
+  nes: 'Nintendo NES - Famicom',
+  ngp: 'SNK Neo Geo Pocket - Color',
+  ngpc: 'SNK Neo Geo Pocket - Color',
+  odyssey2: 'Magnavox Odyssey - VideoPac',
+  openbor: 'OpenBOR',
+  pc88: 'NEC PC-8000 - PC-8800 Series',
+  pc98: 'NEC PC98',
+  pcengine: 'NEC PC Engine',
+  pcenginecd: 'NEC PC Engine CD',
+  pcfx: 'NEC PC-FX',
+  pet: 'Commodore PET',
+  pico: 'Sega Pico',
+  pico8: 'PICO-8',
+  plus4: 'Commodore Plus-4',
+  pokemini: 'Nintendo Pokemon Mini',
+  psp: 'Sony PlayStation Portable',
+  psx: 'Sony PlayStation',
+  quake: 'Quake',
+  satellaview: 'Nintendo SNES - SFC',
+  saturn: 'Sega Saturn',
+  scummvm: 'ScummVM',
+  scv: 'Epoch Super Cassette Vision',
+  sega32x: 'Sega 32X',
+  segacd: 'Sega Mega CD - Sega CD',
+  sg1000: 'Sega SG-1000',
+  snes: 'Nintendo SNES - SFC',
+  sufami: 'Nintendo SNES - SFC',
+  supergrafx: 'NEC PC Engine SuperGrafx',
+  supervision: 'Watara Supervision',
+  thomson: 'Thomson MO-TO',
+  tic80: 'TIC-80',
+  uzebox: 'Uzebox',
+  varcade: 'Arcade',
+  vectrex: 'GCE Vectrex',
+  vic20: 'Commodore VIC-20',
+  vircon32: 'Vircon32',
+  virtualboy: 'Nintendo Virtual Boy',
+  wasm4: 'WASM-4',
+  wolf3d: 'Wolfenstein 3D',
+  wonderswan: 'Bandai WonderSwan Color',
+  wonderswancolor: 'Bandai WonderSwan Color',
+  x1: 'Sharp X1',
+  x68000: 'Sharp X68000',
+  zx81: 'Sinclair ZX 81',
+  zxspectrum: 'Sinclair ZX Spectrum',
+};
+
 const ESDE_FOLDERS = {
+  // Not named as Coverly's id (devices spec V18).
+  a2600: 'atari2600',
+  a5200: 'atari5200',
+  a7800: 'atari7800',
+  a800: 'atari800',
+  gw: 'gameandwatch',
+  lynx: 'atarilynx',
+  neocd: 'neogeocd',
   '3do': '3do',
   amigacd32: 'amigacd32',
   cdi: 'cdimono1',
@@ -479,7 +587,19 @@ const ESDE_FOLDERS = {
   ps4: 'ps4',
   xboxone: 'xboxone',
 };
-const BATOCERA_FOLDERS = {
+/** What Batocera and Knulli name alike. */
+const BATOCERA_FAMILY = {
+  a2600: 'atari2600',
+  a5200: 'atari5200',
+  a7800: 'atari7800',
+  a800: 'atari800',
+  amiga: 'amiga500',
+  gw: 'gameandwatch',
+  msx: 'msx1',
+  neocd: 'neogeocd',
+  vic20: 'c20',
+  wonderswan: 'wswan',
+  wonderswancolor: 'wswanc',
   '3do': '3do',
   amigacd32: 'amigacd32',
   cdi: 'cdi',
@@ -497,8 +617,6 @@ const BATOCERA_FOLDERS = {
   ...HANDHELDS,
   gamecom: 'gamecom',
   ...COMPUTERS_I,
-  bbcmicro: 'bbcmicro',
-  dragon: 'dragon64',
   thomson: 'thomson',
   ti99: 'ti99',
   zxspectrum: 'zxspectrum',
@@ -520,14 +638,13 @@ const BATOCERA_FOLDERS = {
   wolf3d: 'ecwolf',
   xrick: 'xrick',
   ...EXTRA_ARCADE,
-  // PC arcade (spec 2026-10-26-pc-arcade P14): Batocera/Knulli only.
+  // PC arcade (spec 2026-10-26-pc-arcade P14): Batocera and Knulli only.
   cave3rd: 'cave3rd',
   // Systems batch 2 (spec §6).
   gamecube: 'gamecube',
   wii: 'wii',
   '3ds': '3ds',
   wiiu: 'wiiu',
-  switch: 'switch',
   psvita: 'psvita',
   ps3: 'ps3',
   xbox: 'xbox',
@@ -535,6 +652,57 @@ const BATOCERA_FOLDERS = {
   // Systems batch 3 (spec §6).
   ps4: 'ps4',
 };
+const BATOCERA_FOLDERS = {
+  ...BATOCERA_FAMILY,
+  bbcmicro: 'bbcmicro',
+  dragon: 'dragon64',
+  segacd: 'megacd',
+};
+const KNULLI_FOLDERS = {
+  ...BATOCERA_FAMILY,
+  bbcmicro: 'bbc',
+  odyssey2: 'o2em',
+  switch: 'switch',
+};
+
+/** Batocera and Knulli: art beside the games, and a `gamelist.xml`. */
+function batoceraLike(
+  id: string,
+  name: string,
+  folder_names: Record<string, string>,
+): ProfileInfo {
+  return {
+    profile: {
+      id,
+      emulators: FRONTEND_EMULATORS,
+      folder_game_suffix: { ps3: '.ps3', ps4: '.ps4' },
+      dlc_folder: { ps4: 'DLC/{title_id}' },
+      disc_layout: { kind: 'flat', m3u_for_multi: true },
+      folder_names,
+      host_folders: { cps1: 'fbneo', cps2: 'fbneo', cps3: 'fbneo' },
+      name,
+      roms_root: 'roms',
+      art_dirs: ['images', 'videos', 'manuals', 'magazines'],
+      gamelist: true,
+      system_folder: 'id',
+      slots: {
+        cover: png('{system_dir}/images/{stem}-image.png'),
+        screenshot: png('{system_dir}/images/{stem}-screenshot.png'),
+        title: png('{system_dir}/images/{stem}-titleshot.png'),
+        logo: boxed('logo', '{system_dir}/images/{stem}-marquee.png'),
+        background: boxed(
+          'background',
+          '{system_dir}/images/{stem}-fanart.png',
+        ),
+        'box-back': boxed('box-back', '{system_dir}/images/{stem}-boxback.png'),
+        physical: boxed('physical', '{system_dir}/images/{stem}-cartridge.png'),
+        bezel: boxed('bezel', '{system_dir}/images/{stem}-bezel.png'),
+      },
+    },
+    builtin: true,
+    mirror_subdirs: false,
+  };
+}
 
 /** The built-in profiles of `profiles/builtin.rs`, as `list_profiles` sends
  * them (pinned to the Rust ones by the contract sample). */
@@ -553,19 +721,24 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
       id: 'muos',
       emulators: RETRO_EMULATORS,
       folder_names: MUOS_FOLDERS,
+      art_folders: MUOS_ART_FOLDERS,
       name: 'muOS',
       roms_root: 'ROMS',
       art_dirs: [],
       gamelist: false,
       system_folder: 'id',
       slots: {
-        cover: png('{root}/MUOS/info/catalogue/{system_id}/box/{stem}.png'),
+        cover: {
+          ...png('{root}/MUOS/info/catalogue/{system_folder}/box/{stem}.png'),
+          max_width: 250,
+          max_height: 360,
+        },
         screenshot: png(
-          '{root}/MUOS/info/catalogue/{system_id}/preview/{stem}.png',
+          '{root}/MUOS/info/catalogue/{system_folder}/preview/{stem}.png',
         ),
         background: boxed(
           'background',
-          '{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png',
+          '{root}/MUOS/info/catalogue/{system_folder}/splash/{stem}.png',
         ),
       },
     },
@@ -604,69 +777,41 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
       system_folder: 'id',
       slots: {
         cover: png(
-          '{root}/downloaded_media/{system_id}/covers/{rel_dir}/{stem}.png',
+          '{root}/downloaded_media/{system_folder}/covers/{rel_dir}/{stem}.png',
         ),
         screenshot: png(
-          '{root}/downloaded_media/{system_id}/screenshots/{rel_dir}/{stem}.png',
+          '{root}/downloaded_media/{system_folder}/screenshots/{rel_dir}/{stem}.png',
         ),
         title: png(
-          '{root}/downloaded_media/{system_id}/titlescreens/{rel_dir}/{stem}.png',
+          '{root}/downloaded_media/{system_folder}/titlescreens/{rel_dir}/{stem}.png',
         ),
         logo: boxed(
           'logo',
-          '{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png',
+          '{root}/downloaded_media/{system_folder}/marquees/{rel_dir}/{stem}.png',
         ),
         background: boxed(
           'background',
-          '{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png',
+          '{root}/downloaded_media/{system_folder}/fanart/{rel_dir}/{stem}.png',
         ),
         'box-back': boxed(
           'box-back',
-          '{root}/downloaded_media/{system_id}/backcovers/{rel_dir}/{stem}.png',
+          '{root}/downloaded_media/{system_folder}/backcovers/{rel_dir}/{stem}.png',
         ),
         'box-3d': boxed(
           'box-3d',
-          '{root}/downloaded_media/{system_id}/3dboxes/{rel_dir}/{stem}.png',
+          '{root}/downloaded_media/{system_folder}/3dboxes/{rel_dir}/{stem}.png',
         ),
         physical: boxed(
           'physical',
-          '{root}/downloaded_media/{system_id}/physicalmedia/{rel_dir}/{stem}.png',
+          '{root}/downloaded_media/{system_folder}/physicalmedia/{rel_dir}/{stem}.png',
         ),
       },
     },
     builtin: true,
     mirror_subdirs: true,
   },
-  {
-    profile: {
-      id: 'batocera',
-      emulators: FRONTEND_EMULATORS,
-      folder_game_suffix: { ps3: '.ps3', ps4: '.ps4' },
-      dlc_folder: { ps4: 'DLC/{title_id}' },
-      disc_layout: { kind: 'flat', m3u_for_multi: true },
-      folder_names: BATOCERA_FOLDERS,
-      name: 'Batocera / Knulli / EmulationStation',
-      roms_root: 'roms',
-      art_dirs: ['images', 'videos', 'manuals', 'magazines'],
-      gamelist: true,
-      system_folder: 'id',
-      slots: {
-        cover: png('{system_dir}/images/{stem}-image.png'),
-        screenshot: png('{system_dir}/images/{stem}-screenshot.png'),
-        title: png('{system_dir}/images/{stem}-titleshot.png'),
-        logo: boxed('logo', '{system_dir}/images/{stem}-marquee.png'),
-        background: boxed(
-          'background',
-          '{system_dir}/images/{stem}-fanart.png',
-        ),
-        'box-back': boxed('box-back', '{system_dir}/images/{stem}-boxback.png'),
-        physical: boxed('physical', '{system_dir}/images/{stem}-cartridge.png'),
-        bezel: boxed('bezel', '{system_dir}/images/{stem}-bezel.png'),
-      },
-    },
-    builtin: true,
-    mirror_subdirs: false,
-  },
+  batoceraLike('batocera', 'Batocera / EmulationStation', BATOCERA_FOLDERS),
+  batoceraLike('knulli', 'Knulli', KNULLI_FOLDERS),
   {
     profile: {
       id: 'retroarch',
@@ -1007,6 +1152,16 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     opts.library ?? readMockLibrary(),
   );
 
+  const misplaced = createMockMisplaced({
+    scenario: opts.library ?? readMockLibrary(),
+    current: () => current,
+    setLocations(locations) {
+      if (current) current = { ...current, locations };
+    },
+    tick: () => new Promise<void>((r) => setTimeout(r, delayMs)),
+    busy: () => jobs.isBusy() || organize.isApplying(),
+  });
+
   // «Almacenamiento»: its moves are organise jobs, like Rust's.
   const moves = createMockStorage({
     scenario: opts.library ?? readMockLibrary(),
@@ -1099,6 +1254,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         ...moves.history(),
         ...dedupe.dedupeHistory(),
         ...extras.extrasHistory(),
+        ...misplaced.history(),
         ...libraryDb.structureJobs().map((x) => ({
           job: x.job,
           root: x.root,
@@ -1116,17 +1272,19 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
     // Like Rust, `organize_undo` undoes duplicates journals too.
     organizeUndo: (job, includeLater) =>
-      extras.ownsExtrasJob(job)
-        ? Promise.resolve().then(() => extras.undoExtrasJob(job))
-        : dedupe.ownsDedupeJob(job)
-          ? dedupe.dedupeUndo(job, includeLater)
-          : moves.owns(job)
-            ? Promise.resolve().then(() => moves.undo(job))
-            : organize.organizeUndo(job, includeLater).then((v) => {
-                // Like Rust: an undone import's row and root follow.
-                for (const r of v.report) libraryDb.undone(r.job);
-                return v;
-              }),
+      misplaced.owns(job)
+        ? Promise.resolve().then(() => misplaced.undo(job))
+        : extras.ownsExtrasJob(job)
+          ? Promise.resolve().then(() => extras.undoExtrasJob(job))
+          : dedupe.ownsDedupeJob(job)
+            ? dedupe.dedupeUndo(job, includeLater)
+            : moves.owns(job)
+              ? Promise.resolve().then(() => moves.undo(job))
+              : organize.organizeUndo(job, includeLater).then((v) => {
+                  // Like Rust: an undone import's row and root follow.
+                  for (const r of v.report) libraryDb.undone(r.job);
+                  return v;
+                }),
     // Like Rust (library spec D23): an import plans with the library's
     // preset, and its apply claims the import first.
     async organizePlan(request, decisions) {
@@ -1169,6 +1327,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       await moves.removeLibraryLocation(id, forgetGames);
       return libraryDb.libraryHome();
     },
+    moveMisplacedCovers: misplaced.moveMisplacedCovers,
+    cancelMisplacedCovers: misplaced.cancelMisplacedCovers,
+    onCoversProgress: misplaced.onCoversProgress,
+    refreshArtPlaces: misplaced.refreshArtPlaces,
     libraryStorage: moves.libraryStorage,
     setMainLocation: moves.setMainLocation,
     setLocationRule: moves.setLocationRule,
@@ -1271,10 +1433,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       if (!scanned) throw new BackendError('not-found', path);
       // Like Rust: the revision defaults saved for this root.
       const chosen = revisionChoices.get(scanned.root);
-      const view: LibraryView =
+      const view: LibraryView = misplaced.dress(
         chosen && Object.keys(chosen).length > 0
           ? { ...scanned, revision_defaults: { ...chosen } }
-          : scanned;
+          : scanned,
+      );
       let roms = 0;
       for (const [i, s] of view.systems.entries()) {
         await sleep(delayMs);

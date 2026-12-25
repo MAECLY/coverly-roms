@@ -121,6 +121,15 @@ impl Part {
         }
     }
 
+    /// What its frontend does not see; nothing while its drive is away.
+    fn misplaced(&self) -> Option<super::misplaced::MisplacedView> {
+        self.session().and_then(|s| s.misplaced.clone())
+    }
+
+    fn new_catalogue(&self) -> bool {
+        self.session().is_some_and(|s| s.new_catalogue)
+    }
+
     /// The session behind a live part whose drive is still there.
     pub fn session(&self) -> Option<&Arc<Session>> {
         match &self.kind {
@@ -325,6 +334,8 @@ impl OpenLibrary {
                 loose_files: part.loose_files,
                 writable: part.writable && !part.is_gone(),
                 other_covers: part.other_covers.clone(),
+                misplaced: part.misplaced(),
+                new_catalogue: part.new_catalogue(),
             });
             slots.push(Slot {
                 offset,
@@ -476,6 +487,8 @@ impl OpenLibrary {
                 loose_files: s.part.loose_files,
                 writable: s.part.writable && !s.part.is_gone(),
                 other_covers: s.part.other_covers.clone(),
+                misplaced: s.part.misplaced(),
+                new_catalogue: s.part.new_catalogue(),
             })
             .collect()
     }

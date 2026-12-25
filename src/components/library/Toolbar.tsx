@@ -5,6 +5,7 @@ import {
   Copy,
   FileText,
   FolderTree,
+  ImageOff,
   Import,
   ListChecks,
   Search,
@@ -54,6 +55,7 @@ export function Toolbar({
   onOrganizeLoose,
   onDuplicates,
   onImport,
+  misplaced,
 }: {
   view: LibraryView;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -70,6 +72,8 @@ export function Toolbar({
   onDuplicates(): void;
   /** Imports a folder into this library root (library spec §8.5). */
   onImport?(): void;
+  /** Pictures the frontend does not see, once their note is closed. */
+  misplaced?: { frontend: string; onOpen(): void } | undefined;
 }) {
   const t = useT();
   const locale = useContext(LocaleContext);
@@ -205,6 +209,20 @@ export function Toolbar({
           >
             <Import aria-hidden className="toolbar-icon" />
             <span className="toolbar-label">{t('library.import')}</span>
+          </Button>
+        </Tip>
+      )}
+      {misplaced && (
+        <Tip
+          content={t('library.misplaced.menu', {
+            frontend: misplaced.frontend,
+          })}
+        >
+          <Button variant="outline" onClick={misplaced.onOpen}>
+            <ImageOff aria-hidden className="toolbar-icon" />
+            <span className="toolbar-label">
+              {t('library.misplaced.menu', { frontend: misplaced.frontend })}
+            </span>
           </Button>
         </Tip>
       )}

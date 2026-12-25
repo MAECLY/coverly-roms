@@ -19,6 +19,9 @@ pub struct TemplateVars<'a> {
     pub stem: &'a str,
     /// Canonical system id, e.g. `snes` (`{system_id}`).
     pub system_id: &'a str,
+    /// The frontend's name for the system (`{system_folder}`, see
+    /// [`art_folder`](super::art_folder)).
+    pub system_folder: Option<&'a str>,
     /// libretro playlist name (`{libretro}`).
     pub libretro: Option<&'a str>,
 }
@@ -26,13 +29,13 @@ pub struct TemplateVars<'a> {
 /// Renders a slot template into a path.
 ///
 /// Templates always use `/` as separator. Tokens: `{root}`, `{system_dir}`,
-/// `{rel_dir}`, `{stem}`, `{libretro_stem}`, `{system_id}` and
-/// `{libretro}`. `{libretro_stem}` is the stem with ``&*/:`"<>?\|``
+/// `{rel_dir}`, `{stem}`, `{libretro_stem}`, `{system_id}`,
+/// `{system_folder}` and `{libretro}`. `{libretro_stem}` is the stem with ``&*/:`"<>?\|``
 /// replaced by `_`, the name RetroArch looks a thumbnail up by
 /// (`gfx_thumbnail.c`). A segment made of
 /// a path token alone is joined as a path, so an empty `{rel_dir}` (or a
-/// missing `{libretro}`) leaves no empty or doubled separator; callers that
-/// need `{libretro}` must check the system has one. Unknown tokens are kept
+/// missing `{libretro}` or `{system_folder}`) leaves no empty or doubled
+/// separator; callers that need one must check the system has it. Unknown tokens are kept
 /// verbatim.
 pub fn render(template: &str, vars: &TemplateVars) -> PathBuf {
     let mut out = PathBuf::new();
@@ -81,6 +84,7 @@ fn substitute(segment: &str, vars: &TemplateVars) -> String {
             "{stem}" => out.push_str(vars.stem),
             "{libretro_stem}" => out.push_str(&sanitise_libretro(vars.stem)),
             "{system_id}" => out.push_str(vars.system_id),
+            "{system_folder}" => out.push_str(vars.system_folder.unwrap_or("")),
             "{libretro}" => out.push_str(vars.libretro.unwrap_or("")),
             unknown => out.push_str(unknown),
         }
@@ -101,6 +105,7 @@ mod tests {
             rel_dir,
             stem: "Zelda (USA)",
             system_id: "snes",
+            system_folder: Some("sfc"),
             libretro: Some("Nintendo - Super Nintendo Entertainment System"),
         }
     }

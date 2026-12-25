@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use clap::{Args, ValueEnum};
+use coverly_core::art::misplaced::plan_covers;
 use coverly_core::art::resolve_art;
 use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::credentials::{DevCredentials, SGDB_KEY_ENV};
@@ -23,7 +24,7 @@ use coverly_core::matching::{parse_region_order, StrategyKind};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::paths::AppDirs;
 use coverly_core::plan::{NoneReason, Plan, PlanAction, PlanItem};
-use coverly_core::profiles::Media;
+use coverly_core::profiles::{fit_to_root, Media};
 use coverly_core::progress::{Phase, ProgressEvent, ProgressSink};
 use coverly_core::scan::scan_library;
 use coverly_core::settings::KNOWN_SOURCES;
@@ -35,6 +36,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::write::OverwritePolicy;
 
 use crate::audit::MediaArg;
+use crate::covers::pictures;
 use crate::keys::{cli_store, resolve_keys, KeyPlan};
 use crate::profile::{check_root, choose_profile, detection_note, Chosen};
 use crate::{media_name, print_stdout, table, Failure};
@@ -278,7 +280,7 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
     }
     let apply = args.apply || (!args.dry_run && !s.safety.dry_run_default);
     let mut chosen = choose_profile(&root, args.profile.as_deref(), &cli)?;
-    chosen.profile = s.art_profile(&chosen.profile);
+    chosen.profile = s.art_profile(&fit_to_root(&chosen.profile, &root, &SystemDb::builtin()));
     let profile = &chosen.profile;
     let media = chosen_media(args, &s.art.media, &chosen)?;
     if args.report != ReportArg::Table {
@@ -292,6 +294,19 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
     let db = SystemDb::builtin();
     let scan = scan_library(&root, profile, &db, &s.scan_options());
     let art = resolve_art(&scan, profile, &db, &media);
+    let elsewhere = plan_covers(&root, &art).moves.len();
+    let mention = || {
+        if elsewhere > 0 {
+            let line = format!(
+                "note: {} {} where {} doesn't look: coverly covers \"{}\" --apply",
+                pictures(elsewhere),
+                if elsewhere == 1 { "is" } else { "are" },
+                profile.name,
+                table::one_line(&root.display().to_string())
+            );
+            eprintln!("{}", table::terminal_safe(&line));
+        }
+    };
 
     let data = crate::settings::data_dir(args.data_dir.as_deref(), s);
     let dirs = AppDirs::resolve(args.cache_dir.as_deref(), data.as_deref()).ok_or_else(|| {
@@ -395,7 +410,9 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
         });
     }
     if !apply {
-        return emit(args, &chosen, &plan, None);
+        emit(args, &chosen, &plan, None)?;
+        mention();
+        return Ok(());
     }
 
     let aopts = ApplyOptions {
@@ -411,6 +428,7 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
         eprintln!("{}", table::terminal_safe(&format!("warning: {w}")));
     }
     emit(args, &chosen, &plan, Some(&report))?;
+    mention();
     match &report.paused {
         Some(reason) => Err(Failure {
             code: 5,

@@ -63,6 +63,8 @@ const initial = {
   pending: false,
 };
 
+const ENDED: readonly JobView['state'][] = ['done', 'cancelled', 'failed'];
+
 interface Shared {
   backend: Backend;
   refs: number;
@@ -89,6 +91,9 @@ export const useJobStore = create<JobStore>()((set, get) => {
       before.state !== 'done'
     )
       refreshWritten(view);
+    // What it wrote may have replaced covers the frontend does not see.
+    if (ENDED.includes(view.state) && before?.state !== view.state)
+      void useLibraryStore.getState().recountMisplaced();
   }
   /** A job that ran on an older generation (the view was refreshed while
    * it was paused) wrote art the open view has not seen: its locations
@@ -190,7 +195,14 @@ export const useJobStore = create<JobStore>()((set, get) => {
         const b = await getBackend();
         const undo = await b.undoLastJob(generation);
         useLibraryStore.getState().applyArtUpdates(generation, undo.entries);
-        set({ lastUndo: undo, history: await b.jobHistory() });
+        const history = await b.jobHistory();
+        set({ lastUndo: undo, history });
+        // A move of pictures: their folder is the old one again.
+        if (history.find((h) => h.job === undo.job)?.kind === 'covers')
+          useLibraryStore
+            .getState()
+            .applyArtPlaces(generation, await b.refreshArtPlaces(generation));
+        else void useLibraryStore.getState().recountMisplaced(true);
         return true;
       } catch (e) {
         set({ error: toBackendError(e) });

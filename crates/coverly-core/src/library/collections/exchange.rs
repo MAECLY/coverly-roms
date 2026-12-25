@@ -338,7 +338,9 @@ pub fn write_esde(
             continue;
         };
         let folder = system_folder(esde, system, systems, overrides);
-        if folder.folder.is_empty() || folder.on_device == Some(false) {
+        // The user may have added a folder of their own to ES-DE.
+        let theirs = overrides.get(&g.system_id) == Some(&folder.folder);
+        if folder.folder.is_empty() || (folder.on_device == Some(false) && !theirs) {
             counts.skipped_no_folder += 1;
             continue;
         }

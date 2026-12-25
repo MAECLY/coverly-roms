@@ -2,7 +2,7 @@
 //! in the custom profiles folder. Files are untrusted: size-capped,
 //! validated, skipped with a warning when bad. Built-ins stay read-only.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::naming::validate_folder_override;
 use super::{
-    builtin_profiles, render, BezelRatio, DiscLayout, FolderNaming, ImageFormat, Media, MediaSlot,
-    Profile, ProfileFolder, TemplateVars, LIBRARY_PROFILE_ID,
+    art_folder, builtin_profiles, render, BezelRatio, DiscLayout, FolderNaming, ImageFormat, Media,
+    MediaSlot, Profile, ProfileFolder, TemplateVars, LIBRARY_PROFILE_ID,
 };
 pub use super::{default_accepts_containers, default_container_overrides};
 use crate::archive::ContainerKind;
@@ -25,13 +25,14 @@ pub const PROFILES_DIR: &str = "profiles";
 /// Larger files are not profiles.
 pub const MAX_PROFILE_BYTES: u64 = 64 * 1024;
 /// Template tokens (see [`render`]).
-pub const TOKENS: [&str; 7] = [
+pub const TOKENS: [&str; 8] = [
     "{root}",
     "{system_dir}",
     "{rel_dir}",
     "{stem}",
     "{libretro_stem}",
     "{system_id}",
+    "{system_folder}",
     "{libretro}",
 ];
 
@@ -76,6 +77,11 @@ pub struct ProfileFile {
     /// on Anbernic cards (`ngpc → ngp`): a copy of such a layout keeps them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub host_folders: BTreeMap<String, String>,
+    /// Folder the frontend keeps the art of a system in, for
+    /// `{system_folder}` (system id → name; muOS's catalogue). Without
+    /// any, it is the folder of the games.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub art_folders: BTreeMap<String, String>,
     /// Where disc games are extracted (spec §8.2), e.g.
     /// `[disc_layout]` `kind = "game-folder"` `m3u_for_multi = true`.
     #[serde(default, skip_serializing_if = "is_default_layout")]
@@ -188,6 +194,7 @@ impl ProfileFile {
                 })
                 .collect(),
             host_folders: p.host_folders.clone(),
+            art_folders: p.art_folders.clone(),
             disc_layout: p.disc_layout,
             accepts_containers: p.accepts_containers.clone(),
             container_overrides: p.container_overrides.clone(),
@@ -204,9 +211,11 @@ impl ProfileFile {
         }
     }
 
-    /// The profile this file describes (call on a validated file).
+    /// The profile this file describes (call on a validated file). A slot
+    /// under `{system_folder}` was under `{system_id}` up to 0.6.0: a copy
+    /// made now of a layout still counts what is there.
     pub fn to_profile(&self) -> Profile {
-        let slots = self
+        let slots: HashMap<Media, MediaSlot> = self
             .slots
             .iter()
             .filter_map(|(k, s)| {
@@ -227,6 +236,13 @@ impl ProfileFile {
                 })
             })
             .collect();
+        let old_slots = (slots.iter())
+            .filter(|(_, s): &(&Media, &MediaSlot)| s.template.contains("{system_folder}"))
+            .map(|(m, s)| {
+                let old = s.template.replace("{system_folder}", "{system_id}");
+                (*m, vec![old])
+            })
+            .collect();
         Profile {
             id: self.id.clone(),
             name: self.name.trim().to_string(),
@@ -243,6 +259,10 @@ impl ProfileFile {
             host_folders: self.host_folders.clone(),
             arcade_order: vec!["fbneo".to_string(), "mame".to_string()],
             known_folders: Vec::new(),
+            older_folders: BTreeMap::new(),
+            art_folders: self.art_folders.clone(),
+            old_slots,
+            art_elsewhere: false,
             disc_layout: self.disc_layout,
             accepts_containers: self.accepts_containers.clone(),
             container_overrides: self.container_overrides.clone(),
@@ -502,6 +522,11 @@ pub fn validate_profile(p: &ProfileFile, builtin_ids: &[String]) -> Vec<FieldErr
             ));
         }
     }
+    for (system_id, name) in &p.art_folders {
+        if db.get(system_id).is_none_or(|s| s.id != *system_id) || !plain_name(name) {
+            out.push(FieldError::new(format!("art_folders.{system_id}"), Invalid));
+        }
+    }
     for (system_id, suffix) in &p.folder_game_suffix {
         if db.get(system_id).is_none_or(|s| s.id != *system_id) || !valid_folder_suffix(suffix) {
             out.push(FieldError::new(
@@ -571,6 +596,13 @@ pub fn preview_paths(
         if media_of(key).is_none() || template_error(slot).is_some() {
             continue;
         }
+        let folder = match system {
+            Some(system) => art_folder(&layout, system, &system_dir),
+            None => Some(ex.system_folder.trim().to_string()),
+        };
+        if slot.template.contains("{system_folder}") && folder.is_none() {
+            continue;
+        }
         let path = render(
             &slot.template,
             &TemplateVars {
@@ -579,6 +611,7 @@ pub fn preview_paths(
                 rel_dir: Path::new(ex.rel_dir.trim().trim_matches('/')),
                 stem: &stem,
                 system_id: system.map_or("unknown", |s| s.id.as_str()),
+                system_folder: folder.as_deref(),
                 libretro: system.and_then(|s| s.libretro.as_deref()),
             },
         );
@@ -614,6 +647,13 @@ pub struct PreviewExample {
 /// The id a custom profile that already used [`LIBRARY_PROFILE_ID`] is
 /// kept under (game folders spec D2): the built-in took its id.
 pub const LIBRARY_CUSTOM_ID: &str = "coverly-library-custom";
+
+/// Built-in ids that came after custom profiles, and the id a file that
+/// already used one is kept under.
+const TAKEN_IDS: [(&str, &str); 2] = [
+    (LIBRARY_PROFILE_ID, LIBRARY_CUSTOM_ID),
+    ("knulli", "knulli-custom"),
+];
 
 /// A custom profile kept under a new id because a built-in took its old
 /// one (game folders spec D2). Settings that named `from` follow it to
@@ -666,9 +706,8 @@ impl ProfileStore {
     }
 
     /// [`Self::load`] plus the profiles kept under a new id. Never writes:
-    /// a custom file whose id is [`LIBRARY_PROFILE_ID`] (made before the
-    /// built-in existed) is loaded as [`LIBRARY_CUSTOM_ID`], name
-    /// unchanged, with one warning, unless a file with that id exists
+    /// a custom file whose id is one of [`TAKEN_IDS`] (made before the
+    /// built-in existed) is loaded under the other id, name unchanged, with one warning, unless a file with that id exists
     /// (then it is skipped). Other built-in ids are still dropped.
     pub fn load_all(&self) -> ProfileLoad {
         let mut found: Vec<ProfileFile> = Vec::new();
@@ -719,23 +758,22 @@ impl ProfileStore {
                 continue;
             }
             let mut file = file;
-            if file.id == LIBRARY_PROFILE_ID {
-                if self.dir.join(format!("{LIBRARY_CUSTOM_ID}.toml")).exists() {
+            if let Some((taken, kept)) = TAKEN_IDS.iter().find(|(id, _)| *id == file.id) {
+                if self.dir.join(format!("{kept}.toml")).exists() {
                     warnings.push(format!(
-                        "{shown}: `{LIBRARY_PROFILE_ID}` is now a built-in profile and \
-                         `{LIBRARY_CUSTOM_ID}` already exists; skipped"
+                        "{shown}: `{taken}` is now a built-in profile and \
+                         `{kept}` already exists; skipped"
                     ));
                     continue;
                 }
-                file.id = LIBRARY_CUSTOM_ID.to_string();
+                file.id = kept.to_string();
                 if validate_profile(&file, &builtin_ids).is_empty() {
                     warnings.push(format!(
-                        "{shown}: `{LIBRARY_PROFILE_ID}` is now a built-in profile; \
-                         kept as `{LIBRARY_CUSTOM_ID}`"
+                        "{shown}: `{taken}` is now a built-in profile; kept as `{kept}`"
                     ));
                     renamed.push(ProfileRename {
-                        from: LIBRARY_PROFILE_ID.to_string(),
-                        to: LIBRARY_CUSTOM_ID.to_string(),
+                        from: taken.to_string(),
+                        to: kept.to_string(),
                     });
                 }
             }

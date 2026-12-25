@@ -681,6 +681,51 @@ describe('Jobs panel', () => {
     expect(open).toHaveBeenCalledWith(view.root, view.profile.id);
   });
 
+  it('reads the folder again when more than pictures went back', async () => {
+    const { backend, view } = await running();
+    await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
+    const [real] = await backend.jobHistory();
+    const covers = {
+      ...real!,
+      job: 'covers-0001',
+      kind: 'covers' as const,
+      complete: true,
+      undone: false,
+    };
+    const later = { ...covers, job: 'dedupe-0002', kind: 'dedupe' as const };
+    vi.spyOn(backend, 'jobHistory').mockResolvedValue([later, covers]);
+    vi.spyOn(backend, 'organizeUndo')
+      .mockRejectedValueOnce(new BackendError('later-jobs', 'dedupe-0002'))
+      .mockResolvedValueOnce({ report: [], later_jobs: [later] });
+    useDedupeStore.setState({ counts: { [view.root]: 3 } });
+    const dialog = await openPanel();
+    // What «Undo last job» takes back is a move, and it says so.
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: 'Undo last job' }),
+    );
+    expect(
+      within(dialog).getByText(/go back to the folder they were in/),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep' }));
+    const list = within(dialog).getByRole('list', { name: 'History' });
+    const row = within(list).getAllByRole('listitem')[1]!;
+    await userEvent.click(within(row).getByRole('button', { name: /^Undo/ }));
+    await userEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', {
+        name: /^(Undo|Put back|Move)/,
+      }),
+    );
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: /^Undo (them|all)/ }),
+    );
+    await waitFor(() => expect(useDedupeStore.getState().counts).toEqual({}));
+    const open = vi.spyOn(useLibraryStore.getState(), 'open');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Close' }),
+    );
+    expect(open).toHaveBeenCalledWith(view.root, view.profile.id);
+  });
+
   it('lists_the_later_jobs_and_undoes_all_in_order_from_the_history', async () => {
     const { backend } = await running();
     await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));

@@ -101,11 +101,13 @@ fn a_system_the_device_does_not_show_is_flagged() {
         system_folder(&p, db.get("gba").unwrap(), &db, &map).on_device,
         Some(false)
     );
-    let esde = profile("esde");
-    assert_eq!(
-        system_folder(&esde, db.get("gba").unwrap(), &db, &BTreeMap::new()).on_device,
-        None
-    );
+    let shown = |id: &str| {
+        let gba = db.get("gba").unwrap();
+        system_folder(&profile(id), gba, &db, &BTreeMap::new()).on_device
+    };
+    assert_eq!(shown("esde"), Some(true));
+    // It lists no folders.
+    assert_eq!(shown("retroarch"), None);
 }
 
 #[test]

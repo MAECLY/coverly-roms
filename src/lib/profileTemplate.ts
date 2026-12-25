@@ -17,6 +17,7 @@ export const TOKENS = [
   '{stem}',
   '{libretro_stem}',
   '{system_id}',
+  '{system_folder}',
   '{libretro}',
 ] as const;
 
@@ -29,6 +30,7 @@ export interface TemplateVars {
   rel_dir: string;
   stem: string;
   system_id: string;
+  system_folder: string;
   libretro: string | null;
 }
 
@@ -71,7 +73,7 @@ export function renderTemplate(template: string, v: TemplateVars): string {
     }
     // One pass: a value holding `{stem}` is never expanded again.
     const text = seg.replace(
-      /\{(root|system_dir|rel_dir|stem|libretro_stem|system_id|libretro)\}/g,
+      /\{(root|system_dir|rel_dir|stem|libretro_stem|system_id|system_folder|libretro)\}/g,
       (_, name: keyof TemplateVars | 'libretro_stem') =>
         name === 'libretro'
           ? (v.libretro ?? '')
@@ -210,12 +212,18 @@ export function previewProfile(
   for (const m of MEDIA) {
     const slot = p.slots[m];
     if (!slot || templateError(slot)) continue;
+    // Without a table it is the folder of the games (Rust `art_folder`).
+    const table = p.art_folders ?? {};
+    const artFolder =
+      Object.keys(table).length > 0 ? table[sys?.id ?? ''] : folder;
+    if (!artFolder && slot.template.includes('{system_folder}')) continue;
     const path = renderTemplate(slot.template, {
       root,
       system_dir: systemDir,
       rel_dir: ex.rel_dir.trim().replace(/^\/+|\/+$/g, ''),
       stem,
       system_id: sys?.id ?? 'unknown',
+      system_folder: artFolder ?? '',
       libretro: sys?.libretro ?? null,
     });
     const parts = path.split('/');

@@ -1126,3 +1126,17 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Escala (12.000 juegos, versión release, disco del ordenador):** escribir la ficha 0,06 s; una copia, 117 KB; otro ordenador la lee en 1,2 s (primera lectura sin ficha, 2,2 s) y abre 32 juegos y 3 archivos de Coverly como mucho. 40.000 juegos inventados: 2,8 MB en total (`src-tauri/tests/devices_scale.rs`). En el disco del ordenador casi todo el tiempo es la biblioteca; la ventaja de verdad se medirá en una tarjeta.
 - **Sin verificar:** ninguna tarjeta ni consola real, ni Windows ni Linux reales. Prueba para Miguel, con una tarjeta de repuesto: `scripts/dev/check-device.sh CARPETA --ficha`. **No publicar una versión con A2 antes.**
 - **Límites conocidos:** TODO §4.
+
+### 2026-12-24 — Bloque 4, tanda B1a: las carpetas que lee cada frontend
+
+- **Rama:** `feat/devices-b1` (worktree `../coverly-roms-devices-b1`). Diseño: [spec](superpowers/specs/2026-12-22-devices-design.md) (V18), [plan](superpowers/plans/2026-12-24-devices-b1.md), [investigación](02-research/devices-storage-layouts.md).
+- **Síntoma:** la 0.6.0 escribe las portadas de ES-DE y muOS con nombres de sistema propios (`a2600`), y el frontend no las muestra.
+- **Hecho:**
+  - Núcleo: lista de carpetas de ES-DE, Batocera, Knulli y muOS con su fuente; `{system_folder}` en las rutas; raíz del arte de ES-DE y RetroArch según lo que hay en la tarjeta; los sitios anteriores cuentan como imagen presente; `art::misplaced` mueve y se deshace. Knulli es un formato propio. Ajustes v4.
+  - App: aviso, ventana para mover con progreso, detener y deshacer, historial, y aviso de la segunda tarjeta de muOS.
+  - CLI: `coverly covers`.
+- **Nada se mueve sin pedirlo:** abrir y rellenar no cambian de sitio ninguna imagen ni descargan otra vez las que había.
+- **Escala (12.000 juegos con tres imágenes, versión release, disco del ordenador; `covers_scale.rs`):** abrir, 0,41 s con las imágenes en su sitio y 0,45 s con ellas por mover (0.6.0: 0,39 s); decidir qué se mueve, 0,3 s; mover 36.000, unos 200 s, y deshacerlo, unos 140 s. El objetivo del plan para mover, 30 s, no se cumple: cada imagen se apunta en el disco antes de moverse, como en Organizar.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/devices-b1/shots/`.
+- **Sin verificar:** ninguna consola ni tarjeta real. **No publicar antes de ver una portada movida en un ES-DE o un muOS de verdad.**
+- **Límites conocidos:** TODO §4.

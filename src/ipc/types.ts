@@ -502,6 +502,53 @@ export interface LocationView {
   /** Covers it keeps in a device's layout, which the library does not
    * read: those games show without one. Absent when there are none. */
   other_covers?: OtherCovers;
+  /** Pictures of its games where its own frontend does not look; absent
+   * when there are none to move. */
+  misplaced?: MisplacedCovers;
+  /** A muOS card without a catalogue: with two cards, muOS would read the
+   * one a fill makes here instead of the other's. */
+  new_catalogue?: boolean;
+}
+
+/** Mirror of src-tauri/src/library/misplaced.rs. */
+export interface MisplacedCovers {
+  /** Name of the frontend's layout. */
+  profile: string;
+  games: number;
+  /** The ones that would move, and the ones that would stay. */
+  pictures: number;
+  left: number;
+  bytes: number;
+  /** The folders of the first one, below the location. */
+  from: string;
+  to: string;
+  /** How many other folders have some too. */
+  more_folders: number;
+  /** Larger covers are reduced on the way (muOS shows them at their size). */
+  fitted: boolean;
+}
+
+/** The art of the open library, read again from disk. */
+export interface ArtPlaces {
+  entries: EntryArtUpdate[];
+  locations: LocationView[];
+}
+
+export interface MovedCovers {
+  /** Its undo; `null` when nothing moved. */
+  job: string | null;
+  moved: number;
+  left: number;
+  cancelled: boolean;
+  /** What ended it early; what had moved stays moved. */
+  stopped: WireError | null;
+  places: ArtPlaces;
+}
+
+/** Payload of `covers-progress`. */
+export interface CoversProgress {
+  done: number;
+  total: number;
 }
 
 export interface OtherCovers {
@@ -1004,7 +1051,9 @@ export type JobKind =
   | 'dedupe'
   | 'extras'
   /** «Empiezo de cero»: the system folders made (library A.2 D51). */
-  | 'structure';
+  | 'structure'
+  /** Pictures moved to the folder their frontend reads. */
+  | 'covers';
 
 export type ExportFormat = 'csv' | 'json';
 
@@ -1425,6 +1474,10 @@ export interface ProfileFile {
   /** Systems kept in another system's folder (system id → host id, e.g.
    * `ngpc → ngp` on Anbernic cards); absent = none. */
   host_folders?: Record<string, string>;
+  /** Folder the frontend keeps the art of a system in, for
+   * `{system_folder}` (system id → name, muOS); absent = the folder of the
+   * games. */
+  art_folders?: Record<string, string>;
   /** Where disc games are extracted; absent = flat without `.m3u`. */
   disc_layout?: DiscLayout;
   /** Containers whose cartridge ROMs move as they are; absent = zip, 7z. */
@@ -1904,6 +1957,14 @@ export type TitleSource = 'header' | 'titledb' | 'nlib' | 'file-name';
 export type ItemNote =
   | { kind: 'multi-rom-zip'; count: number }
   | { kind: 'no-folder-on-device'; folder: string }
+  /** The card already has `folder`, which `layout` does not show: its own
+   * is `shown_as`. It goes on being used. */
+  | {
+      kind: 'folder-not-shown';
+      folder: string;
+      shown_as: string;
+      layout: string;
+    }
   /** `system`: the extension's owner, whose header is missing or lost to
    * another system's (spec D24); absent in plans made before it. */
   | { kind: 'extension-contradicted'; ext: string; system?: string }

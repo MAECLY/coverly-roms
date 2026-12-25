@@ -527,6 +527,42 @@
       "body": "Portadas de {location} guardadas con el formato {layout}: {n}. La biblioteca no lee ese formato, así que esos juegos salen sin portada aquí. No se ha borrado nada.",
       "open": "Abrir la carpeta con sus portadas"
     },
+    "misplaced": {
+      "note": "{frontend} no ve {n} imágenes de esta carpeta: están guardadas con otro nombre de carpeta.",
+      "noteOne": "{frontend} no ve 1 imagen de esta carpeta: está guardada con otro nombre de carpeta.",
+      "see": "Ver y mover…",
+      "menu": "Imágenes que {frontend} no ve…",
+      "title": "Mover imágenes a la carpeta de {frontend}",
+      "from": "De",
+      "to": "A",
+      "what": "{pictures} de {games}. No se cambia ningún juego ni se reemplaza nada, y se puede deshacer.",
+      "pictures": "{n} imágenes",
+      "picturesOne": "1 imagen",
+      "games": "{n} juegos",
+      "gamesOne": "1 juego",
+      "left": "{n} se quedan donde están: ya hay otra imagen con ese nombre.",
+      "leftOne": "1 se queda donde está: ya hay otra imagen con ese nombre.",
+      "stayed": "{n} se quedan donde estaban.",
+      "stayedOne": "1 se queda donde estaba.",
+      "fitted": "Las portadas más grandes se ajustan al tamaño de {frontend}. Al deshacer vuelven las originales.",
+      "untested": "Sin probar en una consola: mira en la tuya si se ven.",
+      "move": "Mover {n} imágenes",
+      "moveOne": "Mover 1 imagen",
+      "notNow": "Ahora no",
+      "preparing": "Buscando las imágenes…",
+      "progress": "{done} de {total}",
+      "stop": "Detener",
+      "moved": "{n} imágenes movidas",
+      "movedOne": "1 imagen movida",
+      "undo": "Deshacer",
+      "close": "Cerrar",
+      "undone": "Las imágenes han vuelto a su carpeta anterior.",
+      "kept": "{n} no han vuelto porque han cambiado.",
+      "keptOne": "1 no ha vuelto porque ha cambiado.",
+      "more": "Y otras {n} carpetas del mismo modo.",
+      "moreOne": "Y otra carpeta del mismo modo.",
+      "undoing": "Devolviendo las imágenes a su carpeta"
+    },
     "emptySystem": {
       "title": "Todavía no hay juegos de {system}",
       "libraryTitle": "Todavía no hay juegos en tu biblioteca",
@@ -1467,7 +1503,8 @@
     "discard": "Descartar el plan",
     "failed": "La simulación ha fallado: {detail}",
     "sourceDown": "{source} no responde ahora, así que aquí puede faltar arte que sí tiene. No pasa nada con tus juegos: repite el relleno más tarde.",
-    "pausedHint": "La simulación se ha pausado. Reanúdala cuando vuelva la conexión."
+    "pausedHint": "La simulación se ha pausado. Reanúdala cuando vuelva la conexión.",
+    "muosSecondCard": "Si esta es la segunda tarjeta, muOS usará sus carátulas en lugar de las de la primera."
   },
   "jobs": {
     "resume": "Reanudar",
@@ -1521,6 +1558,7 @@
     "undoTitle": "Deshacer",
     "undo": "Deshacer el último trabajo",
     "undoConfirm": "¿Deshacer el último trabajo? Se quitan las imágenes escritas y se restauran las sustituidas; las que hayas cambiado después se conservan.",
+    "undoMoveConfirm": "¿Deshacer el último trabajo? Las imágenes que se movieron vuelven a la carpeta donde estaban; las que hayas cambiado después se conservan.",
     "undoYes": "Deshacer",
     "undoNo": "Conservar",
     "organizeUndo": {
@@ -1544,7 +1582,8 @@
       "organize": "Organización",
       "dedupe": "Duplicados",
       "extras": "Extras",
-      "structure": "Estructura de la biblioteca"
+      "structure": "Estructura de la biblioteca",
+      "covers": "Imágenes movidas de carpeta"
     },
     "extrasOf": "Extras de {game}",
     "extrasUndo": {
@@ -1571,7 +1610,11 @@
     "moved": "{n} juegos movidos de {from} a {to}",
     "movedOne": "1 juego movido de {from} a {to}",
     "reclaimed": "Espacio: {n} elementos apartados",
-    "reclaimedOne": "Espacio: 1 elemento apartado"
+    "reclaimedOne": "Espacio: 1 elemento apartado",
+    "coversUndo": {
+      "label": "Deshacer las imágenes movidas el {date}",
+      "title": "¿Deshacer las imágenes movidas el {date}?"
+    }
   },
   "review": {
     "title": "Revisar coincidencias dudosas",
@@ -1912,6 +1955,7 @@
     "renamedShort": "Nombre acortado para no superar la longitud máxima de ruta",
     "multiRomZip": "Contiene {count} ROMs; la consola cargará solo la primera.",
     "noFolderOnDevice": "{layout} no tiene carpeta para {system}; se crea {folder}.",
+    "folderNotShown": "{layout} no muestra la carpeta {folder}; la suya se llama {own}. Coverly no la cambia.",
     "noCatalogue": "Sin catálogo de {system}: decidido por {level}",
     "noSpace": "No hay espacio suficiente en el destino: hacen falta {needed} y quedan {free} libres.",
     "largeTransfer": {
@@ -3816,8 +3860,7 @@
     "profile": {
       "anbernic": "Anbernic",
       "anbernic-android": "Anbernic con Android",
-      "anbernic-stock": "Anbernic (Linux, de fábrica)",
-      "batocera": "Batocera o Knulli"
+      "anbernic-stock": "Anbernic (Linux, de fábrica)"
     },
     "question": {
       "alike": "¿Es {names}? Tienen los mismos juegos.",

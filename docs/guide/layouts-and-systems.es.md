@@ -4,7 +4,7 @@
 
 ## Formatos compatibles
 
-Ocho formatos de firmware y frontend, detectados al abrir la carpeta. Puedes
+Nueve formatos de firmware y frontend, detectados al abrir la carpeta. Puedes
 cambiar el que se detecta y crear un perfil propio para cualquier otro
 firmware.
 
@@ -16,10 +16,41 @@ firmware.
 | `muos`           | muOS                                 | `ROMS`          | portada, captura y fondo en `MUOS/info/catalogue/<sis>/box`, `preview` y `splash`                                         |
 | `minui`          | MinUI / NextUI                       | `Roms`          | portada en `.media/`                                                                                       |
 | `esde`           | ES-DE                                | `ROMs`          | portada, captura, título, logo (`marquees`), fondo (`fanart`), trasera (`backcovers`), caja 3D (`3dboxes`) y cartucho o disco (`physicalmedia`) en `downloaded_media/<sis>/`               |
-| `batocera`       | Batocera / Knulli / EmulationStation | `roms`          | portada, captura, título, logo, fondo, trasera, cartucho o disco y bezel en `images/<nombre>-…png`, y `gamelist.xml` |
+| `batocera`       | Batocera / EmulationStation          | `roms`          | portada, captura, título, logo, fondo, trasera, cartucho o disco y bezel en `images/<nombre>-…png`, y `gamelist.xml` |
+| `knulli`         | Knulli                               | `roms`          | lo mismo que Batocera, con las carpetas que Knulli reconoce                                                |
 | `retroarch`      | RetroArch                            | `.`             | portada, captura y título en `thumbnails/<db>/Named_Boxarts`, `Named_Snaps` y `Named_Titles`               |
 
 `coverly profiles` los lista, junto con tus perfiles propios.
+
+### La carpeta que lee cada frontend
+
+`<sis>` es el nombre que usa el propio frontend: `atari2600` en ES-DE,
+`Atari 2600` en muOS. Si tus juegos están en una carpeta con otro nombre que el
+frontend también reconoce, como `genesis` para Mega Drive en ES-DE, las imágenes
+van con ese nombre.
+
+- **ES-DE.** La carpeta de medios puesta en `ES-DE/settings/es_settings.xml`, si
+  está en la misma tarjeta; si no, `ES-DE/downloaded_media` cuando hay una
+  carpeta `ES-DE`; si no, `downloaded_media` cuando existe. Si ES-DE usa una
+  carpeta de fuera de la tarjeta, Coverly escribe donde lo hacía la 0.6.0.
+- **RetroArch.** `RetroArch/thumbnails` cuando hay una carpeta `RetroArch` con
+  `thumbnails`, `playlists` o `saves` dentro; si no, `thumbnails`.
+- **muOS.** Enseña las portadas a su tamaño, así que Coverly las escribe de 250 x 360
+  como mucho (se cambia en Ajustes). Con dos tarjetas, muOS lee el catálogo de la segunda si lo tiene.
+  Coverly lo avisa antes de crearlo.
+
+**Imágenes en otra carpeta.** Coverly 0.6.0 y anteriores ponían otro nombre a
+algunas carpetas, así que ES-DE y muOS no mostraban esas portadas. Abre la
+tarjeta en Coverly: las sigue contando, no las vuelve a descargar y te ofrece
+moverlas a la carpeta que lee el frontend. No se reemplaza nada y se puede
+deshacer. En muOS, además, las portadas más grandes se ajustan a su tamaño; al
+deshacer vuelven las originales. En la línea de comandos, `coverly covers CARPETA` las lista y `--apply`
+las mueve. No se ha probado en una consola: mira en la tuya si se ven.
+
+**Perfiles propios.** La copia que hiciste de un formato conserva sus rutas. Para
+que siga los nombres del frontend, escribe `{system_folder}` donde la ruta dice
+`{system_id}`, por ejemplo `{root}/downloaded_media/{system_folder}/covers/{stem}.png`.
+Coverly 0.6.0 y anteriores se saltan un perfil que use `{system_folder}`.
 
 ## Sistemas compatibles
 

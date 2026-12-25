@@ -25,8 +25,8 @@ use coverly_core::credentials::{
     SourceKeys,
 };
 use coverly_core::fill::{
-    read_children_art, remove_art, write_child_image, write_local_image, ArtError, FillSettings,
-    ManualOptions, RomRef,
+    read_children_art, remove_art_and, write_child_image, write_local_image, ArtError,
+    FillSettings, ManualOptions, RomRef,
 };
 use coverly_core::gather::Scope;
 use coverly_core::identify::dat::DatStore;
@@ -50,7 +50,7 @@ use coverly_core::profiles::custom::{
     all_profiles, find_profile, preview_paths, validate_profile, PreviewExample, ProfileFile,
     ProfileStore, PROFILES_DIR,
 };
-use coverly_core::profiles::{builtin_profiles, fit_to_root, Media, Profile};
+use coverly_core::profiles::{builtin_profiles, fit_to_root, has_frontend, Media, Profile};
 use coverly_core::progress::NoProgress;
 use coverly_core::settings::{
     backup_settings, load_settings_with_renames, save_settings, FieldError, FieldErrorCode,
@@ -116,7 +116,7 @@ pub struct AppState {
     latest: AtomicU64,
     /// Shared with a background Extras add, which refreshes the entry's
     /// counts when it ends (part D D13).
-    session: Arc<Mutex<Option<Arc<OpenLibrary>>>>,
+    pub(crate) session: Arc<Mutex<Option<Arc<OpenLibrary>>>>,
     /// Wakes the location monitor when a write finds its drive gone
     /// (library A.2 §6.2); nothing until the monitor starts.
     nudge: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -150,7 +150,7 @@ pub struct AppState {
     /// Organise plans by id and the survey in progress.
     organize: OrganizeManager,
     /// Moves between locations as planned (storage spec).
-    moves: crate::storage::MovePlans,
+    pub(crate) moves: crate::storage::MovePlans,
     /// Duplicates plans by id, the plan being made and the apply.
     dedupe: DedupeManager,
     /// Where duplicates go when sent to the Trash, and where undo looks for
@@ -166,6 +166,8 @@ pub struct AppState {
     catalog: Mutex<catalog::CatalogHandle>,
     /// Stops the running catalogue download.
     catalog_cancel: AtomicBool,
+    /// Ends the running move of pictures.
+    pub(crate) covers_cancel: AtomicBool,
     /// Where the catalogue files are read from (`None` = blawar/titledb;
     /// tests use a mock server).
     catalog_base: Option<String>,
@@ -553,6 +555,7 @@ impl AppState {
             tool_search: None,
             catalog: Mutex::new(None),
             catalog_cancel: AtomicBool::new(false),
+            covers_cancel: AtomicBool::new(false),
             catalog_base: None,
             ui_locale: Mutex::new(None),
             title_list: Box::new(NoTitleList),
@@ -1285,11 +1288,14 @@ impl AppState {
                 .iter()
                 .position(|r| r.as_deref() == Some(j.root.as_path()))
         };
-        // Fill jobs only: an organise job moves the ROMs themselves and is
+        // Jobs on pictures only: an organise job moves the ROMs themselves and is
         // undone from the organise screen, which checks later jobs.
         let job = list_jobs(&data_dir)?
             .into_iter()
-            .find(|j| !j.undone && j.kind == JobKind::Fill && slot_of(j).is_some())
+            .find(|j| {
+                let ours = matches!(j.kind, JobKind::Fill | JobKind::Covers);
+                !j.undone && ours && slot_of(j).is_some()
+            })
             .ok_or(IpcError::NothingToUndo)?;
         // Every location of the group must be connected now, at the path
         // and on the drive its journal names (A.2 D31, R3): the newest
@@ -1547,7 +1553,7 @@ impl AppState {
     /// [`Self::known_entry`], marked as the one writer of the library
     /// until the guard drops, with the settings snapshot of the write. The
     /// job data folder is checked first.
-    fn writable_entry(
+    pub(crate) fn writable_entry(
         &self,
         generation: u64,
         id: u32,
@@ -1961,9 +1967,23 @@ impl AppState {
             .cloned()
             .ok_or_else(|| IpcError::ArtMissing(media_name(media)))?;
         inside_root(&session, &path)?;
-        remove_art(
-            &absolute_root(&session)?,
+        let entry = &session.entries[local as usize];
+        let sys = &session.systems[entry.system as usize];
+        let rel_path = (entry.rom.path)
+            .strip_prefix(&sys.dir)
+            .unwrap_or(&entry.rom.path);
+        let rom = RomRef {
+            system_id: &entry.system_id,
+            folder: &sys.folder,
+            system_dir: &sys.dir,
+            rel_path,
+            stem: &entry.rom.stem,
+        };
+        let root = absolute_root(&session)?;
+        remove_art_and(
+            &root,
             &path,
+            &rom.old_files(&root, &session.profile, media),
             &cfg.data_dir,
             &self.manual_options_for(&cfg, generation, id),
         )?;
@@ -2307,6 +2327,14 @@ impl AppState {
             roms: 0,
         });
         let volume = self.resolver().identity(path).map(|v| v.id);
+        // What it was opened as, while the folder of that frontend is there:
+        // the pictures of another layout beside the games would decide.
+        let last = (settings.library.recent.iter())
+            .find(|r| r.path == path)
+            .map(|r| r.profile_id.as_str())
+            .filter(|id| has_frontend(path, id));
+        let default = settings.library.default_profile.as_deref();
+        let profile_id = profile_id.or(if default.is_none() { last } else { None });
         let (session, view, scan) = open_session_scan(
             &OpenRequest {
                 path,
@@ -3614,7 +3642,13 @@ impl AppState {
             self.check_job_places(j)?;
         }
         let ids: Vec<String> = jobs.iter().map(|j| j.job.clone()).collect();
-        let (report, stopped) = undo_jobs_until_error(&data_dir, &ids, self.trash.as_ref());
+        let (mut report, stopped) = undo_jobs_until_error(&data_dir, &ids, self.trash.as_ref());
+        // The folders a move of pictures emptied are not pictures.
+        for r in &mut report {
+            if (jobs.iter()).any(|j| j.job == r.job && j.kind == JobKind::Covers) {
+                r.restored.retain(|p| !p.is_dir());
+            }
+        }
         self.organize.forget_all();
         self.dedupe.forget_all();
         self.moves.forget_all();

@@ -164,7 +164,7 @@ expression: value
       "notes": [
         {
           "kind": "folder-suffix",
-          "layout": "Batocera / Knulli / EmulationStation",
+          "layout": "Batocera / EmulationStation",
           "name": "CUSA00900.ps4"
         }
       ],
@@ -261,7 +261,7 @@ expression: value
       "notes": [
         {
           "kind": "dlc-folder",
-          "layout": "Batocera / Knulli / EmulationStation"
+          "layout": "Batocera / EmulationStation"
         },
         {
           "kind": "dlc",

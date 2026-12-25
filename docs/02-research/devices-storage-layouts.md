@@ -70,7 +70,7 @@ Method: a script compared the folder each profile writes for the 133 systems in 
 | `switch` | ok | no such system | ok |
 | `hbmame`, `ons`, `pgm2`, `varcade` | no match found | no match found | no match found |
 
-Sources: [ES-DE Android systems](https://gitlab.com/es-de/emulationstation-de/-/blob/master/resources/systems/android/es_systems.xml), [Batocera systems](https://github.com/batocera-linux/batocera.linux/blob/master/package/batocera/emulationstation/batocera-es-system/es_systems.yml), [Knulli systems](https://github.com/knulli-cfw/knulli-linux/blob/main/package/emulationstation/knulli-es-system/es_systems.yml). [code]
+Sources: [ES-DE Android systems](https://gitlab.com/es-de/emulationstation-de/-/blob/master/resources/systems/android/es_systems.xml), [Batocera systems](https://github.com/batocera-linux/batocera.linux/blob/master/package/batocera/emulationstation/batocera-es-system/es_systems.yml), [Knulli systems](https://github.com/knulli-cfw/knulli-linux/blob/knulli-main/package/emulationstation/knulli-es-system/es_systems.yml). [code]
 
 **Batocera depends on its version.** Its changelog records these renames ([changelog](https://github.com/batocera-linux/batocera.linux/blob/master/batocera-Changelog.md)) [code]:
 
@@ -83,6 +83,8 @@ Reading the folders already on the card is safer than assuming a version. [infer
 ### 3.2 ES-DE art folders
 
 ES-DE stores media under **its** system name, so covers written under Coverly's id are not found even where the ROM folder is fine. Besides the rows above: `cdi` -> `cdimono1`, `jaguar` -> `atarijaguar`, `jaguarcd` -> `atarijaguarcd`, `sg1000` -> `sg-1000`, `thomson` -> `moto`, `dragon` -> `dragon32`, `typex` -> `type-x`, `gamecube` -> `gc`, `3ds` -> `n3ds`. `TODO.md` section 6 already tracks this bug and proposes a `{system_folder}` token.
+
+**ES-DE has two systems for some of ours** (read again on 2026-12-24 at `0b2897d7`, the same on Android, Linux, Windows and macOS) [code]: `megadrive` and `genesis`, `snes` and `sfc`, `nes` and `famicom`, `mame` and `arcade`, `pcengine` and `tg16`, `segacd` and `megacd`, `msx` and `msx1`, `odyssey2` and `videopac`, `moto` and `to8` (our `thomson`), `fbneo` and `fba`. Both are listed, and each looks for art under its own name. So the art folder follows the name of the folder the game is in, not one name per system.
 
 ### 3.3 muOS catalogue names
 
@@ -142,6 +144,7 @@ Extensions listed in `systems.toml` that a target's own list does **not** includ
 Consequences:
 
 - **An `.m3u` can make a game disappear.** Neo Geo CD multi-disc sets should not get one on ES-DE Android or Knulli, nor PC Engine CD sets on Knulli. [inferred]
+- **On ES-DE** 3DO, CD-i, Jaguar CD and FM Towns do not list `m3u` either (`0b2897d7`, all four systems). [code]
 - **PSP archives**: ES-DE Android lists `zip` and `7z`, Knulli does not. The repo never sends one, which is the safe choice.
 - **DS on Knulli**: `7z` is listed, but the docs say DraStic cannot open it.
 - **3DS on Batocera v43+**: the changelog says Azahar needs decrypted ROMs. Coverly can only warn.
@@ -296,7 +299,7 @@ No built-in profile shows child art. A folder-per-game layout with `Updates/`, `
 
 | Target | ROMs | Art and saves | Rule for Coverly |
 |---|---|---|---|
-| muOS | merged from all | each `MUOS/<x>` comes whole from SD2 if the folder exists there, otherwise SD1 ([bind.sh](https://github.com/MustardOS/internal/blob/main/script/device/bind.sh)) | Never create a `MUOS/<x>` folder on SD2 without asking. With only one card in the computer, say that the other may take precedence. |
+| muOS | merged from all | each folder that `bind.sh` lists comes whole from SD2 if it exists there, otherwise SD1 ([bind.sh](https://github.com/MustardOS/internal/blob/main/script/device/bind.sh)). For art that is `MUOS/info/catalogue`, not all of `MUOS/info` | Never create a `MUOS/<x>` folder on SD2 without asking. With only one card in the computer, say that the other may take precedence. |
 | Knulli | one card at a time | same card as the games | Treat each card as a complete device. |
 | Batocera | v43+ merges game drives | on userdata | A game drive holds ROMs; saves are elsewhere. |
 | Anbernic stock | not confirmed whether both are listed | on the second card if present | Hardware test needed. |

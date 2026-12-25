@@ -1510,13 +1510,16 @@ describe('mock organise: the systems batch 2 modern pile', () => {
     const smo = by(plan.items, SMO);
     expect(smo.folder).toBe('switch');
     expect(smo.target).toBe(`roms/switch/${SMO}`);
-    expect(smo.notes).toEqual([]);
+    // Batocera has no folder for Switch; Knulli does.
+    expect(smo.notes).toEqual([
+      { kind: 'no-folder-on-device', folder: 'switch' },
+    ]);
     expect(by(plan.items, 'Metroid Prime (USA).rvz').folder).toBe('gamecube');
     expect(by(plan.items, DEMONS).notes).toEqual([
       {
         kind: 'folder-suffix',
         name: `${DEMONS}.ps3`,
-        layout: 'Batocera / Knulli / EmulationStation',
+        layout: 'Batocera / EmulationStation',
       },
     ]);
   });
@@ -1789,7 +1792,7 @@ describe('mock current-generation pile (systems batch 3 §9.3)', () => {
       source: MOCK_CURRENT,
       layout: 'batocera',
     });
-    const layout = 'Batocera / Knulli / EmulationStation';
+    const layout = 'Batocera / EmulationStation';
     expect(by(plan.items, 'CUSA00900')).toMatchObject({
       target: 'roms/ps4/CUSA00900.ps4',
       notes: [{ kind: 'folder-suffix', name: 'CUSA00900.ps4', layout }],

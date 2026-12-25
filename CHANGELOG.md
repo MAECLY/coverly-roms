@@ -32,6 +32,34 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     file…» in its menu to update it, delete it or stop using it.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
     `split`, `set`, `card-file` and `forget`.
+- **Knulli** is a layout of its own, with the folders Knulli lists.
+- **Move covers a frontend does not see**, with an undo: a note in the opened
+  folder and «Pictures … doesn't see…» in the toolbar, and
+  `coverly covers FOLDER [--apply]` on the command line. On muOS, which shows
+  covers at their own size, the larger ones are also reduced; undo brings back
+  the originals.
+- Filling a muOS card without a catalogue says that, if it is the second card,
+  muOS will use its artwork instead of the first card's.
+
+### Changed
+
+- Custom profiles can use `{system_folder}` in their paths: the name the frontend
+  gives the system. Version 0.6.0 and earlier skip a profile that uses it, and
+  new copies of ES-DE, muOS and other layouts do.
+
+### Fixed
+
+- **Covers go to the folder each frontend reads.** ES-DE, muOS, Batocera and
+  Knulli list some systems under other names than Coverly used (`atari2600`, not
+  `a2600`), so covers were written and never shown. ES-DE's own media folder and
+  `RetroArch/thumbnails` are also followed when they are on the card.
+- **Covers on muOS fit beside the list.** muOS shows them at their own size, so
+  new ones are 250 x 360 at most unless Settings says another size.
+
+**If you filled an ES-DE or muOS card with an earlier version:** open it again.
+Its covers still count and are not downloaded twice; Coverly offers to move the
+ones the frontend does not see. Nothing moves until you say so. This has not
+been tried on a handheld yet: check on yours that they show.
 
 ## [0.6.0] - 2026-12-24
 

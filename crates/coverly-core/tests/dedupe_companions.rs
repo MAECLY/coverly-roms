@@ -633,6 +633,62 @@ fn retroarch_thumbnails_under_the_old_name_travel_with_the_extra() {
 }
 
 #[test]
+fn art_in_an_older_place_follows_the_duplicate() {
+    // Coverly 0.6.0 used its own names, which ES-DE does not read.
+    let lib = Lib::new();
+    let dir = lib.root.join("ROMs/a2600");
+    let units = vec![
+        unit(0, "a2600", &dir, &["Pong.a26"], UnitKind::Single),
+        unit(1, "a2600", &dir, &["Pong (Alt).a26"], UnitKind::Single),
+    ];
+    let media = lib.root.join("downloaded_media");
+    let old = touch(&media.join("a2600/covers/Pong (Alt).png"));
+    let p = profile("esde");
+    let out = companions_for(&group("a2600", &[0, 1]), 0, &units, &lib.ctx(&p));
+    let (travels, _, _, leaves) = &out[1];
+    assert_eq!(travels, &vec![travel(&old, TravelKind::Art(Media::Cover))]);
+    assert_eq!(leaves.media, [Media::Cover]);
+    // With one in the right place, both leave with it.
+    let new = touch(&media.join("atari2600/covers/Pong (Alt).png"));
+    let out = companions_for(&group("a2600", &[0, 1]), 0, &units, &lib.ctx(&p));
+    let both = [&old, &new].map(|f| travel(f, TravelKind::Art(Media::Cover)));
+    assert_eq!(sorted(out[1].0.clone()), sorted(both.to_vec()));
+}
+
+#[test]
+fn the_copy_that_stays_keeps_the_only_cover() {
+    // Coverly 0.6.0 used `megadrive` for the games of both folders.
+    let lib = Lib::new();
+    let units = vec![
+        unit(
+            0,
+            "megadrive",
+            &lib.root.join("ROMs/genesis"),
+            &["Sonic.md"],
+            UnitKind::Single,
+        ),
+        unit(
+            1,
+            "megadrive",
+            &lib.root.join("ROMs/megadrive"),
+            &["Sonic.md"],
+            UnitKind::Single,
+        ),
+    ];
+    let media = lib.root.join("downloaded_media");
+    let only = touch(&media.join("megadrive/covers/Sonic.png"));
+    let p = profile("esde");
+    let out = companions_for(&group("megadrive", &[0, 1]), 0, &units, &lib.ctx(&p));
+    assert!(out[1].0.is_empty(), "{:?}", out[1].0);
+    assert_eq!(out[1].1.len(), 1);
+    assert!(out[1].3.media.is_empty());
+    // With one of its own, the other leaves.
+    touch(&media.join("genesis/covers/Sonic.png"));
+    let out = companions_for(&group("megadrive", &[0, 1]), 0, &units, &lib.ctx(&p));
+    assert_eq!(out[1].0, vec![travel(&only, TravelKind::Art(Media::Cover))]);
+}
+
+#[test]
 fn esde_marquee_and_fanart_follow_the_duplicate() {
     // ES-DE's `marquees/` and `fanart/` are slots now (art slots spec D17,
     // Q9): a duplicate's logo and background travel like its cover.

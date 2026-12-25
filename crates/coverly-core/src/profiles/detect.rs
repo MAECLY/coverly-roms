@@ -26,16 +26,54 @@ pub struct Detection {
 /// profiles with any evidence, sorted by score (highest first; ties keep
 /// the [`builtin_profiles`] order).
 ///
+/// The pictures and lists of a layout decide first. A folder or a file that
+/// only says which frontend was here (`ES-DE/`, `RetroArch/`,
+/// `system/batocera.conf`) decides when there are none: a card often has
+/// one beside the layout its games use.
+///
 /// Read-only and shallow: it lists the root, the system dirs (children of
 /// the root and of any `roms` folder, case-insensitively) and their direct
 /// children. Unreadable entries are ignored and AppleDouble `._*` twins are
 /// never evidence.
 pub fn detect(library_root: &Path) -> Vec<Detection> {
     let markers = Markers::probe(library_root);
+    let mut found = score(&markers, rules_for);
+    if found.is_empty() {
+        found = score(&markers, frontend_rules_for);
+    }
+    // Knulli keeps its lists and pictures as Batocera does.
+    if markers.has(Marker::KnulliConf) {
+        for d in found.iter_mut().filter(|d| d.profile_id == "batocera") {
+            d.profile_id = "knulli".to_string();
+            d.evidence.push("system/knulli.conf file".to_string());
+        }
+    }
+    found
+}
+
+/// Whether the frontend of `profile_id` has a folder or a file of its own at
+/// `library_root` (`ES-DE/`, `RetroArch/`, `system/batocera.conf`…), which
+/// [`detect`] reads last. A card its owner opened as that frontend is still
+/// its card, though the games have the folders of another layout beside
+/// them. Read-only.
+pub fn has_frontend(library_root: &Path, profile_id: &str) -> bool {
+    let markers = Markers::probe(library_root);
+    match profile_id {
+        "knulli" => markers.has(Marker::KnulliConf),
+        id => (frontend_rules_for(id).iter()).any(|(marker, _, _)| markers.has(*marker)),
+    }
+}
+
+/// The rules of one built-in profile, by its id.
+type Rules = fn(&str) -> &'static [(Marker, u32, &'static str)];
+
+/// The built-in profiles with any of the `markers` in `rules`, highest
+/// score first.
+fn score(markers: &Markers, rules: Rules) -> Vec<Detection> {
     let mut found: Vec<Detection> = builtin_profiles()
         .iter()
         .filter_map(|p| {
-            let rules = rules_for(&p.id);
+            let rules = rules(&p.id);
             let mut score = 0;
             let mut evidence = Vec::new();
             for (marker, points, label) in rules {
@@ -119,8 +157,13 @@ enum Marker {
     SystemDotDir,
     /// `downloaded_media/` at the root (ES-DE).
     DownloadedMedia,
+    /// `ES-DE/` at the root, with its media or its settings.
+    EsdeDir,
     /// `thumbnails/<playlist>/Named_Boxarts|Named_Snaps|Named_Titles/`.
     RetroarchThumbnails,
+    /// The same in `RetroArch/`, with no `roms` folder at the root: the
+    /// layout of RetroArch has none, and would find no games.
+    RetroarchDir,
     /// `<SYS>/Imgs/`.
     ImgsDirs,
     /// `<SYS>/.media/`.
@@ -129,6 +172,10 @@ enum Marker {
     ImagesDirs,
     /// `<SYS>/gamelist.xml`.
     Gamelists,
+    /// `system/knulli.conf` from the root.
+    KnulliConf,
+    /// `system/batocera.conf` or Knulli's from the root.
+    BatoceraConf,
 }
 
 /// `(marker, points, evidence label)` rules of one built-in profile.
@@ -156,6 +203,22 @@ fn rules_for(profile_id: &str) -> &'static [(Marker, u32, &'static str)] {
         // Game folders spec D2, Q7: the library profile is picked by the
         // user, never detected (its `.media/` folders score for MinUI).
         super::LIBRARY_PROFILE_ID => &[],
+        _ => &[],
+    }
+}
+
+/// The rules read when [`rules_for`] find nothing: what a frontend has of
+/// its own.
+fn frontend_rules_for(profile_id: &str) -> &'static [(Marker, u32, &'static str)] {
+    match profile_id {
+        "esde" => &[(Marker::EsdeDir, 60, "ES-DE/ folder")],
+        // Knulli has one too.
+        "batocera" => &[(Marker::BatoceraConf, 50, "system/batocera.conf file")],
+        "retroarch" => &[(
+            Marker::RetroarchDir,
+            40,
+            "RetroArch/thumbnails/<playlist>/Named_* folders",
+        )],
         _ => &[],
     }
 }
@@ -190,7 +253,33 @@ impl Markers {
                 m.found.push(Marker::MuosCatalogue);
             }
         }
-        if let Some(thumbs) = root_dir("thumbnails") {
+        if let Some(system) = root_dir("system") {
+            let files = list(&system);
+            let has = |name: &str| files.iter().any(|e| !e.is_dir && e.lower == name);
+            let knulli = has("knulli.conf");
+            if knulli {
+                m.found.push(Marker::KnulliConf);
+            }
+            if knulli || has("batocera.conf") {
+                m.found.push(Marker::BatoceraConf);
+            }
+        }
+        if let Some(esde) = root_dir("es-de") {
+            let own = list(&esde);
+            let settings = find_dir(&own, "settings")
+                .is_some_and(|dir| list(&dir).iter().any(|e| e.lower == "es_settings.xml"));
+            if settings || find_dir(&own, "downloaded_media").is_some() {
+                m.found.push(Marker::EsdeDir);
+            }
+        }
+        let in_retroarch = root_dir("retroarch")
+            .filter(|_| root_dir("roms").is_none())
+            .and_then(|d| find_dir(&list(&d), "thumbnails"));
+        for (marker, thumbs) in [
+            (Marker::RetroarchThumbnails, root_dir("thumbnails")),
+            (Marker::RetroarchDir, in_retroarch),
+        ] {
+            let Some(thumbs) = thumbs else { continue };
             let named = list(&thumbs).iter().filter(|e| e.is_dir).any(|playlist| {
                 let kinds = list(&playlist.path);
                 ["named_boxarts", "named_snaps", "named_titles"]
@@ -198,7 +287,7 @@ impl Markers {
                     .any(|k| find_dir(&kinds, k).is_some())
             });
             if named {
-                m.found.push(Marker::RetroarchThumbnails);
+                m.found.push(marker);
             }
         }
 
@@ -315,6 +404,61 @@ mod tests {
     fn missing_dir_detects_nothing() {
         let tmp = tree(&[], &[]);
         assert!(detect(&tmp.path().join("nope")).is_empty());
+    }
+
+    #[test]
+    fn knulli_and_batocera_are_told_apart() {
+        let lists = ["roms/snes/gamelist.xml", "roms/snes/images/a-image.png"];
+        let with = |conf: &[&str]| top(&tree(&[], &[&lists, conf].concat())).profile_id;
+        assert_eq!(with(&[]), "batocera");
+        assert_eq!(with(&["system/batocera.conf"]), "batocera");
+        assert_eq!(
+            with(&["system/batocera.conf", "system/knulli.conf"]),
+            "knulli"
+        );
+    }
+
+    /// What 0.6.0 filled opens as before: another frontend's own folder on
+    /// the same card decides only when no layout's games or pictures do.
+    #[test]
+    fn a_frontend_beside_the_pictures_changes_nothing() {
+        let esde = "ES-DE/settings/es_settings.xml";
+        let ra = "RetroArch/thumbnails/Atari - 2600/Named_Boxarts/a.png";
+        let game = "ROMS/SFC/a.sfc";
+        let first = |files: &[&str]| {
+            let tmp = tree(&[], files);
+            let found = detect_with_fallback(tmp.path(), "anbernic-stock", &SystemDb::builtin());
+            found[0].profile_id.clone()
+        };
+        for own in [esde, ra, "system/batocera.conf", "system/knulli.conf"] {
+            for (art, layout) in [
+                ("ROMS/SFC/Imgs/a.png", "anbernic-stock"),
+                ("ROMS/SFC/.media/a.png", "minui"),
+                ("MUOS/info/catalogue/snes/box/a.png", "muos"),
+                ("downloaded_media/snes/covers/a.png", "esde"),
+                ("thumbnails/x/Named_Boxarts/a.png", "retroarch"),
+            ] {
+                assert_eq!(first(&[game, art, own]), layout, "{art} + {own}");
+            }
+        }
+        for own in [esde, ra] {
+            assert_eq!(first(&[game, "ROMS/SFC/images/a.png", own]), "batocera");
+        }
+        // Two of them tied in 0.6.0, and the first one won.
+        let both = ["MUOS/info/catalogue/snes/box/a.png", "downloaded_media/x"];
+        assert_eq!(
+            first(&[game, both[0], both[1], esde]),
+            first(&[game, both[0], both[1]])
+        );
+        // RetroArch keeps no folder of games: those would not be seen.
+        assert_eq!(first(&[game, ra]), "anbernic-stock");
+        assert_eq!(first(&[game, esde]), "esde");
+        assert_eq!(first(&["SFC/a.sfc", ra]), "retroarch");
+        assert_eq!(first(&[game, "system/batocera.conf"]), "batocera");
+        assert_eq!(
+            first(&[game, "system/knulli.conf", "system/batocera.conf"]),
+            "knulli"
+        );
     }
 
     #[test]

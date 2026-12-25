@@ -407,6 +407,7 @@ export function ArtWorkspace({
       const updates = await f(b);
       if (!updates) return false;
       applyArtUpdates(view.generation, updates);
+      void useLibraryStore.getState().recountMisplaced();
       setStatus(done);
       // The sheet's kept art (and the gallery's «Elegida») follows.
       const sheet = useSheetStore.getState();

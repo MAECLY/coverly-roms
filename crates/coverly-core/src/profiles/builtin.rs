@@ -3,6 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use super::frontends::{
+    BATOCERA_OLDER, BATOCERA_SYSTEMS, ESDE_SYSTEMS, KNULLI_SYSTEMS, MUOS_CATALOGUE,
+};
 use super::{
     default_accepts_containers, default_container_overrides, DiscLayout, FolderNaming, ImageFormat,
     Media, MediaSlot, Profile, ProfileFolder,
@@ -112,7 +115,8 @@ const MINUI: usize = 4;
 /// frontend has none: [`ProfileFolder::Absent`]), columns `[esde,
 /// batocera, muos, onion, minui]`. GarlicOS reads the Onion column (D9);
 /// Anbernic stock is Absent for every row (D11); RetroArch keeps `Id` and
-/// has no entries. Pre-batch systems are not listed (no behaviour change).
+/// has no entries. Pre-batch systems are in [`ESDE_FOLDERS`] and
+/// [`BATOCERA_FOLDERS`].
 const SYSTEM_FOLDERS: &[(&str, [Option<&str>; 5])] = &[
     // Disc family (Task 4).
     ("ps2", [Some("ps2"), Some("ps2"), None, None, None]),
@@ -466,9 +470,9 @@ const SYSTEM_FOLDERS: &[(&str, [Option<&str>; 5])] = &[
     ("wii", [Some("wii"), Some("wii"), None, None, None]),
     ("3ds", [Some("n3ds"), Some("3ds"), Some("3ds"), None, None]),
     ("wiiu", [Some("wiiu"), Some("wiiu"), None, None, None]),
-    // Batocera has no `switch` key at `a3d49969`; Knulli and RetroBat do.
-    // Named for the shared Batocera/Knulli profile (spec D19).
-    ("switch", [Some("switch"), Some("switch"), None, None, None]),
+    // Batocera has no `switch` key at `c07a4f18`; Knulli does
+    // ([`KNULLI_FOLDERS`]).
+    ("switch", [Some("switch"), None, None, None, None]),
     ("psvita", [Some("psvita"), Some("psvita"), None, None, None]),
     ("ps3", [Some("ps3"), Some("ps3"), None, None, None]),
     ("xbox", [Some("xbox"), Some("xbox"), None, None, None]),
@@ -477,13 +481,82 @@ const SYSTEM_FOLDERS: &[(&str, [Option<&str>; 5])] = &[
         [Some("xbox360"), Some("xbox360"), None, None, None],
     ),
     // Systems batch 3 (spec §6): ES-DE `es_systems.xml` at ef267ae6,
-    // Batocera `es_systems.yml` at cc793b75 (Knulli shares the profile).
+    // Batocera `es_systems.yml` at cc793b75.
     // No frontend has a PS5 or Xbox Series system; Batocera has no Xbox One.
     ("ps4", [Some("ps4"), Some("ps4"), None, None, None]),
     ("ps5", [None, None, None, None, None]),
     ("xboxone", [Some("xboxone"), None, None, None, None]),
     ("xboxseries", [None, None, None, None, None]),
 ];
+
+/// Folders of one frontend, over the ones of [`SYSTEM_FOLDERS`]. `None`:
+/// the frontend has no folder for it.
+type Folders = &'static [(&'static str, Option<&'static str>)];
+
+/// The systems ES-DE does not list by Coverly's id (devices spec V18).
+const ESDE_FOLDERS: Folders = &[
+    ("a2600", Some("atari2600")),
+    ("a5200", Some("atari5200")),
+    ("a7800", Some("atari7800")),
+    ("a800", Some("atari800")),
+    ("gw", Some("gameandwatch")),
+    ("neocd", Some("neogeocd")),
+    ("lynx", Some("atarilynx")),
+    ("hbmame", None),
+    ("ons", None),
+    ("pgm2", None),
+    ("varcade", None),
+];
+
+/// The same for Batocera and Knulli. `amiga500` is a choice: the games of
+/// the A1200 have a folder of their own there, and nothing in a name says
+/// which one a game is for.
+const BATOCERA_FOLDERS: Folders = &[
+    ("a2600", Some("atari2600")),
+    ("a5200", Some("atari5200")),
+    ("a7800", Some("atari7800")),
+    ("a800", Some("atari800")),
+    ("amiga", Some("amiga500")),
+    ("gw", Some("gameandwatch")),
+    ("msx", Some("msx1")),
+    ("neocd", Some("neogeocd")),
+    ("vic20", Some("c20")),
+    ("wonderswan", Some("wswan")),
+    ("wonderswancolor", Some("wswanc")),
+    ("hbmame", None),
+    ("ons", None),
+    ("pgm2", None),
+    ("varcade", None),
+];
+
+/// Batocera's own, over [`BATOCERA_FOLDERS`].
+const BATOCERA_ONLY: Folders = &[("segacd", Some("megacd"))];
+
+/// Knulli's own, over [`BATOCERA_FOLDERS`]: it keeps some names Batocera
+/// changed later.
+const KNULLI_FOLDERS: Folders = &[
+    ("odyssey2", Some("o2em")),
+    ("bbcmicro", Some("bbc")),
+    ("switch", Some("switch")),
+    ("dragon", None),
+];
+
+/// Neither has a folder for the CPS boards; both have FBNeo's, which runs
+/// them.
+const BATOCERA_HOSTS: [(&str, &str); 3] = [("cps1", "fbneo"), ("cps2", "fbneo"), ("cps3", "fbneo")];
+
+/// The folders of `column` with `more` over them, in order.
+fn frontend_folders(column: usize, more: &[Folders]) -> BTreeMap<String, ProfileFolder> {
+    let mut out = folders(Some(column));
+    for (id, name) in more.iter().copied().flatten() {
+        let folder = match name {
+            Some(n) => ProfileFolder::Named(n.to_string()),
+            None => ProfileFolder::Absent,
+        };
+        out.insert(id.to_string(), folder);
+    }
+    out
+}
 
 /// Folder-game suffixes of ES-DE and Batocera (spec D13): both show a
 /// PS3 game folder only when its name ends in `.ps3` (Batocera
@@ -593,7 +666,11 @@ pub fn builtin_profiles() -> Vec<Profile> {
         },
         Profile {
             folders: folders(Some(MUOS)),
-            ..profile(
+            art_folders: MUOS_CATALOGUE
+                .iter()
+                .map(|(id, name)| (id.to_string(), name.to_string()))
+                .collect(),
+            ..own_size_cover(profile(
                 "muos",
                 "muOS",
                 "ROMS",
@@ -602,21 +679,21 @@ pub fn builtin_profiles() -> Vec<Profile> {
                 &[
                     (
                         Media::Cover,
-                        "{root}/MUOS/info/catalogue/{system_id}/box/{stem}.png",
+                        "{root}/MUOS/info/catalogue/{system_folder}/box/{stem}.png",
                     ),
                     (
                         Media::Screenshot,
-                        "{root}/MUOS/info/catalogue/{system_id}/preview/{stem}.png",
+                        "{root}/MUOS/info/catalogue/{system_folder}/preview/{stem}.png",
                     ),
                     // muOS shows `splash/` full screen: the background slot
                     // (art follow-ups, item 5).
                     (
                         Media::Background,
-                        "{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png",
+                        "{root}/MUOS/info/catalogue/{system_folder}/splash/{stem}.png",
                     ),
                 ],
                 None,
-            )
+            ))
         },
         Profile {
             folders: folders(Some(MINUI)),
@@ -636,7 +713,8 @@ pub fn builtin_profiles() -> Vec<Profile> {
             )
         },
         Profile {
-            folders: folders(Some(ESDE)),
+            folders: frontend_folders(ESDE, &[ESDE_FOLDERS]),
+            known_folders: strings(ESDE_SYSTEMS),
             folder_game_suffix: ps3_folder_suffix(),
             disc_layout: GAME_FOLDER,
             // ES-DE `Utils::FileSystem::getStem` returns a directory's
@@ -653,69 +731,55 @@ pub fn builtin_profiles() -> Vec<Profile> {
                 &[
                     (
                         Media::Cover,
-                        "{root}/downloaded_media/{system_id}/covers/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/covers/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Screenshot,
-                        "{root}/downloaded_media/{system_id}/screenshots/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/screenshots/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Title,
-                        "{root}/downloaded_media/{system_id}/titlescreens/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/titlescreens/{rel_dir}/{stem}.png",
                     ),
                     // ES-DE's own folders for logos and backgrounds (art
                     // slots spec D17).
                     (
                         Media::Logo,
-                        "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/marquees/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Background,
-                        "{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/fanart/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::BoxBack,
-                        "{root}/downloaded_media/{system_id}/backcovers/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/backcovers/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Box3d,
-                        "{root}/downloaded_media/{system_id}/3dboxes/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/3dboxes/{rel_dir}/{stem}.png",
                     ),
                     (
                         Media::Physical,
-                        "{root}/downloaded_media/{system_id}/physicalmedia/{rel_dir}/{stem}.png",
+                        "{root}/downloaded_media/{system_folder}/physicalmedia/{rel_dir}/{stem}.png",
                     ),
                 ],
                 None,
             )
         },
         Profile {
-            folders: folders(Some(BATOCERA)),
-            folder_game_suffix: batocera_folder_suffix(),
-            dlc_folder: batocera_dlc_folder(),
-            gamelist: true,
-            disc_layout: FLAT_M3U,
-            ..profile(
-                "batocera",
-                "Batocera / Knulli / EmulationStation",
-                "roms",
-                &["images", "videos", "manuals", "magazines"],
-                false,
-                &[
-                    (Media::Cover, "{system_dir}/images/{stem}-image.png"),
-                    (
-                        Media::Screenshot,
-                        "{system_dir}/images/{stem}-screenshot.png",
-                    ),
-                    (Media::Title, "{system_dir}/images/{stem}-titleshot.png"),
-                    (Media::Logo, "{system_dir}/images/{stem}-marquee.png"),
-                    (Media::Background, "{system_dir}/images/{stem}-fanart.png"),
-                    (Media::BoxBack, "{system_dir}/images/{stem}-boxback.png"),
-                    (Media::Physical, "{system_dir}/images/{stem}-cartridge.png"),
-                    (Media::Bezel, "{system_dir}/images/{stem}-bezel.png"),
-                ],
-                None,
-            )
+            folders: frontend_folders(BATOCERA, &[BATOCERA_FOLDERS, BATOCERA_ONLY]),
+            known_folders: strings(BATOCERA_SYSTEMS),
+            older_folders: BATOCERA_OLDER
+                .iter()
+                .map(|(id, names)| (id.to_string(), strings(names)))
+                .collect(),
+            ..batocera_profile("batocera", "Batocera / EmulationStation")
+        },
+        Profile {
+            folders: frontend_folders(BATOCERA, &[BATOCERA_FOLDERS, KNULLI_FOLDERS]),
+            known_folders: strings(KNULLI_SYSTEMS),
+            ..batocera_profile("knulli", "Knulli")
         },
         Profile {
             fixed_format: true,
@@ -751,6 +815,14 @@ pub fn builtin_profiles() -> Vec<Profile> {
     ];
     for p in &mut profiles {
         p.emulators = default_emulators(&p.id);
+        // Up to 0.6.0 the art went under Coverly's own ids.
+        p.old_slots = (p.slots.iter())
+            .filter(|(_, slot)| slot.template.contains("{system_folder}"))
+            .map(|(m, slot)| {
+                let old = slot.template.replace("{system_folder}", "{system_id}");
+                (*m, vec![old])
+            })
+            .collect();
     }
     profiles
 }
@@ -786,7 +858,7 @@ fn default_emulators(id: &str) -> BTreeMap<String, EmulatorId> {
             .collect::<BTreeMap<_, _>>()
     };
     match id {
-        "esde" | "batocera" => {
+        "esde" | "batocera" | "knulli" => {
             let mut m = retro();
             m.extend(FRONTEND_EMULATORS.iter().map(|(s, e)| (s.to_string(), *e)));
             m
@@ -871,6 +943,39 @@ fn library_profile() -> Profile {
     }
 }
 
+/// What Batocera and Knulli share: art beside the games, named in their
+/// `gamelist.xml`.
+fn batocera_profile(id: &str, name: &str) -> Profile {
+    Profile {
+        host_folders: hosts(&BATOCERA_HOSTS),
+        folder_game_suffix: batocera_folder_suffix(),
+        dlc_folder: batocera_dlc_folder(),
+        gamelist: true,
+        disc_layout: FLAT_M3U,
+        ..profile(
+            id,
+            name,
+            "roms",
+            &["images", "videos", "manuals", "magazines"],
+            false,
+            &[
+                (Media::Cover, "{system_dir}/images/{stem}-image.png"),
+                (
+                    Media::Screenshot,
+                    "{system_dir}/images/{stem}-screenshot.png",
+                ),
+                (Media::Title, "{system_dir}/images/{stem}-titleshot.png"),
+                (Media::Logo, "{system_dir}/images/{stem}-marquee.png"),
+                (Media::Background, "{system_dir}/images/{stem}-fanart.png"),
+                (Media::BoxBack, "{system_dir}/images/{stem}-boxback.png"),
+                (Media::Physical, "{system_dir}/images/{stem}-cartridge.png"),
+                (Media::Bezel, "{system_dir}/images/{stem}-bezel.png"),
+            ],
+            None,
+        )
+    }
+}
+
 /// Single-slot handheld layout: `<SYS>/Imgs/<stem>.png`, mirroring
 /// subfolders, capital `I` (Onion's folder is case sensitive). Folders are
 /// named like the Anbernic card (`GBA`, `SFC`…), colour handhelds share
@@ -892,6 +997,17 @@ fn imgs_profile(id: &str, name: &str, roms_root: &str, column: Option<usize>) ->
             HANDHELD_COVER,
         )
     }
+}
+
+/// `profile` with the box of the one-slot handhelds for its covers. muOS
+/// shows a picture at its own size (Box Art Scale is off in its factory
+/// settings) and a larger one hides the list. Its screenshots open in a
+/// screen of their own, so they keep theirs.
+fn own_size_cover(mut profile: Profile) -> Profile {
+    if let Some(slot) = profile.slots.get_mut(&Media::Cover) {
+        slot.max_size = Some((250, 360));
+    }
+    profile
 }
 
 /// Builds a profile whose slots are all PNG with the same size limit.
@@ -933,6 +1049,10 @@ fn profile(
         host_folders: BTreeMap::new(),
         arcade_order: strings(&DEFAULT_ARCADE),
         known_folders: Vec::new(),
+        older_folders: BTreeMap::new(),
+        art_folders: BTreeMap::new(),
+        old_slots: HashMap::new(),
+        art_elsewhere: false,
         disc_layout: FLAT,
         accepts_containers: default_accepts_containers(),
         container_overrides: default_container_overrides(),
@@ -972,6 +1092,7 @@ mod tests {
                 rel_dir: Path::new(rel_dir),
                 stem: "Zelda (USA)",
                 system_id: "snes",
+                system_folder: Some("snes"),
                 libretro: Some("Nintendo - Super Nintendo Entertainment System"),
             },
         )
@@ -989,6 +1110,7 @@ mod tests {
                 rel_dir: Path::new(rel_dir),
                 stem: "Zelda (USA)",
                 system_id: "snes",
+                system_folder: Some("snes"),
                 libretro: Some("Nintendo - Super Nintendo Entertainment System"),
             },
         )
@@ -1122,7 +1244,7 @@ mod tests {
 
     #[test]
     fn esde_has_no_marquee_slot_and_marquees_is_the_logo() {
-        for id in ["esde", "batocera"] {
+        for id in ["esde", "batocera", "knulli"] {
             let p = profile(id);
             assert!(p.slot(Media::Marquee).is_none(), "{id}");
             assert!(p.slot(Media::Logo).unwrap().template.contains("marquee"));
@@ -1142,6 +1264,7 @@ mod tests {
                 "minui",
                 "esde",
                 "batocera",
+                "knulli",
                 "retroarch",
                 "coverly-library"
             ]
@@ -1160,6 +1283,9 @@ mod tests {
             assert!(p.mirror_subdirs, "{id}");
             assert_eq!(p.art_dir_names, ["Imgs"], "{id}");
         }
+        let muos = profile("muos");
+        assert_eq!(muos.slot(Media::Cover).unwrap().max_size, Some((250, 360)));
+        assert_eq!(muos.slot(Media::Screenshot).unwrap().max_size, None);
         assert_eq!(profile("anbernic-stock").roms_root, "ROMS");
         assert_eq!(
             cover_path("anbernic-stock", ""),
@@ -1254,6 +1380,7 @@ mod tests {
                 rel_dir: Path::new(""),
                 stem,
                 system_id: "snes",
+                system_folder: Some("snes"),
                 libretro: Some("Nintendo - Super Nintendo Entertainment System"),
             },
         )

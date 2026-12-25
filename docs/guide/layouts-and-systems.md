@@ -4,7 +4,7 @@
 
 ## Supported layouts
 
-Eight firmware and frontend layouts, detected when you open the folder. You can
+Nine firmware and frontend layouts, detected when you open the folder. You can
 override the detection, and build a custom profile for any other firmware.
 
 | ID               | Name                                 | ROMs folder | Art it writes                                                                                                 |
@@ -15,10 +15,41 @@ override the detection, and build a custom profile for any other firmware.
 | `muos`           | muOS                                 | `ROMS`      | cover, screenshot and background in `MUOS/info/catalogue/<sys>/box`, `preview` and `splash`                                       |
 | `minui`          | MinUI / NextUI                       | `Roms`      | cover in `.media/`                                                                                            |
 | `esde`           | ES-DE                                | `ROMs`      | cover, screenshot, title, logo (`marquees`), background (`fanart`), back (`backcovers`), 3D box (`3dboxes`) and cartridge or disc (`physicalmedia`) in `downloaded_media/<sys>/`              |
-| `batocera`       | Batocera / Knulli / EmulationStation | `roms`      | cover, screenshot, title, logo, background, back, cartridge or disc and bezel in `images/<stem>-…png`, plus `gamelist.xml` |
+| `batocera`       | Batocera / EmulationStation          | `roms`      | cover, screenshot, title, logo, background, back, cartridge or disc and bezel in `images/<stem>-…png`, plus `gamelist.xml` |
+| `knulli`         | Knulli                               | `roms`      | the same as Batocera, with the folders Knulli lists                                                           |
 | `retroarch`      | RetroArch                            | `.`         | cover, screenshot and title in `thumbnails/<db>/Named_Boxarts`, `Named_Snaps` and `Named_Titles`              |
 
 `coverly profiles` lists them, with your custom profiles.
+
+### The folder each frontend reads
+
+`<sys>` is the name the frontend itself uses: `atari2600` in ES-DE, `Atari 2600`
+in muOS. If your games are in a folder with another name that the frontend also
+lists, as `genesis` for the Mega Drive in ES-DE, the art goes under that one.
+
+- **ES-DE.** The media folder set in `ES-DE/settings/es_settings.xml` when it is
+  on the same card; else `ES-DE/downloaded_media` when there is an `ES-DE`
+  folder; else `downloaded_media` when it exists. If ES-DE is set to use a
+  folder outside the card, Coverly writes where version 0.6.0 did.
+- **RetroArch.** `RetroArch/thumbnails` when there is a `RetroArch` folder with
+  `thumbnails`, `playlists` or `saves` in it; else `thumbnails`.
+- **muOS.** It shows covers at their own size, so Coverly writes them at 250 x 360 at
+  most (Settings can change it). With two cards, muOS reads the catalogue of the second if there is
+  one. Coverly says so before it makes one.
+
+**Pictures in another folder.** Coverly 0.6.0 and earlier named some folders
+differently, so ES-DE and muOS did not show those covers. Open the card in
+Coverly: it still counts them, does not download them again, and offers to move
+them to the folder the frontend reads. Nothing is replaced and it can be undone.
+On muOS the larger covers are also reduced to its size; undoing brings back the
+originals.
+On the command line, `coverly covers FOLDER` lists them and `--apply` moves them.
+This has not been tried on a handheld: check on yours that they show.
+
+**Custom profiles.** A copy you made of a layout keeps the paths it had. To follow
+the frontend's names, write `{system_folder}` where the path says `{system_id}`,
+for example `{root}/downloaded_media/{system_folder}/covers/{stem}.png`. Coverly 0.6.0
+and earlier skip a profile that uses `{system_folder}`.
 
 ## Supported systems
 

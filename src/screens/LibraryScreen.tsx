@@ -38,12 +38,17 @@ import { ReportsPanel } from '@/components/reports/ReportsPanel';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { EmptySystem } from '@/components/library/EmptySystem';
+import {
+  MisplacedCoversDialog,
+  MisplacedCoversNote,
+} from '@/components/library/MisplacedCovers';
 import { UpdateBanner } from '@/components/update/UpdateBanner';
 import { useViewShortcuts } from '@/hooks/useViewShortcuts';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { LEGACY_MEDIA, type Media } from '@/ipc/types';
 import { shownArtTypes } from '@/lib/artGroups';
+import { misplacedLocations, type MisplacedLocation } from '@/lib/misplaced';
 import { hasContent as gamesHaveContent } from '@/lib/addonSummary';
 import { ensureContentColumns } from '@/lib/detailsColumns';
 import { isTyping } from '@/lib/keyboard';
@@ -138,6 +143,9 @@ export function LibraryScreen() {
   const setQuery = useFilterStore((s) => s.setQuery);
   const searchRef = useRef<HTMLInputElement>(null);
   // Space in a view: the entry shown large in Quick look, if any.
+  /** The folder whose misplaced pictures the window is about. */
+  const [moving, setMoving] = useState<MisplacedLocation | null>(null);
+  const [, redraw] = useState(0);
   const [previewId, setPreviewId] = useState<number | null>(null);
   // Art slots: the slot the art workspace opens on (Enter on a slot).
   const [workspaceMedia, setWorkspaceMedia] = useState<Media | null>(null);
@@ -327,6 +335,7 @@ export function LibraryScreen() {
   const emptySystem =
     scopedSystem && scopedSystem.roms === 0 ? scopedSystem : undefined;
 
+  const misplaced = misplacedLocations(view.locations);
   let content: ReactNode;
   if (view.library && (view.entries.length === 0 || emptySystem)) {
     content = (
@@ -461,6 +470,14 @@ export function LibraryScreen() {
           if (root !== null) useNavStore.getState().openDuplicates(root);
         }}
         onImport={() => void importHere()}
+        misplaced={
+          misplaced.action
+            ? {
+                frontend: misplaced.action.misplaced.profile,
+                onOpen: () => setMoving(misplaced.action),
+              }
+            : undefined
+        }
         onOrganizeLoose={(root) => {
           useNavStore.getState().openOrganize(root, {
             layout: view.profile.id,
@@ -484,7 +501,15 @@ export function LibraryScreen() {
           />
           <main className="library-main">
             {away.length > 0 && <OfflineBanner away={away} />}
-            {view.library && <OtherCoversNote locations={view.locations} />}
+            {misplaced.note ? (
+              <MisplacedCoversNote
+                location={misplaced.note}
+                onOpen={() => setMoving(misplaced.note)}
+                onClose={() => redraw((k) => k + 1)}
+              />
+            ) : (
+              view.library && <OtherCoversNote locations={view.locations} />
+            )}
             <UpdateBanner />
             {/* «Mostrar juegos que» above the views (D14, Q5); the orphans
               list is add-ons, not games, so it has no chips. */}
@@ -577,6 +602,14 @@ export function LibraryScreen() {
         {view.library && <CollectionsDialogs view={view} games={games} />}
         {view.library && <LibraryPlayDialogs />}
         {view.library && <CheckDialog view={view} />}
+        {moving && (
+          <MisplacedCoversDialog
+            key={view.generation}
+            view={view}
+            location={moving}
+            onClose={() => setMoving(null)}
+          />
+        )}
       </CollectionMarksContext.Provider>
       {/* With the panel closed the mini player folds into a strip; the
           panel docks its own (extras D19). */}

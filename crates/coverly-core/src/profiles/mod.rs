@@ -10,6 +10,7 @@ mod builtin;
 pub mod custom;
 mod detect;
 mod fit;
+pub mod frontends;
 pub mod naming;
 mod template;
 
@@ -23,8 +24,9 @@ use crate::systems::System;
 use crate::translate::EmulatorId;
 
 pub use builtin::{builtin_art_dir_names, builtin_profiles, LIBRARY_PROFILE_ID};
-pub use detect::{detect, detect_with_fallback, Detection};
-pub use fit::{fit_to_root, games_folder};
+pub use detect::{detect, detect_with_fallback, has_frontend, Detection};
+pub use fit::{fit_art, fit_to_root, games_folder};
+pub use naming::art_folder;
 pub use template::{render, TemplateVars};
 
 /// How organise names the system folders it creates (spec §8.1).
@@ -343,6 +345,19 @@ pub struct Profile {
     /// before the global aliases (spec D5, D6). Systems not listed use the
     /// naming rule as before.
     pub folders: BTreeMap<String, ProfileFolder>,
+    /// Names the frontend had in earlier versions, newest first (system
+    /// id → names). A folder with one of them is still its own.
+    pub older_folders: BTreeMap<String, Vec<String>>,
+    /// Folder the frontend keeps the art of a system in, where it is not
+    /// the one of its games (system id → name; muOS's catalogue). When it
+    /// is not empty, a system that is not here has none.
+    pub art_folders: BTreeMap<String, String>,
+    /// Templates earlier versions of Coverly wrote a media to, newest
+    /// first. The frontend does not look there.
+    pub old_slots: HashMap<Media, Vec<String>>,
+    /// The frontend was told to keep its art in a folder outside this one
+    /// (see [`fit_art`]): what is here counts, and nothing is moved.
+    pub art_elsewhere: bool,
     /// Suffix a folder game of a system must end in on this layout
     /// (system id → suffix with its dot: `ps3` → `.ps3` on ES-DE and
     /// Batocera, systems batch 2 D13). Empty elsewhere.

@@ -1283,8 +1283,7 @@ fn v2_file_gains_embedded_enabled_at_the_end() {
             {"id":"screenscraper","enabled":false}]}}"#,
     );
     let (s, report) = load_settings(dir.path(), &known());
-    assert_eq!(s.version, 3);
-    assert_eq!(SETTINGS_VERSION, 3);
+    assert_eq!(s.version, SETTINGS_VERSION);
     assert_eq!(
         source_order(&s),
         [
@@ -1297,10 +1296,10 @@ fn v2_file_gains_embedded_enabled_at_the_end() {
         ]
     );
     assert!(report.fixed.is_empty(), "{:?}", report.fixed);
-    // Saved and read again, it is a version 3 file and stays as it is.
+    // Saved and read again, it stays as it is.
     save_settings(dir.path(), &s).unwrap();
     let text = fs::read_to_string(dir.path().join(SETTINGS_FILE)).unwrap();
-    assert!(text.contains("\"version\": 3"), "{text}");
+    assert!(text.contains("\"version\": 4"), "{text}");
     let (again, _) = load_settings(dir.path(), &known());
     assert_eq!(source_order(&again), source_order(&s));
 }
@@ -1647,7 +1646,7 @@ fn a_build_without_catalogues_ignores_the_group() {
     let text = serde_json::to_string(&s).unwrap();
     let old: OldSettings = serde_json::from_str(&text).unwrap();
     assert_eq!(old.version, SETTINGS_VERSION);
-    assert_eq!(SETTINGS_VERSION, 3, "the group needs no new format version");
+    assert_eq!(SETTINGS_VERSION, 4, "the group needs no new format version");
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["catalogs"]["switch"]["enabled"], json!(true));
 }
@@ -1766,7 +1765,7 @@ fn set_and_read_by_root() {
         Some("SFC/Star Courier (Rev 2).sfc")
     );
     assert_eq!(s.library.revision_defaults.len(), 2);
-    assert_eq!(SETTINGS_VERSION, 3, "the field needs no new format version");
+    assert_eq!(SETTINGS_VERSION, 4, "the field needs no new format version");
 }
 
 #[test]
@@ -2009,4 +2008,36 @@ fn old_settings_get_new_sources_off() {
     let m = &s.sources.metadata;
     assert!(!m.gametdb && !m.wikidata && !m.x360db);
     assert_eq!(fs::read_to_string(&path).unwrap(), old);
+}
+
+/// `knulli` was the `batocera` profile until version 4.
+#[test]
+fn knulli_starts_with_the_settings_of_batocera() {
+    let tmp = tempfile::tempdir().unwrap();
+    let old = serde_json::json!({
+        "version": 3,
+        "art": { "max_size": { "batocera": { "width": 400, "height": 500 } } },
+        "organize": {
+            "folder_names": { "batocera": { "snes": "SFC" } },
+            "arcade_order": { "batocera": ["mame"] },
+            "game_folders": { "batocera": true }
+        },
+        "dedupe": { "container_order": { "batocera": { "disc": ["iso"] } } }
+    });
+    write(tmp.path(), &old.to_string());
+    let (s, report) = load_settings(tmp.path(), &known());
+    assert_eq!(report.fixed, Vec::<String>::new());
+    assert_eq!(s.organize.folder_names["knulli"]["snes"], "SFC");
+    assert_eq!(s.organize.arcade_order["knulli"], ["mame"]);
+    assert!(s.organize.game_folders["knulli"]);
+    assert_eq!(s.dedupe.container_order["knulli"]["disc"], ["iso"]);
+    assert_eq!(s.art.max_size["knulli"], s.art.max_size["batocera"]);
+    assert_eq!(s.organize.folder_names["batocera"]["snes"], "SFC");
+
+    // What the user takes out of it afterwards stays out.
+    let mut changed = s;
+    changed.organize.folder_names.remove("knulli");
+    save_settings(tmp.path(), &changed).unwrap();
+    let (again, _) = load_settings(tmp.path(), &known());
+    assert!(!again.organize.folder_names.contains_key("knulli"));
 }

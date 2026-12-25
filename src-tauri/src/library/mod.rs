@@ -11,6 +11,7 @@ pub mod extras_media;
 pub mod identify;
 pub mod ids_pass;
 pub mod integrity;
+pub mod misplaced;
 pub mod open;
 pub mod player;
 pub mod refresh;
@@ -32,7 +33,7 @@ use coverly_core::game_folder::ChildRole;
 use coverly_core::identify::names::parse_name;
 use coverly_core::organize::{count_library_loose_roms, DEFAULT_LAYOUT};
 use coverly_core::profiles::custom::{find_profile, ProfileFile};
-use coverly_core::profiles::{detect, detect_with_fallback, fit_to_root, Media, Profile};
+use coverly_core::profiles::{detect, detect_with_fallback, fit_art, fit_to_root, Media, Profile};
 use coverly_core::scan::{
     scan_library_with_progress, ChildEntry, LibraryScan, RomEntry, ScanOptions, ScanProgress,
 };
@@ -78,6 +79,10 @@ pub struct Session {
     pub profile: Profile,
     pub systems: Vec<SessionSystem>,
     pub entries: Vec<SessionEntry>,
+    /// Pictures where its frontend does not look, as last read.
+    pub misplaced: Option<misplaced::MisplacedView>,
+    /// It is a muOS card without a catalogue: the first fill makes it.
+    pub new_catalogue: bool,
 }
 
 impl Session {
@@ -284,6 +289,8 @@ pub fn open_session_scan(
         profile: profile.clone(),
         systems: session_systems,
         entries,
+        misplaced: misplaced::MisplacedView::of(root, &profile, &art),
+        new_catalogue: misplaced::new_catalogue(root, &profile),
     };
     Ok((session, view, scan))
 }
@@ -302,7 +309,7 @@ pub fn other_covers(
         return None;
     }
     detect(root).into_iter().find_map(|found| {
-        let device = find_profile(&[], &found.profile_id)?;
+        let device = fit_art(&find_profile(&[], &found.profile_id)?, root);
         // The same scan gives the same games in the same order.
         let games = resolve_art(scan, &device, systems, &[Media::Cover])
             .iter()

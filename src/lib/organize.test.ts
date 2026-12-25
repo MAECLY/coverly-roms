@@ -1135,6 +1135,22 @@ describe('systems batch 2 copy (spec §10)', () => {
     );
   });
 
+  it('says when the frontend does not show the folder that is used', () => {
+    const row = autoItem(0, 'x.a26', 'a2600', 'a2600', {
+      notes: [
+        {
+          kind: 'folder-not-shown',
+          folder: 'a2600',
+          shown_as: 'atari2600',
+          layout: 'ES-DE',
+        },
+      ],
+    });
+    expect(itemNotes(t, row, 'ES-DE', (id) => id)).toEqual([
+      'ES-DE no muestra la carpeta a2600; la suya se llama atari2600. Coverly no la cambia.',
+    ]);
+  });
+
   it('a title id line names its file, the ticket or the file name', () => {
     expect(titleIdKey({ id: 'BLUS30443', source: 'param-sfo' })).toEqual({
       key: 'organize.why.titleIdFile',

@@ -16,6 +16,7 @@
 
 pub mod children;
 pub mod choices;
+pub mod misplaced;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -24,7 +25,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::profiles::{render, ImageFormat, Media, MediaSlot, Profile, TemplateVars};
+use crate::profiles::{art_folder, render, ImageFormat, Media, MediaSlot, Profile, TemplateVars};
 use crate::scan::{LibraryScan, RomEntry, ScanWarning, SystemScan};
 use crate::systems::{System, SystemDb};
 
@@ -80,6 +81,21 @@ pub struct RomArt {
     pub art: BTreeMap<Media, ArtState>,
 }
 
+/// A picture in a place the frontend does not read (devices spec V18).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Misplaced {
+    /// The game it is of.
+    pub rom: PathBuf,
+    pub media: Media,
+    /// The picture, spelled as on disk.
+    pub from: PathBuf,
+    /// Where the frontend looks for it, in the same format.
+    pub to: PathBuf,
+    /// The box a larger one is reduced to on the way, for a frontend that
+    /// shows pictures at their own size.
+    pub fit: Option<(u32, u32)>,
+}
+
 /// Art status of one system folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SystemArt {
@@ -88,6 +104,10 @@ pub struct SystemArt {
     pub scan: SystemScan,
     /// Every ROM of the folder with its art states, in scan order.
     pub roms: Vec<RomArt>,
+    /// Pictures of its games that are where an earlier version wrote them,
+    /// which the frontend does not read, in scan order. They count as
+    /// present.
+    pub misplaced: Vec<Misplaced>,
     /// Images in this system's art folders that belong to no ROM, sorted.
     /// AppleDouble twins and hidden files are never orphans.
     pub orphans: Vec<PathBuf>,
@@ -134,15 +154,28 @@ pub fn resolve_art(
             .and_then(|id| systems.get(id));
         let mut dirs: Vec<PathBuf> = Vec::new();
         let mut roms = Vec::with_capacity(system_scan.roms.len());
+        let mut misplaced = Vec::new();
+
+        // Older places with nothing to look for: the folder is not there, or
+        // the place is the one of a template before it.
+        let mut idle: HashSet<&str> = HashSet::new();
 
         if let Some(system) = system {
-            // Folders where art of ROM-less (sub)folders would live too.
-            for (_, slot) in &slots {
-                let base = Path::new("");
-                if let Some(expected) =
-                    expected(scan, profile, system_scan, system, slot, base, "x")
-                {
-                    if let Some(dir) = index.resolve(&expected.dir) {
+            for &(m, slot) in &slots {
+                let mut seen: Vec<PathBuf> = Vec::new();
+                for (n, template) in templates(profile, m, slot).enumerate() {
+                    let base = Path::new("");
+                    let place = expected(scan, profile, system_scan, system, template, base, "x");
+                    let Some(place) = place else { continue };
+                    let dir = index.resolve(&place.dir);
+                    if subfolders_last(template) {
+                        if n > 0 && (dir.is_none() || seen.contains(&place.path)) {
+                            idle.insert(template);
+                        }
+                        seen.push(place.path);
+                    }
+                    // Folders where art of ROM-less (sub)folders would live too.
+                    if let Some(dir) = dir {
                         push_unique(&mut dirs, dir);
                     }
                 }
@@ -156,31 +189,64 @@ pub fn resolve_art(
             }
             if let Some(system) = system {
                 for &(m, slot) in &slots {
-                    let Some(want) = expected(
-                        scan,
-                        profile,
-                        system_scan,
-                        system,
-                        slot,
-                        &rom.rel_dir,
-                        &rom.stem,
-                    ) else {
-                        continue;
-                    };
-                    let resolved = index.resolve(&want.dir);
-                    let state = match &resolved {
-                        Some(dir) => {
+                    // Where the frontend looks, then the older places.
+                    let mut state = ArtState::Unsupported;
+                    let mut to = None;
+                    for (n, template) in templates(profile, m, slot).enumerate() {
+                        let old = n > 0;
+                        if old && idle.contains(template) {
+                            continue;
+                        }
+                        let Some(want) = expected(
+                            scan,
+                            profile,
+                            system_scan,
+                            system,
+                            template,
+                            &rom.rel_dir,
+                            &rom.stem,
+                        ) else {
+                            continue;
+                        };
+                        let found = index.resolve(&want.dir).and_then(|dir| {
                             for stem in want.stems.iter().chain(&want.claims) {
                                 claimed.insert((dir.clone(), stem.clone()));
                             }
                             push_unique(&mut dirs, dir.clone());
-                            match index.find(dir, &want.stems, slot.format) {
-                                Some(path) => ArtState::Present { path },
-                                None => ArtState::Missing,
+                            index.find(&dir, &want.stems, slot.format)
+                        });
+                        if !old {
+                            state = ArtState::Missing;
+                            to = Some(want.path);
+                        }
+                        let Some(path) = found else { continue };
+                        if matches!(state, ArtState::Present { .. })
+                            || (old
+                                && has_twin(
+                                    &mut index,
+                                    profile,
+                                    &system_scan.dir,
+                                    system,
+                                    template,
+                                    &rom.rel_dir,
+                                    &rom.stem,
+                                ))
+                        {
+                            continue;
+                        }
+                        if let Some(to) = to.as_ref().filter(|_| old && !profile.art_elsewhere) {
+                            if art.contains_key(&m) {
+                                misplaced.push(Misplaced {
+                                    rom: rom.path.clone(),
+                                    media: m,
+                                    to: like(to, &path),
+                                    from: path.clone(),
+                                    fit: slot.max_size.filter(|_| own_size(profile, m)),
+                                });
                             }
                         }
-                        None => ArtState::Missing,
-                    };
+                        state = ArtState::Present { path };
+                    }
                     if let Some(entry) = art.get_mut(&m) {
                         *entry = state;
                     }
@@ -191,15 +257,18 @@ pub fn resolve_art(
                             continue;
                         };
                         let stem = stem.to_string_lossy();
-                        if let Some(expected) = expected(
-                            scan,
-                            profile,
-                            system_scan,
-                            system,
-                            slot,
-                            &rom.rel_dir,
-                            &stem,
-                        ) {
+                        for template in templates(profile, m, slot) {
+                            let Some(expected) = expected(
+                                scan,
+                                profile,
+                                system_scan,
+                                system,
+                                template,
+                                &rom.rel_dir,
+                                &stem,
+                            ) else {
+                                continue;
+                            };
                             if let Some(dir) = index.resolve(&expected.dir) {
                                 for stem in expected.stems.into_iter().chain(expected.claims) {
                                     claimed.insert((dir.clone(), stem));
@@ -224,6 +293,7 @@ pub fn resolve_art(
                 ..system_scan.clone()
             },
             roms,
+            misplaced,
             orphans: Vec::new(),
             warnings,
         });
@@ -327,6 +397,8 @@ fn walked_by_scan(scan: &LibraryScan, profile: &Profile, dir: &Path) -> bool {
 
 /// Where a slot expects the art of one ROM.
 struct Expected {
+    /// The image, as rendered.
+    path: PathBuf,
     /// Folder of the image, as rendered.
     dir: PathBuf,
     /// Accepted file stems, lowercase, in preference order.
@@ -338,8 +410,8 @@ struct Expected {
 
 /// Where the profile stores `media` for the ROM `rel_dir`/`stem` of
 /// `system` (whose folder is `system_dir`), or `None` when the profile
-/// cannot store that media or the template needs a libretro name the
-/// system lacks. The path is rendered, not checked against the disk.
+/// cannot store that media or the template needs a libretro name or an
+/// art folder the system lacks. The path is rendered, not checked against the disk.
 pub fn target_path(
     root: &Path,
     profile: &Profile,
@@ -391,8 +463,169 @@ pub fn unsanitised_target_path(
     (old != new).then_some(old)
 }
 
+/// The template of `slot`, then the older ones of its media.
+fn templates<'a>(
+    profile: &'a Profile,
+    media: Media,
+    slot: &'a MediaSlot,
+) -> impl Iterator<Item = &'a str> {
+    let old = profile.old_slots.get(&media).into_iter().flatten();
+    std::iter::once(&slot.template)
+        .chain(old)
+        .map(String::as_str)
+}
+
+/// Whether the frontend shows the picture of `media` as large as it is, so
+/// that a cover of an earlier version would hide the list of games. Only
+/// muOS, with its factory settings; ES-DE and RetroArch scale.
+pub fn own_size(profile: &Profile, media: Media) -> bool {
+    profile.id == "muos" && media.is_legacy()
+}
+
+/// Whether the folder of `template` without subfolders holds the ones of
+/// every game: `{rel_dir}`, if it is there, is its last folder.
+fn subfolders_last(template: &str) -> bool {
+    template
+        .rsplit_once('/')
+        .is_some_and(|(dir, _)| match dir.split_once("{rel_dir}") {
+            Some((_, after)) => after.is_empty(),
+            None => true,
+        })
+}
+
+/// `path` with the extension of `like`.
+fn like(path: &Path, like: &Path) -> PathBuf {
+    match like.extension() {
+        Some(ext) => path.with_extension(ext),
+        None => path.to_path_buf(),
+    }
+}
+
+/// Whether an old place under Coverly's id is the right one for another
+/// game: ES-DE has both `megadrive` and `genesis`, and the picture of
+/// `megadrive/Sonic` is not that of `genesis/Sonic`. The twin is looked for
+/// on disk: `scan` may hold a few games only.
+fn has_twin(
+    index: &mut DirIndex,
+    profile: &Profile,
+    system_dir: &Path,
+    system: &System,
+    template: &str,
+    rel_dir: &Path,
+    stem: &str,
+) -> bool {
+    // A layout that names no folders takes the ones of the games.
+    let listed = (profile.known_folders.iter()).any(|k| k.eq_ignore_ascii_case(&system.id))
+        || (profile.known_folders.is_empty() && profile.art_folders.is_empty());
+    let own = system_dir
+        .file_name()
+        .is_some_and(|n| eq_ignore_case(&n.to_string_lossy(), &system.id));
+    if !template.contains("{system_id}") || !listed || own {
+        return false;
+    }
+    let Some(roms) = system_dir.parent() else {
+        return false;
+    };
+    index
+        .resolve(&roms.join(&system.id).join(rel_dir))
+        .is_some_and(|dir| index.names(&dir).contains(&key(stem)))
+}
+
+/// The pictures where earlier versions wrote them ([`Profile::old_slots`]),
+/// each folder read once.
+#[derive(Debug)]
+pub struct OldFiles {
+    index: DirIndex,
+}
+
+impl OldFiles {
+    pub fn new(root: &Path) -> Self {
+        OldFiles {
+            index: DirIndex::new(root),
+        }
+    }
+
+    /// The files of `media` of the ROM `rel_dir`/`stem` still in an older
+    /// place, newest place first: what a new picture replaces, and what
+    /// leaves with the game. None when the frontend keeps its art
+    /// elsewhere: nothing is known of what it reads. A folder that a link
+    /// makes the right one is not an older place.
+    pub fn of(
+        &mut self,
+        profile: &Profile,
+        system_dir: &Path,
+        system: &System,
+        rel_dir: &Path,
+        stem: &str,
+        media: Media,
+    ) -> Vec<PathBuf> {
+        let mut found = self.all(profile, system_dir, system, rel_dir, stem, media);
+        let index = &mut self.index;
+        found.retain(|(_, template)| {
+            !has_twin(index, profile, system_dir, system, template, rel_dir, stem)
+        });
+        found.into_iter().map(|(file, _)| file).collect()
+    }
+
+    /// [`OldFiles::of`] and the pictures that are right for a game of the
+    /// same name in another folder of the system, each with its template.
+    /// The game shows them once that other one is gone.
+    pub fn all(
+        &mut self,
+        profile: &Profile,
+        system_dir: &Path,
+        system: &System,
+        rel_dir: &Path,
+        stem: &str,
+        media: Media,
+    ) -> Vec<(PathBuf, String)> {
+        let (Some(slot), false) = (profile.slot(media), profile.art_elsewhere) else {
+            return Vec::new();
+        };
+        if !profile.old_slots.contains_key(&media) {
+            return Vec::new();
+        }
+        let index = &mut self.index;
+        let root = index.root.clone();
+        let render = |index: &mut DirIndex, template: &str| {
+            let path = render_slot(&root, profile, system_dir, system, template, rel_dir, stem)?;
+            let dir = index.resolve(path.parent()?)?;
+            Some((dir, key(&path.file_stem()?.to_string_lossy())))
+        };
+        let now = render(index, &slot.template);
+        // Where the right place really is, and its picture.
+        let real_now = now.as_ref().and_then(|(dir, name)| {
+            let file = index.find(dir, std::slice::from_ref(name), slot.format);
+            let file = file.and_then(|f| fs::canonicalize(f).ok());
+            Some((fs::canonicalize(dir).ok()?, name.clone(), file))
+        });
+        let mut seen: Vec<PathBuf> = Vec::new();
+        let mut out: Vec<(PathBuf, String)> = Vec::new();
+        for template in templates(profile, media, slot).skip(1) {
+            let at = render(index, template).filter(|at| now.as_ref() != Some(at));
+            let Some((dir, name)) = at else { continue };
+            let Some(file) = index.find(&dir, std::slice::from_ref(&name), slot.format) else {
+                continue;
+            };
+            let Ok(real) = fs::canonicalize(&file) else {
+                continue;
+            };
+            let same = real_now.as_ref().is_some_and(|(at, now, picture)| {
+                picture.as_ref() == Some(&real)
+                    || (*now == name && fs::canonicalize(&dir).is_ok_and(|dir| dir == *at))
+            });
+            if !same && !seen.contains(&real) {
+                seen.push(real);
+                out.push((file, template.to_string()));
+            }
+        }
+        out
+    }
+}
+
 /// Renders a slot `template` for the ROM `rel_dir`/`stem`: `None` when
-/// the template needs a libretro name the system lacks. `rel_dir` is used
+/// the template needs a libretro name or an art folder the system lacks.
+/// `rel_dir` is used
 /// only when the profile mirrors subfolders.
 fn render_slot(
     root: &Path,
@@ -406,6 +639,11 @@ fn render_slot(
     if template.contains("{libretro}") && system.libretro.is_none() {
         return None;
     }
+    let folder = if template.contains("{system_folder}") {
+        Some(art_folder(profile, system, system_dir)?)
+    } else {
+        None
+    };
     let rel_dir = if profile.mirror_subdirs {
         rel_dir
     } else {
@@ -419,19 +657,20 @@ fn render_slot(
             rel_dir,
             stem,
             system_id: &system.id,
+            system_folder: folder.as_deref(),
             libretro: system.libretro.as_deref(),
         },
     ))
 }
 
-/// Renders `slot` for a ROM at `rel_dir`/`stem`, or `None` when the
-/// template needs a libretro name the system lacks.
+/// Renders a slot's `template` for a ROM at `rel_dir`/`stem`, or `None`
+/// when it needs a name the system lacks.
 fn expected(
     scan: &LibraryScan,
     profile: &Profile,
     system_scan: &SystemScan,
     system: &System,
-    slot: &MediaSlot,
+    template: &str,
     rel_dir: &Path,
     stem: &str,
 ) -> Option<Expected> {
@@ -440,7 +679,7 @@ fn expected(
         profile,
         &system_scan.dir,
         system,
-        &slot.template,
+        template,
         rel_dir,
         stem,
     )?;
@@ -468,8 +707,8 @@ fn expected(
     // by RetroArch, so it is not this slot's art and a fill writes the
     // sanitised name; but it is the ROM's, never an orphan, and it is left
     // where it is.
-    if slot.template.contains("{libretro_stem}") {
-        let unsanitised = slot.template.replace("{libretro_stem}", "{stem}");
+    if template.contains("{libretro_stem}") {
+        let unsanitised = template.replace("{libretro_stem}", "{stem}");
         let old = render_slot(
             &scan.root,
             profile,
@@ -484,7 +723,12 @@ fn expected(
             claims.push(old);
         }
     }
-    Some(Expected { dir, stems, claims })
+    Some(Expected {
+        path,
+        dir,
+        stems,
+        claims,
+    })
 }
 
 fn push_unique(dirs: &mut Vec<PathBuf>, dir: PathBuf) {
@@ -494,6 +738,7 @@ fn push_unique(dirs: &mut Vec<PathBuf>, dir: PathBuf) {
 }
 
 /// An image file of an indexed folder.
+#[derive(Debug)]
 struct Image {
     /// File stem, lowercase NFC (see [`key`]).
     stem: String,
@@ -504,7 +749,7 @@ struct Image {
 }
 
 /// The entries of one folder, read once.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Listing {
     /// Sub-folder names as on disk.
     dirs: Vec<String>,
@@ -516,12 +761,16 @@ struct Listing {
 
 /// Lazily built index of folders below the library root, with
 /// case-insensitive folder resolution.
+#[derive(Debug)]
 struct DirIndex {
     root: PathBuf,
     /// Rendered folder -> folder as on disk (`None`: does not exist).
     resolved: HashMap<PathBuf, Option<PathBuf>>,
     /// Folder as on disk -> its listing.
     listings: HashMap<PathBuf, Listing>,
+    /// Folder of games -> the [`key`] of every name in it, whole and
+    /// without its extension.
+    names: HashMap<PathBuf, HashSet<String>>,
     /// Folders that could not be read (listed as empty), with the error,
     /// not yet taken by [`take_failures`].
     failures: Vec<(PathBuf, String)>,
@@ -533,6 +782,7 @@ impl DirIndex {
             root: root.to_path_buf(),
             resolved: HashMap::new(),
             listings: HashMap::new(),
+            names: HashMap::new(),
             failures: Vec::new(),
         }
     }
@@ -601,6 +851,21 @@ impl DirIndex {
                     .min_by_key(|image| rank(&image.ext))
                     .map(|image| image.path.clone())
             })
+        })
+    }
+
+    /// The names in a folder of games, read on first use.
+    fn names(&mut self, dir: &Path) -> &HashSet<String> {
+        self.names.entry(dir.to_path_buf()).or_insert_with(|| {
+            let mut out = HashSet::new();
+            for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+                let name = PathBuf::from(entry.file_name());
+                if let Some(stem) = name.file_stem() {
+                    out.insert(key(&stem.to_string_lossy()));
+                }
+                out.insert(key(&name.to_string_lossy()));
+            }
+            out
         })
     }
 
