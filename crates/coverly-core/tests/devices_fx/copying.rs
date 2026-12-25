@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use coverly_core::consoles::testing::ps3_sfo;
-use coverly_core::devices::card_file::WriteEnv;
+use coverly_core::devices::card_file::{update_card_file, How, WriteEnv};
 use coverly_core::devices::choice::take_all;
 use coverly_core::devices::copy::{copy_games, set_copy_hook, Act, CopyEnv, CopyReport, Step};
 use coverly_core::devices::journal::{device_job, DeviceJob};
 use coverly_core::devices::leave::{ask_to_write, WriteLeave};
 use coverly_core::devices::plan::{plan_sync, DevicePlan, PlanQuery};
-use coverly_core::devices::{Device, DeviceError};
+use coverly_core::devices::{CardWant, Device, DeviceError};
 use coverly_core::library::ForbiddenDirs;
 
 use crate::devices_fx::{noise, put, tree, Entry, T};
@@ -82,13 +82,38 @@ impl Copying {
     }
 
     pub fn try_leave(&mut self) -> Result<WriteLeave, DeviceError> {
+        self.accepted(true)
+    }
+
+    /// Without asking: only a card that proves which one it is.
+    pub fn proven_leave(&mut self) -> Result<WriteLeave, DeviceError> {
+        self.accepted(false)
+    }
+
+    fn accepted(&mut self, yes: bool) -> Result<WriteLeave, DeviceError> {
         let env = WriteEnv {
             resolver: &self.p.f.fake,
             answers: &self.p.answers,
             forbidden: &self.forbidden,
         };
         let asked = ask_to_write(&self.p.f.db, &self.d.storages[0].id, &env)?;
-        asked.accept(&mut self.p.f.db, &env, true)
+        asked.accept(&mut self.p.f.db, &env, yes)
+    }
+
+    /// Writes Coverly's own file on the card.
+    pub fn give_card_file(&mut self) {
+        let storage = self.storage();
+        (self.p.f.db.set_card_want(&storage, CardWant::On)).unwrap();
+        // It has been read: it is known by itself from now on.
+        let mut answers = self.p.answers.clone();
+        (answers.settle(&self.p.f.db, &self.p.f.fake, &storage)).unwrap();
+        self.p.answers = answers;
+        let env = WriteEnv {
+            resolver: &self.p.f.fake,
+            answers: &self.p.answers,
+            forbidden: &self.forbidden,
+        };
+        update_card_file(&mut self.p.f.db, &self.d.storages[0].id, How::Create, &env).unwrap();
     }
 
     pub fn leave(&mut self) -> WriteLeave {

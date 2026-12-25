@@ -1,0 +1,280 @@
+//! Going on with a copy that stopped (devices spec V8, V34, V44): on the
+//! same card, that looks as the job left it, from what its journal says and
+//! what the card really has.
+
+use std::path::Path;
+
+use super::copy::{
+    journal_full, may_begin, store_again, unchecked, Card, CopyEnv, CopyReport, CopyWhy, Run, Stop,
+    Todo,
+};
+use super::journal::{
+    device_job, DeviceJob, DeviceJournal, GameState, JobGame, OpenFile, OpenGame, ReadyFile,
+};
+use super::lease::StorageLease;
+use super::leave::WriteLeave;
+use super::{real_file, DeviceError};
+use crate::library::LibraryDb;
+
+/// Of so many files or more, the ones that are there say which card it is.
+const TELLING: usize = 5;
+const PERCENT: usize = 80;
+
+/// The files that a job left, and how many are on a card with their size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Left {
+    pub there: usize,
+    pub of: usize,
+}
+
+/// What that says of the card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeftSays {
+    Same,
+    /// There is nothing to compare, or none of a few is there: the user is
+    /// asked, whatever else the card proves.
+    Ask,
+    NotDoneHere,
+}
+
+impl Left {
+    pub fn says(&self) -> LeftSays {
+        match self.there {
+            there if self.of >= TELLING && there * 100 < self.of * PERCENT => LeftSays::NotDoneHere,
+            0 => LeftSays::Ask,
+            _ => LeftSays::Same,
+        }
+    }
+}
+
+/// Looks for what `job` left on the card at `card`. It opens no file.
+pub fn looks_as_left(card: &Path, job: &DeviceJob) -> Left {
+    let is_there = |rel: &str, size: u64| real_file(card, rel).is_ok_and(|(_, m)| m.len() == size);
+    let mut left = Left::default();
+    for g in &job.games {
+        if !matches!(g.state, GameState::Ready | GameState::Done) {
+            continue;
+        }
+        for (f, _) in g.files() {
+            left.of += 1;
+            let named = is_there(&f.to, f.size);
+            let there = named || (g.state == GameState::Ready && is_there(&f.temp, f.size));
+            left.there += usize::from(there);
+        }
+    }
+    left
+}
+
+/// The card of `leave` is the one of `job`, at the same path. With
+/// `only_what_matches` the user knows that most of it is not there.
+pub(super) fn is_its_card(
+    db: &LibraryDb,
+    leave: &WriteLeave,
+    job: &DeviceJob,
+    only_what_matches: bool,
+) -> Result<(), DeviceError> {
+    if leave.storage() != job.tag.storage {
+        // Its device was forgotten, and that card was added again.
+        let now = db.device_storage(leave.storage())?;
+        let forgotten = matches!(
+            db.device_storage(&job.tag.storage),
+            Err(DeviceError::NotFound)
+        );
+        let alike = now.volume_id == job.tag.volume_id
+            && now.volume_serial == job.tag.serial
+            && now.rel_path == job.tag.rel_path;
+        if !forgotten || !alike {
+            return Err(DeviceError::NotTheSame);
+        }
+        if !leave.said_yes() {
+            return Err(DeviceError::AskAgain);
+        }
+    }
+    if leave.path() != job.root {
+        return Err(DeviceError::OtherPath);
+    }
+    let left = looks_as_left(leave.path(), job);
+    match left.says() {
+        LeftSays::Same => Ok(()),
+        LeftSays::NotDoneHere if !only_what_matches => Err(DeviceError::NotDoneHere {
+            there: left.there,
+            of: left.of,
+        }),
+        _ if leave.said_yes() => Ok(()),
+        _ => Err(DeviceError::AskAgain),
+    }
+}
+
+/// How a game that got its names is now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Now {
+    Same,
+    /// Some file is not there.
+    Gone,
+    Changed,
+}
+
+/// Goes on with `job` until its end, or until something stops it again.
+pub fn resume_copy(
+    db: &mut LibraryDb,
+    leave: WriteLeave,
+    job: &str,
+    env: &CopyEnv,
+) -> Result<CopyReport, DeviceError> {
+    let _lease = StorageLease::take(env.library_dir, leave.storage())?;
+    let read = device_job(env.data_dir, job)?;
+    is_its_card(db, &leave, &read, false)?;
+    may_begin(&leave, env)?;
+    if leave.storage() == read.tag.storage {
+        store_again(db, env.data_dir, job)?;
+    }
+    let journal = match read.complete {
+        // There is nothing to go on with.
+        true => None,
+        false => Some(DeviceJournal::resume(leave.path(), env.data_dir, job)?),
+    };
+    let mut report = CopyReport {
+        job: job.to_string(),
+        ..CopyReport::default()
+    };
+    let mut todo: Vec<Todo> = Vec::new();
+    let card = Card {
+        root: leave.path().to_path_buf(),
+        watch: leave.watch(&env.write),
+    };
+    let last = (read.games.iter()).rposition(|g| g.state == GameState::Done);
+    let last = last.map(|n| read.games[n].item);
+    for (item, planned) in read.planned.iter().enumerate() {
+        let begun = read.games.iter().find(|g| g.item == item);
+        match begun.map(|g| (&g.state, g)) {
+            None | Some((GameState::Open | GameState::Ready, _)) => todo.push(Todo {
+                item,
+                game: planned,
+                begun,
+            }),
+            Some((GameState::Undone, _)) => {}
+            Some((GameState::Dropped(why), _)) => {
+                let why = CopyWhy::parse(why).unwrap_or(CopyWhy::Unreadable);
+                report.failed.push((planned.game.clone(), why));
+            }
+            Some((GameState::Done, g)) => {
+                // The last one may be only what the card promised to keep.
+                let now = match is_now(&card, g, Some(item) == last, env) {
+                    Ok(now) => now,
+                    Err(Stop::Pause(why)) => {
+                        report.paused = Some(why);
+                        report.left = left_of(&read);
+                        return Ok(report);
+                    }
+                    Err(_) => Now::Changed,
+                };
+                match now {
+                    Now::Same => report.done.push(planned.game.clone()),
+                    Now::Gone => report.gone.push(planned.game.clone()),
+                    Now::Changed => {
+                        unchecked(db, &read.tag.storage, g)?;
+                        (report.failed).push((planned.game.clone(), CopyWhy::ReadBack));
+                    }
+                }
+            }
+        }
+    }
+    let Some(journal) = journal else {
+        return Ok(report);
+    };
+    let mut run = Run::new(db, env, &leave, journal, read.next_temp());
+    run.report = report;
+    run.go(&todo)
+}
+
+/// The games that are not on the card yet.
+fn left_of(job: &DeviceJob) -> usize {
+    let begun = |item| job.games.iter().find(|g| g.item == item).map(|g| &g.state);
+    (0..job.planned.len())
+        .filter(|n| matches!(begun(*n), None | Some(GameState::Open | GameState::Ready)))
+        .count()
+}
+
+/// Looks at the files of a game by their final names; `whole`: at all their
+/// bytes, and not only at their size.
+fn is_now(card: &Card, g: &JobGame, whole: bool, env: &CopyEnv) -> Result<Now, Stop> {
+    let mut now = Now::Same;
+    for (f, r) in g.files() {
+        if !card.is_taken(&f.to)? {
+            return Ok(Now::Gone);
+        }
+        if whole && now == Now::Same {
+            let path = card.path(&f.to).map_err(|e| card.no_way(e))?;
+            if !card.is_left(&path, f, r, env.cancel)? {
+                now = Now::Changed;
+            }
+        }
+    }
+    // What was read, or not found, was of this card.
+    card.there()?;
+    Ok(now)
+}
+
+impl Run<'_, '_> {
+    /// Ends the game that the job was at when it stopped, if its files are
+    /// whole. `false`: nothing of it is left, and it is copied again.
+    pub(super) fn recover(&mut self, begun: &JobGame) -> Result<bool, Stop> {
+        let Some(open) = &begun.open else {
+            return Ok(false);
+        };
+        self.card.there()?;
+        let Some(ready) = begun.ready.as_deref() else {
+            self.card.delete_temps(open)?;
+            self.card.delete_empty(&open.dirs)?;
+            return Ok(false);
+        };
+        let (mut named, mut whole) = (Vec::new(), true);
+        for (f, r) in open.files.iter().zip(ready) {
+            let has = self.is_whole(&f.to, f, r)?;
+            named.push(has);
+            whole &= has || self.is_whole(&f.temp, f, r)?;
+        }
+        self.card.there()?;
+        // A folder has its name with all that is in it, or not at all.
+        let half = open.folder.is_some() && named.iter().any(|n| *n != named[0]);
+        if whole && !half {
+            self.name(begun.item, open, ready, &named)?;
+            return Ok(true);
+        }
+        let mut was_named = true;
+        for f in &open.files {
+            was_named &= self.card.is_taken(&f.to)? && !self.card.is_taken(&f.temp)?;
+        }
+        if was_named {
+            // It was there whole, and something changed it since: it is not
+            // of the job any more, and it stays.
+            self.journal.done(begun.item).map_err(journal_full)?;
+            return Err(Stop::Drop(CopyWhy::ReadBack));
+        }
+        self.take_back(open, ready)?;
+        Ok(false)
+    }
+
+    /// Whether the file `rel` of the card is there as `r` says.
+    fn is_whole(&self, rel: &str, f: &OpenFile, r: &ReadyFile) -> Result<bool, Stop> {
+        if !self.card.is_taken(rel)? {
+            return Ok(false);
+        }
+        let path = self.card.path(rel).map_err(|e| self.card.no_way(e))?;
+        self.card.is_left(&path, f, r, self.env.cancel)
+    }
+
+    /// Deletes what a game that did not get to its end has on the card, if
+    /// it is as it was left.
+    fn take_back(&self, open: &OpenGame, ready: &[ReadyFile]) -> Result<(), Stop> {
+        for (f, r) in open.files.iter().zip(ready).rev() {
+            if self.is_whole(&f.to, f, r)? {
+                let path = self.card.path(&f.to).map_err(|e| self.card.no_way(e))?;
+                self.card.delete(&path)?;
+            }
+        }
+        self.card.delete_temps(open)?;
+        self.card.delete_empty(&open.inner_dirs())?;
+        self.card.delete_empty(&open.dirs)
+    }
+}

@@ -30,6 +30,7 @@ pub mod parts;
 pub mod places;
 pub mod plan;
 pub mod read;
+pub mod resume;
 pub mod shows;
 pub mod space;
 pub mod store;
@@ -369,6 +370,12 @@ pub enum DeviceError {
     /// A copy to it stopped halfway: it goes on, is undone or is closed first.
     #[error("the copy {job} to that card did not end")]
     Busy { job: String },
+    /// Few of the files that the job left are on it.
+    #[error("that copy was not made on this card: {there} of {of} files are there")]
+    NotDoneHere { there: usize, of: usize },
+    /// The card of a job is at another path now.
+    #[error("the card is at another path")]
+    OtherPath,
     /// Another program, or another window of this one, is writing on it.
     #[error("something else is copying to that card")]
     Working,

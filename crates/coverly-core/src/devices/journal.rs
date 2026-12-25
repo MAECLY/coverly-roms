@@ -162,6 +162,26 @@ pub struct DeviceJob {
     pub complete: bool,
 }
 
+impl DeviceJob {
+    /// The number of the first temporary name that it did not use.
+    pub(super) fn next_temp(&self) -> u32 {
+        let number = |temp: &str| {
+            let name = temp.rsplit('-').next()?;
+            name.split(".tmp").next()?.parse::<u32>().ok()
+        };
+        let opens = self.games.iter().filter_map(|g| g.open.as_ref());
+        let temps = opens.flat_map(|g| {
+            let folder = g.folder.iter().map(|f| &f.temp);
+            folder.chain(g.files.iter().map(|f| &f.temp)).cloned()
+        });
+        let top = temps.filter_map(|t| {
+            let ours = t.split('/').find(|p| p.starts_with(".coverly-"))?;
+            number(ours)
+        });
+        top.max().map_or(0, |n| n + 1)
+    }
+}
+
 pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
     let lines = device_lines(data_dir, job)?;
     let plan = plan_path(&data_dir.join("jobs"), job);

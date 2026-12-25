@@ -199,6 +199,7 @@ pub struct WriteLeave {
     storage: String,
     path: PathBuf,
     hold: CardHold,
+    said_yes: bool,
 }
 
 /// Looks at the card that is there for a job that is about to be offered.
@@ -274,6 +275,7 @@ impl Asked {
             storage: self.storage,
             path: card.path,
             hold: card.hold,
+            said_yes,
         })
     }
 
@@ -292,6 +294,11 @@ impl WriteLeave {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The user said that it is this card, and not only its own proof.
+    pub(super) fn said_yes(&self) -> bool {
+        self.said_yes
     }
 
     /// Asked before each thing that is written, on the card of the question.

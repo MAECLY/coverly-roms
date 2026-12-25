@@ -363,9 +363,11 @@ impl From<DeviceError> for IpcError {
     fn from(e: DeviceError) -> IpcError {
         match e {
             DeviceError::NotFound => IpcError::BadRequest("unknown device or game".into()),
-            DeviceError::NotConnected => IpcError::DeviceNotConnected,
+            DeviceError::NotConnected | DeviceError::OtherPath => IpcError::DeviceNotConnected,
             DeviceError::NeedsAnswer(_) | DeviceError::AskAgain => IpcError::DeviceNeedsAnswer,
-            DeviceError::NotTheSame | DeviceError::Changed => IpcError::DeviceChanged,
+            DeviceError::NotTheSame | DeviceError::Changed | DeviceError::NotDoneHere { .. } => {
+                IpcError::DeviceChanged
+            }
             DeviceError::Incomplete { folders, links } => {
                 IpcError::DeviceIncomplete { folders, links }
             }

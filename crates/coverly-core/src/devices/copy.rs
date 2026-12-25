@@ -16,7 +16,7 @@ use super::card_file::WriteEnv;
 use super::card_io::{create_new, pour, read_back, sync_names, Broke};
 use super::card_store::CardFileError;
 use super::journal::{
-    paused_job, DeviceJournal, DeviceTag, OpenFile, OpenFolder, OpenGame, ReadyFile,
+    paused_job, DeviceJournal, DeviceTag, JobGame, OpenFile, OpenFolder, OpenGame, ReadyFile,
 };
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
@@ -96,6 +96,21 @@ pub enum CopyWhy {
 }
 
 impl CopyWhy {
+    const ALL: [CopyWhy; 8] = [
+        CopyWhy::Missing,
+        CopyWhy::Changed,
+        CopyWhy::Unreadable,
+        CopyWhy::NameTaken,
+        CopyWhy::BadName,
+        CopyWhy::TooBig,
+        CopyWhy::FolderFull,
+        CopyWhy::ReadBack,
+    ];
+
+    pub fn parse(key: &str) -> Option<CopyWhy> {
+        Self::ALL.into_iter().find(|w| w.key() == key)
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             CopyWhy::Missing => "missing",
@@ -116,6 +131,9 @@ pub struct CopyReport {
     pub job: String,
     pub done: Vec<String>,
     pub failed: Vec<(String, CopyWhy)>,
+    /// Copied before the job stopped, and not on the card any more: they may
+    /// have been removed, so they are not copied again.
+    pub gone: Vec<String>,
     pub paused: Option<Paused>,
     /// Games that a paused job has not copied yet.
     pub left: usize,
@@ -140,6 +158,8 @@ pub enum Step {
     NamesFlushed,
     Done,
     Stored,
+    /// A file of the job was deleted.
+    Deleted,
 }
 
 /// What a test makes of a step.
@@ -280,7 +300,7 @@ impl Card<'_> {
             Err(e) if e.kind() != ErrorKind::NotFound => Err(self.broke(e)),
             _ => {
                 double.clean();
-                Ok(())
+                self.at(Step::Deleted, path)
             }
         }
     }
@@ -311,19 +331,12 @@ impl Card<'_> {
         if real_dir(&self.root, &folder.temp).is_err() {
             return Ok(());
         }
-        let mut dirs = vec![folder.temp.clone()];
         for f in &open.files {
             if let Ok(path) = self.path(&f.temp) {
                 self.delete(&path)?;
             }
-            for dir in folders_of(&f.temp, &folder.temp) {
-                if !dirs.contains(&dir) {
-                    dirs.push(dir);
-                }
-            }
         }
-        dirs.sort_by_key(|d| d.matches('/').count());
-        self.delete_empty(&dirs)
+        self.delete_empty(&open.temp_dirs())
     }
 
     /// Whether the file at `path` is, byte for byte, the one that was left.
@@ -369,6 +382,37 @@ impl Card<'_> {
             Err(e) => return Err(self.broke(e)),
         }
         self.at(Step::Folder, &path)
+    }
+}
+
+impl OpenGame {
+    /// The folder of a new game and the ones in it, by their names while it
+    /// is written, the outer ones first.
+    pub(super) fn temp_dirs(&self) -> Vec<String> {
+        self.folders(|folder| &folder.temp, |f| &f.temp)
+    }
+
+    /// The same by their final names.
+    pub(super) fn inner_dirs(&self) -> Vec<String> {
+        self.folders(|folder| &folder.to, |f| &f.to)
+    }
+
+    fn folders(
+        &self,
+        top: impl Fn(&OpenFolder) -> &String,
+        of: impl Fn(&OpenFile) -> &String,
+    ) -> Vec<String> {
+        let Some(top) = self.folder.as_ref().map(top) else {
+            return Vec::new();
+        };
+        let mut dirs: Vec<String> = (self.files.iter())
+            .flat_map(|f| folders_of(of(f), top))
+            .collect();
+        dirs.push(top.clone());
+        // One is before the ones in it.
+        dirs.sort();
+        dirs.dedup();
+        dirs
     }
 }
 
@@ -467,6 +511,14 @@ fn is_planned(f: &OpenFile, meta: &fs::Metadata) -> bool {
     meta.is_file() && meta.len() == f.size && date == f.mtime_ns
 }
 
+/// A game that is to be copied, or that was begun and has to get to its end.
+pub(super) struct Todo<'a> {
+    /// Its place in the plan.
+    pub item: usize,
+    pub game: &'a PlannedGame,
+    pub begun: Option<&'a JobGame>,
+}
+
 /// One run of a job.
 pub(super) struct Run<'a, 'e> {
     pub db: &'a mut LibraryDb,
@@ -516,15 +568,15 @@ impl<'a, 'e> Run<'a, 'e> {
     }
 
     /// Copies `todo`, and ends the job if nothing stops it.
-    pub fn go(mut self, todo: &[(usize, &PlannedGame)]) -> Result<CopyReport, DeviceError> {
-        self.total = (todo.iter().flat_map(|(_, g)| &g.files))
+    pub fn go(mut self, todo: &[Todo]) -> Result<CopyReport, DeviceError> {
+        self.total = (todo.iter().flat_map(|t| &t.game.files))
             .map(|f| f.size)
             .sum();
         // One that does not come back as it was written may be the file. Two
         // in a row are the card.
         let mut wrong = 0;
         let mut through = 0;
-        for (n, (item, game)) in todo.iter().enumerate() {
+        for (n, Todo { item, game, begun }) in todo.iter().enumerate() {
             let progress = |bytes, total| {
                 (self.env.progress)(CopyProgress {
                     game: n + 1,
@@ -536,7 +588,8 @@ impl<'a, 'e> Run<'a, 'e> {
             };
             self.bytes = through;
             progress(self.bytes, self.total);
-            let stop = match self.game(*item, game, &progress) {
+            let mut out = false;
+            let stop = match self.one(*item, game, *begun, &progress) {
                 Ok(()) => {
                     wrong = 0;
                     self.report.done.push(game.game.clone());
@@ -551,6 +604,7 @@ impl<'a, 'e> Run<'a, 'e> {
                     match self.journal.dropped(*item, why.key()) {
                         Err(_) => Some(Stop::Pause(Paused::ComputerFull)),
                         Ok(()) => {
+                            out = true;
                             self.report.failed.push((game.game.clone(), why));
                             (wrong == 2).then_some(Stop::Pause(Paused::CardFailed))
                         }
@@ -562,8 +616,7 @@ impl<'a, 'e> Run<'a, 'e> {
                 None | Some(Stop::Drop(_)) => {}
                 Some(Stop::Kill) => return Err(DeviceError::Cancelled),
                 Some(Stop::Pause(why)) => {
-                    let through = self.report.done.len() + self.report.failed.len();
-                    self.report.left = todo.len() - through;
+                    self.report.left = todo.len() - n - usize::from(out);
                     self.report.paused = Some(why);
                     break;
                 }
@@ -590,6 +643,21 @@ impl<'a, 'e> Run<'a, 'e> {
             let _ = store_again(db, env.data_dir, &report.job);
         }
         Ok(report)
+    }
+
+    fn one(
+        &mut self,
+        item: usize,
+        game: &PlannedGame,
+        begun: Option<&JobGame>,
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<(), Stop> {
+        if let Some(begun) = begun {
+            if self.recover(begun)? {
+                return Ok(());
+            }
+        }
+        self.game(item, game, progress)
     }
 
     fn game(
@@ -689,14 +757,7 @@ impl<'a, 'e> Run<'a, 'e> {
     fn has_room(&self, open: &OpenGame) -> Result<(), Stop> {
         let blocks = |bytes: u64| bytes.div_ceil(self.cluster) * self.cluster;
         let files: u64 = open.files.iter().map(|f| blocks(f.size)).sum();
-        let inner = open.folder.as_ref().map_or(0, |folder| {
-            let mut dirs: Vec<String> = (open.files.iter())
-                .flat_map(|f| folders_of(&f.temp, &folder.temp))
-                .collect();
-            dirs.sort();
-            dirs.dedup();
-            dirs.len() + 1
-        });
+        let inner = open.inner_dirs().len();
         let needed = files + (open.dirs.len() + inner) as u64 * self.cluster + SPARE;
         match self.card.watch.free() {
             Some(free) if free < needed => {
@@ -732,16 +793,8 @@ impl<'a, 'e> Run<'a, 'e> {
             }
             ready.push(self.file(f, progress)?);
         }
-        if let Some(folder) = &open.folder {
-            // Its names go with it, and nobody looks at them again.
-            let mut dirs: Vec<String> = (open.files.iter())
-                .flat_map(|f| folders_of(&f.temp, &folder.temp))
-                .collect();
-            dirs.push(folder.temp.clone());
-            dirs.sort();
-            dirs.dedup();
-            self.card.save_names(&dirs)?;
-        }
+        // Its names go with it, and nobody looks at them again.
+        self.card.save_names(&open.temp_dirs())?;
         (self.journal.ready(item, ready.clone())).map_err(journal_full)?;
         self.card.at(Step::Ready, &self.card.root)?;
         Ok(ready)
@@ -961,6 +1014,17 @@ pub(super) fn store_again(
     store_rows(db, &read.tag.storage, job, &games)
 }
 
+/// The files of a game are not what was written there.
+pub(super) fn unchecked(db: &LibraryDb, storage: &str, game: &JobGame) -> Result<(), DeviceError> {
+    for (f, _) in game.files() {
+        db.conn().execute(
+            "UPDATE device_left SET verified = 0 WHERE storage_id = ?1 AND rel_path = ?2",
+            params![storage, f.to],
+        )?;
+    }
+    Ok(())
+}
+
 /// Copies the games of `plan` to the card of `leave`. What stops it leaves
 /// the job paused, with the games before whole.
 pub fn copy_games(
@@ -980,7 +1044,13 @@ pub fn copy_games(
     may_begin(&leave, env)?;
     let journal = DeviceJournal::begin(leave.path(), env.data_dir, tag, None, &plan.games)?;
     let run = Run::new(db, env, &leave, journal, 0);
-    let todo: Vec<(usize, &PlannedGame)> = plan.games.iter().enumerate().collect();
+    let todo: Vec<Todo> = (plan.games.iter().enumerate())
+        .map(|(item, game)| Todo {
+            item,
+            game,
+            begun: None,
+        })
+        .collect();
     run.go(&todo)
 }
 
