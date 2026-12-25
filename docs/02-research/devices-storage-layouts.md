@@ -122,33 +122,27 @@ Several systems share one catalogue, so two games with the same file name in, sa
 
 ## 4. Accepted formats
 
-Extensions listed in `systems.toml` that a target's own list does **not** include. A game in one of these formats is not listed there. [code]
+Extensions listed in `systems.toml` that a target's own list does **not** include, and `m3u` where a disc system does not list it. A game with no other file is not shown there. Read again on 2026-12-25 and compared by a script. [code]
 
-| System | Not on ES-DE Android | Not on Knulli |
-|---|---|---|
-| psx | none | `bin` alone (the `cue` is listed) |
-| dreamcast | none | `iso` |
-| neocd | `iso`, `m3u` | `m3u` |
-| pcenginecd | none | `m3u` |
-| 3do | none | `bin` |
-| nds | none | `dsi` |
-| megadrive | none | `68k`, `sgd` |
-| ps2 | `cue`, `zso` | `cue`, `zso` |
-| gamecube, wii | none | `wia` |
-| 3ds | `cia`, `zcia` | `cia`, `zcia`, `zcci`, `zcxi`, `z3dsx` |
-| switch | `nsz`, `xcz` | `nsz`, `xcz` |
-| psvita | `vpk` | `vpk` |
-| ps3 | `m3u`, `psn` | `iso`, `m3u` |
-| saturn, segacd, psp, n64, gba, snes, nes, wiiu | none | none |
+| Frontend | System: extensions not listed |
+|---|---|
+| ES-DE, on none of its four platforms | a800: bas · amiga: lzh · neocd: iso m3u · vic20: 20 40 60 · wonderswan: wsc · ps2: cue · 3do: m3u · pcfx: bin · cdi: bin m3u · amigacd32: bin · cdtv: bin · jaguarcd: chd m3u · fmtowns: bin d88 m3u · scv: rom · sg1000: sc · gamecom: bin · zx81: 81 · bbcmicro: uef · coco: zip 7z · ti99: ctg bin · pc88: zip 7z · apple2: woz 2mg · uzebox: hex · naomi2: chd · 3ds: cia zcia · switch: nsz xcz · psvita: vpk psvimg pkg · ps3: psn m3u pkg · xbox: m3u · xbox360: xbox360 m3u · ps4: zar pkg · xboxone: xvc xvd msixvc |
+| Batocera and Knulli | a800: com bas · amiga: fdi hdz lzh 7z · c64: p00 · dos: exe com bat conf · dreamcast: iso · gbc: gb · megadrive: 68k sgd · msx: mx2 · neocd: m3u · ngp: ngc · ngpc: ngpc · pcengine: chd cue sgx · pcenginecd: m3u · psx: bin · scummvm: svm · snes: bs · virtualboy: vboy · wonderswan: wsc · ps2: cue · 3do: bin m3u · pcfx: bin · cdi: bin m3u · amigacd32: m3u · jaguarcd: bin chd m3u · channelf: 7z · scv: 7z · jaguar: bin · sg1000: sc · supervision: bin · zxspectrum: szx sna · zx81: 81 · amstradcpc: cpr kcr · bbcmicro: uef · thomson: 7z · ti99: ctg bin · x1: tap · pc98: 7z · pc88: t88 zip 7z · plus4: t64 crt · c128: d71 t64 tap crt · atarixe: xex · arduboy: arduboy · uzebox: 7z hex · quake: pak · lutro: lua · naomi2: chd · gamecube, wii: wia (gamecube also tgc) · wiiu: tmd · psvita: vpk psvimg pkg · ps3: m3u pkg · xbox: m3u xbe · xbox360: m3u · ps4: pkg |
+| Batocera only | 3ds: 3dsx z3dsx |
+| Knulli only | nds: dsi · scv: rom · ps2: zso · uzebox: zip · model2, model3: 7z · 3ds: cia zcci zcxi zcia z3dsx · switch: nsz xcz nro nso nca · ps3: iso · xbox: xiso · ps4: zar |
+
+Sources: ES-DE's `es_systems.xml` for its four platforms at `0b2897d7`; Knulli's `es_systems.yml` at `57afa662`; Batocera at `c07a4f18`, where the lists are in the `*.emulator.yml` and `*.core.yml` of each emulator, joined by `python-src/batocera-es-system/batocera_es_system/registry.py`. A build for one machine may list less than all of them together.
+
+Only some platforms of ES-DE list `zso` for PS2 and `solarus` (not Android), `pak` for OpenBOR (only macOS) and the PC formats of Type X.
 
 Consequences:
 
-- **An `.m3u` can make a game disappear.** Neo Geo CD multi-disc sets should not get one on ES-DE Android or Knulli, nor PC Engine CD sets on Knulli. [inferred]
-- **On ES-DE** 3DO, CD-i, Jaguar CD and FM Towns do not list `m3u` either (`0b2897d7`, all four systems). [code]
-- **PSP archives**: ES-DE Android lists `zip` and `7z`, Knulli does not. The repo never sends one, which is the safe choice.
+- **An `.m3u` that is not listed hides nothing.** This dossier said that it could make a game disappear, marked as inferred; the code says no. ES-DE goes by the extension of each file (`SystemData.cpp`). Batocera (`1554c079`) and Knulli (`f7c5ae10`) hide the discs named by games already in the list (`removeMultiDiskContent`). The file is only useless.
+- **PS2 in `cue` and `bin` is shown,** because the three list `bin`.
+- **PSP archives**: ES-DE lists `zip` and `7z`, Knulli does not. The repo never sends one, which is the safe choice.
 - **DS on Knulli**: `7z` is listed, but the docs say DraStic cannot open it.
 - **3DS on Batocera v43+**: the changelog says Azahar needs decrypted ROMs. Coverly can only warn.
-- Batocera's per-system extension lists are not in the file read, so its column is missing. Anbernic publishes no list.
+- Not listed is not the same as not opened. Anbernic publishes no list.
 
 ## 5. Targets
 

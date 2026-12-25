@@ -911,6 +911,22 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 - Abrir una tarjeta con imágenes por mover tarda un 16 % más que en la 0.6.0 (12.000 juegos: 0,45 s en vez de 0,39 s), hasta que se mueven.
 - Si una tarjeta se saca a mitad de un movimiento de imágenes, el movimiento no se reanuda: se vuelve a ofrecer lo que falta.
 
+### Piezas de la tanda B1b que pasan a otra
+
+Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 1).
+
+- [ ] **B2:** la raya de las carátulas en «Anbernic con Android»: «Todavía no sabemos dónde guarda las carátulas esta consola» (V19).
+- [ ] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
+- [ ] **C1b:** poner el arte y las listas en las carpetas propias del dispositivo, que pueden estar en otra raíz (V18).
+
+### Límites conocidos de la tanda B1b
+
+- Solo se conocen los formatos de ES-DE, Batocera y Knulli. Con los demás, y con un formato hecho o copiado por el usuario, Organizar no dice nada.
+- ES-DE no lista lo mismo en todas partes: `zso` de PS2 y `solarus` faltan en Android, `pak` de OpenBOR solo está en macOS y los de Type X dependen del sistema. Organizar no sabe para cuál es la tarjeta y no avisa.
+- Una compilación de Batocera para una máquina concreta puede listar menos formatos de los que miramos.
+- Si se añade una extensión a `systems.toml`, hay que mirar a mano si estos tres la listan.
+- Un `.zip` o `.7z` que el frontend no muestra se extrae. Si está dañado y solo se nota al extraerlo, ese juego no se copia y el resultado lo dice; la 0.6.1 copiaba el archivo dañado. Si lo extraído no cabe, el trabajo no empieza aunque el `.zip` sí cupiera.
+
 ### Cómo lo resuelve hoy la gente (investigación)
 
 - **Syncthing** es lo más usado entre portátiles retro, pero exige firmware personalizado (Knulli lo trae instalado; en el firmware de fábrica de Anbernic no se puede) y se recomienda sincronizar solo las partidas, no la carpeta de ROMs entera, porque bloquea la SD durante minutos u horas ([Knulli](https://knulli.org/configure/syncthing/), [Retro Game Corps](https://retrogamecorps.com/2024/08/11/guide-using-syncthing-with-retro-handhelds/)).
