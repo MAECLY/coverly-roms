@@ -25,6 +25,7 @@ use coverly_core::devices::choice::{
     load_rules, pick_games, resolve, ChoicePart, GameAnswer, Take,
 };
 use coverly_core::devices::evidence::Evidence;
+use coverly_core::devices::follow::Followed;
 use coverly_core::devices::gather::{gather_evidence, Again, Passed, PROBES};
 use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::{confirm_answer, store_read, Stored};
@@ -310,7 +311,15 @@ fn choosing(db: &mut LibraryDb, device: &str) {
         .filter_map(|r| Some(r.library.as_ref()?.id.clone()))
         .collect();
     timed("one tick and its space", Duration::from_secs(4), || {
-        pick_games(db, device, &ids[..1], false, &GameAnswer::default()).unwrap();
+        pick_games(
+            db,
+            device,
+            &ids[..1],
+            false,
+            &GameAnswer::default(),
+            &Followed::default(),
+        )
+        .unwrap();
         device_rows(db, device, &offline, &all).unwrap()
     });
     let rules = load_rules(db, device).unwrap();

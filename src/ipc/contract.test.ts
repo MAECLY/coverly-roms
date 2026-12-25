@@ -63,6 +63,7 @@ import {
   type DeviceSystem,
   type DevicesView,
   type DeviceVolume,
+  type FollowedCollection,
 } from './deviceTypes';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
@@ -1459,7 +1460,7 @@ describe('wire contract', () => {
   it('«Dispositivos» uses the Rust spellings (devices spec §13)', () => {
     const keys = (v: object) => Object.keys(v).sort();
     const view = sample.devices_view as DevicesView;
-    expect(keys(view)).toEqual(['devices', 'volumes']);
+    expect(keys(view)).toEqual(['devices', 'looks', 'volumes']);
     expect(view.devices.map((d) => d.state).sort()).toEqual(
       [...DEVICE_STATES].sort(),
     );
@@ -1539,6 +1540,7 @@ describe('wire contract', () => {
       'also_on',
       'brings',
       'by_user',
+      'collection',
       'device',
       'from_card',
       'goes',
@@ -1582,6 +1584,7 @@ describe('wire contract', () => {
       'brings',
       'chosen',
       'counts',
+      'followed',
       'lacking',
       'rows',
       'space',
@@ -1595,6 +1598,27 @@ describe('wire contract', () => {
       'total',
       'with_each',
     ] satisfies (keyof DeviceRows)[]);
+    expect(table.followed).toEqual([
+      {
+        id: 'c1',
+        name: 'Para el tren',
+        system_key: null,
+        games: 12,
+        unknown: 0,
+        pending: false,
+      },
+      {
+        id: 'c2',
+        name: '',
+        system_key: 'favorites',
+        games: 0,
+        unknown: 3,
+        pending: true,
+      },
+    ] satisfies FollowedCollection[]);
+    expect(
+      table.rows.filter((r) => r.collection !== null).map((r) => r.goes),
+    ).toEqual(['collection']);
     expect(keys(table.space)).toEqual([
       'adds',
       'art',

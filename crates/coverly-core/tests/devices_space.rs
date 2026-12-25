@@ -12,7 +12,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::SystemTime;
 
 use coverly_core::cache::Cache;
-use coverly_core::devices::choice::{pick_games, set_rule, take_all, ChoicePart, GameAnswer, Take};
+use coverly_core::devices::choice::{set_rule, take_all, ChoicePart, GameAnswer, Take};
 use coverly_core::devices::space::{Space, Versions};
 use coverly_core::devices::store::DevicePatch;
 use coverly_core::devices::view::{device_rows, DeviceRow, RowsQuery, Will};
@@ -27,7 +27,7 @@ use coverly_core::settings::Settings;
 use coverly_core::systems::SystemDb;
 use coverly_core::write::trash::FakeTrash;
 use devices_fx::{noise, put, T};
-use pair::{all, Pair};
+use pair::{all, pick_games, Pair};
 
 const BLOCK: u64 = 4096;
 

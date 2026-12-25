@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use super::follow::Followed;
 use super::view::Tally;
 use super::DeviceError;
 use crate::library::snapshot::GameKind;
@@ -130,6 +131,8 @@ pub enum Goes {
     Picked,
     /// It was there already: it stays as it is until they say more.
     AsIs,
+    /// A collection the device follows has it.
+    Collection,
     /// The whole library goes.
     Everything,
     /// A demo, with the game it is of.
@@ -162,6 +165,7 @@ pub struct Rules {
     games: HashMap<String, HashMap<ChoicePart, Take>>,
     /// By [`item_key`]: its path as it was kept, and the answer.
     items: HashMap<String, HashMap<String, (String, bool)>>,
+    followed: Followed,
 }
 
 /// The first that says something: the game, its system, the device.
@@ -206,6 +210,16 @@ pub(crate) fn item_key(item: &str) -> String {
 }
 
 impl Rules {
+    /// With what the followed collections hold, which is worked out apart.
+    pub fn with_members(self, followed: Followed) -> Rules {
+        Rules { followed, ..self }
+    }
+
+    /// The followed collection that has `game`.
+    pub fn collection_of(&self, game: &str) -> Option<&str> {
+        self.followed.takes(game)
+    }
+
     /// Whether a game goes. `there`: the device has it.
     pub fn goes(&self, game: &str, kind: GameKind, there: bool) -> Goes {
         match self.picks.get(game) {
@@ -216,9 +230,13 @@ impl Rules {
             _ => {}
         }
         // A demo, and an update without its game, only by hand.
-        match self.take_all && matches!(kind, GameKind::Base | GameKind::Folder) {
-            true => Goes::Everything,
-            false => Goes::No,
+        if !matches!(kind, GameKind::Base | GameKind::Folder) {
+            return Goes::No;
+        }
+        match self.collection_of(game) {
+            Some(_) => Goes::Collection,
+            None if self.take_all => Goes::Everything,
+            None => Goes::No,
         }
     }
 
@@ -366,11 +384,12 @@ pub fn pick_games(
     games: &[String],
     take: bool,
     answer: &GameAnswer,
+    followed: &Followed,
 ) -> Result<Picked, DeviceError> {
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let out = pick_in(&tx, device, games, take, answer)?;
+    let out = pick_in(&tx, device, games, take, answer, followed)?;
     tx.commit()?;
     Ok(out)
 }
@@ -381,6 +400,7 @@ pub(super) fn pick_in(
     games: &[String],
     take: bool,
     answer: &GameAnswer,
+    followed: &Followed,
 ) -> Result<Picked, DeviceError> {
     let rules = rules_of(tx, device)?;
     let parts: Vec<ChoicePart> = answer.parts.iter().map(|(p, _)| p.clone()).collect();
@@ -427,16 +447,19 @@ pub(super) fn pick_in(
             // A «no» only where something else would take it.
             let rest = Rules {
                 take_all: rules.take_all,
+                followed: followed.clone(),
                 ..Rules::default()
             };
-            let everything = rest.goes(game, GameKind::parse(&kind), false).is_yes();
+            let kind = GameKind::parse(&kind);
+            let everything = rest.goes(game, kind, false).is_yes();
             let went = match before {
                 Some(p) if !p.take => false,
                 Some(p) if !p.as_is => true,
                 _ => everything,
             };
             out.games += usize::from(went);
-            if everything {
+            // Nor when nobody knows yet whether a collection has it.
+            if everything || (followed.may_take(game) && !matches!(kind, GameKind::Unknown)) {
                 pick.execute(params![device, game, false])?;
             } else if before.is_some_and(|p| p.as_is)
                 || there.query_row([device, game], |r| r.get(0))?

@@ -137,6 +137,9 @@ export interface DeviceVolume {
 export interface DevicesView {
   devices: DeviceCard[];
   volumes: DeviceVolume[];
+  /** It changes when a followed collection may hold other games: the open
+   * table is asked for again. */
+  looks: number;
 }
 
 /** What says which frontend a card is of. */
@@ -241,6 +244,7 @@ export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
 export const DEVICE_GOES = [
   'picked',
   'as-is',
+  'collection',
   'everything',
   'with-its-game',
   'refused',
@@ -346,8 +350,23 @@ export interface DeviceRow {
   all_updates: boolean;
   /** Updates or DLC without their game: only by hand. */
   alone: boolean;
+  /** The followed collection that takes it. */
+  collection: string | null;
   /** Another version or copy of it goes, or is there, instead. */
   instead: string | null;
+}
+
+/** A collection a device follows, with what it holds. */
+export interface FollowedCollection {
+  id: string;
+  /** Empty for Favorites. */
+  name: string;
+  system_key: 'favorites' | 'hidden' | null;
+  games: number;
+  /** How many games its rule could not decide. */
+  unknown: number;
+  /** The disks were not looked at yet, and its rule needs it. */
+  pending: boolean;
 }
 
 export interface DeviceRowsQuery {
@@ -385,6 +404,7 @@ export interface DeviceRows {
   chosen: number;
   /** What goes with a game that has no answer of its own; no «no». */
   with_each: [string, DeviceTake][];
+  followed: FollowedCollection[];
   /** Of all that goes on the device, whatever is shown. */
   space: DeviceSpace;
   /** Which games of the library match, in every page: a filter is only

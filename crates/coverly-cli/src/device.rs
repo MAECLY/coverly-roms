@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Args, Subcommand};
@@ -18,6 +19,7 @@ use coverly_core::devices::card_format::{index_bytes, CardId};
 use coverly_core::devices::card_store::{CardFileError, Written};
 use coverly_core::devices::compare::Proof;
 use coverly_core::devices::detect::{device_profiles, places_for, probe, ProfileGuess};
+use coverly_core::devices::follow::{evaluate, followed_collections, needs_art, Art, Followed};
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::kept::{confirm_answer, index_entries, store_read, Stored};
@@ -33,7 +35,8 @@ use coverly_core::devices::view::{
 use coverly_core::devices::{
     AskWhy, CardWant, Device, DeviceError, DeviceStorage, NotAllowedWhy, PlaceRole, Question,
 };
-use coverly_core::library::LibraryDb;
+use coverly_core::library::collections::evaluate::disk_art;
+use coverly_core::library::{LibraryDb, RootStatus};
 use coverly_core::systems::SystemDb;
 use coverly_core::translate::EmulatorId;
 use coverly_core::utc_date;
@@ -43,6 +46,7 @@ use serde_json::json;
 use crate::device_choice::{self, MissingArgs, PickArgs, RulesArgs};
 use crate::library::{forbidden, library_dir, library_failure, now_unix, open_db};
 use crate::library_check::open_cache;
+use crate::library_collection::layout_of;
 use crate::settings::load_cli_settings;
 use crate::table::{human_bytes, one_line};
 use crate::{print_stdout, table, Failure};
@@ -1048,20 +1052,43 @@ fn compare(
     written
 }
 
-/// The locations that are not connected, and the versions the user chose in
-/// the app.
-pub(crate) fn locations(db: &LibraryDb) -> Result<(HashSet<String>, Versions), Failure> {
+/// What the disks of the library have, looked at once.
+static ART: OnceLock<Art> = OnceLock::new();
+
+/// What the followed collections of a device hold now.
+fn followed(db: &LibraryDb, id: &str, roots: &[RootStatus]) -> Result<Followed, Failure> {
+    let collections = followed_collections(db, id).map_err(failure)?;
+    let needed = needs_art(&collections) && ART.get().is_none();
+    if let (true, Some(library)) = (needed, db.library().map_err(library_failure)?) {
+        let layout = layout_of(&library);
+        let art = disk_art(db, roots, &layout, &SystemDb::builtin())
+            .map_err(crate::library_collection::failure)?;
+        let _ = ART.set(art);
+    }
+    evaluate(db, &collections, ART.get()).map_err(failure)
+}
+
+/// The locations that are not connected, and a query of every row with what
+/// is not in the database: the versions the user chose in the app, and what
+/// the followed collections hold.
+pub(crate) fn locations(db: &LibraryDb, id: &str) -> Result<(HashSet<String>, RowsQuery), Failure> {
     let roots = db.roots(&OsVolumeResolver).map_err(library_failure)?;
     let folders = (roots.iter()).map(|r| (&*r.id, r.path.as_deref().unwrap_or(&r.last_path)));
     let versions = Versions::of(&load_cli_settings().settings, folders);
+    let query = RowsQuery {
+        versions,
+        followed: followed(db, id, &roots)?,
+        ..RowsQuery::default()
+    };
     let offline = roots.into_iter().filter(|r| r.path.is_none());
-    Ok((offline.map(|r| r.id).collect(), versions))
+    Ok((offline.map(|r| r.id).collect(), query))
 }
 
 fn rows(db: &LibraryDb, id: &str, query: &RowsQuery) -> Result<DeviceRows, Failure> {
-    let (offline, versions) = locations(db)?;
+    let (offline, base) = locations(db, id)?;
     let query = RowsQuery {
-        versions,
+        versions: base.versions,
+        followed: base.followed,
         ..query.clone()
     };
     device_rows(db, id, &offline, &query).map_err(failure)

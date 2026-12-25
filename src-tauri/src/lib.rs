@@ -1,6 +1,7 @@
 //! Tauri shell of Coverly ROMs: a thin IPC layer over `coverly-core`.
 
 pub mod dedupe;
+pub mod device_follow;
 pub mod devices;
 pub mod error;
 pub mod integrations;

@@ -4209,7 +4209,8 @@
         "broken": "Quieres llevarlo, pero la copia de la biblioteca parece incompleta. Todavía no se copiará.",
         "maybe": "Todavía no se ha comparado, así que puede que ya esté en {name}. Por ahora cuenta como si no estuviera.",
         "alone": "Es una actualización o un DLC sin su juego: solo va si lo eliges uno a uno.",
-        "allUpdates": "Van todas sus actualizaciones: no se sabe cuál es la última."
+        "allUpdates": "Van todas sus actualizaciones: no se sabe cuál es la última.",
+        "collection": "Va por la colección «{name}»."
       },
       "with": {
         "each": "Con cada juego: {parts}.",
@@ -4258,7 +4259,12 @@
       "takenNothing": "{n} no necesitan que se copie nada.",
       "takenNothingOne": "1 no necesita que se copie nada.",
       "notYet": "Todavía no se ha copiado nada.",
-      "stoppedNone": "Ninguno estaba elegido, así que no cambia nada."
+      "stoppedNone": "Ninguno estaba elegido, así que no cambia nada.",
+      "followed": {
+        "pending": "Todavía estamos mirando qué juegos hay en «{name}».",
+        "unknown": "De {n} juegos no se sabe si están en «{name}»: su disco no está conectado o no se pudo leer.",
+        "unknownOne": "De 1 juego no se sabe si está en «{name}»: su disco no está conectado o no se pudo leer."
+      }
     }
   }
 }

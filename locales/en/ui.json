@@ -4209,7 +4209,8 @@
         "broken": "You want to take it, but the copy in the library seems incomplete. It will not be copied yet.",
         "maybe": "It has not been compared yet, so it may already be on {name}. For now it counts as if it were not.",
         "alone": "It is an update or a DLC without its game: it only goes if you choose it by itself.",
-        "allUpdates": "All its updates go: which one is the latest is not known."
+        "allUpdates": "All its updates go: which one is the latest is not known.",
+        "collection": "It goes because of the collection “{name}”."
       },
       "with": {
         "each": "With each game: {parts}.",
@@ -4258,7 +4259,12 @@
       "takenNothing": "{n} need nothing copied.",
       "takenNothingOne": "1 needs nothing copied.",
       "notYet": "Nothing has been copied yet.",
-      "stoppedNone": "None of them was chosen, so nothing changes."
+      "stoppedNone": "None of them was chosen, so nothing changes.",
+      "followed": {
+        "pending": "Still looking at which games are in “{name}”.",
+        "unknown": "Whether {n} games are in “{name}” is not known: their drive is not connected or could not be read.",
+        "unknownOne": "Whether 1 game is in “{name}” is not known: its drive is not connected or could not be read."
+      }
     }
   }
 }

@@ -20,6 +20,7 @@ use coverly_core::devices::CardWant;
 use coverly_core::library::LibraryDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::volumes::watch::testing::{FakeWake, FakeWatcher};
+use coverly_roms_lib::device_follow::{follow_collections, look_again};
 use coverly_roms_lib::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceCard, DeviceChange, DeviceEvents,
     DeviceReadEvent, DeviceState, DevicesView, PickFilter, PickGames, Step,
@@ -1203,6 +1204,95 @@ fn the_window_knows_what_a_card_has() {
     assert!(probe(&f).read_only);
     f.put("Uno", ".coverly/card.coverly", 40);
     assert_eq!(probe(&f).card_file, CardState::Foreign);
+}
+
+/// Which of `A` and `B` the device takes for a collection.
+fn followed(f: &Fx, id: &str) -> String {
+    let rows = f.rows(id);
+    let takes = |title: &str| {
+        let row = (rows.rows.iter())
+            .find(|r| r.library.as_ref().is_some_and(|l| l.title == title))
+            .unwrap();
+        row.goes == Goes::Collection
+    };
+    ["A", "B"].into_iter().filter(|t| takes(t)).collect()
+}
+
+/// A new collection, by its id.
+fn collection(f: &Fx, kind: &str, rule: Option<serde_json::Value>) -> String {
+    let made =
+        f.st.create_collection("Tren", kind, rule.as_ref(), None, None, vec![]);
+    let view = made.unwrap().view;
+    let c = view.collections.iter().find(|c| c.name == "Tren");
+    c.unwrap().id.clone()
+}
+
+fn is_pending(f: &Fx, id: &str) -> bool {
+    (f.rows(id).followed.collections().iter()).any(|c| c.pending)
+}
+
+#[test]
+fn a_tick_does_not_evaluate_again() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    let rule = r#"{"v":1,"all":[{"field":"art","in":["missing-cover"]}]}"#;
+    let c = collection(&f, "smart", Some(serde_json::from_str(rule).unwrap()));
+    let before = f.st.list_devices().unwrap().looks;
+    follow_collections(&f.st, &id, &[c], &f.events).unwrap();
+    // The disks are looked at apart, and the table is told when it ends.
+    wait_until(|| {
+        let views = f.rec.views.lock().unwrap();
+        views.last().is_some_and(|v| v.looks > before)
+    });
+    assert!(!is_pending(&f, &id));
+    assert_eq!(followed(&f, &id), "AB");
+
+    // A has a cover now. No tick, page or filter looks for it.
+    f.put("Library", "GBA/.media/A.png", 90);
+    let looks = f.st.list_devices().unwrap().looks;
+    let stop = PickGames {
+        games: vec![named(&f.rows(&id), "B")],
+        ..PickGames::default()
+    };
+    f.st.pick_device_games(&id, stop).unwrap();
+    assert_eq!(followed(&f, &id), "A");
+    assert_eq!(f.st.list_devices().unwrap().looks, looks);
+    // Opening the table does.
+    look_again(&f.st, &id, &f.events).unwrap();
+    wait_until(|| f.st.list_devices().unwrap().looks > looks);
+    assert_eq!(followed(&f, &id), "");
+    // And a read, which may take long to come back to.
+    fs::remove_file(f.path("Library").join("GBA/.media/A.png")).unwrap();
+    let looks = f.st.list_devices().unwrap().looks;
+    assert_eq!(f.read(&id), None);
+    wait_until(|| f.st.list_devices().unwrap().looks > looks);
+    assert_eq!(followed(&f, &id), "A");
+}
+
+#[test]
+fn a_collection_that_changes_is_known_at_once() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    let c = collection(&f, "manual", None);
+    follow_collections(&f.st, &id, std::slice::from_ref(&c), &f.events).unwrap();
+    assert_eq!(followed(&f, &id), "");
+    let rows = f.rows(&id);
+    let (a, b) = (named(&rows, "A"), named(&rows, "B"));
+    let set = |add: &[String], remove: &[String]| {
+        f.st.set_collection_members(&c, add, remove).unwrap();
+    };
+    set(&[a.clone(), b], &[]);
+    assert_eq!(followed(&f, &id), "AB");
+    set(&[], &[a]);
+    assert_eq!(followed(&f, &id), "B");
+    // No rule needs the disks, so nobody looks at them.
+    look_again(&f.st, &id, &f.events).unwrap();
+    assert_eq!(f.st.list_devices().unwrap().looks, 0);
+    f.st.delete_collection(&c).unwrap();
+    assert_eq!(followed(&f, &id), "");
+    assert!(f.rows(&id).followed.collections().is_empty());
 }
 
 fn named(rows: &devices_rows::Rows, title: &str) -> String {

@@ -26,6 +26,7 @@ import type {
   DeviceTally,
   DeviceTodo,
   DevicesView,
+  FollowedCollection,
   DeviceVolume,
   ProfileChoice,
   QuestionWhy,
@@ -54,6 +55,7 @@ export const MOCK_DEVICES_SCENARIOS = [
   'chosen',
   'no-room',
   'space-unknown',
+  'followed',
   // Of the card's own file.
   'file-ask',
   'file-offline',
@@ -288,6 +290,7 @@ function makeRows(
           : tally(missing),
       all_updates: everyUpdate,
       alone,
+      collection: null,
       instead: null,
       status,
       proof,
@@ -323,8 +326,15 @@ function goesAtFirst(status: DeviceStatus): DeviceRow['goes'] {
     : 'no';
 }
 
+/** What goes because the user said so. */
+const WANTED: readonly DeviceRow['goes'][] = [
+  'picked',
+  'collection',
+  'everything',
+];
+
 function willOf(r: DeviceRow): DeviceRow['will'] {
-  if (r.goes !== 'picked' || !r.library) return 'nothing';
+  if (!WANTED.includes(r.goes) || !r.library) return 'nothing';
   if (r.status === 'only-library' || !r.device) return 'copy';
   if (r.status !== 'same') return 'decide';
   return r.missing.length > 0 ? 'complete' : 'nothing';
@@ -394,6 +404,20 @@ function sums(rows: DeviceRow[]) {
   };
 }
 
+/** What the collections of `mockCollections` hold, for a device. */
+const MOCK_FOLLOWED: Record<
+  string,
+  { name: string; pending?: boolean; has(i: number): boolean }
+> = {
+  'c-anbernic': { name: 'Para la Anbernic', has: (i) => i % 6 === 0 },
+  'c-rpg': { name: 'RPG pendientes', has: (i) => i % 10 === 3 },
+  'c-snes-nocover': {
+    name: 'SNES sin portada',
+    pending: true,
+    has: () => false,
+  },
+};
+
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
@@ -407,9 +431,14 @@ export function createMockDevices(
   const onRead = new Set<(e: DeviceReadEvent) => void>();
   const rows = new Map<string, DeviceRow[]>();
   const added: AddDevice[] = [];
+  /** The collections each device follows. */
+  const follows = new Map<string, string[]>();
+  if (scenario === 'followed')
+    follows.set('dev-1', ['c-anbernic', 'c-snes-nocover']);
   /** The reads under way; one that is not here any more stops. */
   const reading = new Map<string, symbol>();
   let nextId = 1;
+  const looks = 0;
 
   const card = (patch: Partial<DeviceCard>): DeviceCard => ({
     id: 'dev-1',
@@ -619,7 +648,42 @@ export function createMockDevices(
         : scenario === '12000'
           ? 12_000
           : 320;
-    rows.set(d.id, makeRows(scenario, now, count));
+    rows.set(
+      d.id,
+      makeRows(scenario, now, count).map((r) => settle(d.id, r)),
+    );
+  }
+
+  /** The first followed collection that has it. */
+  function collectionOf(id: string, r: DeviceRow): string | null {
+    const has = (c: string) =>
+      MOCK_FOLLOWED[c]?.has(Number(r.library?.id.slice(2)));
+    if (!r.library || r.alone) return null;
+    return (follows.get(id) ?? []).find(has) ?? null;
+  }
+
+  /** What goes by itself, and what will happen. */
+  function settle(id: string, r: DeviceRow): DeviceRow {
+    const by = collectionOf(id, r);
+    const free = r.goes === 'no' || r.goes === 'collection';
+    const goes = !free ? r.goes : by === null ? 'no' : 'collection';
+    const now = { ...r, goes, collection: goes === 'collection' ? by : null };
+    return { ...now, will: willOf(now) };
+  }
+
+  function followed(id: string): FollowedCollection[] {
+    const all = rows.get(id) ?? [];
+    return (follows.get(id) ?? []).map((c) => ({
+      id: c,
+      name: MOCK_FOLLOWED[c]?.name ?? '',
+      system_key: null,
+      games: all.filter(
+        (r) =>
+          r.library && MOCK_FOLLOWED[c]?.has(Number(r.library.id.slice(2))),
+      ).length,
+      unknown: 0,
+      pending: MOCK_FOLLOWED[c]?.pending ?? false,
+    }));
   }
 
   /** What copying takes, of all that goes. */
@@ -707,6 +771,7 @@ export function createMockDevices(
         games: (rows.get(d.id) ?? []).filter((r) => r.device).length,
       })),
       volumes: volumes(),
+      looks,
     });
   }
 
@@ -886,7 +951,7 @@ export function createMockDevices(
         (r) =>
           (!q.status || r.status === q.status) &&
           (!q.todo || todoOf(r) === q.todo) &&
-          (!q.chosen || r.goes === 'picked'),
+          (!q.chosen || WANTED.includes(r.goes) || r.goes === 'as-is'),
       )
       .sort((a, b) =>
         q.by_size
@@ -1088,7 +1153,9 @@ export function createMockDevices(
         to_decide: doing('to-decide'),
         ...sums(takeable),
         takeable: takeable.length,
-        chosen: (rows.get(id) ?? []).filter((r) => r.goes === 'picked').length,
+        chosen: (rows.get(id) ?? []).filter((r) => WANTED.includes(r.goes))
+          .length,
+        followed: followed(id),
         with_each: [
           ['updates', 'latest'],
           ['dlc', 'all'],
@@ -1116,8 +1183,12 @@ export function createMockDevices(
       const named = (r: DeviceRow) => !!r.library && games.has(r.library.id);
       const after = before.map((r) => {
         if (!named(r)) return r;
-        const goes = request.take ? ('picked' as const) : goesAtFirst(r.status);
-        return { ...r, goes, will: willOf({ ...r, goes }) };
+        const goes = request.take
+          ? 'picked'
+          : collectionOf(id, r) !== null
+            ? 'refused'
+            : goesAtFirst(r.status);
+        return settle(id, { ...r, goes });
       });
       rows.set(id, after);
       const now = request.take ? after.filter(named) : [];
@@ -1127,7 +1198,7 @@ export function createMockDevices(
       return {
         games: request.take
           ? now.length
-          : before.filter((r) => named(r) && r.goes === 'picked').length,
+          : before.filter((r) => named(r) && WANTED.includes(r.goes)).length,
         kept_own: 0,
         to_copy: doing('copy'),
         to_update: doing('complete'),

@@ -2,8 +2,8 @@ import { useContext, type JSX } from 'react';
 
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import type { DeviceCard, DeviceSpace } from '@/ipc/types';
-import { spaceParts } from '@/lib/deviceChoice';
+import type { DeviceCard, DeviceSpace, FollowedCollection } from '@/ipc/types';
+import { followedNotes, spaceParts } from '@/lib/deviceChoice';
 import { formatDate, formatDecimalSize } from '@/lib/format';
 import { counted } from '@/lib/storage';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
@@ -18,12 +18,14 @@ export function SpaceBar({
   space,
   device,
   chosen,
+  followed = [],
   busy = false,
 }: {
   space: DeviceSpace;
   device: Pick<DeviceCard, 'nickname' | 'path' | 'last_read_at'>;
   /** How many games the user chose. */
   chosen: number;
+  followed?: readonly FollowedCollection[];
   /** The figure is on its way. */
   busy?: boolean;
 }): JSX.Element {
@@ -52,6 +54,7 @@ export function SpaceBar({
   if (space.games > 0 && !space.sure) notes.push(say('approx'));
   if (space.waiting > 0)
     notes.push(counted(t, 'devices.choice.bar.waiting', space.waiting, locale));
+  notes.push(...followedNotes(t, followed, locale));
   if (device.path === null && parts && device.last_read_at !== null)
     notes.push(say('seen', { date: formatDate(device.last_read_at, locale) }));
 

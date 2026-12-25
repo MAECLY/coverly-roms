@@ -4630,11 +4630,13 @@ fn device_samples() -> Value {
     use coverly_core::devices::choice::{ChoicePart, Goes, Picked, Take};
     use coverly_core::devices::compare::Proof;
     use coverly_core::devices::detect::Marker;
+    use coverly_core::devices::follow::{Followed, FollowedCollection};
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
     use coverly_core::devices::store::SystemPatch;
     use coverly_core::devices::view::{DeviceRow, DeviceRows, RowSide, Status, Tally, Will};
     use coverly_core::devices::{ArtPlace, CardWant};
+    use coverly_core::library::collections::SystemKey;
     use coverly_core::translate::NotSupportedWhy;
     use coverly_roms_lib::devices::{
         Answer, CardFileAction, CardFileView, DeviceCard, DeviceReadEvent, DeviceState,
@@ -4765,6 +4767,7 @@ fn device_samples() -> Value {
             boot: false,
             games_first: true,
         }],
+        looks: 4,
     };
     let probe = ProbeView {
         path: "/Volumes/CARD2".into(),
@@ -4808,6 +4811,7 @@ fn device_samples() -> Value {
     let goes = [
         Goes::Picked,
         Goes::AsIs,
+        Goes::Collection,
         Goes::Everything,
         Goes::WithItsGame,
         Goes::Refused,
@@ -4851,6 +4855,7 @@ fn device_samples() -> Value {
             },
             all_updates: false,
             alone: false,
+            collection: (goes == Goes::Collection).then(|| "c1".into()),
             status,
             proof,
             whole: status == Status::Same,
@@ -4941,6 +4946,21 @@ fn device_samples() -> Value {
                 sure: true,
                 waiting: 2,
             },
+            followed: Followed::of(vec![
+                FollowedCollection {
+                    id: "c1".into(),
+                    name: "Para el tren".into(),
+                    games: 12,
+                    ..FollowedCollection::default()
+                },
+                FollowedCollection {
+                    id: "c2".into(),
+                    system_key: Some(SystemKey::Favorites),
+                    unknown: 3,
+                    pending: true,
+                    ..FollowedCollection::default()
+                },
+            ]),
             stamp: "3f".into(),
             outdated: false,
         },

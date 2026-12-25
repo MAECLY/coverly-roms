@@ -131,11 +131,14 @@ const rowKey = (r: DeviceRow) => `${r.library?.id ?? ''}|${r.device?.id ?? ''}`;
 export const useDevicesStore = create<DevicesState>()((set, get) => {
   function show(view: DevicesView) {
     viewSeq += 1;
+    const before = get().view;
     set({ view, status: 'ready' });
+    if (before && before.looks !== view.looks && get().id !== null)
+      refreshSoon(true);
   }
 
   /** The first `count` rows of the open table, in the backend's pages. */
-  async function fetch(count: number): Promise<void> {
+  async function fetch(count: number, fresh = false): Promise<void> {
     const { id, query } = get();
     if (id === null) return;
     const mine = (rowsSeq += 1);
@@ -145,11 +148,11 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
       let all: DeviceRows | null = null;
       let have = 0;
       do {
-        const page: DeviceRows = await b.deviceComparison(id, {
-          ...query,
-          offset: have,
-          limit: Math.min(MOST, count - have),
-        });
+        const page: DeviceRows = await b.deviceComparison(
+          id,
+          { ...query, offset: have, limit: Math.min(MOST, count - have) },
+          fresh && have === 0,
+        );
         if (mine !== rowsSeq) return;
         const before: DeviceRow[] = all?.rows ?? [];
         all = { ...page, rows: [...before, ...page.rows] };
@@ -244,7 +247,7 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
           query: NO_FILTER,
           ...NOTHING_TICKED,
         });
-      await fetch(DEVICE_PAGE);
+      await fetch(DEVICE_PAGE, true);
     },
     close() {
       rowsSeq += 1;

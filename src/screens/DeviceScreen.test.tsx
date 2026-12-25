@@ -1045,3 +1045,51 @@ describe('choosing what goes', () => {
     ).toBeVisible();
   });
 });
+
+describe('the followed collections', () => {
+  it('a row says which one takes it, and it can be stopped', async () => {
+    await open('followed');
+    const store = useDevicesStore.getState;
+    act(() => void store().setQuery({ todo: 'to-copy' }));
+    await waitFor(() => expect(store().rows!.rows[0]!.goes).toBe('collection'));
+    const first = within(await grid()).getAllByRole('button', {
+      name: /^Detalles/,
+    })[0]!;
+    await userEvent.click(first);
+    expect(
+      screen.getByText(/Va por la colección «Para la Anbernic»\./),
+    ).toBeInTheDocument();
+    await userEvent.click(within(await grid()).getAllByRole('checkbox')[1]!);
+    expect(button('No llevarlo')).toBeEnabled();
+    await userEvent.click(button('No llevarlo'));
+    expect(
+      await screen.findByText(/^1 juego ya no se llevará a Mi Anbernic/),
+    ).toBeInTheDocument();
+  });
+
+  it('what one of them does not know yet is said', async () => {
+    await open('followed');
+    expect(
+      await screen.findByText(
+        'Todavía estamos mirando qué juegos hay en «SNES sin portada».',
+      ),
+    ).toBeInTheDocument();
+    act(() => resetDevicesStore());
+    cleanup();
+    await open('followed', {
+      rows: (r) => ({
+        ...r,
+        followed: r.followed.map((c) => ({
+          ...c,
+          pending: false,
+          unknown: c.pending ? 3 : 0,
+        })),
+      }),
+    });
+    expect(
+      await screen.findByText(
+        'De 3 juegos no se sabe si están en «SNES sin portada»: su disco no está conectado o no se pudo leer.',
+      ),
+    ).toBeInTheDocument();
+  });
+});

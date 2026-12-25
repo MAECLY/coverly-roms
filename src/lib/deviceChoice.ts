@@ -6,6 +6,7 @@ import type {
   DeviceSpace,
   DeviceStays,
   DeviceTally,
+  FollowedCollection,
   PickedGames,
 } from '@/ipc/types';
 
@@ -63,7 +64,9 @@ export function canDo(
   return {
     take: known.some((r) => r.goes !== 'picked'),
     // A demo goes with its game, and what was there already stays.
-    stop: known.some((r) => r.goes === 'picked' || r.goes === 'everything'),
+    stop: known.some((r) =>
+      ['picked', 'collection', 'everything'].includes(r.goes),
+    ),
   };
 }
 
@@ -200,6 +203,31 @@ export function withEach(
     t(`devices.choice.with.${part === 'updates' ? `updates-${take}` : part}`),
   );
   return t('devices.choice.with.each', { parts: list(locale, words) });
+}
+
+/** Favorites has no name of its own. */
+export const collectionName = (
+  t: TFunction,
+  c: Pick<FollowedCollection, 'name' | 'system_key'>,
+): string =>
+  c.system_key === null ? c.name : t(`collections.${c.system_key}`);
+
+/** What is not known yet of the followed collections, a line for each. */
+export function followedNotes(
+  t: TFunction,
+  followed: readonly FollowedCollection[],
+  locale: string,
+): string[] {
+  return followed.flatMap((c) => {
+    const name = collectionName(t, c);
+    if (c.pending) return [t('devices.choice.followed.pending', { name })];
+    if (c.unknown === 0) return [];
+    return [
+      counted(t, 'devices.choice.followed.unknown', c.unknown, locale, {
+        name,
+      }),
+    ];
+  });
 }
 
 /** Why the covers do not go, when the user wants them. */

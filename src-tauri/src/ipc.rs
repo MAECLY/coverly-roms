@@ -24,6 +24,7 @@ use crate::dedupe::view::{
     DEDUPE_PROGRESS_EVENT,
 };
 use crate::dedupe::DedupeEvents;
+use crate::device_follow::look_again;
 use crate::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceChange, DeviceEvents, DeviceReadEvent,
     DevicesView, PickGames, PlaceView, ProbeView,
@@ -447,14 +448,23 @@ pub async fn stop_device_read(app: AppHandle, id: String) -> Result<(), IpcError
     .await
 }
 
-/// A page of the table of a device, as it was last read.
+/// A page of the table of a device, as it was last read. `fresh`: what it
+/// follows is worked out again.
 #[tauri::command]
 pub async fn device_comparison(
     app: AppHandle,
     id: String,
     query: RowsQuery,
+    fresh: bool,
 ) -> Result<DeviceRows, IpcError> {
-    blocking(move || app.state::<AppState>().device_comparison(&id, query)).await
+    blocking(move || {
+        if fresh {
+            let (host, events) = device_host(&app);
+            look_again(&host, &id, &events)?;
+        }
+        app.state::<AppState>().device_comparison(&id, query)
+    })
+    .await
 }
 
 /// «Comprobar del todo»: one game, read whole in the background.

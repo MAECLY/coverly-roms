@@ -350,6 +350,7 @@ function Content({
             space={rows.space}
             device={d}
             chosen={rows.chosen}
+            followed={rows.followed}
             busy={taking}
           />
           <CompareFilters name={name} rows={rows} />
