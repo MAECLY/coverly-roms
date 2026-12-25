@@ -59,6 +59,21 @@ pub fn fit_art(profile: &Profile, root: &Path) -> Profile {
     }
 }
 
+/// Whether the pictures of the frontend at `root` are on that same disk, for
+/// one that has a folder of its own for them: by default ES-DE and
+/// RetroArch keep it in the memory of the console (devices spec V18).
+/// Read-only.
+pub fn art_is_here(profile: &Profile, root: &Path) -> bool {
+    let has = |name| find_dir_ignoring_case(root, name).is_some();
+    match profile.id.as_str() {
+        "esde" => {
+            (has("ES-DE") || has("downloaded_media")) && !fit_esde(profile, root).art_elsewhere
+        }
+        "retroarch" => retroarch_dir(root).is_some() || has(THUMBNAILS),
+        _ => true,
+    }
+}
+
 fn fit_esde(profile: &Profile, root: &Path) -> Profile {
     const MEDIA: &str = "downloaded_media";
     let at_root = find_dir_ignoring_case(root, MEDIA).and_then(|d| below(root, &d));
@@ -91,14 +106,19 @@ fn fit_esde(profile: &Profile, root: &Path) -> Profile {
     fitted
 }
 
-fn fit_retroarch(profile: &Profile, root: &Path) -> Profile {
-    const THUMBNAILS: &str = "thumbnails";
-    let own = find_dir_ignoring_case(root, "RetroArch").filter(|dir| {
+const THUMBNAILS: &str = "thumbnails";
+
+/// RetroArch's own folder at `root`.
+fn retroarch_dir(root: &Path) -> Option<PathBuf> {
+    find_dir_ignoring_case(root, "RetroArch").filter(|dir| {
         [THUMBNAILS, "playlists", "saves"]
             .iter()
             .any(|name| find_dir_ignoring_case(dir, name).is_some())
-    });
-    let Some(name) = own.and_then(|dir| below(root, &dir)) else {
+    })
+}
+
+fn fit_retroarch(profile: &Profile, root: &Path) -> Profile {
+    let Some(name) = retroarch_dir(root).and_then(|dir| below(root, &dir)) else {
         return with_base(profile, THUMBNAILS, "{libretro}", &[]);
     };
     let base = format!("{name}/{THUMBNAILS}");

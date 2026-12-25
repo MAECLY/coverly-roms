@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { DeviceCard, DeviceRow, DeviceRowSide } from '@/ipc/types';
+import { bringNotes, bringOf } from '@/lib/deviceChoice';
 import { cutWhere } from '@/lib/deviceStatus';
 import { formatOf } from '@/lib/devices';
 import { formatDate, formatDecimalSize } from '@/lib/format';
@@ -82,6 +83,40 @@ export function CompareDetail({
     notes.push(
       t('devices.detail.readOn', { date: formatDate(row.read_at, locale) }),
     );
+
+  if (row.will === 'decide') {
+    const known =
+      row.status === 'other-version' || row.status === 'other-format';
+    const why = !own ? 'broken' : known ? 'decide' : 'incomplete';
+    notes.push(t(`devices.choice.detail.${why}`, { name }));
+  }
+  if (row.will === 'copy' && row.status === 'unchecked')
+    notes.push(t('devices.choice.detail.maybe', { name }));
+  if (row.alone) notes.push(t('devices.choice.detail.alone'));
+  if (row.instead !== null)
+    notes.push(
+      t('devices.choice.detail.instead', { name, title: row.instead }),
+    );
+  if (row.goes === 'refused') notes.push(t('devices.choice.detail.refused'));
+  if (row.missing.length > 0)
+    notes.push(
+      t('devices.choice.detail.missing', {
+        name,
+        files: new Intl.ListFormat(locale).format(
+          row.missing.map((m) =>
+            t('devices.choice.detail.file', {
+              file: m.rel.split('/').at(-1)!,
+              size: size(m.bytes),
+            }),
+          ),
+        ),
+      }),
+    );
+
+  notes.push(
+    ...bringNotes(t, { stays: bringOf([row]).stays, all_updates: 0 }, locale),
+  );
+  if (row.all_updates) notes.push(t('devices.choice.detail.allUpdates'));
 
   /** Reading it whole says more than what is known. */
   const checkable =

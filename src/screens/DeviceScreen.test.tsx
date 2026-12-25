@@ -17,6 +17,7 @@ import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
 import type { MockDevicesScenario } from '@/ipc/mock/mockDevices';
 import type { DeviceRow, DeviceRows, DevicesView } from '@/ipc/types';
 import { resetDevicesStore, useDevicesStore } from '@/stores/devicesStore';
+import { tickCount } from '@/lib/deviceChoice';
 import { resetLibraryStore } from '@/stores/libraryStore';
 import { resetMyLibraryStore } from '@/stores/myLibraryStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
@@ -144,11 +145,12 @@ describe('the filters', () => {
     expect(screen.getByRole('searchbox')).toHaveValue('');
   });
 
-  it('there is no copy button, no tick and no «Por copiar»', async () => {
-    await open();
+  it('nothing on the screen copies', async () => {
+    await open('chosen');
     await grid();
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.queryByText(/Por copiar|Copiar|Sincronizar/)).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /^(Copiar|Sincronizar)/ }),
+    ).toBeNull();
   });
 });
 
@@ -705,5 +707,341 @@ describe("the card's own file", () => {
     expect(
       table.getByRole('button', { name: 'Comprobar del todo' }),
     ).toBeEnabled();
+  });
+});
+
+describe('choosing what goes', () => {
+  const user = userEvent.setup();
+  const rowsNow = () => useDevicesStore.getState().rows!;
+  const ticked = () => tickCount(useDevicesStore.getState().ticks);
+  const pickAll = () =>
+    screen.findByRole('checkbox', {
+      name: 'Elegir todos los de este filtro',
+    });
+  /** The first `n` rows on the screen that can be ticked. */
+  const ticksOf = async () =>
+    within(await grid()).getAllByRole('checkbox', {
+      name: /^Elegir (?!todos)/,
+    });
+  const foot = () =>
+    within(screen.getByRole('group', { name: 'Juegos elegidos' }));
+  const show = (name: RegExp) =>
+    user.click(screen.getByRole('radio', { name }));
+
+  it('the header tick takes the whole filter and says so', async () => {
+    await open('12000');
+    await grid();
+    await show(/^Solo en la biblioteca/);
+    await waitFor(() => expect(rowsNow().total).toBe(4000));
+    await user.click(await pickAll());
+    expect(foot().getByText('Elegidos los 4000 de este filtro')).toBeVisible();
+    expect(rowsNow().rows.length).toBeLessThan(4000);
+    // One less, without having read them all.
+    await user.click((await ticksOf())[0]!);
+    expect(foot().getByText('3999 juegos elegidos')).toBeVisible();
+    const pick = vi.spyOn(b, 'pickDeviceGames');
+    await user.click(
+      foot().getByRole('button', { name: 'Llevar 3999 juegos' }),
+    );
+    expect(
+      await foot().findByText(
+        '3999 juegos se copiarán a Mi Anbernic. Todavía no se ha copiado nada.',
+      ),
+    ).toBeVisible();
+    expect(pick).toHaveBeenCalledOnce();
+    expect(pick.mock.calls[0]![1]).toMatchObject({
+      take: true,
+      filter: { query: { status: 'only-library' }, except: ['l-0'] },
+    });
+    await waitFor(() => expect(rowsNow().to_copy).toBe(3999));
+    expect(ticked()).toBe(0);
+  });
+
+  it('only what is in the library is counted and ticked', async () => {
+    await open();
+    await grid();
+    await user.click(await pickAll());
+    const { total, counts } = rowsNow();
+    expect(ticked()).toBe(total - counts['only-device']!);
+    await user.click(await pickAll());
+    expect(ticked()).toBe(0);
+    await show(/^Solo en Mi Anbernic/);
+    await waitFor(() => expect(rowsNow().total).toBe(counts['only-device']));
+    expect(await pickAll()).toBeDisabled();
+  });
+
+  it('shift extends the range', async () => {
+    await open();
+    await grid();
+    await show(/^Solo en la biblioteca/);
+    await waitFor(() =>
+      expect(rowsNow().total).toBe(rowsNow().counts['only-library']),
+    );
+    const boxes = await ticksOf();
+    await user.click(boxes[1]!);
+    await user.keyboard('{Shift>}');
+    await user.click(boxes[4]!);
+    await user.keyboard('{/Shift}');
+    expect(ticked()).toBe(4);
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(ticked()).toBe(5);
+  });
+
+  it('space ticks and enter still opens', async () => {
+    await open();
+    const table = await grid();
+    await show(/^Solo en la biblioteca/);
+    await waitFor(() =>
+      expect(rowsNow().total).toBe(rowsNow().counts['only-library']),
+    );
+    act(() => table.focus());
+    await user.keyboard(' ');
+    expect(ticked()).toBe(1);
+    await user.keyboard('{Enter}');
+    expect(ticked()).toBe(1);
+    expect(
+      within(table).getByRole('button', { name: /^Detalles/, expanded: true }),
+    ).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(ticked()).toBe(0);
+  });
+
+  it('a new filter clears the ticks, and another order does not', async () => {
+    await open();
+    await grid();
+    await user.click((await ticksOf())[0]!);
+    await user.click(button('Tamaño'));
+    await waitFor(() =>
+      expect(useDevicesStore.getState().query.by_size).toBe(true),
+    );
+    expect(ticked()).toBe(1);
+    await show(/^Al día/);
+    expect(ticked()).toBe(0);
+    expect(screen.queryByRole('group', { name: 'Juegos elegidos' })).toBeNull();
+  });
+
+  it('a filter that changed is not taken, and it says why', async () => {
+    await open();
+    await grid();
+    await user.click(await pickAll());
+    b.pickDeviceGames = () =>
+      Promise.reject(
+        Object.assign(new Error('x'), { code: 'device-choice-changed' }),
+      );
+    await user.click(foot().getByRole('button', { name: /^Llevar/ }));
+    expect(
+      await screen.findByText(/^Los juegos de este filtro han cambiado/),
+    ).toBeVisible();
+    expect(ticked()).toBe(0);
+  });
+
+  it('a chosen one can stop going', async () => {
+    await open('chosen');
+    await grid();
+    await show(/^Por copiar/);
+    await waitFor(() => expect(rowsNow().total).toBe(rowsNow().to_copy));
+    const before = rowsNow().to_copy;
+    await user.click((await ticksOf())[0]!);
+    expect(foot().queryByRole('button', { name: /^Llevar/ })).toBeNull();
+    await user.click(foot().getByRole('button', { name: 'No llevarlo' }));
+    expect(
+      await screen.findByText(
+        '1 juego ya no se llevará a Mi Anbernic. No se ha borrado nada.',
+      ),
+    ).toBeVisible();
+    await waitFor(() => expect(rowsNow().to_copy).toBe(before - 1));
+  });
+
+  it('what is missing is offered apart, with nothing ticked', async () => {
+    await open();
+    await grid();
+    const { lacking } = rowsNow();
+    expect(rowsNow().to_update).toBe(0);
+    expect(
+      screen.getByText(`A ${lacking} juegos les falta algo.`),
+    ).toBeVisible();
+    await user.click(button('Verlo'));
+    await waitFor(() => expect(rowsNow().total).toBe(lacking));
+    expect(ticked()).toBe(0);
+    for (const row of within(await grid()).getAllByText(/^Nada\. Le falta/))
+      expect(row).toHaveTextContent(/actualizaci|DLC/);
+    await user.click(await pickAll());
+    await user.click(foot().getByRole('button', { name: /^Llevar/ }));
+    // What is there in another format waits: it is counted, and said.
+    await waitFor(() => expect(rowsNow().lacking).toBe(0));
+    const { to_update, to_decide, space } = rowsNow();
+    expect(to_decide).toBeGreaterThan(0);
+    expect(to_update + to_decide).toBe(lacking);
+    expect(space.waiting).toBe(to_decide);
+    expect(
+      screen.getByText(
+        `A ${to_update} se les añadirá lo que les falta en Mi Anbernic. ${to_decide} esperan una decisión. Todavía no se ha copiado nada.`,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        `${to_decide} juegos elegidos esperan una decisión y no están en la cifra.`,
+      ),
+    ).toBeVisible();
+    // Nothing matches any more, and there is a way back.
+    await user.click(await screen.findByRole('button', { name: 'Ver todos' }));
+    expect(await grid()).toBeInTheDocument();
+  });
+
+  it('what waits for a decision has its filter', async () => {
+    await open('chosen');
+    await grid();
+    const { to_decide } = rowsNow();
+    await show(new RegExp(`^Por decidir ${to_decide}`));
+    await waitFor(() => expect(rowsNow().total).toBe(to_decide));
+    expect(
+      within(await grid()).getAllByText('Por decidir').length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('is never «nothing to copy» while something waits', async () => {
+    await open('chosen', {
+      rows: (r) => ({
+        ...r,
+        chosen: 3,
+        space: { ...r.space, games: 0, adds: 0, art: 0, waiting: 3 },
+      }),
+    });
+    await grid();
+    expect(screen.queryByText('Nada por copiar.')).toBeNull();
+    expect(
+      screen.getByText(
+        '3 juegos elegidos esperan una decisión y no están en la cifra.',
+      ),
+    ).toBeVisible();
+  });
+
+  it('what was not compared yet counts, and the figure is not sure', async () => {
+    await open('chosen');
+    expect(screen.getByText('La cifra es aproximada.')).toBeVisible();
+    await user.click(button('Más'));
+    await user.click(
+      screen.getByRole('menuitemradio', { name: /^Sin comprobar/ }),
+    );
+    await waitFor(() => expect(rowsNow().total).toBeLessThan(10));
+    const row = rowsNow().rows.find((r) => !r.device)!;
+    expect([row.status, row.goes, row.will]).toEqual([
+      'unchecked',
+      'picked',
+      'copy',
+    ]);
+    await user.click(button(`Detalles de ${row.library!.title}`));
+    expect(
+      screen.getByText(/Por ahora cuenta como si no estuviera\./),
+    ).toBeVisible();
+    expect(screen.queryByText(/Se quedan los dos como están/)).toBeNull();
+  });
+
+  it('the foot promises only what goes, and says what stays', async () => {
+    await open();
+    await grid();
+    await show(/^Solo en la biblioteca/);
+    await waitFor(() =>
+      expect(rowsNow().total).toBe(rowsNow().counts['only-library']),
+    );
+    const { library } = rowsNow().rows.find(
+      (r) => r.brings.updates + r.brings.dlc === 0 && r.stays.length > 0,
+    )!;
+    act(() => useDevicesStore.getState().tick([library!.id], true));
+    expect(foot().getByText('Va solo el juego, sin nada más.')).toBeVisible();
+    expect(
+      foot().getByText(
+        'Se queda en la biblioteca: 1 actualización. Se instala dentro del emulador.',
+      ),
+    ).toBeVisible();
+    // All of the filter, in every page.
+    await user.click(await pickAll());
+    const { stays, all_updates } = rowsNow();
+    expect(
+      foot().getByText(
+        `Se queda en la biblioteca: ${stays['installed-in-emulator']!.updates} actualizaciones. Se instala dentro del emulador.`,
+      ),
+    ).toBeVisible();
+    expect(
+      foot().getByText(
+        `De ${all_updates} juegos van todas las actualizaciones: no se sabe cuál es la última.`,
+      ),
+    ).toBeVisible();
+  });
+
+  it('an update without its game is only ticked by hand', async () => {
+    await open('chosen');
+    await grid();
+    await show(/^Solo en la biblioteca/);
+    await waitFor(() =>
+      expect(rowsNow().total).toBe(rowsNow().counts['only-library']),
+    );
+    const { total, takeable, rows } = rowsNow();
+    expect(takeable).toBe(total - 1);
+    await user.type(
+      screen.getByRole('searchbox', { name: 'Buscar un juego' }),
+      rows.find((r) => r.alone)!.library!.title,
+    );
+    await waitFor(() => expect(rowsNow().rows.some((r) => r.alone)).toBe(true));
+    await waitFor(() => expect(rowsNow().total).toBeLessThan(5));
+    const { title } = rowsNow().rows.find((r) => r.alone)!.library!;
+    const box = () => screen.getByRole('checkbox', { name: `Elegir ${title}` });
+    await user.click(box());
+    expect([ticked(), box().getAttribute('aria-checked')]).toEqual([1, 'true']);
+  });
+
+  it('shift and an arrow start at the row that has the focus', async () => {
+    await open();
+    const table = await grid();
+    await show(/^Solo en la biblioteca/);
+    await waitFor(() =>
+      expect(rowsNow().total).toBe(rowsNow().counts['only-library']),
+    );
+    await user.click((await ticksOf())[0]!);
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}');
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    // The first one, the fifth and the sixth.
+    expect(ticked()).toBe(3);
+    // Another filter: where the range began is no longer there.
+    await show(/^Al día/);
+    await waitFor(() => expect(rowsNow().total).toBe(rowsNow().counts['same']));
+    act(() => table.focus());
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(ticked()).toBe(2);
+  });
+
+  it('nothing chosen is said, and how to begin', async () => {
+    await open();
+    await grid();
+    expect(
+      screen.getByText(/^Todavía no has elegido qué llevar\./),
+    ).toBeVisible();
+  });
+
+  it('the bar says how much is missing', async () => {
+    await open('no-room');
+    await grid();
+    expect(await screen.findByText(/^No cabe: faltan .+ GB\.$/)).toBeVisible();
+    expect(screen.getByText(/^Lo que más ocupa: .+ GB/)).toBeVisible();
+    expect(screen.queryByText('Quedarán libres')).toBeNull();
+  });
+
+  it('without its free space the bar is not drawn', async () => {
+    await open('space-unknown');
+    await grid();
+    expect(
+      screen.getByText('No se sabe cuánto espacio libre tiene Mi Anbernic.'),
+    ).toBeVisible();
+    expect(screen.queryByRole('img', { name: /por copiar, de/ })).toBeNull();
+  });
+
+  it('the dash of the covers gives its reason', async () => {
+    await open();
+    await grid();
+    await user.click((await ticksOf())[0]!);
+    expect(foot().getByText(/^Con cada juego: .+ sus DLC\.$/)).toBeVisible();
+    expect(
+      foot().getByText(/^Carátulas: todavía no sabemos dónde las guarda/),
+    ).toBeVisible();
   });
 });

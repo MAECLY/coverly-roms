@@ -32,6 +32,14 @@ const same = (
   unread_library: null,
   unread_device: null,
   also_on: [],
+  goes: 'no',
+  will: 'nothing',
+  missing: [],
+  stays: [],
+  brings: { updates: 0, dlc: 0 },
+  all_updates: false,
+  alone: false,
+  instead: null,
   ...over,
 });
 

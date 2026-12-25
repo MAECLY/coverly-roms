@@ -91,6 +91,9 @@ coverly device compare DEVICE_ID                              # read it and show
 coverly device compare DEVICE_ID --status only-library        # what it does not have
 coverly device compare DEVICE_ID --check --system gba         # read whole, on both sides, the games that are in both
 coverly device pair DEVICE_ID GAME_ID LIBRARY_GAME_ID        # these two are the same game
+coverly device pick DEVICE_ID --system gba                   # choose what goes on it, and see if it fits; nothing is copied
+coverly device missing DEVICE_ID --take updates,dlc          # choose the updates and DLC that its games lack
+coverly device rules DEVICE_ID --skip dlc                    # what goes with every game; with --game, with one
 coverly undo --list
 coverly undo                                  # undo the last job
 ```
@@ -135,6 +138,25 @@ library. **`device compare`:** `--stored` (the last read, without the card),
 is, for this command), `--accept-missing` (many games are gone, and that is
 right), `--json`. **`device set`**, **`split`** and **`forget`** correct a
 device, part two games and forget a device; none of its files is touched.
+`set --emulator SYSTEM=ID` says which emulator opens a system there: without
+it, Coverly may not know if its updates and DLC can go.
+
+**`device pick`:** `--game ID` (repeatable), or `--system` and `--search`
+(together, the games that fit both); `--no` to stop taking them,
+`--updates latest|all|none`, `--dlc all|none`, `--art yes|no`,
+`--item PATH=yes|no` for one update or DLC of one game, `--json`. It says how
+many games will be copied, how many wait for a decision because the device has
+another version or format, and which updates and DLC stay in the library, and
+why. An update without its game is only chosen with `--game`.
+**`device missing`:** without `--take` it only lists, also what is
+already chosen; `--game ID` for some.
+**`device rules`:** without options it shows what goes and who said it;
+`--games all|chosen` (the whole library, or what you choose), `--take`,
+`--skip` and `--inherit` (go back to what the device says) with `updates`,
+`updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` or `extras:manuals`.
+These three only change Coverly's list. Coverly cannot copy to a device yet,
+and it keeps what you say of mods, cheats and extras without counting them in
+the space.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep PATH` (this copy stays; repeatable),

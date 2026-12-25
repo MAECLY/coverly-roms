@@ -7,7 +7,7 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::card_format::CardId;
-use super::{inside, CardWant, Device, DeviceError, DeviceStorage, Place, PlaceRole};
+use super::{inside, ArtPlace, CardWant, Device, DeviceError, DeviceStorage, Place, PlaceRole};
 use crate::library::{new_id, validate_name, LibraryDb};
 use crate::volumes::{DiskSpace, VolumeIdentity};
 
@@ -71,7 +71,8 @@ pub struct SystemPatch {
 const STORAGE_COLUMNS: &str =
     "id, device_id, volume_id, volume_weak, volume_shared, volume_serial, \
      volume_label, rel_path, last_path, sample_json, apart_ok, disk_total, disk_free, fat32, \
-     last_seen_at, last_read_at, links_json, card_file, card_id, card_shared, card_index";
+     last_seen_at, last_read_at, links_json, card_file, card_id, card_shared, card_index, \
+     cluster, art_place";
 
 fn storage_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceStorage> {
     let bytes = |v: Option<i64>| v.and_then(|v| u64::try_from(v).ok());
@@ -91,6 +92,8 @@ fn storage_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceStorage> {
         disk_total: bytes(r.get(11)?),
         disk_free: bytes(r.get(12)?),
         fat32: r.get(13)?,
+        cluster: bytes(r.get(21)?).filter(|c| *c > 0),
+        art_place: (r.get::<_, Option<String>>(22)?).and_then(|p| ArtPlace::parse(&p)),
         last_seen_at: r.get(14)?,
         last_read_at: r.get(15)?,
         skipped_links: serde_json::from_str(&r.get::<_, String>(16)?).unwrap_or_default(),

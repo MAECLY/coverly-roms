@@ -43,12 +43,12 @@ export function UnknownFolders({
     const rest = value.filter(
       (s) => s.folder !== folder && s.system_id !== system,
     );
+    // Its emulator is another answer, and stays.
+    const before = value.find((s) => s.system_id === system);
+    const emulator = before?.emulator ?? null;
     onChange(
       system
-        ? [
-            ...rest,
-            { system_id: system, accepted: null, emulator: null, folder },
-          ]
+        ? [...rest, { system_id: system, accepted: null, emulator, folder }]
         : rest,
     );
   }

@@ -562,7 +562,8 @@ fn older_v4_export_migrates_on_import() {
     rezip(&file, &old, false, |entries| {
         edit_db(
             entries,
-            "DROP TABLE device_files; DROP TABLE device_games; DROP TABLE device_systems;
+            "DROP TABLE device_picks; DROP TABLE device_rules; DROP TABLE device_item_rules;
+             DROP TABLE device_collections; DROP TABLE device_files; DROP TABLE device_games; DROP TABLE device_systems;
              DROP TABLE device_places; DROP TABLE device_storages; DROP TABLE devices;
              DROP TABLE file_evidence;
              DROP TABLE art_origins; ALTER TABLE art_assets DROP COLUMN language;
@@ -640,7 +641,10 @@ fn device_sql(rel_path: &str) -> String {
            VALUES ('s77', 'd77', 0, 'path', 'uuid:X', 0, '{rel_path}', '/Volumes/PERSONAL-77',
              '77777777777777777777777777777777');
          INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
-           SELECT id, 'GBA/Evidencia-77.gba', 1, 1, '[]' FROM roots;"
+           SELECT id, 'GBA/Evidencia-77.gba', 1, 1, '[]' FROM roots;
+         INSERT INTO device_picks SELECT 'd77', id, 1, 0 FROM games;
+         INSERT INTO device_rules (device_id, game_id, part, take) SELECT 'd77', id, 'extras:user:Categoria-77', 0 FROM games;
+         INSERT INTO device_item_rules SELECT 'd77', id, 'DLC/Elegido-77.nsp', 1 FROM games;"
     )
 }
 
@@ -656,6 +660,8 @@ fn devices_never_leave_in_an_export() {
         "Consola-de-Prueba-77",
         "PERSONAL-77",
         "Evidencia-77",
+        "Categoria-77",
+        "Elegido-77",
         "77777777777777777777777777777777",
     ] {
         assert!(
@@ -679,7 +685,14 @@ fn an_imported_file_brings_no_devices() {
     let preview = import_into(&f, &edited, &target);
     apply_import(&target, &preview, &f.fake, &ForbiddenDirs::default(), now()).unwrap();
     let new = LibraryDb::open(&target).unwrap();
-    for table in ["devices", "device_storages", "file_evidence"] {
+    for table in [
+        "devices",
+        "device_storages",
+        "file_evidence",
+        "device_picks",
+        "device_rules",
+        "device_item_rules",
+    ] {
         assert_eq!(count_in(&new, table), 0, "{table}");
     }
     assert_eq!(count_in(&new, "games"), 2);

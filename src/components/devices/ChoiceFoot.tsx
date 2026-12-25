@@ -1,0 +1,107 @@
+import { useContext, useRef, type JSX } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { LocaleContext } from '@/i18n/core';
+import { useT } from '@/i18n/useT';
+import {
+  bringNotes,
+  canDo,
+  noCovers,
+  takenText,
+  tickCount,
+  tickedBring,
+  withEach,
+} from '@/lib/deviceChoice';
+import { counted } from '@/lib/storage';
+import { useDevicesStore, type OpenRows } from '@/stores/devicesStore';
+
+/** What can be done with the ticked rows, and what was just done. It only
+ * chooses: nothing is copied from here. */
+export function ChoiceFoot({
+  name,
+  rows,
+}: {
+  name: string;
+  rows: OpenRows;
+}): JSX.Element | null {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const ticks = useDevicesStore((s) => s.ticks);
+  const taking = useDevicesStore((s) => s.taking);
+  const taken = useDevicesStore((s) => s.taken);
+  const { take, tickAll } = useDevicesStore.getState();
+  const foot = useRef<HTMLDivElement>(null);
+  const count = (key: string, n: number) =>
+    counted(t, `devices.choice.${key}`, n, locale, { name });
+
+  const n = tickCount(ticks);
+  if (n === 0 && !taken) return null;
+  const can = canDo(ticks, rows);
+  const covers = noCovers(t, rows);
+  const bring = tickedBring(ticks, rows);
+  const notes =
+    n > 0
+      ? bringNotes(t, bring, locale)
+      : taken?.take
+        ? bringNotes(t, taken, locale)
+        : [];
+  /** The buttons go when it is done: the keys stay here. */
+  const choose = (on: boolean) => {
+    foot.current?.focus({ preventScroll: true });
+    void take(on);
+  };
+  return (
+    <div
+      ref={foot}
+      role="group"
+      tabIndex={-1}
+      aria-label={t('devices.choice.foot')}
+      className="device-foot device-choice"
+    >
+      <div className="device-choice__line">
+        <span role="status" className="tabular-nums">
+          {n === 0
+            ? taken && takenText(t, taken, name, locale)
+            : count(ticks.all && ticks.ids.size === 0 ? 'all' : 'picked', n)}
+        </span>
+        {n > 0 && (
+          <>
+            <Button size="sm" variant="ghost" onClick={() => tickAll(false)}>
+              {t('devices.choice.clear')}
+            </Button>
+            <span className="ml-auto flex flex-wrap justify-end gap-2">
+              {can.stop && (
+                <Button
+                  size="sm"
+                  disabled={taking}
+                  onClick={() => choose(false)}
+                >
+                  {t(`devices.choice.${n === 1 ? 'stopOne' : 'stop'}`)}
+                </Button>
+              )}
+              {can.take && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={taking}
+                  onClick={() => choose(true)}
+                >
+                  {count('take', n)}
+                </Button>
+              )}
+            </span>
+          </>
+        )}
+      </div>
+      {(n > 0 ? can.take : notes.length > 0) && (
+        <p className="device-choice__with">
+          {n > 0 && <span>{withEach(t, rows, bring.brings, locale)}</span>}
+          {notes.map((note) => (
+            <span key={note}>{note}</span>
+          ))}
+          {n > 0 && covers && <span>{covers}</span>}
+        </p>
+      )}
+    </div>
+  );
+}

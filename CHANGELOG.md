@@ -30,8 +30,13 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     on the card, and no name, save or console. It is the only thing Coverly
     writes there: a tick when you add the card, on at the start, and «Card's
     file…» in its menu to update it, delete it or stop using it.
+  - **Choose what goes on it.** Tick games in the table, or a whole filter,
+    and see what will happen to each one and whether it all fits, with their
+    updates, DLC and covers. The choice is kept, also with the card away. The
+    games that were already there stay as they are, and Coverly says which
+    ones lack an update or a DLC. Nothing is copied yet.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
-    `split`, `set`, `card-file` and `forget`.
+    `split`, `set`, `card-file`, `forget`, `pick`, `missing` and `rules`.
 - **Formats a frontend does not show.** When you organize for ES-DE, Batocera
   or Knulli, Coverly says which games will not appear in its list because of
   their format, like a `.cia` in ES-DE. They still go.

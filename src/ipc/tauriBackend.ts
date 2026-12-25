@@ -51,6 +51,7 @@ import type {
   DeviceProbe,
   DeviceReadEvent,
   DeviceRows,
+  PickedGames,
   DevicesView,
 } from './deviceTypes';
 import type {
@@ -273,6 +274,8 @@ export function createTauriBackend(): Backend {
     stopDeviceRead: (id) => call<void>('stop_device_read', { id }),
     deviceComparison: (id, query) =>
       call<DeviceRows>('device_comparison', { id, query }),
+    pickDeviceGames: (id, request) =>
+      call<PickedGames>('pick_device_games', { id, request }),
     checkDeviceGame: (id, game) =>
       call<void>('check_device_game', { id, game }),
     pairDeviceGame: (game, libraryGame) =>

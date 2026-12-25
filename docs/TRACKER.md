@@ -1153,3 +1153,29 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/devices-b1b/shots/`.
 - **Sin verificar:** ninguna consola ni tarjeta real. Prueba para Miguel: en ES-DE, ¿falta de verdad un `.cia` en la lista, y aparece un juego de PC-88 que venía en `.zip`?
 - **Límites conocidos:** TODO §4.
+
+### 2026-12-25 — Bloque 4, tanda B2a: elegir qué va en un dispositivo
+
+- **Rama:** `feat/devices-b2` (worktree `../coverly-roms-devices-b2`). Diseño: [spec](superpowers/specs/2026-12-22-devices-design.md) (V21 a V27, V48), [plan](superpowers/plans/2026-12-25-devices-b2.md) (tareas 1 a 7), [arquitectura](04-architecture/devices.md#what-goes-on-it).
+- **Hecho:**
+  - Núcleo: esquema 10; qué juegos van y con qué partes, con quién lo dijo; qué actualizaciones y DLC faltan y cuáles puede usar el emulador; una sola versión de cada juego; el espacio en bloques enteros.
+  - App: marcas en la tabla (también el filtro entero), «Qué pasará», «Por copiar», «Por actualizar», la barra de espacio y lo que les falta a los juegos que ya estaban.
+  - CLI: `coverly device pick`, `missing`, `rules` y `set --emulator`.
+  - Tras dos revisiones independientes: la cifra y los textos solo prometen lo que se copiará. «Por decidir», lo que se queda en la biblioteca y por qué, lo que aún no se ha comparado, los volcados malos y los juegos en otros idiomas.
+- **No se escribe nada en el dispositivo:** solo cambia la base de datos de Coverly. Copiar es C1a.
+- **Escala (12.000 juegos en cada lado, versión release, disco del ordenador).** Caso extremo: cada juego con una actualización y un DLC, más de 36.000 archivos.
+
+  | Qué | Medido | Objetivo |
+  |---|---|---|
+  | Abrir sin nada elegido / con todo elegido | 56 ms / 157 ms | 300 ms |
+  | Filtrar o buscar sin nada elegido / con todo elegido | 55 ms / 154 ms (78 ms si 600 juegos tienen actualización) | 100 ms |
+  | Marcar un juego y ver el espacio nuevo | 163 ms | 100 ms |
+  | Elegir los 12.000 de un filtro | 212 ms | 1 s |
+  | Resolver cada parte de cada juego | 2 ms | 200 ms |
+  | Migrar del esquema 7 al 10 (40.000 archivos) | 20 ms | 1 s |
+
+  Filtrar con todo elegido y marcar un juego pasan de 100 ms solo en el caso extremo; los totales en memoria del diseño §15 no se han hecho (TODO §4).
+- **El espacio** se aparta un 0,76 % de lo que ocupa una copia de verdad de los mismos juegos hecha con Organizar.
+- **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/devices-b2/`, 10 estados, es/en, claro/oscuro, 1440 y 900 px, sin errores de consola ni desbordes.
+- **Sin verificar:** ninguna consola ni tarjeta real. Prueba para Miguel, con una tarjeta de repuesto: compararla, elegir diez juegos, cerrar la app y abrirla. Los diez siguen elegidos, la cifra se parece a lo que ocupa copiarlos a mano y en la tarjeta no ha cambiado nada.
+- **B2a y B2b salen juntas en una versión.** Límites conocidos: TODO §4.

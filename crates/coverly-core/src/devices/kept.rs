@@ -11,7 +11,7 @@ use super::dates::{is_doubtful, unchanged};
 use super::evidence::{Evidence, FileEvidence};
 use super::identity::take_sample;
 use super::read::DeviceRead;
-use super::{DeviceError, DeviceStorage, Lineage, SampleFile};
+use super::{ArtPlace, DeviceError, DeviceStorage, Lineage, SampleFile};
 use crate::library::snapshot::GameKind;
 use crate::library::{new_id, LibraryDb};
 use crate::organize::file_system_is_fat32;
@@ -331,7 +331,8 @@ pub fn store_read(
     tx.execute(
         "UPDATE device_storages SET last_path = ?2, disk_total = COALESCE(?3, disk_total),
            disk_free = COALESCE(?4, disk_free), fat32 = COALESCE(?5, fat32),
-           last_seen_at = ?6, last_read_at = ?6, links_json = ?7 WHERE id = ?1",
+           last_seen_at = ?6, last_read_at = ?6, links_json = ?7,
+           cluster = COALESCE(?8, cluster), art_place = COALESCE(?9, art_place) WHERE id = ?1",
         params![
             read.storage_id,
             read.path.to_string_lossy(),
@@ -339,7 +340,9 @@ pub fn store_read(
             read.space.map(|s| bytes(s.free)),
             read.fat32.filter(|_| own),
             now,
-            to_json(&read.skipped_links)?
+            to_json(&read.skipped_links)?,
+            read.cluster.map(bytes),
+            read.art_place.map(ArtPlace::as_str)
         ],
     )?;
     if let Some((id, line)) = card.filter(|_| own) {

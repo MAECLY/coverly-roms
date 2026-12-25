@@ -16,7 +16,7 @@ const DISKS: [&str; 3] = ["A", "B", "C"];
 const NIGHT: &str = "SNES/Night.sfc";
 const DATE: u64 = 851_385_600;
 /// What the library keeps about a game, by the column that says whose it is.
-const KINDS: [(&str, &str); 8] = [
+const KINDS: [(&str, &str); 11] = [
     ("game_tags", "tag_id"),
     ("collection_members", "substr(collection_id, 3)"),
     ("game_play", "value"),
@@ -25,6 +25,9 @@ const KINDS: [(&str, &str); 8] = [
     ("game_variants", "value"),
     ("game_sheet_state", "refresh_note"),
     ("art_assets", "store_sha1"),
+    ("device_picks", "device_id"),
+    ("device_rules", "device_id"),
+    ("device_item_rules", "device_id"),
 ];
 
 fn look(f: &mut Fx, now: i64) {
@@ -57,7 +60,12 @@ fn say(f: &mut Fx, id: &str, path: &Path, word: &str) {
          INSERT INTO game_variants VALUES ('{id}','user','{word}',1);
          INSERT INTO game_sheet_state VALUES ('{id}',1,1,'{word}');
          INSERT INTO art_assets (game_id,slot,store_sha1,source,chosen,added_at)
-           VALUES ('{id}','cover','{word}','user',1,1);"
+           VALUES ('{id}','cover','{word}','user',1,1);
+         INSERT INTO devices (id,library_id,position,nickname,icon,profile_id,added_at)
+           VALUES ('{word}','{lib}',0,'{word}','handheld','batocera',1);
+         INSERT INTO device_picks VALUES ('{word}','{id}',1,0);
+         INSERT INTO device_rules (device_id,game_id,part,take) VALUES ('{word}','{id}','dlc',0);
+         INSERT INTO device_item_rules VALUES ('{word}','{id}','DLC/{word}.nsp',1);"
     );
     f.db.conn_mut().execute_batch(&sql).unwrap();
     let choices = f.data().join(CHOICES_FILE);
@@ -529,4 +537,35 @@ fn an_undo_takes_what_was_chosen_since_the_move() {
     assert_eq!(f.game("A", NIGHT), night);
     let found = by_hand(&f, &f.root("A").join(NIGHT));
     assert_eq!(found, [Some("old".into()), Some("later".into())]);
+}
+
+/// A device had it: a read writes that by itself, and the user said nothing.
+#[test]
+fn a_pick_as_is_does_not_count_as_said() {
+    let games = |pick: Option<u8>| {
+        let (mut f, night) = left_at_both(&["Night"], false);
+        delete_original(&f);
+        let path = new_game(&f, true);
+        look(&mut f, 30);
+        let new = f.game("A", NIGHT);
+        if let Some(as_is) = pick {
+            let lib = f.db.library().unwrap().unwrap().id;
+            let sql = format!(
+                "INSERT INTO devices (id,library_id,position,nickname,icon,profile_id,added_at)
+                   VALUES ('d','{lib}',0,'d','handheld','batocera',1);
+                 INSERT INTO device_picks VALUES ('d','{new}',1,{as_is});"
+            );
+            f.db.conn_mut().execute_batch(&sql).unwrap();
+        }
+        goes(&mut f, &path, false);
+        look(&mut f, 44);
+        let sql = "SELECT count(*) FROM games";
+        let n: i64 = f.db.conn().query_row(sql, [], |r| r.get(0)).unwrap();
+        let sql = "SELECT count(*) FROM device_picks WHERE game_id = ?1";
+        let on: i64 = f.db.conn().query_row(sql, [&night], |r| r.get(0)).unwrap();
+        (n, on)
+    };
+    let (alone, _) = games(None);
+    assert_eq!(games(Some(1)), (alone, 1));
+    assert_eq!(games(Some(0)), (alone + 1, 0));
 }

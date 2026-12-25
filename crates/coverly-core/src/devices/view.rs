@@ -4,15 +4,21 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::types::ValueRef;
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
+use super::choice::{
+    load_rules, pick_in, resolve, ChoicePart, GameAnswer, Goes, Picked, Rules, Take,
+};
 use super::compare::Proof;
+use super::detect::device_profiles;
 use super::doubt::{Content, Doubts, Holds, Twins};
 use super::evidence::{Evidence, FileEvidence, Gist};
-use super::facts::{Facts, Seen};
+use super::facts::{stamp, Facts, Seen};
 use super::gather::is_learned;
+use super::parts::{game_parts, going_with, missing, stays, GameParts, Item};
+use super::space::{device_space_needed, going, one_of_each, Now, Space, Versions, Wanted};
 use super::whole::extension;
 use super::{is_left_out, Device, DeviceError};
 use crate::library::snapshot::{FileRole, GameKind};
@@ -64,10 +70,56 @@ impl Status {
     }
 }
 
+/// What the next copy does with a game (spec §11.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Will {
+    Copy,
+    /// It is there, and an update or a DLC of it is not.
+    Complete,
+    Nothing,
+    /// The user wants it, and what the card has is not the same, or not all
+    /// of it is known.
+    Decide,
+}
+
+/// The rows with something to do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Todo {
+    ToCopy,
+    ToUpdate,
+    /// What was there already lacks something, and nobody asked for it.
+    Lacking,
+    /// It is chosen, and what is there is not the same or not known.
+    ToDecide,
+}
+
+/// A number of updates and of DLC.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Tally {
+    pub updates: usize,
+    pub dlc: usize,
+}
+
+impl Tally {
+    fn add<'a>(&mut self, items: impl IntoIterator<Item = &'a Item>) {
+        for i in items {
+            match i.part {
+                ChoicePart::Updates => self.updates += 1,
+                _ => self.dlc += 1,
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct RowsQuery {
     pub status: Option<Status>,
+    pub todo: Option<Todo>,
+    /// Only the ones that go.
+    pub chosen: bool,
     pub system: Option<String>,
     /// Part of a title, in any case and without accents.
     pub text: String,
@@ -75,6 +127,9 @@ pub struct RowsQuery {
     pub by_size: bool,
     pub offset: usize,
     pub limit: usize,
+    /// They are in the settings, not in the database.
+    #[serde(skip)]
+    pub versions: Versions,
 }
 
 /// A game as one side has it.
@@ -112,6 +167,34 @@ pub struct DeviceRow {
     pub unread_device: Option<String>,
     /// Other devices of the same profile that have it.
     pub also_on: Vec<String>,
+    /// Whether it goes on the device, and why.
+    pub goes: Goes,
+    pub will: Will,
+    /// What it lacks of what the user wants there.
+    pub missing: Vec<Item>,
+    /// What the user wants there and stays in the library, as the emulator
+    /// of the device does not take it from a folder.
+    pub stays: Vec<Item>,
+    /// What goes with it, or is added to it, when it is taken.
+    pub brings: Tally,
+    /// All its updates go: which one is the newest is not known.
+    pub all_updates: bool,
+    /// Updates or DLC without their game: only by hand.
+    pub alone: bool,
+    /// Another version or copy of it goes, or is there, instead.
+    pub instead: Option<String>,
+}
+
+impl DeviceRow {
+    fn todo(&self) -> Option<Todo> {
+        match self.will {
+            Will::Copy => Some(Todo::ToCopy),
+            Will::Complete => Some(Todo::ToUpdate),
+            Will::Decide => Some(Todo::ToDecide),
+            _ if self.goes == Goes::AsIs && !self.missing.is_empty() => Some(Todo::Lacking),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -123,6 +206,31 @@ pub struct DeviceRows {
     pub counts: BTreeMap<Status, usize>,
     /// Of the rows with that text, by system.
     pub systems: Vec<(String, usize)>,
+    /// Of the rows of that system and text.
+    pub to_copy: usize,
+    pub to_update: usize,
+    pub lacking: usize,
+    pub to_decide: usize,
+    /// Of the rows that match, the games of the library: a whole filter
+    /// takes those, and no update or DLC without its game.
+    pub takeable: usize,
+    /// Of those, what they would bring, and what would stay in the library
+    /// by [`super::parts::Fit::key`].
+    pub brings: Tally,
+    pub stays: BTreeMap<&'static str, Tally>,
+    /// The ones whose updates all go, as the newest is not known.
+    pub all_updates: usize,
+    /// How many games the user chose, whatever is shown, by themselves or
+    /// with the whole library.
+    pub chosen: usize,
+    /// What goes with a game that has no answer of its own, and that is not
+    /// «no».
+    pub with_each: Vec<(ChoicePart, Take)>,
+    /// Of all that goes on the device, whatever is shown.
+    pub space: Space,
+    /// Which games of the library match, in every page: [`pick_filter`]
+    /// takes those and no other.
+    pub stamp: String,
     /// The library or the device is not as it was when they were compared:
     /// [`super::pairs::pair_games`] is due. Until then no row says more
     /// than what still holds.
@@ -191,11 +299,112 @@ pub fn device_rows(
     let device = db.device(device_id)?;
     // The facts are the ones of the rows, whoever writes now.
     let _snapshot = db.conn().unchecked_transaction()?;
+    let mut out = matching(db, &device, offline, q)?;
+    let page = std::mem::take(&mut out.rows).into_iter();
+    out.rows = page.skip(q.offset).take(q.limit).collect();
+    for r in &mut out.rows {
+        if let Some(device) = &r.device {
+            (r.read_at, r.from_card) = read_at(db, &device.id, r.proof == Some(Proof::Full))?;
+        }
+        if let Some(library) = &r.library {
+            r.also_on = also_on(db, device_id, &library.id)?;
+        }
+    }
+    Ok(out)
+}
+
+/// A filter as the user saw it.
+#[derive(Clone, Copy, Debug)]
+pub struct Shown<'a> {
+    pub query: &'a RowsQuery,
+    /// [`DeviceRows::stamp`] of it.
+    pub stamp: &'a str,
+    /// The games of the library that were left out by hand.
+    pub except: &'a [String],
+}
+
+/// Chooses every game of a filter, or stops taking them. It refuses when
+/// they are not the ones that were on screen: a read may have changed them,
+/// even if there are as many.
+pub fn pick_filter(
+    db: &LibraryDb,
+    device_id: &str,
+    offline: &HashSet<String>,
+    shown: Shown<'_>,
+    take: bool,
+    answer: &GameAnswer,
+) -> Result<Picked, DeviceError> {
+    let device = db.device(device_id)?;
+    let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+    let found = matching(db, &device, offline, shown.query)?;
+    if found.stamp != shown.stamp {
+        return Err(DeviceError::ChoiceChanged);
+    }
+    let except: HashSet<&str> = shown.except.iter().map(String::as_str).collect();
+    let games: Vec<String> = (found.rows.into_iter())
+        .filter(|r| !r.alone)
+        .filter_map(|r| Some(r.library?.id))
+        .filter(|id| !except.contains(id.as_str()))
+        .collect();
+    let out = pick_in(&tx, device_id, &games, take, answer)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+/// Adds what stays in the library, by its reason.
+fn tally(left: &mut BTreeMap<&'static str, Tally>, stays: &[Item]) {
+    for i in stays {
+        left.entry(i.fit.key()).or_default().add([i]);
+    }
+}
+
+/// Notes in `picked` what will happen to the games that were just taken.
+pub fn outcome(
+    db: &LibraryDb,
+    device_id: &str,
+    offline: &HashSet<String>,
+    versions: &Versions,
+    picked: &mut Picked,
+) -> Result<(), DeviceError> {
+    if picked.ids.is_empty() {
+        return Ok(());
+    }
+    let device = db.device(device_id)?;
+    let _snapshot = db.conn().unchecked_transaction()?;
+    let q = RowsQuery {
+        versions: versions.clone(),
+        ..RowsQuery::default()
+    };
+    let rows = matching(db, &device, offline, &q)?.rows;
+    let ids: HashSet<&str> = picked.ids.iter().map(String::as_str).collect();
+    let taken = |r: &&DeviceRow| (r.library.as_ref()).is_some_and(|l| ids.contains(&*l.id));
+    for r in rows.iter().filter(taken) {
+        match r.will {
+            Will::Copy => picked.to_copy += 1,
+            Will::Complete => picked.to_update += 1,
+            Will::Decide => picked.waiting += 1,
+            Will::Nothing => {}
+        }
+        picked.all_updates += usize::from(r.all_updates);
+        tally(&mut picked.stays, &r.stays);
+    }
+    Ok(())
+}
+
+/// Every row that matches, in its order, without what only a shown one
+/// needs. It is called inside a transaction.
+fn matching(
+    db: &LibraryDb,
+    device: &Device,
+    offline: &HashSet<String>,
+    q: &RowsQuery,
+) -> Result<DeviceRows, DeviceError> {
+    let device_id = &*device.id;
     let Sides {
         kept,
         library,
         outdated,
-    } = sides(db, &device)?;
+    } = sides(db, device)?;
     let on_device: HashSet<&str> = kept.iter().map(|k| k.side.system.as_str()).collect();
     let in_library: HashSet<&str> = library.values().map(|s| s.system.as_str()).collect();
 
@@ -298,6 +507,14 @@ pub fn device_rows(
             by_user: k.by_user,
             library_offline: lib.is_some_and(|l| offline.contains(&l.root)),
             also_on: Vec::new(),
+            goes: Goes::No,
+            will: Will::Nothing,
+            missing: Vec::new(),
+            stays: Vec::new(),
+            brings: Tally::default(),
+            all_updates: false,
+            alone: lib.is_some_and(|l| l.kind == GameKind::Unknown),
+            instead: None,
         });
     }
     for lib in library.values() {
@@ -341,6 +558,14 @@ pub fn device_rows(
             by_user: false,
             library_offline: offline.contains(&lib.root),
             also_on: Vec::new(),
+            goes: Goes::No,
+            will: Will::Nothing,
+            missing: Vec::new(),
+            stays: Vec::new(),
+            brings: Tally::default(),
+            all_updates: false,
+            alone: lib.kind == GameKind::Unknown,
+            instead: None,
         });
     }
 
@@ -349,13 +574,21 @@ pub fn device_rows(
         .filter(|s| s.accepted == Some(false))
         .map(|s| s.system_id)
         .collect();
+    let rules = load_rules(db, device_id)?;
+    let parts = game_parts(db, device, None)?;
+    let space = decide(
+        db, device, &rules, &parts, &off, &library, offline, q, &mut rows,
+    )?;
     let text = fold(q.text.trim());
+    let (mut to_copy, mut to_update, mut lacking, mut to_decide) = (0, 0, 0, 0);
+    let mut chosen = 0;
     let mut counts = BTreeMap::new();
     let mut systems: BTreeMap<String, usize> = BTreeMap::new();
     rows.retain(|r| {
         if off.contains(&r.system_id) {
             return false;
         }
+        chosen += usize::from(matches!(r.goes, Goes::Picked | Goes::Everything));
         let has = |s: &Option<RowSide>| s.as_ref().is_some_and(|s| fold(&s.title).contains(&text));
         if !text.is_empty() && !has(&r.library) && !has(&r.device) {
             return false;
@@ -365,7 +598,17 @@ pub fn device_rows(
             return false;
         }
         *counts.entry(r.status).or_default() += 1;
+        let todo = r.todo();
+        match todo {
+            Some(Todo::ToCopy) => to_copy += 1,
+            Some(Todo::ToUpdate) => to_update += 1,
+            Some(Todo::Lacking) => lacking += 1,
+            Some(Todo::ToDecide) => to_decide += 1,
+            None => {}
+        }
         q.status.is_none_or(|s| s == r.status)
+            && (q.todo.is_none() || q.todo == todo)
+            && (!q.chosen || r.goes.is_yes())
     });
     let shown = |r: &DeviceRow| -> Option<(String, String, u64)> {
         let side = r.library.as_ref().or(r.device.as_ref())?;
@@ -377,23 +620,149 @@ pub fn device_rows(
         let size = if q.by_size { u64::MAX - bytes } else { 0 };
         (size, title, r.system_id.clone(), path)
     });
-    let total = rows.len();
-    let mut rows: Vec<DeviceRow> = rows.into_iter().skip(q.offset).take(q.limit).collect();
-    for r in &mut rows {
-        if let Some(device) = &r.device {
-            (r.read_at, r.from_card) = read_at(db, &device.id, r.proof == Some(Proof::Full))?;
-        }
-        if let Some(library) = &r.library {
-            r.also_on = also_on(db, device_id, &library.id)?;
-        }
+    let games = || (rows.iter()).filter(|r| r.library.is_some() && !r.alone);
+    let of_library = || games().filter_map(|r| Some(&*r.library.as_ref()?.id));
+    let mut brings = Tally::default();
+    let mut left: BTreeMap<&'static str, Tally> = BTreeMap::new();
+    for r in games() {
+        brings.updates += r.brings.updates;
+        brings.dlc += r.brings.dlc;
+        tally(&mut left, &r.stays);
     }
+    let with_each = [ChoicePart::Updates, ChoicePart::Dlc, ChoicePart::Art].into_iter();
     Ok(DeviceRows {
+        total: rows.len(),
+        takeable: games().count(),
+        brings,
+        stays: left,
+        all_updates: games().filter(|r| r.all_updates).count(),
+        chosen,
+        with_each: with_each
+            // No system and no game are named "": what the device says.
+            .map(|p| (p.clone(), resolve(&rules, "", "", &p).take))
+            .filter(|(_, take)| *take != Take::No)
+            .collect(),
+        stamp: stamp(of_library()),
         rows,
-        total,
         counts,
         systems: systems.into_iter().collect(),
+        to_copy,
+        to_update,
+        lacking,
+        to_decide,
+        space,
         outdated,
     })
+}
+
+/// Says of each row whether it goes and what will be done, and the space
+/// that all of it takes.
+#[allow(clippy::too_many_arguments)]
+fn decide(
+    db: &LibraryDb,
+    device: &Device,
+    rules: &Rules,
+    parts: &HashMap<String, GameParts>,
+    off: &HashSet<String>,
+    library: &HashMap<String, Side>,
+    offline: &HashSet<String>,
+    q: &RowsQuery,
+    rows: &mut [DeviceRow],
+) -> Result<Space, DeviceError> {
+    let demos: HashMap<String, String> = db
+        .conn()
+        .prepare_cached("SELECT id, demo_of FROM games WHERE demo_of IS NOT NULL")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let there: HashSet<String> = (rows.iter())
+        .filter(|r| r.device.is_some())
+        .filter_map(|r| Some(r.library.as_ref()?.id.clone()))
+        .collect();
+    let goes = |id: &str| match library.get(id) {
+        Some(side) => rules.goes(id, side.kind, there.contains(id)),
+        None => Goes::No,
+    };
+    for r in rows.iter_mut().filter(|r| !off.contains(&r.system_id)) {
+        let Some(lib) = &r.library else { continue };
+        r.goes = goes(&lib.id);
+        if let Some(full) = demos.get(&lib.id).filter(|_| r.goes == Goes::No) {
+            let demo = resolve(rules, &r.system_id, full, &ChoicePart::Demo);
+            if demo.take != Take::No && goes(full).is_yes() {
+                r.goes = Goes::WithItsGame;
+            }
+        }
+        // Of one that was refused nothing is wanted.
+        let Some(parts) = parts.get(&lib.id).filter(|_| r.goes != Goes::Refused) else {
+            continue;
+        };
+        let (system, id) = (&*r.system_id, &*lib.id);
+        let own = |items: Vec<&Item>| items.into_iter().cloned().collect::<Vec<Item>>();
+        let coming = match r.device {
+            Some(_) => {
+                r.missing = own(missing(rules, system, id, parts));
+                r.missing.iter().collect()
+            }
+            None => going_with(rules, system, id, parts),
+        };
+        r.brings.add(coming);
+        r.all_updates = !parts.sure_newest
+            && r.brings.updates > 1
+            && resolve(rules, system, id, &ChoicePart::Updates).take == Take::Latest;
+        r.stays = own(stays(rules, system, id, parts));
+    }
+    let now: HashMap<&str, Now> = (rows.iter())
+        .filter_map(|r| {
+            let id = &*r.library.as_ref()?.id;
+            match r.device {
+                Some(_) => Some((id, Now::There)),
+                None => r.goes.is_yes().then_some((id, Now::Absent)),
+            }
+        })
+        .collect();
+    let mut instead = one_of_each(db.conn(), &now, &q.versions, offline)?;
+    drop(now);
+    for r in rows.iter_mut().filter(|r| r.goes.is_yes()) {
+        let other = (r.library.as_ref()).and_then(|l| instead.remove(&l.id));
+        r.will = match (&other, r.status) {
+            // Changing the version of what is there is the user's to say.
+            (Some(o), _) if o.there && !o.same && r.goes == Goes::Picked => Will::Decide,
+            (Some(_), _) => Will::Nothing,
+            // It stays as it is.
+            _ if r.goes == Goes::AsIs => Will::Nothing,
+            // Nothing of it has a place there.
+            _ if r.alone && r.brings == Tally::default() => Will::Nothing,
+            // Not compared yet, nothing says that it is there.
+            (_, Status::OnlyLibrary) => Will::Copy,
+            (_, Status::Unchecked) if r.device.is_none() => Will::Copy,
+            (_, Status::Same) if r.missing.is_empty() => Will::Nothing,
+            (_, Status::Same) => Will::Complete,
+            _ => Will::Decide,
+        };
+        r.instead = other.map(|o| o.title);
+    }
+
+    let wanted: Vec<Wanted> = (rows.iter())
+        .filter_map(|r| {
+            let lacks = match r.will {
+                Will::Copy => None,
+                Will::Complete => Some(&*r.missing),
+                _ => return None,
+            };
+            Some(Wanted {
+                game: &r.library.as_ref()?.id,
+                system: &r.system_id,
+                lacks,
+                unsure: r.status == Status::Unchecked,
+            })
+        })
+        .collect();
+    let images = (device_profiles().into_iter())
+        .find(|p| p.profile.id == device.profile_id)
+        .map_or(0, |p| p.profile.slots.len());
+    let going = going(db.conn(), rules, parts, &wanted)?;
+    let mut space = device_space_needed(device, &going, images);
+    space.waiting = rows.iter().filter(|r| r.will == Will::Decide).count();
+    Ok(space)
 }
 
 /// Without accents or capitals.

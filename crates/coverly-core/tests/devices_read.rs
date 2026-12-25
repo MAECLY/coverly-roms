@@ -17,7 +17,7 @@ use coverly_core::devices::kept::store_read;
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv, ReadStep};
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
-use coverly_core::devices::{Device, DeviceError};
+use coverly_core::devices::{ArtPlace, Device, DeviceError};
 #[cfg(unix)]
 use coverly_core::devices::{Place, PlaceRole};
 use coverly_core::library::ForbiddenDirs;
@@ -375,5 +375,35 @@ fn names_of_a_sheet_that_leave_its_folder_are_not_kept() {
             !kept.contains("PRIVATE") && !kept.contains("prod"),
             "{kept}"
         );
+    }
+}
+
+#[test]
+fn a_read_notes_the_block_and_the_place_of_art() {
+    for (profile, rels, art) in [
+        ("batocera", vec!["roms/gba/A.gba"], ArtPlace::Card),
+        ("anbernic-stock", vec!["Roms/GBA/A.gba"], ArtPlace::Card),
+        (
+            "anbernic-android",
+            vec!["Roms/GBA/A.gba"],
+            ArtPlace::Unknown,
+        ),
+        ("esde", vec!["ROMs/gba/A.gba"], ArtPlace::Internal),
+        (
+            "esde",
+            vec!["ROMs/gba/A.gba", "ES-DE/gamelists/gba/gamelist.xml"],
+            ArtPlace::Card,
+        ),
+        ("retroarch", vec!["gba/A.gba"], ArtPlace::Internal),
+    ] {
+        let mut c = card(profile, &rels);
+        let id = c.device.storages[0].id.clone();
+        let before = c.f.db.device_storage(&id).unwrap();
+        assert_eq!((before.cluster, before.art_place), (None, None));
+        let read = c.read().unwrap();
+        store_read(&mut c.f.db, &read, false, 2).unwrap();
+        let after = c.f.db.device_storage(&id).unwrap();
+        assert_eq!(after.art_place, Some(art), "{profile} {rels:?}");
+        assert!(after.cluster.is_some_and(u64::is_power_of_two));
     }
 }

@@ -1354,6 +1354,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     deviceComparison: devices.deviceComparison,
     checkDeviceGame: devices.checkDeviceGame,
     pairDeviceGame: devices.pairDeviceGame,
+    pickDeviceGames: devices.pickDeviceGames,
     onDevices: devices.onDevices,
     onDeviceRead: devices.onDeviceRead,
     libraryHome: libraryDb.libraryHome,

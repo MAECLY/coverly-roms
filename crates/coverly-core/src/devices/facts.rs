@@ -120,6 +120,16 @@ fn both(device: u64, library: u64) -> i64 {
     mixed(mixed(START, device), library).cast_signed()
 }
 
+/// Which games they are, in any order.
+pub(super) fn stamp<'a>(ids: impl Iterator<Item = &'a str>) -> String {
+    let (mut sum, mut n) = (0u64, 0u64);
+    for id in ids {
+        sum = sum.wrapping_add(mixed_bytes(START, id.as_bytes()));
+        n += 1;
+    }
+    format!("{:016x}", mixed(mixed(START, sum), n))
+}
+
 const START: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// One step of SplitMix64: no change of a bit is lost in the next ones. It

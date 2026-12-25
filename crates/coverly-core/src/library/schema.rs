@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 9;
+pub const SCHEMA_VERSION: i32 = 10;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -502,6 +502,59 @@ ALTER TABLE device_files ADD COLUMN evidence_from TEXT NOT NULL DEFAULT 'read'
   CHECK (evidence_from IN ('read','card'));
 ";
 
+/// v9 → v10 (devices spec §3, V21 to V23): what goes on each device. Which
+/// games, which parts of them, and which updates and DLC one by one. No row
+/// is what is inherited.
+pub(crate) const SCHEMA_V10: &str = "
+ALTER TABLE devices ADD COLUMN take_all INTEGER NOT NULL DEFAULT 0
+  CHECK (take_all IN (0, 1));                -- 1: the whole library goes
+-- The next two are of the last read: a card that is away is not asked.
+ALTER TABLE device_storages ADD COLUMN cluster INTEGER;    -- bytes of a block of the disk
+ALTER TABLE device_storages ADD COLUMN art_place TEXT      -- where its frontend keeps covers
+  CHECK (art_place IN ('card','internal','unknown'));
+
+-- Does this game go? Apart from the rules on its parts (V21).
+CREATE TABLE IF NOT EXISTS device_picks (
+  device_id      TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  game_id        TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  take           INTEGER NOT NULL CHECK (take IN (0, 1)),
+  as_is          INTEGER NOT NULL DEFAULT 0, -- was already there: counts only while it is
+  PRIMARY KEY (device_id, game_id)
+);
+CREATE INDEX IF NOT EXISTS device_picks_game ON device_picks (game_id);
+
+-- Of a device, of a system or of a game: never of the last two at once.
+CREATE TABLE IF NOT EXISTS device_rules (
+  id             INTEGER PRIMARY KEY,
+  device_id      TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  system_id      TEXT,
+  game_id        TEXT REFERENCES games(id) ON DELETE CASCADE,
+  part           TEXT NOT NULL,              -- V22
+  take           INTEGER NOT NULL,           -- 0: no; 1: yes, of updates the newest; 2: every update
+  CHECK (take IN (0, 1) OR (take = 2 AND part = 'updates')),
+  CHECK (system_id IS NULL OR game_id IS NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS device_rules_scope ON device_rules
+  (device_id, COALESCE(system_id, ''), COALESCE(game_id, ''), part);
+CREATE INDEX IF NOT EXISTS device_rules_game ON device_rules (game_id);
+
+-- An update or a DLC, by its path inside the game (V23).
+CREATE TABLE IF NOT EXISTS device_item_rules (
+  device_id      TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  game_id        TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  item           TEXT NOT NULL,
+  take           INTEGER NOT NULL CHECK (take IN (0, 1)),
+  PRIMARY KEY (device_id, game_id, item)
+);
+CREATE INDEX IF NOT EXISTS device_item_rules_game ON device_item_rules (game_id);
+
+CREATE TABLE IF NOT EXISTS device_collections (
+  device_id      TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+  collection_id  TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+  PRIMARY KEY (device_id, collection_id)
+);
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
@@ -514,6 +567,7 @@ pub(crate) fn step(from: i32) -> Option<&'static str> {
         6 => Some(SCHEMA_V7),
         7 => Some(SCHEMA_V8),
         8 => Some(SCHEMA_V9),
+        9 => Some(SCHEMA_V10),
         _ => None,
     }
 }

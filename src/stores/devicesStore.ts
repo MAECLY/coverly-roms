@@ -17,7 +17,9 @@ import type {
   DeviceRows,
   DeviceRowsQuery,
   DevicesView,
+  PickedGames,
 } from '@/ipc/types';
+import { NO_TICKS, setTicks, tickAll, type Ticks } from '@/lib/deviceChoice';
 
 export const DEVICE_PAGE = 200;
 /** The most rows the backend gives at once. */
@@ -34,8 +36,15 @@ export interface OpenRows extends DeviceRows {
   id: string;
 }
 
-const NO_FILTER: DeviceFilter = {
+/** What was just chosen, to say it. */
+export interface Taken extends PickedGames {
+  take: boolean;
+}
+
+export const NO_FILTER: DeviceFilter = {
   status: null,
+  todo: null,
+  chosen: false,
   system: null,
   text: '',
   by_size: false,
@@ -55,6 +64,10 @@ interface DevicesState {
   rows: OpenRows | null;
   rowsError: BackendError | null;
   query: DeviceFilter;
+  ticks: Ticks;
+  /** The ticked games are being chosen. */
+  taking: boolean;
+  taken: Taken | null;
   /** Listens to the backend until what it answers is called. */
   connect(): Promise<() => void>;
   load(): Promise<void>;
@@ -75,6 +88,11 @@ interface DevicesState {
   stop(id: string): Promise<void>;
   check(id: string, game: string): Promise<void>;
   pair(game: string, libraryGame: string | null): Promise<boolean>;
+  tick(games: readonly string[], on: boolean): void;
+  /** Every row of the filter, in all its pages; or none. */
+  tickAll(on: boolean): void;
+  /** The ticked games go on the device, or stop going. */
+  take(on: boolean): Promise<void>;
   clearError(): void;
 }
 
@@ -88,7 +106,11 @@ const INITIAL = {
   rows: null as OpenRows | null,
   rowsError: null as BackendError | null,
   query: NO_FILTER,
+  ticks: NO_TICKS,
+  taking: false,
+  taken: null as Taken | null,
 };
+const NOTHING_TICKED = { ticks: NO_TICKS, taken: null };
 
 let viewSeq = 0;
 let rowsSeq = 0;
@@ -215,17 +237,34 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
     },
     async open(id) {
       if (get().id !== id)
-        set({ id, rows: null, rowsError: null, query: NO_FILTER });
+        set({
+          id,
+          rows: null,
+          rowsError: null,
+          query: NO_FILTER,
+          ...NOTHING_TICKED,
+        });
       await fetch(DEVICE_PAGE);
     },
     close() {
       rowsSeq += 1;
       if (timer) clearTimeout(timer);
       timer = null;
-      set({ id: null, rows: null, rowsError: null, query: NO_FILTER });
+      set({
+        id: null,
+        rows: null,
+        rowsError: null,
+        query: NO_FILTER,
+        ...NOTHING_TICKED,
+      });
     },
     async setQuery(patch) {
-      set((s) => ({ query: { ...s.query, ...patch } }));
+      // Another order has the same games.
+      const same = Object.keys(patch).every((k) => k === 'by_size');
+      set((s) => ({
+        query: { ...s.query, ...patch },
+        ...(same ? {} : NOTHING_TICKED),
+      }));
       await fetch(DEVICE_PAGE);
     },
     async more() {
@@ -300,6 +339,44 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
         set({ rowsError: toBackendError(e) });
         return false;
       }
+    },
+    tick: (games, on) =>
+      set((s) => ({ ticks: setTicks(s.ticks, games, on), taken: null })),
+    tickAll: (on) =>
+      set((s) => ({
+        ticks: on && s.rows ? tickAll(s.rows) : NO_TICKS,
+        taken: null,
+      })),
+    async take(on) {
+      const { id, ticks, query, taking } = get();
+      if (id === null || taking) return;
+      set({ taking: true, rowsError: null });
+      const { all, ids } = ticks;
+      const which = all
+        ? {
+            filter: {
+              query: { ...query, offset: 0, limit: 0 },
+              stamp: all.stamp,
+              except: [...ids],
+            },
+          }
+        : { games: [...ids] };
+      let error: BackendError | null = null;
+      try {
+        const done = await (
+          await getBackend()
+        ).pickDeviceGames(id, { ...which, take: on });
+        if (get().id === id)
+          set({ ticks: NO_TICKS, taken: { ...done, take: on } });
+      } catch (e) {
+        error = toBackendError(e);
+        // They are not the ones that were ticked.
+        if (error.code === 'device-choice-changed' && get().id === id)
+          set({ ticks: NO_TICKS });
+      }
+      if (get().id === id) await refresh();
+      set({ taking: false });
+      if (error && get().id === id) set({ rowsError: error });
     },
     clearError: () => set({ error: null }),
   };

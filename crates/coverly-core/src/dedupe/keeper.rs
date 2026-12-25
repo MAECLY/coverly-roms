@@ -13,7 +13,7 @@ use unicode_normalization::UnicodeNormalization;
 use super::saves::SaveInfo;
 use super::units::{Unit, UnitKind};
 use super::Relation;
-use crate::identify::names::{NameTags, Region, ReleaseClass, Revision};
+use crate::identify::names::{DumpFlags, NameTags, Region, ReleaseClass, Revision};
 use crate::settings::{container_order_for, ContainerClass, KeepRule, RuleToggle};
 
 /// Dump quality as weighed by the `verified` rule (spec §6.1).
@@ -223,12 +223,29 @@ impl Candidate<'_> {
     }
 
     fn dump(&self) -> DumpQuality {
-        match self.tags.map(|t| t.flags) {
-            Some(f) if f.bad => DumpQuality::Bad,
-            Some(f) if f.overdump => DumpQuality::Overdump,
-            _ => DumpQuality::Good,
-        }
+        dump_of(self.tags.map(|t| t.flags).unwrap_or_default())
     }
+}
+
+fn dump_of(flags: DumpFlags) -> DumpQuality {
+    match flags {
+        f if f.bad => DumpQuality::Bad,
+        f if f.overdump => DumpQuality::Overdump,
+        _ => DumpQuality::Good,
+    }
+}
+
+fn rank_dump(q: DumpQuality) -> u8 {
+    match q {
+        DumpQuality::Good => 2,
+        DumpQuality::Overdump => 1,
+        _ => 0,
+    }
+}
+
+/// How good a dump its name says it is: the order of the versions of a game.
+pub(crate) fn dump_rank(flags: DumpFlags) -> u8 {
+    rank_dump(dump_of(flags))
 }
 
 /// The order of a region list: `settings.matching.regions` without the
@@ -428,11 +445,6 @@ fn verified(a: &Candidate, b: &Candidate, versions: bool) -> Option<Verdict> {
     let pair = |a_wins: bool, qa: DumpQuality, qb: DumpQuality| {
         let (kept, other) = if a_wins { (qa, qb) } else { (qb, qa) };
         KeepReason::Verified { kept, other }
-    };
-    let rank_dump = |q: DumpQuality| match q {
-        DumpQuality::Good => 2,
-        DumpQuality::Overdump => 1,
-        _ => 0,
     };
     let (da, db) = (dat(a), dat(b));
     if let Some(v) = prefer(

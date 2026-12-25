@@ -1,7 +1,7 @@
 /**
  * A device (devices spec §11.3): its games beside the library's, one line
- * each. It reads and compares; on the card it writes only Coverly's own
- * file, if it is kept there.
+ * each, and what the user wants on it. It reads, compares and chooses; on
+ * the card it writes only Coverly's own file, if it is kept there.
  */
 import { ArrowLeft, Ellipsis } from 'lucide-react';
 import { useContext, useEffect, useState, type JSX } from 'react';
@@ -10,6 +10,7 @@ import {
   CardFileNotice,
   CardFilePanel,
 } from '@/components/devices/CardFilePanel';
+import { ChoiceFoot } from '@/components/devices/ChoiceFoot';
 import { CompareFilters } from '@/components/devices/CompareFilters';
 import { CompareTable } from '@/components/devices/CompareTable';
 import { DeviceIcon } from '@/components/devices/DeviceIcon';
@@ -22,6 +23,7 @@ import { ForgetDeviceDialog } from '@/components/devices/ForgetDeviceDialog';
 import { PairDialog } from '@/components/devices/PairDialog';
 import { QuestionTag } from '@/components/devices/Question';
 import { ReadLine } from '@/components/devices/ReadLine';
+import { SpaceBar } from '@/components/devices/SpaceBar';
 import { UnreadFiles } from '@/components/devices/UnreadFiles';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -49,7 +51,11 @@ import {
 import { formatDate, formatRelative } from '@/lib/format';
 import { counted } from '@/lib/storage';
 import { answerQuestion } from '@/stores/answerQuestion';
-import { useDevicesStore, type ReadProgress } from '@/stores/devicesStore';
+import {
+  NO_FILTER,
+  useDevicesStore,
+  type ReadProgress,
+} from '@/stores/devicesStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 
@@ -79,6 +85,7 @@ export function DeviceScreen(): JSX.Element {
   const device = useDevicesStore((s) =>
     s.view?.devices.find((d) => d.id === id),
   );
+  const rows = useDevicesStore((s) => (s.rows?.id === id ? s.rows : null));
   const progress = useDevicesStore((s) => (id ? s.reading[id] : undefined));
   // Until the first event of a read that was already going.
   const reading =
@@ -212,6 +219,7 @@ export function DeviceScreen(): JSX.Element {
             )}
           </div>
         </div>
+        {device && rows && <ChoiceFoot name={device.nickname} rows={rows} />}
         {reading && <ReadLine progress={reading} />}
         {device && dialog === 'forget' && (
           <ForgetDeviceDialog
@@ -285,6 +293,7 @@ function Content({
   const rows = useDevicesStore((s) => (s.rows?.id === d.id ? s.rows : null));
   const rowsError = useDevicesStore((s) => s.rowsError);
   const query = useDevicesStore((s) => s.query);
+  const taking = useDevicesStore((s) => s.taking);
   const failed = useDevicesStore((s) => s.failed[d.id]);
   const [pairing, setPairing] = useState<DeviceRow | null>(null);
   const store = useDevicesStore.getState;
@@ -294,10 +303,16 @@ function Content({
 
   const counts = Object.entries(rows?.counts ?? {});
   const filtered =
-    query.status !== null || query.system !== null || query.text !== '';
+    query.status !== null ||
+    query.todo !== null ||
+    query.system !== null ||
+    query.text !== '';
   const all = !filtered && rows !== null && rows.total > 0;
   const upToDate =
-    all && !d.problem && counts.every(([s, n]) => s === 'same' || n === 0);
+    all &&
+    !d.problem &&
+    rows.to_update + rows.lacking === 0 &&
+    counts.every(([s, n]) => s === 'same' || n === 0);
   const noLibrary = all && counts.every(([s, n]) => s === 'only-device' || !n);
 
   return (
@@ -330,7 +345,32 @@ function Content({
       {rowsError && <Refusal error={rowsError} />}
       {!rows && !rowsError && <Skeleton />}
       {rows && (rows.total > 0 || filtered) && (
-        <CompareFilters name={name} rows={rows} />
+        <>
+          <SpaceBar
+            space={rows.space}
+            device={d}
+            chosen={rows.chosen}
+            busy={taking}
+          />
+          <CompareFilters name={name} rows={rows} />
+        </>
+      )}
+      {rows && (rows.lacking > 0 || query.todo === 'lacking') && (
+        <p className="device-lacking">
+          {counted(t, 'devices.choice.lacking', rows.lacking, locale)}
+          <Button
+            variant="link"
+            size="sm"
+            onClick={() =>
+              void store().setQuery({
+                status: null,
+                todo: query.todo === 'lacking' ? null : 'lacking',
+              })
+            }
+          >
+            {t(`devices.choice.${query.todo === 'lacking' ? 'seeAll' : 'see'}`)}
+          </Button>
+        </p>
       )}
       {rows && rows.total > 0 && (
         <CompareTable
@@ -347,7 +387,7 @@ function Content({
           actions={
             <Button
               onClick={() =>
-                void store().setQuery({ status: null, system: null, text: '' })
+                void store().setQuery({ ...NO_FILTER, by_size: query.by_size })
               }
             >
               {t('devices.clearFilters')}

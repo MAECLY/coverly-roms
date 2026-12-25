@@ -256,7 +256,7 @@ impl<'a> Side<'a> {
     }
 }
 
-fn says_whole(f: &SideFile) -> Option<bool> {
+pub(super) fn says_whole(f: &SideFile) -> Option<bool> {
     f.evidence.iter().find_map(|e| match e {
         Evidence::Whole { yes } => Some(*yes),
         _ => None,
@@ -277,7 +277,7 @@ fn prefix(f: &SideFile) -> Option<u32> {
     })
 }
 
-fn title(f: &SideFile) -> Option<(&str, Option<&str>)> {
+pub(super) fn title(f: &SideFile) -> Option<(&str, Option<&str>)> {
     f.evidence.iter().find_map(|e| match e {
         Evidence::Title { id, version } => Some((id.as_str(), version.as_deref())),
         _ => None,
@@ -484,6 +484,11 @@ fn files(a: &SideFile, b: &SideFile) -> Files {
         Some((x, y)) if x == y && a.size == b.size => Files::Same(Proof::Prefix),
         _ => no,
     }
+}
+
+/// Two files have the same content, in any container.
+pub(super) fn same_file(a: &SideFile, b: &SideFile) -> bool {
+    matches!(files(a, b), Files::Same(_) | Files::Format)
 }
 
 /// More files than this are compared in their order.

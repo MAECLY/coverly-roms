@@ -20,6 +20,8 @@ import type {
   DeviceReadEvent,
   DeviceRows,
   DeviceRowsQuery,
+  PickedGames,
+  PickGames,
   DeviceSystem,
   DevicesView,
 } from './deviceTypes';
@@ -242,6 +244,8 @@ export interface Backend {
   stopDeviceRead(id: string): Promise<void>;
   /** A page of its table, as it was last read. */
   deviceComparison(id: string, query: DeviceRowsQuery): Promise<DeviceRows>;
+  /** Chooses games for a device, or stops taking them; nothing is copied. */
+  pickDeviceGames(id: string, request: PickGames): Promise<PickedGames>;
   /** Reads one game whole, on both sides. */
   checkDeviceGame(id: string, game: string): Promise<void>;
   /** `libraryGame` null: it is none of the library's. */

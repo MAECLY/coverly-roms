@@ -64,6 +64,8 @@ export function PairDialog({
       .then((b) =>
         b.deviceComparison(deviceId, {
           status: null,
+          todo: null,
+          chosen: false,
           system,
           text: words,
           by_size: false,

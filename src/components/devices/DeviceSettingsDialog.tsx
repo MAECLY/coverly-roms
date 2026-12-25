@@ -279,6 +279,8 @@ function Systems({
       .then((b) =>
         b.deviceComparison(d.id, {
           status: null,
+          todo: null,
+          chosen: false,
           system: null,
           text: '',
           by_size: false,

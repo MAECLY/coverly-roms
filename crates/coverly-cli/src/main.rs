@@ -24,6 +24,7 @@ mod catalog;
 mod covers;
 mod dedupe;
 mod device;
+mod device_choice;
 mod fill;
 mod integrations;
 mod keys;

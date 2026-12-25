@@ -1,6 +1,6 @@
 # Devices (a card beside the library)
 
-> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. The only thing written on the device is Coverly's own small file, if the user keeps one there. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare) and A2 (the card's own file).
+> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. The only thing written on the device is Coverly's own small file, if the user keeps one there. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare), A2 (the card's own file) and B2a (choose what goes).
 
 ## Pipeline
 
@@ -18,7 +18,7 @@ pair_games       pairs.rs          compare() + the pairs made by hand → device
 device_rows      view.rs           the table: states, counts, search, pages
 ```
 
-The app runs the reads in the background ([`src-tauri/src/devices.rs`](../../src-tauri/src/devices.rs)), one per device and none while a job writes. The command line is `coverly device`. The tables are in schemas v8 and v9 of the library database; they are not part of an exported library.
+The app runs the reads in the background ([`src-tauri/src/devices.rs`](../../src-tauri/src/devices.rs)), one per device and none while a job writes. The command line is `coverly device`. The tables are in schemas v8 to v10 of the library database; they are not part of an exported library.
 
 ## Which card is it
 
@@ -68,6 +68,26 @@ card_file.rs     the gate, update_card_file, delete_card_file, look_at_card_file
 - **It is written after a complete read that the user asked for**: when adding the card with its tick, with «Comparar ahora», or from «Ficha de la tarjeta…». Connecting a card only reads it. If it says the same already, nothing is written.
 - **It is a note, not a proof.** The id is one more clue for `resolve_storage`: two cards with one id, an older copy, or one that went on elsewhere are asked about. A fact it tells holds while the file has the same size and date, and 32 games at random are read each time to check it. A whole-file checksum that another computer read is shown as «Al día, según la ficha de la tarjeta», never as checked.
 - A copy that is damaged is ignored and written again. Anything with that name that Coverly did not make is never touched. No text of the file is shown, logged or put in an error.
+
+## What goes on it
+
+Choosing changes Coverly's database only. Nothing copies to a device yet.
+
+```text
+choice.rs   which games go, and which of their parts: the rules and who said each one
+parts.rs    the updates and DLC of each game: fits there, is there, is missing
+space.rs    which version goes, and the blocks everything takes
+view.rs     `goes`, `will`, `missing` and `stays` of each row; `pick_filter` for a whole filter; `outcome` of a pick
+```
+
+- **Does the game go?** `Rules::goes`: the user's yes or no on the game, else «the whole library» (`devices.take_all`), which leaves out demos and updates without their game. Of the parts, the first that says something wins: the game, its system, the device, and what is normal. `resolve` returns the answer **and where it comes from**.
+- **What was there stays as it is.** After a complete read, a game that is on both sides gets a pick with `as_is`. It counts only while the game is on the card. No read removes a pick, since «you removed it» (V29) will need it; a cut read stores nothing.
+- **An update or DLC** goes only if the emulator of the device takes it from a folder, which `translate` answers. With no known emulator it is «not known»: neither counted nor missing. `device set --emulator` settles it.
+- **What stays in the library is said with its reason** (`Fit::key`), in the foot of the table and by `device pick` and `device missing`. An update without its game only goes by hand: no filter takes it.
+- **Two versions written in different ways** (`v1.2.0`, `v65536`) are not compared: it is not known if the update is there.
+- **One version of each game goes.** Releases of a region in other languages, `(En,Fr)` and `(Es,It)`, are two games here, though duplicates and versions treat them as one elsewhere. In order: the one on the card, the one chosen in the settings, the best dump (`dump_rank`, the order of duplicates), the highest revision, one in a connected location, the path.
+- **`device_space_needed` is the only sum of space**, for the screen and for the copy to come: whole blocks, folders, covers and the reserve. The cluster and the place of the covers are stored at each read, so it answers with the card away. A game that was not compared yet counts, and the figure is not `sure`. One that is there in another version or format, or that may be the same, is `Will::Decide`: `waiting`, out of the figure and always said.
+- **A filter is taken by its games, not by its count.** `pick_filter` receives the `stamp` of what was on screen, a hash of the ids, and refuses with `ChoiceChanged` if they are others.
 
 ## The folders a frontend reads
 

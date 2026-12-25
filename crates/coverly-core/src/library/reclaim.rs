@@ -62,10 +62,10 @@ pub struct ReclaimItem {
     pub licences: Vec<String>,
 }
 
-struct UpdateRow {
-    rel: String,
-    size: u64,
-    linked: bool,
+pub(crate) struct UpdateRow {
+    pub rel: String,
+    pub size: u64,
+    pub linked: bool,
 }
 
 struct Game {
@@ -129,7 +129,7 @@ fn without_versions(stem: &str) -> String {
 /// The updates of one game that a newer one replaces, and that one.
 /// Nothing unless every update has a version, counted the same way, under
 /// the same name.
-fn old_updates<'a>(
+pub(crate) fn old_updates<'a>(
     system: &str,
     updates: &'a [UpdateRow],
 ) -> Option<(Vec<(&'a UpdateRow, String)>, &'a UpdateRow)> {

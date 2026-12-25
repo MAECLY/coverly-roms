@@ -13,15 +13,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use coverly_core::devices::card_file::CardState;
+use coverly_core::devices::choice::Goes;
 use coverly_core::devices::compare::Proof;
-use coverly_core::devices::view::{RowsQuery, Status};
+use coverly_core::devices::view::{RowsQuery, Status, Will};
 use coverly_core::devices::CardWant;
 use coverly_core::library::LibraryDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::volumes::watch::testing::{FakeWake, FakeWatcher};
 use coverly_roms_lib::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceCard, DeviceChange, DeviceEvents,
-    DeviceReadEvent, DeviceState, DevicesView, Step,
+    DeviceReadEvent, DeviceState, DevicesView, PickFilter, PickGames, Step,
 };
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::FillConfig;
@@ -193,6 +194,33 @@ impl Fx {
 
     fn rows(&self, id: &str) -> devices_rows::Rows {
         let query = RowsQuery {
+            limit: 100,
+            ..RowsQuery::default()
+        };
+        self.st.device_comparison(id, query).unwrap()
+    }
+
+    /// Chooses every row of what is on screen, `stamp`.
+    fn pick_shown(&self, id: &str, stamp: &str) -> Result<usize, IpcError> {
+        let filter = PickFilter {
+            query: RowsQuery {
+                status: Some(Status::OnlyLibrary),
+                ..RowsQuery::default()
+            },
+            stamp: stamp.into(),
+            except: vec![],
+        };
+        let request = PickGames {
+            filter: Some(filter),
+            take: true,
+            ..PickGames::default()
+        };
+        self.st.pick_device_games(id, request).map(|p| p.games)
+    }
+
+    fn only_library(&self, id: &str) -> devices_rows::Rows {
+        let query = RowsQuery {
+            status: Some(Status::OnlyLibrary),
             limit: 100,
             ..RowsQuery::default()
         };
@@ -1175,4 +1203,87 @@ fn the_window_knows_what_a_card_has() {
     assert!(probe(&f).read_only);
     f.put("Uno", ".coverly/card.coverly", 40);
     assert_eq!(probe(&f).card_file, CardState::Foreign);
+}
+
+fn named(rows: &devices_rows::Rows, title: &str) -> String {
+    let of =
+        |r: &coverly_core::devices::view::DeviceRow| r.library.clone().filter(|l| l.title == title);
+    rows.rows.iter().find_map(of).unwrap().id
+}
+
+#[test]
+fn choosing_writes_nothing_on_the_card() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    f.put("Uno", "roms/gba/A.gba", 500);
+    let id = f.add_with_file("Uno");
+    let before = (tree(&f.path("Uno")), tree(&f.path("Library")));
+    let seen = f.only_library(&id);
+    assert_eq!((seen.total, seen.to_copy), (1, 0));
+    assert_eq!(f.pick_shown(&id, &seen.stamp).unwrap(), 1);
+    let rows = f.rows(&id);
+    assert_eq!((rows.to_copy, rows.space.games), (1, 1));
+    assert!(rows.space.adds > 0 && rows.space.short_by == 0);
+    let of_b = named(&rows, "B");
+    let b = (rows.rows.iter()).find(|r| r.library.as_ref().is_some_and(|l| l.id == of_b));
+    assert_eq!(
+        b.map(|r| (r.goes, r.will)),
+        Some((Goes::Picked, Will::Copy))
+    );
+    let stop = PickGames {
+        games: vec![of_b],
+        ..PickGames::default()
+    };
+    f.st.pick_device_games(&id, stop).unwrap();
+    assert_eq!(f.rows(&id).to_copy, 0);
+    assert_eq!((tree(&f.path("Uno")), tree(&f.path("Library"))), before);
+}
+
+/// The card is read by itself between looking and choosing: one game more;
+/// and one that enters for one that leaves, so there are as many.
+#[test]
+fn a_filter_that_changed_is_not_taken() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    f.put("Uno", "roms/gba/A.gba", 500);
+    let id = f.add("Uno");
+    let seen = f.only_library(&id);
+    assert_eq!(seen.total, 1);
+
+    // A goes from the card, and B is put on it.
+    fs::remove_file(f.path("Uno").join("roms/gba/A.gba")).unwrap();
+    f.put("Uno", "roms/gba/B.gba", 600);
+    assert_eq!(f.read(&id), None);
+    let now = f.only_library(&id);
+    assert_eq!(now.total, seen.total);
+    let refused = f.pick_shown(&id, &seen.stamp);
+    assert_eq!(refused, Err(IpcError::DeviceChoiceChanged));
+
+    // B goes too: one more than what was seen last.
+    fs::remove_file(f.path("Uno").join("roms/gba/B.gba")).unwrap();
+    assert_eq!(f.read(&id), None);
+    assert_eq!(f.only_library(&id).total, 2);
+    let refused = f.pick_shown(&id, &now.stamp);
+    assert_eq!(refused, Err(IpcError::DeviceChoiceChanged));
+    assert!(f.rows(&id).rows.iter().all(|r| r.goes != Goes::Picked));
+    let stamp = f.only_library(&id).stamp;
+    assert_eq!(f.pick_shown(&id, &stamp), Ok(2));
+}
+
+#[test]
+fn choosing_works_with_the_card_away() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    f.unplug("Uno");
+    // The disk of the library too.
+    f.unplug("Library");
+    let seen = f.only_library(&id);
+    assert_eq!(f.pick_shown(&id, &seen.stamp), Ok(2));
+    let rows = f.rows(&id);
+    assert_eq!((rows.to_copy, rows.space.games), (2, 2));
+    f.plug("Library", "uuid:Library");
+    f.plug("Uno", "uuid:UNO");
+    assert_eq!(f.read(&id), None);
+    assert_eq!(f.rows(&id).to_copy, 2);
 }

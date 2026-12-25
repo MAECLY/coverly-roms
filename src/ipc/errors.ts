@@ -117,6 +117,7 @@ export const ERROR_CODES = [
   'device-needs-answer',
   'device-incomplete',
   'device-changed',
+  'device-choice-changed',
   'device-is-library',
   'device-not-allowed',
   'device-bad-folder',

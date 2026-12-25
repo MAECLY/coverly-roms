@@ -544,3 +544,445 @@ fn a_doubt_names_its_answers() {
     assert_ne!(tree(&c.path("Uno")), before);
     c.device(&["compare", &id]).assert().success();
 }
+
+impl Cards {
+    /// A whole package of Switch with one entry of `size`.
+    fn nsp(&self, card: &str, rel: &str, size: usize) {
+        let mut b = b"PFS0".to_vec();
+        for n in [1u32, 16, 0] {
+            b.extend(n.to_le_bytes());
+        }
+        b.extend(0u64.to_le_bytes());
+        b.extend((size as u64).to_le_bytes());
+        b.extend([0; 8]);
+        b.extend(*b"a.nca\0\0\0\0\0\0\0\0\0\0\0");
+        b.extend(noise(size));
+        put(&self.path(card), rel, &b, T);
+    }
+
+    /// A card with `A` and four games of its own, and `B` and three games
+    /// of Switch in the library: `Same`, that is on the card too, without
+    /// the update and the DLC of the library, and `Aurora` and `Bravo`.
+    fn choice(&self) -> String {
+        self.card("Uno", 4);
+        self.put("Uno", "roms/gba/A.gba", 500);
+        for (name, size) in [("Same", 5000), ("Aurora", 5100), ("Bravo", 5200)] {
+            self.nsp("Library", &format!("switch/{name}/{name}.nsp"), size);
+        }
+        self.nsp("Library", "switch/Same/Updates/Same [v65536].nsp", 3000);
+        self.nsp("Library", "switch/Same/DLC/Extra.nsp", 2000);
+        self.nsp("Library", "switch/Aurora/DLC/One.nsp", 2100);
+        self.nsp("Library", "switch/Aurora/DLC/Two.nsp", 2200);
+        self.nsp("Uno", "roms/switch/Same.nsp", 5000);
+        self.run(&["library", "scan"]).assert().success();
+        let id = self.add("Uno", &[]);
+        self.device(&["set", &id, "--emulator", "switch=yuzu-family"])
+            .assert()
+            .success();
+        self.json(&["compare", &id]);
+        id
+    }
+
+    fn row(&self, id: &str, title: &str) -> Value {
+        let view = self.json(&["compare", id, "--stored"]);
+        let rows = view["rows"].as_array().unwrap();
+        let has = |r: &&Value| r["library"]["title"] == title;
+        rows.iter().find(has).unwrap().clone()
+    }
+
+    fn game(&self, id: &str, title: &str) -> String {
+        self.row(id, title)["library"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    fn will(&self, id: &str, title: &str) -> String {
+        let r = self.row(id, title);
+        format!(
+            "{} {}",
+            r["goes"].as_str().unwrap(),
+            r["will"].as_str().unwrap()
+        )
+    }
+}
+
+#[test]
+fn pick_by_game_system_and_search() {
+    let c = Cards::new();
+    let id = c.choice();
+    let b = c.game(&id, "B");
+    let done = c.json(&["pick", &id, "--game", &b, "--game", &b]);
+    assert_eq!((&done["games"], &done["to_copy"]), (&1.into(), &1.into()));
+    assert_eq!(c.will(&id, "B"), "picked copy");
+    c.device(&["pick", &id, "--game", &b, "--no"])
+        .assert()
+        .success()
+        .stdout(contains("1 game no longer chosen for Uno"));
+    assert_eq!(c.will(&id, "B"), "no nothing");
+    // A system with a search is both.
+    let done = c.json(&["pick", &id, "--system", "switch", "--search", "aur"]);
+    assert_eq!(done["games"], 1);
+    assert_eq!(c.will(&id, "Aurora"), "picked copy");
+    let done = c.json(&["pick", &id, "--system", "switch"]);
+    assert_eq!(done["games"], 3);
+    assert_eq!(c.will(&id, "Same"), "picked complete");
+    (c.device(&["pick", &id, "--search", "zzz"])
+        .assert()
+        .success())
+    .stdout(contains("nothing changed"));
+    // It has to say which ones.
+    c.device(&["pick", &id]).assert().code(2);
+    c.device(&["pick", &id, "--game", &b, "--system", "gba"])
+        .assert()
+        .code(2);
+}
+
+#[test]
+fn pick_with_its_parts_and_one_item() {
+    let c = Cards::new();
+    let id = c.choice();
+    let aurora = c.game(&id, "Aurora");
+    let take = |c: &Cards| {
+        let rules = c.json(&["rules", &id, "--game", &aurora]);
+        let of = |part: &str| {
+            let parts = rules["parts"].as_array().unwrap();
+            let p = parts.iter().find(|p| p["part"] == part).unwrap();
+            format!(
+                "{} {}",
+                p["take"].as_str().unwrap(),
+                p["from"].as_str().unwrap()
+            )
+        };
+        (of("updates"), of("dlc"), rules["items"].clone())
+    };
+    let both = c.json(&["pick", &id, "--game", &aurora])["space"]["adds"].as_u64();
+    let item = "DLC/One.nsp=no";
+    c.device(&[
+        "pick",
+        &id,
+        "--game",
+        &aurora,
+        "--updates",
+        "all",
+        "--item",
+        item,
+    ])
+    .assert()
+    .success();
+    let (updates, dlc, items) = take(&c);
+    assert_eq!((&*updates, &*dlc), ("all game", "all normal"));
+    assert_eq!(
+        items,
+        serde_json::json!([{ "rel": "DLC/One.nsp", "take": false }])
+    );
+    let one = c.json(&["pick", &id, "--search", "zzz"])["space"]["adds"].as_u64();
+    assert!(one < both, "{one:?} {both:?}");
+    c.device(&["pick", &id, "--game", &aurora, "--item", "DLC/Three.nsp=no"])
+        .assert()
+        .code(2)
+        .stderr(contains("DLC/One.nsp").and(contains("DLC/Two.nsp")));
+    c.device(&["pick", &id, "--system", "switch", "--item", item])
+        .assert()
+        .code(2);
+    c.device(&["pick", &id, "--system", "switch", "--no", "--dlc", "all"])
+        .assert()
+        .code(2);
+}
+
+#[test]
+fn missing_takes_for_all_or_for_some() {
+    let c = Cards::new();
+    let id = c.choice();
+    let v = c.json(&["missing", &id]);
+    assert_eq!(v["games"].as_array().unwrap().len(), 1);
+    assert_eq!(v["games"][0]["title"], "Same");
+    assert_eq!(v["games"][0]["missing"].as_array().unwrap().len(), 2);
+    (c.device(&["missing", &id]).assert().success())
+        .stdout(contains("DLC/Extra.nsp").and(contains("--take updates,dlc")));
+    // Another game is not touched, and only what is named goes.
+    let b = c.game(&id, "B");
+    let done = c.json(&["missing", &id, "--take", "dlc", "--game", &b]);
+    assert_eq!(done["games"], 0);
+    let done = c.json(&["missing", &id, "--take", "dlc"]);
+    assert_eq!((&done["games"], &done["to_update"]), (&1.into(), &1.into()));
+    let row = c.row(&id, "Same");
+    assert_eq!(row["missing"].as_array().unwrap().len(), 1);
+    assert_eq!(row["missing"][0]["part"], "dlc");
+    // It is still not there: it is said, with what will happen.
+    let v = c.json(&["missing", &id]);
+    assert_eq!(v["games"][0]["will"], "complete");
+    (c.device(&["missing", &id]).assert().success())
+        .stdout(contains("DLC/Extra.nsp").and(contains("already chosen")));
+    // Asking again does not change what was chosen.
+    let done = c.json(&["missing", &id, "--take", "updates"]);
+    assert_eq!(done["games"], 0);
+    assert_eq!(c.row(&id, "Same")["missing"][0]["part"], "dlc");
+    c.device(&["missing", &id, "--take", "art"])
+        .assert()
+        .code(2)
+        .stderr(contains("covers"));
+}
+
+#[test]
+fn rules_show_where_each_answer_comes_from() {
+    let c = Cards::new();
+    let id = c.choice();
+    (c.device(&["rules", &id]).assert().success())
+        .stdout(contains("Only the games that are chosen go").and(contains("Coverly")));
+    (c.device(&["rules", &id, "--skip", "dlc", "--take", "mods"])
+        .assert()
+        .success())
+    .stdout(contains("the device").and(contains("does not count or copy them yet")));
+    let aurora = c.game(&id, "Aurora");
+    let v = c.json(&["rules", &id, "--game", &aurora, "--take", "dlc"]);
+    let parts = v["parts"].as_array().unwrap();
+    let from = |name: &str| parts.iter().find(|p| p["part"] == name).unwrap()["from"].clone();
+    assert_eq!(
+        (from("dlc"), from("mods")),
+        ("game".into(), "device".into())
+    );
+    let v = c.json(&["rules", &id, "--games", "all"]);
+    assert_eq!(
+        (&v["all_games"], &v["with_own_answer"]),
+        (&true.into(), &1.into())
+    );
+    assert_eq!(c.will(&id, "Bravo"), "everything copy");
+    // Of what goes by itself, a «no» is kept.
+    let bravo = c.game(&id, "Bravo");
+    c.device(&["pick", &id, "--game", &bravo, "--no"])
+        .assert()
+        .success();
+    assert_eq!(c.will(&id, "Bravo"), "refused nothing");
+    c.json(&["rules", &id, "--games", "chosen"]);
+    assert_eq!(c.will(&id, "Aurora"), "no nothing");
+}
+
+#[test]
+fn inherit_deletes_it() {
+    let c = Cards::new();
+    let id = c.choice();
+    let aurora = c.game(&id, "Aurora");
+    c.json(&[
+        "pick",
+        &id,
+        "--game",
+        &aurora,
+        "--dlc",
+        "none",
+        "--item",
+        "DLC/One.nsp=yes",
+    ]);
+    let v = c.json(&["rules", &id, "--game", &aurora, "--inherit", "dlc"]);
+    assert_eq!(
+        (&v["items"], &v["with_own_answer"]),
+        (&serde_json::json!([]), &0.into())
+    );
+    c.json(&["rules", &id, "--take", "updates=all"]);
+    let v = c.json(&["rules", &id, "--inherit", "updates"]);
+    assert_eq!(
+        (&v["parts"][0]["take"], &v["parts"][0]["from"]),
+        (&"latest".into(), &"normal".into())
+    );
+}
+
+#[test]
+fn pick_missing_and_rules_leave_the_card_alone() {
+    let c = Cards::new();
+    let id = c.choice();
+    c.device(&["card-file", &id, "--create", "--apply"])
+        .assert()
+        .success();
+    let before = (tree(&c.path("Uno")), tree(&c.path("Library")));
+    c.json(&["pick", &id, "--system", "switch", "--updates", "all"]);
+    c.json(&["missing", &id, "--take", "updates,dlc"]);
+    c.json(&["rules", &id, "--games", "all", "--skip", "art"]);
+    assert_eq!((tree(&c.path("Uno")), tree(&c.path("Library"))), before);
+    // And they work with the card away.
+    c.unplug("Uno");
+    c.json(&["pick", &id, "--search", "a", "--no"]);
+    c.json(&["missing", &id]);
+}
+
+#[test]
+fn an_unknown_game_is_a_usage_error_and_changes_nothing() {
+    let c = Cards::new();
+    let id = c.choice();
+    let b = c.game(&id, "B");
+    for args in [
+        &["pick", &id, "--game", &b, "--game", "nope"][..],
+        &["pick", &id, "--system", "nope"],
+        &["missing", &id, "--take", "updates", "--game", "nope"],
+        &["rules", &id, "--game", "nope", "--skip", "dlc"],
+        &["rules", &id, "--games", "all", "--skip", "nope"],
+        &["rules", &id, "--take", "dlc", "--skip", "dlc"],
+        &["rules", &id, "--take", "dlc", "--skip", "saves"],
+        &["rules", &id, "--take", "extras:Manual"],
+        &["pick", &id, "--search", ""],
+        &["pick", &id, "--system", "gba", "--search", " "],
+    ] {
+        c.device(args).assert().code(2);
+    }
+    c.device(&["pick", "nope", "--game", &b]).assert().code(2);
+    assert_eq!(c.will(&id, "B"), "no nothing");
+    let v = c.json(&["rules", &id]);
+    assert_eq!(
+        (&v["all_games"], &v["with_own_answer"]),
+        (&false.into(), &0.into())
+    );
+    assert!(v["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|p| p["from"] == "normal"));
+}
+
+#[test]
+fn json_has_a_pinned_shape() {
+    let c = Cards::new();
+    let id = c.choice();
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    let done = c.json(&["pick", &id, "--search", "aurora"]);
+    assert_eq!(
+        keys(&done),
+        [
+            "device",
+            "games",
+            "kept_own",
+            "picked",
+            "space",
+            "to_copy",
+            "to_decide",
+            "to_update"
+        ]
+    );
+    let space = [
+        "adds",
+        "art",
+        "art_place",
+        "free",
+        "games",
+        "heaviest",
+        "need",
+        "short_by",
+        "sure",
+        "total",
+        "waiting",
+    ];
+    assert_eq!(keys(&done["space"]), space);
+    let picked = ["all_updates", "stays", "to_copy", "to_update", "waiting"];
+    assert_eq!(keys(&done["picked"]), picked);
+    let v = c.json(&["missing", &id]);
+    assert_eq!(keys(&v), ["device", "games", "refused"]);
+    assert_eq!(
+        keys(&v["games"][0]),
+        [
+            "goes",
+            "id",
+            "missing",
+            "stays",
+            "system_id",
+            "title",
+            "will"
+        ]
+    );
+    let v = c.json(&["rules", &id]);
+    let all = [
+        "all_games",
+        "device",
+        "game",
+        "goes",
+        "items",
+        "parts",
+        "with_own_answer",
+    ];
+    assert_eq!(keys(&v), all);
+    assert_eq!(keys(&v["parts"][0]), ["counted", "from", "part", "take"]);
+}
+
+#[test]
+fn an_emulator_and_a_folder_are_kept_apart() {
+    let c = Cards::new();
+    let id = c.choice();
+    // Its folder is said later, and the emulator stays.
+    c.device(&["set", &id, "--folder", "switch=switch"])
+        .assert()
+        .success();
+    assert_eq!(c.row(&id, "Same")["missing"].as_array().unwrap().len(), 2);
+    c.device(&["set", &id, "--emulator", "switch=pcsx2"])
+        .assert()
+        .code(2)
+        .stderr(contains("yuzu-family"));
+}
+
+#[test]
+fn games_that_were_not_compared_are_said() {
+    let c = Cards::new();
+    c.card("Uno", 1);
+    let id = c.add("Uno", &[]);
+    (c.device(&["pick", &id, "--system", "gba"])
+        .assert()
+        .success())
+    .stdout(
+        contains("To copy: 2.")
+            .and(contains("They take about"))
+            .and(contains("3 games are not compared yet, so this may change")),
+    );
+}
+
+#[test]
+fn stopping_offers_again_what_was_lacking() {
+    let c = Cards::new();
+    let id = c.choice();
+    let same = c.game(&id, "Same");
+    c.json(&["pick", &id, "--game", &same]);
+    c.json(&["pick", &id, "--game", &same, "--no"]);
+    assert_eq!(c.will(&id, "Same"), "as-is nothing");
+    let done = c.json(&["missing", &id, "--take", "updates,dlc"]);
+    assert_eq!((&done["games"], &done["to_update"]), (&1.into(), &1.into()));
+    // What was never chosen does not stop.
+    let b = c.game(&id, "Bravo");
+    (c.device(&["pick", &id, "--game", &b, "--no"])
+        .assert()
+        .success())
+    .stdout(contains("no longer").not().and(contains("nothing changed")));
+}
+
+#[test]
+fn a_refused_game_is_said_apart_from_the_ones_that_lack() {
+    let c = Cards::new();
+    let id = c.choice();
+    c.json(&["rules", &id, "--games", "all"]);
+    let same = c.game(&id, "Same");
+    c.json(&["pick", &id, "--game", &same, "--no"]);
+    assert_eq!(c.json(&["missing", &id])["refused"], 1);
+    (c.device(&["missing", &id]).assert().success())
+        .stdout(contains("You said no to 1 game that is there"));
+}
+
+#[test]
+fn what_stays_in_the_library_is_said() {
+    let c = Cards::new();
+    let id = c.choice();
+    // muOS has no Switch emulator that Coverly knows.
+    c.device(&["set", &id, "--emulator", "switch=", "--profile", "muos"])
+        .assert()
+        .success();
+    (c.device(&["pick", &id, "--system", "switch"])
+        .assert()
+        .success())
+    .stdout(contains("Stays in the library: 1 update and 3 DLC").and(contains("--emulator")));
+    (c.device(&["missing", &id]).assert().success())
+        .stdout(contains("Stays in the library: 1 update and 1 DLC"));
+}
+
+#[test]
+fn an_update_without_its_game_is_not_taken_by_a_system() {
+    let c = Cards::new();
+    c.nsp("Library", "switch/Gone/Updates/Gone [v65536].nsp", 3000);
+    let id = c.choice();
+    (c.device(&["pick", &id, "--system", "switch"])
+        .assert()
+        .success())
+    .stdout(contains("3 games chosen").and(contains("without its game")));
+}
