@@ -205,3 +205,14 @@ fn only_what_waits_is_decided() {
     assert_eq!(decide(&p, &d, &ids, Decision::KeepTheirs), LEFT);
     assert_eq!(row(&p, &d, &ids[0]).will, Will::Copy);
 }
+
+/// The one of the library is cut: it is of no use beside the good one.
+#[test]
+fn a_broken_one_does_not_go_beside() {
+    let (p, d, ids) = two_formats("gba/A.gba", "roms/gba/A (2).gba");
+    let sql = "UPDATE device_games SET whole = 'no-library'";
+    p.f.db.conn().execute(sql, []).unwrap();
+    assert_eq!(row(&p, &d, &ids[0]).both, Some(Both::Broken));
+    assert_eq!(decide(&p, &d, &ids, Decision::Both), LEFT);
+    assert_eq!(decide(&p, &d, &ids, Decision::KeepTheirs), DONE);
+}

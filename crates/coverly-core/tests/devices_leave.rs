@@ -358,3 +358,44 @@ fn asking_writes_nothing_on_the_card() {
     yes(&mut c);
     assert_eq!(tree(&c.path), before);
 }
+
+/// Its id and its file say which one it is, and nothing else does.
+#[test]
+fn a_card_without_games_to_know_it_by_is_asked() {
+    let (_tmp, c) = used();
+    let sql = "UPDATE device_storages SET sample_json = '[]'";
+    c.f.db.conn().execute(sql, []).unwrap();
+    let known = StorageMatch::Sure {
+        path: c.path.clone(),
+        answered: false,
+    };
+    assert_eq!(c.find(), known);
+    assert_eq!(proof(&c), WriteProof::Ask);
+}
+
+/// What was read after an answer can still be undone.
+#[test]
+fn a_read_that_nobody_confirmed_is_asked() {
+    let (_tmp, c) = used();
+    assert_eq!(proof(&c), WriteProof::Proven);
+    let sql = "UPDATE device_storages SET before_json = '{}'";
+    c.f.db.conn().execute(sql, []).unwrap();
+    assert_eq!(proof(&c), WriteProof::Ask);
+}
+
+/// The same disk, and the device is now in another folder of it.
+#[test]
+fn a_device_that_changed_its_folder_behind_the_question_gets_nothing() {
+    let (_tmp, mut c) = used();
+    let asked = ask(&c).unwrap();
+    let other = c.path.join("other");
+    copy_tree(&c.path.join("roms"), &other.join("roms"));
+    let sql = "UPDATE device_storages SET rel_path = 'other', last_path = ?1";
+    let conn = c.f.db.conn();
+    conn.execute(sql, [other.to_string_lossy()]).unwrap();
+    let storage = c.stored();
+    c.answers.say(&c.f.fake, &other, &storage);
+    assert!(matches!(c.find(), StorageMatch::Sure { path, .. } if path == other));
+    let refused = accept(&mut c, asked, true);
+    assert!(matches!(refused, Err(DeviceError::NotConnected)));
+}
