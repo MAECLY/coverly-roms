@@ -35,6 +35,15 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     updates, DLC and covers. The choice is kept, also with the card away. The
     games that were already there stay as they are, and Coverly says which
     ones lack an update or a DLC. Nothing is copied yet.
+  - **Say what goes with each game.** For all the games you chose at once, or
+    one by one: which updates, which DLC. «What goes» keeps the answers of a
+    device: only what you choose or the whole library, which collections it
+    follows, and what is normal for the next games. A game that enters a
+    followed collection goes too; one that leaves it is no longer chosen, and
+    nothing is removed from the device.
+  - **From the library too.** «Take to…» in the menu of a game and with
+    several selected, also with the disks away, and a block in the sheet of
+    each game that says whether it goes on each device, and why.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
     `split`, `set`, `card-file`, `forget`, `pick`, `missing` and `rules`.
 - **Formats a frontend does not show.** When you organize for ES-DE, Batocera

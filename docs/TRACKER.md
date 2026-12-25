@@ -1179,3 +1179,30 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/devices-b2/`, 10 estados, es/en, claro/oscuro, 1440 y 900 px, sin errores de consola ni desbordes.
 - **Sin verificar:** ninguna consola ni tarjeta real. Prueba para Miguel, con una tarjeta de repuesto: compararla, elegir diez juegos, cerrar la app y abrirla. Los diez siguen elegidos, la cifra se parece a lo que ocupa copiarlos a mano y en la tarjeta no ha cambiado nada.
 - **B2a y B2b salen juntas en una versión.** Límites conocidos: TODO §4.
+
+### 2026-12-25 — Bloque 4, tanda B2b: qué va con cada juego
+
+- **Rama:** `feat/devices-b2b` (worktree `../coverly-roms-devices-b2`). [Plan](superpowers/plans/2026-12-25-devices-b2.md) (tareas 8 a 13), [arquitectura](04-architecture/devices.md#what-goes-on-it).
+- **Hecho:**
+  - Colecciones seguidas, también con reglas y con `coverly device pick --collection`.
+  - El panel «Llevar 38 juegos»: para todos o uno a uno, con el espacio de lo que se va diciendo.
+  - «Qué se lleva»: solo lo elegido o toda la biblioteca, las colecciones, lo normal de cada parte y los juegos con respuesta propia.
+  - Un bloque por dispositivo en la ficha del juego, y «Llevar a…» en la biblioteca, también con los discos sin conectar.
+- **No se escribe nada en el dispositivo.** Copiar es C1a.
+- **Escala (12.000 juegos en cada lado, versión release, cada juego con una actualización y un DLC):**
+
+  | Qué | Medido |
+  |---|---|
+  | Abrir el panel con los 12.000 | 226 ms |
+  | Espacio de lo que se dice en el panel | 227 ms |
+  | Guardar el panel / leer después qué pasará | 64 ms / 153 ms (217 ms en total) |
+  | Elegir un filtro entero sin panel, sin la lectura de después | 223 ms |
+  | «Qué se lleva» con 12.000 juegos con respuesta propia | 89 ms |
+  | Espacio de toda la biblioteca | 154 ms |
+  | La ficha de un juego, por dispositivo | 193 ms |
+  | Tres colecciones seguidas / el arte del disco para la que tiene una regla | 51 ms / 143 ms |
+  | Abrir con ellas | 57 ms |
+  | Marcar un juego y ver el espacio nuevo | 166 ms |
+
+  Elegir un filtro entero tarda unos 0,4 s en total, así que no se enseña el progreso.
+- **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.

@@ -917,7 +917,7 @@ Quedan cuatro preguntas para él, con lo que se hará si no contesta, en el apar
 Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 1).
 
 - [x] **B2:** la raya de las carátulas en «Anbernic con Android»: «Todavía no sabemos dónde guarda las carátulas esta consola» (V19).
-- [ ] **Antes de publicar una versión con dispositivos: B2a y B2b salen juntas.** Con B2a sola, qué va con cada juego solo se cambia en la línea de comandos.
+- [x] **Antes de publicar una versión con dispositivos: B2a y B2b salen juntas.** Las dos están hechas.
 - [ ] **En las notas de esa versión: volver a la 0.6.1.** La 0.6.1 no abre una biblioteca que esta versión ya abrió: lo dice y no cambia nada. Para volver hay que poner a mano la copia de `backups/` de antes del cambio, que dura alrededor de una semana de uso, y se pierde lo hecho desde entonces.
 - [ ] **C1a: «lo quitaste» (V29) para los juegos que ya estaban en la tarjeta.** Hasta entonces salen en «Solo en la biblioteca». Todo lo que hace falta está guardado: la elección `as_is` de `device_picks`, que ninguna lectura borra, y la fila de `device_games` con su juego y su `missing_since`. Hay que mirarlas antes de ofrecer un juego, también con «toda la biblioteca», y pasarlo a `device_held`.
 - [ ] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
@@ -935,6 +935,14 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Si un juego marcado sale de la biblioteca antes de pulsar «Llevar», falla toda la elección con un error general y las marcas se quedan.
 - Con miles de filas cargadas, cada recarga pide otra vez todas las páginas. Durante una lectura empieza una cada segundo y cancela la anterior, así que la tabla puede no cambiar hasta que la lectura acaba.
 - Decir que no a una demo que va con su juego no hace nada. La línea de comandos lo dice; para que no vaya, `device rules --skip demo`.
+
+### Límites conocidos de la tanda B2b
+
+- **Por decidir por Miguel:** un juego que sale de una colección seguida se queda en el dispositivo y deja de estar elegido. Es lo que se hace mientras no diga otra cosa.
+- Mods, trucos y extras se contestan en «Qué se lleva», que dice que Coverly todavía no los copia ni los cuenta. El panel de los juegos no los pregunta (B3).
+- Una colección con una regla sobre el arte no sabe si entran los juegos de un disco sin conectar: lo dice y no los cuenta hasta que el disco vuelve.
+- «Llevar a…» lleva la versión que la biblioteca enseña de cada juego, no todas.
+- En la línea de comandos, `device pick --collection` no admite respuestas por juego: se dicen con `device rules`.
 
 ### Límites conocidos de la tanda B1b
 
