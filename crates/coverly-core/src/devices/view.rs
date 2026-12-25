@@ -366,6 +366,15 @@ fn tally(left: &mut BTreeMap<&'static str, Tally>, stays: &[Item]) {
     }
 }
 
+/// Every row, with what `base` knows that is not in the database.
+pub(super) fn whole(base: &RowsQuery) -> RowsQuery {
+    RowsQuery {
+        versions: base.versions.clone(),
+        followed: base.followed.clone(),
+        ..RowsQuery::default()
+    }
+}
+
 /// Notes in `picked` what will happen to the games that were just taken.
 /// Of `base`, only what is not in the database counts.
 pub fn outcome(
@@ -380,12 +389,7 @@ pub fn outcome(
     }
     let device = db.device(device_id)?;
     let _snapshot = db.conn().unchecked_transaction()?;
-    let q = RowsQuery {
-        versions: base.versions.clone(),
-        followed: base.followed.clone(),
-        ..RowsQuery::default()
-    };
-    let rows = matching(db, &device, offline, &q)?.rows;
+    let rows = matching(db, &device, offline, &whole(base))?.rows;
     let ids: HashSet<&str> = picked.ids.iter().map(String::as_str).collect();
     let taken = |r: &&DeviceRow| (r.library.as_ref()).is_some_and(|l| ids.contains(&*l.id));
     for r in rows.iter().filter(taken) {

@@ -2,6 +2,7 @@
 //! one, compared game by game with the library. Nothing here writes on a
 //! device, not even a date, and only its own places are ever listed.
 
+pub mod answers;
 pub mod card_file;
 pub mod card_format;
 pub mod card_store;

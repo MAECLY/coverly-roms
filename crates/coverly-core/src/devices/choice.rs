@@ -264,6 +264,18 @@ impl Rules {
             || self.picks.get(game).is_some_and(|p| !p.take)
     }
 
+    pub fn is_refused(&self, game: &str) -> bool {
+        self.picks.get(game).is_some_and(|p| !p.take)
+    }
+
+    /// What the user answered of the parts of a game.
+    pub fn parts_of(&self, game: &str) -> Vec<(ChoicePart, Take)> {
+        let own = self.games.get(game).into_iter().flatten();
+        let mut own: Vec<(ChoicePart, Take)> = own.map(|(p, t)| (p.clone(), *t)).collect();
+        own.sort_by_key(|(p, _)| p.key());
+        own
+    }
+
     /// The folders of extras that the device, or `game`, says something of.
     pub fn extras(&self, game: &str) -> BTreeSet<ChoicePart> {
         let of_game = self.games.get(game).into_iter().flat_map(HashMap::keys);

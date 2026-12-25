@@ -13,7 +13,7 @@ use super::choice::{
 };
 use super::parts::{game_parts, Fit, Item};
 use super::space::{going, Space, Wanted};
-use super::view::{matching, RowsQuery, Shown};
+use super::view::{matching, whole, RowsQuery, Shown};
 use super::{ArtPlace, DeviceError};
 use crate::library::LibraryDb;
 
@@ -195,15 +195,6 @@ pub fn choice(
             .into(),
         art_place: device.storages.first().and_then(|s| s.art_place),
     })
-}
-
-/// Every row, with what `base` knows that is not in the database.
-fn whole(base: &RowsQuery) -> RowsQuery {
-    RowsQuery {
-        versions: base.versions.clone(),
-        followed: base.followed.clone(),
-        ..RowsQuery::default()
-    }
 }
 
 /// Stores it, all or nothing.
