@@ -1,15 +1,16 @@
 //! The only door to write on a card (devices spec V10, V45, V46): Coverly's
 //! own file, with the leave of the user, on the card that it is of.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use rusqlite::TransactionBehavior;
 use serde::Serialize;
 
-use super::card_format::{CardId, Identity};
+use super::card_format::{parse_index, CardId, CardIndex, Identity, IndexEntry, Parsed};
 use super::card_store::{
-    delete_all, peek, weigh, write_identity, write_index, CardFileError, CardName, CardStore,
-    DiskCard, Peek, PeekState, Written,
+    delete_all, peek, read_copies, weigh, write_identity, write_index, CardFileError, CardName,
+    CardStore, DiskCard, Peek, PeekState, Written, INDEX_MOST,
 };
 use super::identity::Answers;
 use super::kept::{index_entries, is_unconfirmed, set_card};
@@ -147,6 +148,62 @@ pub fn update_card_file(
     };
     keep(db).map_err(failed)?;
     Ok(written)
+}
+
+/// Takes `paths`, that are about to be written, out of the index of the card,
+/// of both copies: a file that is half written is not told as one that is
+/// known (spec V46). Nothing is written if it names none of them.
+pub(super) fn forget_in_card_file(
+    db: &mut LibraryDb,
+    storage_id: &str,
+    paths: &BTreeSet<&str>,
+    env: &WriteEnv,
+) -> Result<bool, CardFileError> {
+    let storage = db.device_storage(storage_id).map_err(failed)?;
+    let own = storage.card_id.as_deref().and_then(CardId::parse);
+    let Some(id) = own.filter(|_| storage.card_want == CardWant::On) else {
+        return Ok(false);
+    };
+    let (path, watch) = gate(db, storage_id, env)?;
+    let mut store = DiskCard::to_write(&path, watch);
+    let today = unix_now().div_euclid(86_400);
+    let names = |index: &CardIndex| index.files.iter().any(|f| paths.contains(f.path.as_str()));
+    let mut wrote = false;
+    // The newest is written again without them in the place of the older
+    // one, and only then the one that was the newest goes.
+    for _ in 0..2 {
+        let known = db.device_storage(storage_id).map_err(failed)?.card_index;
+        let copies = read_copies(&store, Some(&id), today);
+        let Some((name, newest)) = copies.newest else {
+            break;
+        };
+        if names(&newest) {
+            let files: Vec<IndexEntry> = (newest.files.into_iter())
+                .filter(|f| !paths.contains(f.path.as_str()))
+                .collect();
+            if let Written::New { line, .. } =
+                write_index(&mut store, &id, known.as_ref(), &files, today)?
+            {
+                let tx = db.conn_mut().transaction().map_err(failed)?;
+                set_card(&tx, storage_id, id.as_str(), Some(&line)).map_err(failed)?;
+                tx.commit().map_err(failed)?;
+            }
+            wrote = true;
+            continue;
+        }
+        let other = match name {
+            CardName::IndexA => CardName::IndexB,
+            _ => CardName::IndexA,
+        };
+        let old = store.read(other, INDEX_MOST)?;
+        if let Some(Parsed::Ok(old)) = old.map(|bytes| parse_index(&bytes, today)) {
+            if old.head.card == id && names(&old) {
+                store.delete(other)?;
+                wrote = true;
+            }
+        }
+    }
+    Ok(wrote)
 }
 
 /// Deletes it and turns the wish off. False: the folder has something else.

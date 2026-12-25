@@ -3,7 +3,7 @@
 //! computer (devices spec V32).
 
 use std::fs::File;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Seek, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -118,6 +118,24 @@ fn open_past_memory(path: &Path) -> io::Result<File> {
 pub(super) fn read_back(path: &Path, cancel: &AtomicBool) -> Result<Sums, Broke> {
     let mut file = open_past_memory(path).map_err(Broke::From)?;
     pour(&mut file, None, cancel, &mut |_| Ok(()))
+}
+
+/// The sums of `len` bytes of a file from `at`, a whole number of
+/// [`CHUNK`]s; `past_memory`: read from the disk.
+pub(super) fn read_piece(
+    path: &Path,
+    at: u64,
+    len: u64,
+    past_memory: bool,
+    cancel: &AtomicBool,
+) -> Result<Sums, Broke> {
+    let open = |path| match past_memory {
+        true => open_past_memory(path),
+        false => File::open(path),
+    };
+    let mut file = open(path).map_err(Broke::From)?;
+    file.seek(io::SeekFrom::Start(at)).map_err(Broke::From)?;
+    pour(&mut (&mut file).take(len), None, cancel, &mut |_| Ok(()))
 }
 
 /// Makes a file that must not exist, and that is not kept in memory.

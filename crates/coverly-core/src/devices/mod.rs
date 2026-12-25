@@ -16,6 +16,7 @@ mod doubt;
 pub mod draft;
 pub mod evidence;
 mod facts;
+pub mod finish;
 pub mod follow;
 pub mod gather;
 mod held;

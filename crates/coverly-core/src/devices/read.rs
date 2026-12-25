@@ -65,6 +65,19 @@ pub struct DeviceRead {
     pub learned: BTreeMap<String, Evidence>,
     /// What Coverly's own file on the card says.
     pub card: Option<TakenCard>,
+    /// Only these folders were read (from the storage). `None`: all of it.
+    pub only: Option<Vec<String>>,
+}
+
+impl DeviceRead {
+    /// Whether what is at `rel` was read, or would have been.
+    pub(super) fn covers(&self, rel: &str) -> bool {
+        covers(self.only.as_deref(), rel)
+    }
+}
+
+fn covers(only: Option<&[String]>, rel: &str) -> bool {
+    only.is_none_or(|dirs| dirs.iter().any(|d| rel == d || is_below(rel, d)))
 }
 
 /// Coverly's own file on a card, as a read found it.
@@ -223,12 +236,46 @@ pub fn read_storage(
     env: &ReadEnv,
     progress: &mut dyn FnMut(ReadStep),
 ) -> Result<DeviceRead, DeviceError> {
+    read_some(db, storage_id, env, None, progress)
+}
+
+/// Reads again only the folders of the systems that `paths` (from the
+/// storage) are in: the ones that a job wrote in.
+pub fn read_touched(
+    db: &LibraryDb,
+    storage_id: &str,
+    paths: &[&str],
+    env: &ReadEnv,
+) -> Result<DeviceRead, DeviceError> {
+    let storage = db.device_storage(storage_id)?;
+    let device = db.device(&storage.device_id)?;
+    let roms = device_profile(db, &device, env.systems)?.roms_root;
+    let top = |path: &&str| -> Option<String> {
+        let below = match roms.as_str() {
+            "" => path,
+            roms => path.strip_prefix(roms)?.strip_prefix('/')?,
+        };
+        Some(below.split_once('/')?.0.to_string())
+    };
+    // One that is in no folder of a system: all of it, then.
+    let tops: Option<BTreeSet<String>> = paths.iter().map(top).collect();
+    read_some(db, storage_id, env, tops.as_ref(), &mut |_| {})
+}
+
+fn read_some(
+    db: &LibraryDb,
+    storage_id: &str,
+    env: &ReadEnv,
+    tops: Option<&BTreeSet<String>>,
+    progress: &mut dyn FnMut(ReadStep),
+) -> Result<DeviceRead, DeviceError> {
     let at = unix_now();
     let storage = db.device_storage(storage_id)?;
     let device = db.device(&storage.device_id)?;
     let (path, answered) = connected(db, storage_id, env)?;
     let card = Card {
         path: &path,
+        only: tops,
         profile: device_profile(db, &device, env.systems)?,
         places: db.device_places(storage_id)?,
         corrected: db.device_systems(&device.id)?,
@@ -246,6 +293,7 @@ pub fn read_storage(
         ),
     };
     let art_place = ArtPlace::of(&card.profile, &path);
+    let roms = card.profile.roms_root.clone();
     let read = read_folder(card, env.systems, env.cancel, progress);
     // A card that left in the middle looks like one with holes.
     if !matches!(read, Err(DeviceError::Cancelled)) && !still_there(db, storage_id, env, &path)? {
@@ -267,7 +315,9 @@ pub fn read_storage(
         at,
         shift: folder.shift,
         learned: folder.learned,
-        card: folder.own,
+        // Only a whole read can take what another computer wrote.
+        card: folder.own.filter(|_| tops.is_none()),
+        only: tops.map(|tops| tops.iter().map(|t| join(&roms, t)).collect()),
     })
 }
 
@@ -290,6 +340,7 @@ pub fn look_at(
 ) -> Result<Look, DeviceError> {
     let card = Card {
         path,
+        only: None,
         profile: corrected_profile(profile_id, places, corrected, systems)?,
         places: places.to_vec(),
         corrected: corrected.to_vec(),
@@ -308,6 +359,8 @@ pub fn look_at(
 /// A card to read, and what is known of it.
 struct Card<'a> {
     path: &'a Path,
+    /// Only these folders of the games folder.
+    only: Option<&'a BTreeSet<String>>,
     profile: Profile,
     places: Vec<Place>,
     corrected: Vec<SystemPatch>,
@@ -330,7 +383,7 @@ fn read_folder(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(ReadStep),
 ) -> Result<ReadFolder, DeviceError> {
-    let (path, mut profile, kept) = (card.path, card.profile, card.kept);
+    let (path, mut profile, mut kept) = (card.path, card.profile, card.kept);
     let roms = std::mem::take(&mut profile.roms_root);
     let games_dir = match real_dir(path, &roms) {
         Ok(dir) => dir,
@@ -371,6 +424,18 @@ fn read_folder(
         unknown = found.unknown;
         links = found.links;
     }
+    if let Some(only) = card.only {
+        let dirs: Vec<String> = only.iter().map(|t| join(&roms, t)).collect();
+        kept.retain(|g| covers(Some(&dirs), &g.rel_path));
+        // A folder that the job made may be gone with an undo.
+        let is_gone = |t: &String| match real_dir(path, &join(&roms, t)) {
+            Err(NoWay::Io(e)) => e.kind() == io::ErrorKind::NotFound,
+            _ => false,
+        };
+        let is_read = |t: &String| (opts.only_folders.as_ref()).is_none_or(|all| all.contains(t));
+        let there = only.iter().filter(|t| is_read(t) && !is_gone(t));
+        opts.only_folders = Some(there.cloned().collect());
+    }
     let enter: Option<BTreeSet<String>> =
         (opts.only_folders.as_ref()).map(|names| names.iter().cloned().collect());
     let scope = ListScope {
@@ -382,7 +447,8 @@ fn read_folder(
     listing.links.append(&mut links);
     let mut holes: BTreeSet<String> = std::mem::take(&mut listing.unread).into_iter().collect();
     // One the user pointed at is read, or said not to be.
-    for folder in card.corrected.iter().filter_map(|s| s.folder.as_deref()) {
+    let is_read = |folder: &&str| card.only.is_none_or(|only| only.contains(*folder));
+    for folder in (card.corrected.iter().filter_map(|s| s.folder.as_deref())).filter(is_read) {
         let rel = join(&roms, folder);
         if matches!(real_dir(path, &rel), Err(NoWay::Link)) {
             listing.links.insert(rel.clone());
@@ -420,7 +486,7 @@ fn read_folder(
     holes.extend(disagreements(&listing, &scanned));
     holes.extend(hidden_by_links(&kept, &listing, &scanned));
     holes.extend(scanned.unread.iter().cloned());
-    let had_games = kept.iter().any(|g| g.missing_since.is_none());
+    let had_games = card.only.is_none() && kept.iter().any(|g| g.missing_since.is_none());
     if !scanned.readable || (scanned.games.is_empty() && had_games) {
         holes.insert(roms.clone());
     }

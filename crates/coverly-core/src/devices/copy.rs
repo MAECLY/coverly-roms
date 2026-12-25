@@ -13,7 +13,7 @@ use std::time::SystemTime;
 use rusqlite::{params, TransactionBehavior};
 use serde::Serialize;
 
-use super::card_file::WriteEnv;
+use super::card_file::{forget_in_card_file, WriteEnv};
 use super::card_io::{create_new, pour, read_back, sync_names, Broke};
 use super::card_store::CardFileError;
 use super::journal::{
@@ -1087,6 +1087,8 @@ pub fn copy_games(
     }
     let tag = DeviceTag::of(db, leave.storage())?;
     may_begin(&leave, env)?;
+    let paths = plan.games.iter().flat_map(|g| &g.files).map(|f| &*f.to);
+    out_of_the_index(db, leave.storage(), paths, env);
     let journal = DeviceJournal::begin(leave.path(), env.data_dir, tag, None, &plan.games)?;
     let run = Run::new(db, env, &leave, journal, 0);
     let todo: Vec<Todo> = (plan.games.iter().enumerate())
@@ -1097,6 +1099,17 @@ pub fn copy_games(
         })
         .collect();
     run.go(&todo)
+}
+
+/// What is about to be written is not told by the card's own file. One that
+/// cannot be written does not stop a copy: the next connection reads more.
+pub(super) fn out_of_the_index<'a>(
+    db: &mut LibraryDb,
+    storage: &str,
+    paths: impl Iterator<Item = &'a str>,
+    env: &CopyEnv,
+) {
+    let _ = forget_in_card_file(db, storage, &paths.collect(), &env.write);
 }
 
 /// The card is there and can be written on.

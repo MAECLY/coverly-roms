@@ -202,7 +202,9 @@ pub fn store_read(
     let there: HashSet<&str> = (read.games.iter())
         .map(|g| g.game.rel_path.as_str())
         .collect();
-    let (present, mut gone): (Vec<_>, Vec<_>) = (kept.iter().filter(|g| g.missing_since.is_none()))
+    // What was not looked at stays as it is.
+    let (present, mut gone): (Vec<_>, Vec<_>) = (kept.iter())
+        .filter(|g| g.missing_since.is_none() && read.covers(&g.rel_path))
         .partition(|g| there.contains(g.rel_path.as_str()));
     let before = present.len() + gone.len();
     if !read.answered && !accept_missing && many(&present, &gone) {
@@ -228,7 +230,11 @@ pub fn store_read(
         .collect();
     let files = (read.games.iter().flat_map(|g| &g.game.files))
         .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
-    let sample = sample_of(files, &others, &read.storage_id);
+    let elsewhere = (kept.iter())
+        .filter(|g| g.missing_since.is_none() && !read.covers(&g.rel_path))
+        .flat_map(|g| &g.files)
+        .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
+    let sample = sample_of(files.chain(elsewhere), &others, &read.storage_id);
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -259,7 +265,10 @@ pub fn store_read(
                 params![read.storage_id, to_json(&before)?],
             )?;
         }
-        for g in kept.iter().filter(|g| !there.contains(g.rel_path.as_str())) {
+        for g in kept
+            .iter()
+            .filter(|g| read.covers(&g.rel_path) && !there.contains(g.rel_path.as_str()))
+        {
             tx.execute("DELETE FROM device_games WHERE id = ?1", [&g.id])?;
         }
     } else {
@@ -340,7 +349,7 @@ pub fn store_read(
     tx.execute(
         "UPDATE device_storages SET last_path = ?2, disk_total = COALESCE(?3, disk_total),
            disk_free = COALESCE(?4, disk_free), fat32 = COALESCE(?5, fat32),
-           last_seen_at = ?6, last_read_at = ?6, links_json = ?7,
+           last_seen_at = ?6, last_read_at = ?6, links_json = COALESCE(?7, links_json),
            cluster = COALESCE(?8, cluster), art_place = COALESCE(?9, art_place),
            android = max(COALESCE(android, 0), ?10) WHERE id = ?1",
         params![
@@ -350,7 +359,10 @@ pub fn store_read(
             read.space.map(|s| bytes(s.free)),
             read.fat32.filter(|_| own),
             now,
-            to_json(&read.skipped_links)?,
+            // The ones of the other folders were not looked for.
+            (read.only.is_none())
+                .then(|| to_json(&read.skipped_links))
+                .transpose()?,
             read.cluster.map(bytes),
             read.art_place.map(ArtPlace::as_str),
             read.android,

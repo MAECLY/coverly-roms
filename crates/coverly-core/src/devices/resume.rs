@@ -2,11 +2,12 @@
 //! same card, that looks as the job left it, from what its journal says and
 //! what the card really has.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use super::copy::{
-    journal_full, may_begin, store_again, unchecked, Card, CopyEnv, CopyReport, CopyWhy, Run, Stop,
-    Todo,
+    journal_full, may_begin, out_of_the_index, store_again, unchecked, Card, CopyEnv, CopyReport,
+    CopyWhy, Run, Stop, Todo,
 };
 use super::journal::{
     device_job, DeviceJob, DeviceJournal, GameState, JobGame, OpenFile, OpenGame, ReadyFile,
@@ -128,6 +129,8 @@ pub fn resume_copy(
     if leave.storage() == read.tag.storage {
         store_again(db, env.data_dir, job)?;
     }
+    let paths = read.planned.iter().flat_map(|g| &g.files).map(|f| &*f.to);
+    out_of_the_index(db, leave.storage(), paths, env);
     let journal = match read.complete {
         // There is nothing to go on with.
         true => None,
@@ -144,8 +147,9 @@ pub fn resume_copy(
     };
     let last = (read.games.iter()).rposition(|g| g.state == GameState::Done);
     let last = last.map(|n| read.games[n].item);
+    let begun_at: HashMap<usize, &JobGame> = read.games.iter().map(|g| (g.item, g)).collect();
     for (item, planned) in read.planned.iter().enumerate() {
-        let begun = read.games.iter().find(|g| g.item == item);
+        let begun = begun_at.get(&item).copied();
         match begun.map(|g| (&g.state, g)) {
             // One that was being undone is copied whole again.
             None | Some((GameState::Open | GameState::Ready | GameState::Undoing, _)) => {
@@ -192,13 +196,9 @@ pub fn resume_copy(
 
 /// The games that are not on the card yet.
 fn left_of(job: &DeviceJob) -> usize {
-    let begun = |item| job.games.iter().find(|g| g.item == item).map(|g| &g.state);
-    (0..job.planned.len())
-        .filter(|n| {
-            use GameState::{Open, Ready, Undoing};
-            matches!(begun(*n), None | Some(Open | Ready | Undoing))
-        })
-        .count()
+    use GameState::{Open, Ready, Undoing};
+    let ended = (job.games.iter()).filter(|g| !matches!(g.state, Open | Ready | Undoing));
+    job.planned.len() - ended.count().min(job.planned.len())
 }
 
 /// Looks at the files of a game by their final names; `whole`: at all their

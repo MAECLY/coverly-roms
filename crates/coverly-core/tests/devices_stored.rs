@@ -85,6 +85,7 @@ impl Kept {
 
     fn read(&self, games: Vec<ReadGame>, answered: bool) -> DeviceRead {
         DeviceRead {
+            only: None,
             storage_id: self.storage().into(),
             path: PathBuf::from("/card"),
             answered,

@@ -2,7 +2,7 @@
 //! Coverly left and that are still the same, byte for byte, and only while
 //! the library has them. One changed file keeps its whole game.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -161,6 +161,36 @@ fn forget_rows(db: &LibraryDb, storage: &str, job: &str, g: &JobGame) -> Result<
         db.conn().execute(
             "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2 AND job = ?3",
             params![storage, f.to, job],
+        )?;
+    }
+    // What the last read said of it goes with it, or the next one would say
+    // that the user removed it. Not a game that has files of its own there.
+    let of_job: BTreeSet<&str> = (g.open.iter().flat_map(|o| &o.files))
+        .map(|f| f.to.as_str())
+        .collect();
+    let all = serde_json::to_string(&of_job).map_err(io::Error::from)?;
+    for path in &of_job {
+        db.conn().execute(
+            "DELETE FROM device_games WHERE storage_id = ?1
+               AND id IN (SELECT device_game_id FROM device_files WHERE rel_path = ?2)
+               AND NOT EXISTS (SELECT 1 FROM device_files f WHERE f.device_game_id = device_games.id
+                                 AND f.rel_path NOT IN (SELECT value FROM json_each(?3)))",
+            params![storage, path, all],
+        )?;
+    }
+    // Nor is the card known by them any more.
+    let mut sample = match db.device_storage(storage) {
+        Ok(s) => s.sample,
+        Err(DeviceError::NotFound) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let before = sample.len();
+    sample.retain(|f| !of_job.contains(f.rel_path.as_str()));
+    if sample.len() < before {
+        let json = serde_json::to_string(&sample).map_err(io::Error::from)?;
+        db.conn().execute(
+            "UPDATE device_storages SET sample_json = ?2 WHERE id = ?1",
+            params![storage, json],
         )?;
     }
     Ok(())

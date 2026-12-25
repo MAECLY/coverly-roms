@@ -1,6 +1,7 @@
 //! Connected drives for the Start screen (spec §8, M3-06). Only lists
 //! folders: never opens, writes or mounts anything.
 
+pub mod eject;
 pub mod watch;
 
 use std::collections::BTreeMap;
