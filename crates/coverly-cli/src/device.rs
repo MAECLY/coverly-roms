@@ -323,6 +323,7 @@ pub(crate) fn failure(e: DeviceError) -> Failure {
             NotAllowedWhy::SystemRoot => "that is the disk of the system".into(),
             NotAllowedWhy::Home => "that is, or holds, your home folder".into(),
             NotAllowedWhy::AppDir => "that folder is Coverly's own".into(),
+            NotAllowedWhy::Boot => "that is the partition the console starts from".into(),
             NotAllowedWhy::OtherDevice { device_id } => format!(
                 "that folder is the device {device_id} already. If this card is a copy of that \
                  one, add it with --is-copy"

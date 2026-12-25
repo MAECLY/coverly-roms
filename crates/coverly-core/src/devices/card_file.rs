@@ -11,10 +11,9 @@ use super::card_store::{
     delete_all, peek, weigh, write_identity, write_index, CardFileError, CardName, CardStore,
     DiskCard, Peek, PeekState, Written,
 };
-use super::detect::probe;
-use super::identity::{resolve_storage, Answers, StorageMatch};
+use super::identity::Answers;
 use super::kept::{index_entries, is_unconfirmed, set_card};
-use super::places::check_copy_place;
+use super::leave::open_card;
 use super::read::unix_now;
 use super::watch::StorageWatch;
 use super::{CardWant, DeviceError, DeviceStorage};
@@ -47,37 +46,19 @@ fn gate<'a>(
     storage_id: &str,
     env: &WriteEnv<'a>,
 ) -> Result<(PathBuf, StorageWatch<'a>), CardFileError> {
-    let place = || match resolve_storage(db, env.resolver, storage_id, env.answers) {
-        Ok(StorageMatch::Sure { path, answered }) => Ok((path, answered)),
-        Ok(StorageMatch::Ask(_)) => Err(CardFileError::Unconfirmed),
-        Ok(StorageMatch::Offline) => Err(CardFileError::Left),
-        Err(e) => Err(failed(e)),
-    };
-    let (path, _) = place()?;
-    // From here on it is that disk, and it is asked again who it is.
-    let watch = StorageWatch::of(env.resolver, &path).ok_or(CardFileError::Left)?;
-    let (again, answered) = place()?;
-    if again != path {
-        return Err(CardFileError::Left);
-    }
-    if answered {
+    let card = open_card(db, storage_id, env).map_err(|e| match e {
+        DeviceError::NeedsAnswer(_) => CardFileError::Unconfirmed,
+        DeviceError::NotConnected => CardFileError::Left,
+        DeviceError::ReadOnly => CardFileError::ReadOnly,
+        DeviceError::Db(_) | DeviceError::Io(_) | DeviceError::NotFound => CardFileError::Failed,
+        _ => CardFileError::NotAllowed,
+    })?;
+    if card.answered || is_unconfirmed(db, storage_id).map_err(failed)? {
         return Err(CardFileError::Unconfirmed);
     }
-    if is_unconfirmed(db, storage_id).map_err(failed)? {
-        return Err(CardFileError::Unconfirmed);
-    }
-    match check_copy_place(db, env.resolver, env.forbidden, &path) {
-        Ok(_) => {}
-        Err(DeviceError::Db(_) | DeviceError::Io(_)) => return Err(CardFileError::Failed),
-        Err(_) => return Err(CardFileError::NotAllowed),
-    }
-    let label = env.resolver.identity(&path).and_then(|v| v.label);
-    let found = probe(&path, label.as_deref()).map_err(|e| watch.told(&e))?;
-    if found.boot {
-        return Err(CardFileError::NotAllowed);
-    }
+    let watch = StorageWatch::holding(env.resolver, card.hold);
     watch.may_write()?;
-    Ok((path, watch))
+    Ok((card.path, watch))
 }
 
 /// What is there may be written over.

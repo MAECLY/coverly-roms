@@ -363,7 +363,7 @@ impl From<DeviceError> for IpcError {
         match e {
             DeviceError::NotFound => IpcError::BadRequest("unknown device or game".into()),
             DeviceError::NotConnected => IpcError::DeviceNotConnected,
-            DeviceError::NeedsAnswer(_) => IpcError::DeviceNeedsAnswer,
+            DeviceError::NeedsAnswer(_) | DeviceError::AskAgain => IpcError::DeviceNeedsAnswer,
             DeviceError::NotTheSame | DeviceError::Changed => IpcError::DeviceChanged,
             DeviceError::Incomplete { folders, links } => {
                 IpcError::DeviceIncomplete { folders, links }
@@ -374,6 +374,7 @@ impl From<DeviceError> for IpcError {
             DeviceError::NotAllowed(why) => IpcError::DeviceNotAllowed {
                 why: refusal(&why).into(),
             },
+            DeviceError::ReadOnly => CardFileError::ReadOnly.into(),
             DeviceError::BadName => IpcError::BadRequest("the name is empty or too long".into()),
             DeviceError::BadProfile => IpcError::BadRequest("unknown frontend".into()),
             DeviceError::BadFolder(folder) => IpcError::DeviceBadFolder { folder },
@@ -419,6 +420,7 @@ fn refusal(why: &NotAllowedWhy) -> &'static str {
         NotAllowedWhy::SystemRoot => "system-root",
         NotAllowedWhy::Home => "home",
         NotAllowedWhy::AppDir => "app-dir",
+        NotAllowedWhy::Boot => "boot",
         NotAllowedWhy::OtherDevice { .. } => "same-id",
     }
 }

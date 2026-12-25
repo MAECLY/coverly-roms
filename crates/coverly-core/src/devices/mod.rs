@@ -18,6 +18,7 @@ pub mod follow;
 pub mod gather;
 pub mod identity;
 pub mod kept;
+pub mod leave;
 pub mod listing;
 pub mod pairs;
 pub mod parts;
@@ -100,6 +101,8 @@ pub struct DeviceStorage {
     pub card_shared: bool,
     /// The last index this computer read from it or wrote on it.
     pub card_index: Option<Lineage>,
+    /// The first copy that the user said yes to (Unix seconds).
+    pub accepted_at: Option<i64>,
 }
 
 /// Where the frontend of a card keeps the covers (spec V18, V19).
@@ -287,7 +290,11 @@ pub enum NotAllowedWhy {
     SystemRoot,
     Home,
     AppDir,
-    OtherDevice { device_id: String },
+    /// The partition a console starts from.
+    Boot,
+    OtherDevice {
+        device_id: String,
+    },
 }
 
 /// Why an operation on a device failed. The messages name no file.
@@ -301,6 +308,11 @@ pub enum DeviceError {
     NeedsAnswer(Question),
     #[error("this is not that card")]
     NotTheSame,
+    /// The card that was shown is not certain to be the one that is there.
+    #[error("which card this is has to be asked again")]
+    AskAgain,
+    #[error("nothing can be written on that card")]
+    ReadOnly,
     /// Folders of the device's own places that could not be read whole.
     #[error("the device could not be read whole")]
     /// `links`: the ones of them not read because a link is in the way.
