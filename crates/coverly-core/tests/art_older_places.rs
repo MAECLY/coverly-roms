@@ -207,3 +207,33 @@ fn retroarch_makes_its_folder_after_a_fill() {
     assert_eq!(cover(root, &art, "a2600/Pong & Co"), there);
     assert_eq!(moves(root, &art), [format!("{there} -> RetroArch/{there}")]);
 }
+
+#[test]
+fn a_copy_of_the_layout_counts_them_too() {
+    use coverly_core::profiles::custom::ProfileFile;
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    for f in ["a2600/Pong.a26", "genesis/Sonic.md", "megadrive/Sonic.md"] {
+        write(root, &format!("ROMs/{f}"), "rom");
+    }
+    write(root, "ROMS/SFC/Zelda.sfc", "rom");
+    let pong = "downloaded_media/a2600/covers/Pong.png";
+    let zelda = "MUOS/info/catalogue/snes/box/Zelda.png";
+    let sonic = "downloaded_media/megadrive/covers/Sonic.png";
+    for f in [pong, zelda, sonic] {
+        touch(root, f);
+    }
+    let db = SystemDb::builtin();
+    let copy = |id: &str| {
+        let mut file = ProfileFile::from_profile(&profile(id));
+        file.id = "mine".into();
+        let p = fit_to_root(&file.to_profile(), root, &db);
+        let scan = scan_library(root, &p, &db, &ScanOptions::default());
+        resolve_art(&scan, &p, &db, &[Media::Cover])
+    };
+    assert_eq!(cover(root, &copy("muos"), "SFC/Zelda"), zelda);
+    let esde = copy("esde");
+    assert_ne!(cover(root, &esde, "a2600/Pong"), "-");
+    assert_eq!(cover(root, &esde, "megadrive/Sonic"), sonic);
+    assert_eq!(cover(root, &esde, "genesis/Sonic"), "-");
+}

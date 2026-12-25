@@ -476,7 +476,9 @@ fn has_twin(
     rel_dir: &Path,
     stem: &str,
 ) -> bool {
-    let listed = (profile.known_folders.iter()).any(|k| k.eq_ignore_ascii_case(&system.id));
+    // A layout that names no folders takes the ones of the games.
+    let listed = (profile.known_folders.iter()).any(|k| k.eq_ignore_ascii_case(&system.id))
+        || (profile.known_folders.is_empty() && profile.art_folders.is_empty());
     let own = system_dir
         .file_name()
         .is_some_and(|n| eq_ignore_case(&n.to_string_lossy(), &system.id));
@@ -508,7 +510,8 @@ impl OldFiles {
     /// The files of `media` of the ROM `rel_dir`/`stem` still in an older
     /// place, newest place first: what a new picture replaces, and what
     /// leaves with the game. None when the frontend keeps its art
-    /// elsewhere: nothing is known of what it reads.
+    /// elsewhere: nothing is known of what it reads. A folder that a link
+    /// makes the right one is not an older place.
     pub fn of(
         &mut self,
         profile: &Profile,
@@ -518,6 +521,26 @@ impl OldFiles {
         stem: &str,
         media: Media,
     ) -> Vec<PathBuf> {
+        let mut found = self.all(profile, system_dir, system, rel_dir, stem, media);
+        let index = &mut self.index;
+        found.retain(|(_, template)| {
+            !has_twin(index, profile, system_dir, system, template, rel_dir, stem)
+        });
+        found.into_iter().map(|(file, _)| file).collect()
+    }
+
+    /// [`OldFiles::of`] and the pictures that are right for a game of the
+    /// same name in another folder of the system, each with its template.
+    /// The game shows them once that other one is gone.
+    pub fn all(
+        &mut self,
+        profile: &Profile,
+        system_dir: &Path,
+        system: &System,
+        rel_dir: &Path,
+        stem: &str,
+        media: Media,
+    ) -> Vec<(PathBuf, String)> {
         let (Some(slot), false) = (profile.slot(media), profile.art_elsewhere) else {
             return Vec::new();
         };
@@ -532,17 +555,30 @@ impl OldFiles {
             Some((dir, key(&path.file_stem()?.to_string_lossy())))
         };
         let now = render(index, &slot.template);
-        let mut out: Vec<PathBuf> = Vec::new();
+        // Where the right place really is, and its picture.
+        let real_now = now.as_ref().and_then(|(dir, name)| {
+            let file = index.find(dir, std::slice::from_ref(name), slot.format);
+            let file = file.and_then(|f| fs::canonicalize(f).ok());
+            Some((fs::canonicalize(dir).ok()?, name.clone(), file))
+        });
+        let mut seen: Vec<PathBuf> = Vec::new();
+        let mut out: Vec<(PathBuf, String)> = Vec::new();
         for template in templates(profile, media, slot).skip(1) {
             let at = render(index, template).filter(|at| now.as_ref() != Some(at));
             let Some((dir, name)) = at else { continue };
-            let Some(file) = index.find(&dir, &[name], slot.format) else {
+            let Some(file) = index.find(&dir, std::slice::from_ref(&name), slot.format) else {
                 continue;
             };
-            if !out.contains(&file)
-                && !has_twin(index, profile, system_dir, system, template, rel_dir, stem)
-            {
-                out.push(file);
+            let Ok(real) = fs::canonicalize(&file) else {
+                continue;
+            };
+            let same = real_now.as_ref().is_some_and(|(at, now, picture)| {
+                picture.as_ref() == Some(&real)
+                    || (*now == name && fs::canonicalize(&dir).is_ok_and(|dir| dir == *at))
+            });
+            if !same && !seen.contains(&real) {
+                seen.push(real);
+                out.push((file, template.to_string()));
             }
         }
         out

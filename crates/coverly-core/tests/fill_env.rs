@@ -1429,3 +1429,50 @@ fn a_picked_image_replaces_the_old_one_and_removing_it_leaves_none() {
     undo_last(w.data.path()).unwrap();
     assert_eq!(tree(&w), before);
 }
+
+/// ES-DE on a computer: the two folders are one, by a link.
+#[cfg(unix)]
+#[test]
+fn a_linked_old_folder_keeps_the_new_picture() {
+    let w = world();
+    let root = w.lib.path();
+    let old = root.join(format!("downloaded_media/gba/covers/{SUN}.png"));
+    common::write(
+        root,
+        &format!("downloaded_media/gba/covers/{SUN}.png"),
+        "old art",
+    );
+    common::mkdir(root, "ES-DE");
+    std::os::unix::fs::symlink("../downloaded_media", root.join("ES-DE/downloaded_media")).unwrap();
+    let db = SystemDb::builtin();
+    let p = coverly_core::profiles::fit_to_root(&common::profile("esde"), root, &db);
+    let dir = root.join("ROMS/GBA");
+    let name = format!("{SUN}.gba");
+    let rom = RomRef {
+        system_dir: &dir,
+        rel_path: Path::new(&name),
+        stem: SUN,
+        ..no_rom()
+    };
+    assert!(rom.old_files(root, &p, Media::Cover).is_empty());
+    let plan = covers_plan(&w, &p, Scope::All);
+    assert!(plan.items.iter().all(|i| i.old_files.is_empty()));
+    let new = root.join(format!("ES-DE/downloaded_media/gba/covers/{SUN}.png"));
+    let opts = ManualOptions::default();
+    let png = png_bytes(80, 80);
+    // The app may name the target by either path.
+    for target in [&new, &old] {
+        let _ = write_local_image(
+            root,
+            &p,
+            &rom,
+            Media::Cover,
+            target,
+            &png,
+            w.data.path(),
+            &opts,
+        );
+        assert!(old.is_file(), "{}", target.display());
+    }
+    assert_ne!(fs::read(&old).unwrap(), b"old art");
+}
