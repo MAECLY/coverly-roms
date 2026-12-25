@@ -20,6 +20,9 @@ use coverly_roms_lib::jobs::view::{
     PartStateView, PauseLocationView, PauseView, PlanSummaryView, SystemCountsView, UndoView,
 };
 use coverly_roms_lib::library::identify::IdentityView;
+use coverly_roms_lib::library::misplaced::{
+    ArtPlacesView, CoversProgressEvent, MisplacedView, MovedCoversView,
+};
 use coverly_roms_lib::library::refresh::EntryArtUpdate;
 use coverly_roms_lib::library::view::{
     ArtMark, ArtMarks, ChildView, DemoView, EntryView, FolderCountsView, GameContent,
@@ -3243,6 +3246,19 @@ fn extras_tag_cases_match_rust() {
     }
 }
 
+fn misplaced_sample() -> MisplacedView {
+    MisplacedView {
+        profile: "ES-DE".into(),
+        games: 640,
+        pictures: 812,
+        left: 3,
+        bytes: 96_000_000,
+        from: "downloaded_media/a2600/covers".into(),
+        to: "downloaded_media/atari2600/covers".into(),
+        more_folders: 4,
+    }
+}
+
 /// The library views (library spec §7.2): Inicio's home, a root, an
 /// import, a backup, the offline fields of a library view and the new
 /// error codes.
@@ -3357,7 +3373,18 @@ fn library_samples() -> Value {
                 name: "Anbernic (stock)".into(),
                 games: 812,
             }),
+            misplaced: Some(misplaced_sample()),
+            new_catalogue: true,
         },
+        "covers_moved": MovedCoversView {
+            job: Some("20261224T101500Z-1bfb-0000".into()),
+            moved: 812,
+            left: 3,
+            cancelled: false,
+            stopped: Some(IpcError::DiskFull),
+            places: ArtPlacesView { entries: vec![], locations: vec![] },
+        },
+        "covers_progress": CoversProgressEvent { done: 40, total: 812 },
         "library_system_merged": SystemView {
             index: 0,
             folder: "SFC".into(),

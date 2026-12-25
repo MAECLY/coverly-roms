@@ -56,7 +56,10 @@ import type {
   IntegrationTestResult,
   IntegrationView,
   ItemFilter,
+  ArtPlaces,
+  CoversProgress,
   JobHistoryItem,
+  MovedCovers,
   JobItemView,
   JobProgressEvent,
   JobView,
@@ -626,6 +629,17 @@ export interface Backend {
   ): Promise<ArtImage>;
   undoLastJob(generation: number): Promise<UndoView>;
   jobHistory(): Promise<JobHistoryItem[]>;
+  /** Moves the pictures location `location` (its index in the view) has
+   * where its frontend does not look; answers when it ends. */
+  moveMisplacedCovers(
+    generation: number,
+    location: number,
+  ): Promise<MovedCovers>;
+  /** Ends the running move after the picture it is on. */
+  cancelMisplacedCovers(): Promise<void>;
+  onCoversProgress(cb: (e: CoversProgress) => void): Promise<() => void>;
+  /** The art of the open library read again (after an undo). */
+  refreshArtPlaces(generation: number): Promise<ArtPlaces>;
   onJobProgress(cb: (e: JobProgressEvent) => void): Promise<() => void>;
   onJobChanged(cb: (v: JobView) => void): Promise<() => void>;
   onEntriesUpdated(cb: (e: EntriesUpdated) => void): Promise<() => void>;

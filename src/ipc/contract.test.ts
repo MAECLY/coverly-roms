@@ -157,7 +157,11 @@ import {
   type FillRequest,
   type IdentityView,
   type ItemErrorKind,
+  type ArtPlaces,
+  type CoversProgress,
   type JobHistoryItem,
+  type MisplacedCovers,
+  type MovedCovers,
   type JobItemView,
   type JobProgressEvent,
   type JobView,
@@ -332,7 +336,29 @@ const LOCATION_KEYS = [
   'loose_files',
   'writable',
   'other_covers',
+  'misplaced',
+  'new_catalogue',
 ] as const;
+const MISPLACED_KEYS = [
+  'profile',
+  'games',
+  'pictures',
+  'left',
+  'bytes',
+  'from',
+  'to',
+  'more_folders',
+] as const;
+const COVERS_MOVED_KEYS = [
+  'job',
+  'moved',
+  'left',
+  'cancelled',
+  'stopped',
+  'places',
+] as const;
+const COVERS_PROGRESS_KEYS = ['done', 'total'] as const;
+const ART_PLACES_KEYS = ['entries', 'locations'] as const;
 const OTHER_COVERS_KEYS = ['layout', 'name', 'games'] as const;
 const PROFILE_KEYS = [
   'id',
@@ -906,6 +932,29 @@ const checks: [string, readonly string[], object][] = [
     'OtherCovers',
     OTHER_COVERS_KEYS satisfies AllKeys<OtherCovers, typeof OTHER_COVERS_KEYS>,
     sample.library_location.other_covers,
+  ],
+  [
+    'MisplacedCovers',
+    MISPLACED_KEYS satisfies AllKeys<MisplacedCovers, typeof MISPLACED_KEYS>,
+    sample.library_location.misplaced,
+  ],
+  [
+    'MovedCovers',
+    COVERS_MOVED_KEYS satisfies AllKeys<MovedCovers, typeof COVERS_MOVED_KEYS>,
+    sample.covers_moved,
+  ],
+  [
+    'ArtPlaces',
+    ART_PLACES_KEYS satisfies AllKeys<ArtPlaces, typeof ART_PLACES_KEYS>,
+    sample.covers_moved.places,
+  ],
+  [
+    'CoversProgress',
+    COVERS_PROGRESS_KEYS satisfies AllKeys<
+      CoversProgress,
+      typeof COVERS_PROGRESS_KEYS
+    >,
+    sample.covers_progress,
   ],
   [
     'ProfileView',

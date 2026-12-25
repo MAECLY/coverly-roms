@@ -501,6 +501,51 @@ export interface LocationView {
   /** Covers it keeps in a device's layout, which the library does not
    * read: those games show without one. Absent when there are none. */
   other_covers?: OtherCovers;
+  /** Pictures of its games where its own frontend does not look; absent
+   * when there are none to move. */
+  misplaced?: MisplacedCovers;
+  /** A muOS card without a catalogue: with two cards, muOS would read the
+   * one a fill makes here instead of the other's. */
+  new_catalogue?: boolean;
+}
+
+/** Mirror of src-tauri/src/library/misplaced.rs. */
+export interface MisplacedCovers {
+  /** Name of the frontend's layout. */
+  profile: string;
+  games: number;
+  /** The ones that would move, and the ones that would stay. */
+  pictures: number;
+  left: number;
+  bytes: number;
+  /** The folders of the first one, below the location. */
+  from: string;
+  to: string;
+  /** How many other folders have some too. */
+  more_folders: number;
+}
+
+/** The art of the open library, read again from disk. */
+export interface ArtPlaces {
+  entries: EntryArtUpdate[];
+  locations: LocationView[];
+}
+
+export interface MovedCovers {
+  /** Its undo; `null` when nothing moved. */
+  job: string | null;
+  moved: number;
+  left: number;
+  cancelled: boolean;
+  /** What ended it early; what had moved stays moved. */
+  stopped: WireError | null;
+  places: ArtPlaces;
+}
+
+/** Payload of `covers-progress`. */
+export interface CoversProgress {
+  done: number;
+  total: number;
 }
 
 export interface OtherCovers {
@@ -1003,7 +1048,9 @@ export type JobKind =
   | 'dedupe'
   | 'extras'
   /** «Empiezo de cero»: the system folders made (library A.2 D51). */
-  | 'structure';
+  | 'structure'
+  /** Pictures moved to the folder their frontend reads. */
+  | 'covers';
 
 export type ExportFormat = 'csv' | 'json';
 

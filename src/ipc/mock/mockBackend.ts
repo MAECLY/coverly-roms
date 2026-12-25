@@ -52,6 +52,7 @@ import {
   readMockLibrary,
   type MockLibraryScenario,
 } from './mockLibraryDb';
+import { createMockMisplaced } from './mockMisplaced';
 import {
   createMockOrganize,
   MOCK_DEVICE,
@@ -1137,6 +1138,16 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     opts.library ?? readMockLibrary(),
   );
 
+  const misplaced = createMockMisplaced({
+    scenario: opts.library ?? readMockLibrary(),
+    current: () => current,
+    setLocations(locations) {
+      if (current) current = { ...current, locations };
+    },
+    tick: () => new Promise<void>((r) => setTimeout(r, delayMs)),
+    busy: () => jobs.isBusy() || organize.isApplying(),
+  });
+
   // «Almacenamiento»: its moves are organise jobs, like Rust's.
   const moves = createMockStorage({
     scenario: opts.library ?? readMockLibrary(),
@@ -1220,6 +1231,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         ...moves.history(),
         ...dedupe.dedupeHistory(),
         ...extras.extrasHistory(),
+        ...misplaced.history(),
         ...libraryDb.structureJobs().map((x) => ({
           job: x.job,
           root: x.root,
@@ -1237,17 +1249,19 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
     // Like Rust, `organize_undo` undoes duplicates journals too.
     organizeUndo: (job, includeLater) =>
-      extras.ownsExtrasJob(job)
-        ? Promise.resolve().then(() => extras.undoExtrasJob(job))
-        : dedupe.ownsDedupeJob(job)
-          ? dedupe.dedupeUndo(job, includeLater)
-          : moves.owns(job)
-            ? Promise.resolve().then(() => moves.undo(job))
-            : organize.organizeUndo(job, includeLater).then((v) => {
-                // Like Rust: an undone import's row and root follow.
-                for (const r of v.report) libraryDb.undone(r.job);
-                return v;
-              }),
+      misplaced.owns(job)
+        ? Promise.resolve().then(() => misplaced.undo(job))
+        : extras.ownsExtrasJob(job)
+          ? Promise.resolve().then(() => extras.undoExtrasJob(job))
+          : dedupe.ownsDedupeJob(job)
+            ? dedupe.dedupeUndo(job, includeLater)
+            : moves.owns(job)
+              ? Promise.resolve().then(() => moves.undo(job))
+              : organize.organizeUndo(job, includeLater).then((v) => {
+                  // Like Rust: an undone import's row and root follow.
+                  for (const r of v.report) libraryDb.undone(r.job);
+                  return v;
+                }),
     // Like Rust (library spec D23): an import plans with the library's
     // preset, and its apply claims the import first.
     async organizePlan(request, decisions) {
@@ -1290,6 +1304,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       await moves.removeLibraryLocation(id, forgetGames);
       return libraryDb.libraryHome();
     },
+    moveMisplacedCovers: misplaced.moveMisplacedCovers,
+    cancelMisplacedCovers: misplaced.cancelMisplacedCovers,
+    onCoversProgress: misplaced.onCoversProgress,
+    refreshArtPlaces: misplaced.refreshArtPlaces,
     libraryStorage: moves.libraryStorage,
     setMainLocation: moves.setMainLocation,
     setLocationRule: moves.setLocationRule,
@@ -1377,10 +1395,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       if (!scanned) throw new BackendError('not-found', path);
       // Like Rust: the revision defaults saved for this root.
       const chosen = revisionChoices.get(scanned.root);
-      const view: LibraryView =
+      const view: LibraryView = misplaced.dress(
         chosen && Object.keys(chosen).length > 0
           ? { ...scanned, revision_defaults: { ...chosen } }
-          : scanned;
+          : scanned,
+      );
       let roms = 0;
       for (const [i, s] of view.systems.entries()) {
         await sleep(delayMs);
