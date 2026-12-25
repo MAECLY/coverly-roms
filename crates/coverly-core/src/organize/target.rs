@@ -20,7 +20,7 @@ use crate::organize::plan::{
     OrganizeItem, Playlist, RenameReason, Transfer,
 };
 use crate::profiles::naming::{system_folder, FolderChoice};
-use crate::profiles::Profile;
+use crate::profiles::{FolderNaming, Profile};
 use crate::scan::find_dir_ignoring_case;
 use crate::systems::SystemDb;
 use crate::write::{name_key, safe_file_name};
@@ -220,7 +220,8 @@ fn resolved_roms_dir(layout: &TargetLayout) -> PathBuf {
 
 /// The folder `system_id` goes to (absolute) and the layout's choice for
 /// it. An existing folder in any casing is reused; when both `gba/` and
-/// `GBA/` exist the one spelled like the layout wins.
+/// `GBA/` exist the one spelled like the layout wins. Without either, one
+/// the card has under another name ([`folder_there`]).
 pub fn folder_dir(
     layout: &TargetLayout,
     db: &SystemDb,
@@ -241,11 +242,68 @@ fn folder_in(
             folder: system_id.to_string(),
             host: None,
             on_device: None,
+            shown_as: None,
         },
     };
-    let dir =
-        find_dir_ignoring_case(roms, &choice.folder).unwrap_or_else(|| roms.join(&choice.folder));
-    (dir, choice)
+    if let Some(dir) = find_dir_ignoring_case(roms, &choice.folder) {
+        return (dir, choice);
+    }
+    let by_user = (layout.overrides.get(system_id)).is_some_and(|f| f.trim() == choice.folder);
+    match folder_there(roms, &layout.profile, db, system_id).filter(|_| !by_user) {
+        Some((name, shown)) => {
+            let choice = FolderChoice {
+                on_device: Some(shown),
+                shown_as: (!shown).then_some(choice.folder),
+                folder: name.clone(),
+                host: None,
+            };
+            (roms.join(name), choice)
+        }
+        None => (roms.join(&choice.folder), choice),
+    }
+}
+
+/// The folder a card has for `system_id` under another name (devices spec
+/// V18), and whether the frontend shows it: another name it lists, or had
+/// in an earlier version; or else the system's id, as Coverly named it up
+/// to 0.6.0. Any other folder is left alone: the games in it are not shown,
+/// and more of them would not be either.
+fn folder_there(
+    roms: &Path,
+    profile: &Profile,
+    db: &SystemDb,
+    system_id: &str,
+) -> Option<(String, bool)> {
+    if profile.known_folders.is_empty() || profile.system_folder != FolderNaming::Id {
+        return None;
+    }
+    let mut names: Vec<String> = fs::read_dir(roms)
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| {
+            db.resolve_folder_in(Some(profile), n)
+                .is_some_and(|s| s.id == system_id)
+        })
+        .collect();
+    names.sort_unstable();
+    let is = |name: &str, other: &String| other.eq_ignore_ascii_case(name);
+    let older = profile.older_folders.get(system_id);
+    let shown = |n: &String| {
+        (profile
+            .known_folders
+            .iter()
+            .chain(older.into_iter().flatten()))
+        .any(|k| is(n, k))
+    };
+    if let Some(name) = names.iter().find(|n| shown(n)) {
+        return Some((name.clone(), true));
+    }
+    let made = names
+        .into_iter()
+        .find(|n| n.eq_ignore_ascii_case(system_id))?;
+    Some((made, false))
 }
 
 /// A file that may follow a ROM.
@@ -401,8 +459,14 @@ pub fn assign_targets_in(
             .map(|f| f.to_string_lossy().into_owned())
             .or_else(|| Some(choice.folder.clone()));
         if choice.on_device == Some(false) {
-            let note = ItemNote::NoFolderOnDevice {
-                folder: choice.folder.clone(),
+            let folder = choice.folder.clone();
+            let note = match &choice.shown_as {
+                Some(shown_as) => ItemNote::FolderNotShown {
+                    folder,
+                    shown_as: shown_as.clone(),
+                    layout: layout.profile.name.clone(),
+                },
+                None => ItemNote::NoFolderOnDevice { folder },
             };
             if !item.notes.contains(&note) {
                 item.notes.push(note);

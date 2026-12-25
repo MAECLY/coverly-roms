@@ -1465,6 +1465,11 @@ fn systems_batch_2_items_match_the_shared_sample() {
             ItemNote::InstallFirst {
                 emulator: "RPCS3".into(),
             },
+            ItemNote::FolderNotShown {
+                folder: "a2600".into(),
+                shown_as: "atari2600".into(),
+                layout: "ES-DE".into(),
+            },
         ],
         companions: vec![],
         catalogue_name: None,

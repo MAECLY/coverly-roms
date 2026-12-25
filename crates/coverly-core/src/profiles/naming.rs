@@ -16,6 +16,9 @@ pub struct FolderChoice {
     /// Whether the device shows this folder; `None` when the layout does
     /// not list its folders.
     pub on_device: Option<bool>,
+    /// The folder the frontend would show, when the one used is another
+    /// that was already there.
+    pub shown_as: Option<String>,
 }
 
 /// The folder for `system` under `profile`, honouring `overrides`
@@ -76,6 +79,7 @@ pub fn system_folder(
         folder,
         host: host.map(|h| h.id.clone()),
         on_device,
+        shown_as: None,
     }
 }
 

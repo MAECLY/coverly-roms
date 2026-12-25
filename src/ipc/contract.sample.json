@@ -3389,6 +3389,12 @@
       {
         "kind": "install-first",
         "emulator": "RPCS3"
+      },
+      {
+        "kind": "folder-not-shown",
+        "folder": "a2600",
+        "shown_as": "atari2600",
+        "layout": "ES-DE"
       }
     ],
     "companions": [],

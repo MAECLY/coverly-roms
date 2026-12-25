@@ -1854,6 +1854,11 @@ fn note_text(n: &ItemNote) -> Option<String> {
         ItemNote::NoFolderOnDevice { folder } => {
             format!("the device has no {folder} folder yet")
         }
+        ItemNote::FolderNotShown {
+            folder,
+            shown_as,
+            layout,
+        } => format!("{layout} does not show the folder {folder}; its own is {shown_as}"),
         ItemNote::ExtensionContradicted { ext, .. } => {
             format!(
                 "the .{} extension says otherwise",

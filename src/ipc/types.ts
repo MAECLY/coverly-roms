@@ -1903,6 +1903,14 @@ export type TitleSource = 'header' | 'titledb' | 'nlib' | 'file-name';
 export type ItemNote =
   | { kind: 'multi-rom-zip'; count: number }
   | { kind: 'no-folder-on-device'; folder: string }
+  /** The card already has `folder`, which `layout` does not show: its own
+   * is `shown_as`. It goes on being used. */
+  | {
+      kind: 'folder-not-shown';
+      folder: string;
+      shown_as: string;
+      layout: string;
+    }
   /** `system`: the extension's owner, whose header is missing or lost to
    * another system's (spec D24); absent in plans made before it. */
   | { kind: 'extension-contradicted'; ext: string; system?: string }

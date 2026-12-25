@@ -21,7 +21,9 @@ use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::organize::inspect::inspect_file;
 use coverly_core::organize::{
     count_library_loose_roms, count_loose_roms, plan_from_survey, plan_organize, probe_folder,
-    survey, Choice, Decision, LeftReason, MetaProbe, NameMode, OrganizeAction, OrganizeEnv,
+    survey,
+    target::{folder_dir, TargetLayout},
+    Choice, Decision, ItemNote, LeftReason, MetaProbe, NameMode, OrganizeAction, OrganizeEnv,
     OrganizeError, OrganizeItem, OrganizeOptions, OrganizePhase, OrganizePlan, OrganizeProgress,
     PlanWarning,
 };
@@ -422,6 +424,142 @@ fn folder_names_follow_the_layout() {
         let target = by_name(&plan, "Game.gba").target.clone().unwrap();
         assert_eq!(target, Path::new(gba).join("Game.gba"), "{layout}");
     }
+}
+
+/// Where `system` goes on a card whose games folder has `there`: the
+/// folder, and the name the frontend would show when it is another.
+fn folder_with(
+    layout: &str,
+    there: &[&str],
+    system: &str,
+    user: &[(&str, &str)],
+) -> (String, Option<String>) {
+    let dir = TempDir::new().unwrap();
+    let profile = (builtin_profiles().into_iter())
+        .find(|p| p.id == layout)
+        .unwrap();
+    let roms_dir = dir.path().join(&profile.roms_root);
+    for name in there {
+        fs::create_dir_all(roms_dir.join(name)).unwrap();
+    }
+    let layout = TargetLayout {
+        target_root: dir.path().to_path_buf(),
+        roms_dir,
+        profile,
+        overrides: (user.iter())
+            .map(|(s, f)| (s.to_string(), f.to_string()))
+            .collect(),
+        fat32: false,
+        windows_paths: false,
+        names: NameMode::Keep,
+        companion_exts: Vec::new(),
+        game_folders: false,
+    };
+    let (path, choice) = folder_dir(&layout, &SystemDb::builtin(), system);
+    let name = file_name(&path);
+    assert_eq!(name, choice.folder);
+    assert_eq!(choice.shown_as.is_some(), choice.on_device == Some(false));
+    (name, choice.shown_as)
+}
+
+fn shown(name: &str) -> (String, Option<String>) {
+    (name.to_string(), None)
+}
+
+#[test]
+fn the_folder_earlier_versions_made_goes_on_being_used() {
+    let old = |name: &str, own: &str| (name.to_string(), Some(own.to_string()));
+    for (layout, there, system, own) in [
+        ("esde", "a2600", "a2600", "atari2600"),
+        ("esde", "lynx", "lynx", "atarilynx"),
+        ("batocera", "wonderswan", "wonderswan", "wswan"),
+        ("batocera", "cps1", "cps1", "fbneo"),
+        ("knulli", "odyssey2", "odyssey2", "o2em"),
+    ] {
+        let got = folder_with(layout, &[there], system, &[]);
+        assert_eq!(got, old(there, own), "{layout} {system}");
+    }
+}
+
+#[test]
+fn the_name_of_the_frontend_wins_over_another() {
+    let both = ["a2600", "atari2600"];
+    assert_eq!(folder_with("esde", &both, "a2600", &[]), shown("atari2600"));
+    let both = ["segacd", "megacd"];
+    assert_eq!(
+        folder_with("batocera", &both, "segacd", &[]),
+        shown("megacd")
+    );
+}
+
+#[test]
+fn a_folder_the_frontend_shows_is_no_problem() {
+    // ES-DE has two systems for some of ours.
+    let got = folder_with("esde", &["genesis"], "megadrive", &[]);
+    assert_eq!(got, shown("genesis"));
+    // What Batocera called it before.
+    for (name, system) in [
+        ("segacd", "segacd"),
+        ("o2em", "odyssey2"),
+        ("bbc", "bbcmicro"),
+    ] {
+        assert_eq!(folder_with("batocera", &[name], system, &[]), shown(name));
+    }
+}
+
+#[test]
+fn other_folders_do_not_take_the_place_of_the_right_one() {
+    // The frontend does not show it, and Coverly never made it.
+    let got = folder_with("esde", &["Super Nintendo"], "snes", &[]);
+    assert_eq!(got, shown("snes"));
+    // The handhelds were named right already.
+    let got = folder_with("anbernic-stock", &["nes", "NGPC"], "nes", &[]);
+    assert_eq!(got, shown("FC"));
+    let got = folder_with("anbernic-stock", &["NGPC"], "ngpc", &[]);
+    assert_eq!(got, shown("NGP"));
+}
+
+#[test]
+fn what_the_user_wrote_wins() {
+    let user = [("a2600", "atari2600")];
+    let got = folder_with("esde", &["a2600"], "a2600", &user);
+    assert_eq!(got, shown("atari2600"));
+}
+
+#[test]
+fn an_empty_card_gets_the_names_of_the_frontend() {
+    assert_eq!(folder_with("esde", &[], "a2600", &[]), shown("atari2600"));
+    assert_eq!(folder_with("batocera", &[], "msx", &[]), shown("msx1"));
+}
+
+/// The game that is already in the old folder is in its place, and the next
+/// one goes with it.
+#[test]
+fn games_join_the_folder_that_is_there() {
+    let dir = TempDir::new().unwrap();
+    put(&dir.path().join("ROMs/a2600/Here.a26"), &[1; 4096]);
+    put(&dir.path().join("New.a26"), &[2; 4096]);
+    let opts = OrganizeOptions {
+        offline: true,
+        ..defaults("esde")
+    };
+    let plan = plan(&World::new(), dir.path(), opts);
+    let new = by_name(&plan, "New.a26");
+    let target = new.target.clone().unwrap();
+    assert_eq!(target, Path::new("ROMs/a2600/New.a26"));
+    assert_eq!(
+        new.notes,
+        [ItemNote::FolderNotShown {
+            folder: "a2600".into(),
+            shown_as: "atari2600".into(),
+            layout: "ES-DE".into(),
+        }]
+    );
+    let moved: Vec<_> = (plan.items.iter())
+        .filter(|i| i.sources[0].ends_with("Here.a26"))
+        .filter(|i| i.target.is_some() && i.target.as_ref() != Some(&i.sources[0]))
+        .collect();
+    assert!(moved.is_empty(), "{moved:?}");
 }
 
 #[test]
