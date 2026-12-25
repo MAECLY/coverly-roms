@@ -134,6 +134,7 @@ const PROFILES: readonly ProfileChoice[] = [
   { id: 'batocera', name: 'Batocera', tried: null },
   { id: 'esde', name: 'ES-DE', tried: null },
   { id: 'garlicos', name: 'GarlicOS', tried: null },
+  { id: 'knulli', name: 'Knulli', tried: null },
   { id: 'minui', name: 'MinUI', tried: null },
   { id: 'muos', name: 'muOS', tried: null },
   { id: 'onion', name: 'Onion', tried: null },

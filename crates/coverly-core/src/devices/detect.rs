@@ -49,8 +49,8 @@ pub enum Marker {
 impl Marker {
     fn profile(self) -> &'static str {
         match self {
-            // Knulli keeps this profile until it has its own (spec V19).
-            Marker::Knulli | Marker::Batocera => "batocera",
+            Marker::Knulli => "knulli",
+            Marker::Batocera => "batocera",
             Marker::Muos => "muos",
             Marker::EsDe => "esde",
             Marker::RetroArch => "retroarch",
@@ -362,7 +362,7 @@ fn places(r: &Root, profile: Option<&str>, roms: Option<String>) -> Vec<Place> {
     let mut out = vec![(PlaceRole::Roms, of_profile.or(roms).unwrap_or_default())];
     let (saves, states): (&[&str], &[&str]) = match profile {
         Some("muos") => (&["MUOS/save"], &[]),
-        Some("batocera") => (&["saves"], &[]),
+        Some("batocera" | "knulli") => (&["saves"], &[]),
         Some("onion" | "garlicos") => (
             &["Saves/CurrentProfile/saves"],
             &["Saves/CurrentProfile/states"],

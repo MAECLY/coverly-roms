@@ -34,20 +34,21 @@ export const LINUX = 'anbernic-stock';
 
 /** The names the user knows them by; the others are translated. */
 const NAMES: Readonly<Record<string, string>> = {
+  batocera: 'Batocera',
   esde: 'ES-DE',
   garlicos: 'GarlicOS',
+  knulli: 'Knulli',
   minui: 'MinUI',
   muos: 'muOS',
   onion: 'Onion',
   retroarch: 'RetroArch',
 };
-const TRANSLATED = [ANDROID, LINUX, 'batocera'];
+const TRANSLATED = [ANDROID, LINUX];
 
 /** What can be chosen in «Usa». */
 export const DEVICE_PROFILES: readonly string[] = [
   ANDROID,
   LINUX,
-  'batocera',
   ...Object.keys(NAMES),
 ];
 

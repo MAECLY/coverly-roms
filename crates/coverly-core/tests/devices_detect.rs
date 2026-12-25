@@ -31,7 +31,7 @@ fn each_firmware_by_its_marks() {
     for (rels, want) in [
         (
             &["system/knulli.conf", "roms/snes/a.sfc"][..],
-            ("batocera", Marker::Knulli),
+            ("knulli", Marker::Knulli),
         ),
         (
             &[
@@ -39,7 +39,7 @@ fn each_firmware_by_its_marks() {
                 "system/batocera.conf",
                 "roms/snes/a.sfc",
             ],
-            ("batocera", Marker::Knulli),
+            ("knulli", Marker::Knulli),
         ),
         (
             &["system/batocera.conf", "roms/snes/a.sfc"],

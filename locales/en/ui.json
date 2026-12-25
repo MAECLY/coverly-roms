@@ -3816,8 +3816,7 @@
     "profile": {
       "anbernic": "Anbernic",
       "anbernic-android": "Anbernic with Android",
-      "anbernic-stock": "Anbernic (Linux, as sold)",
-      "batocera": "Batocera or Knulli"
+      "anbernic-stock": "Anbernic (Linux, as sold)"
     },
     "question": {
       "alike": "Is it {names}? They have the same games.",
