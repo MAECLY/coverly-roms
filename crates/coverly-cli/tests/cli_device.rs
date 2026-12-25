@@ -849,6 +849,7 @@ fn json_has_a_pinned_shape() {
             "collections",
             "device",
             "games",
+            "held",
             "kept_own",
             "picked",
             "space",
@@ -871,6 +872,23 @@ fn json_has_a_pinned_shape() {
         "waiting",
     ];
     assert_eq!(keys(&done["space"]), space);
+    let plan = c.json(&["sync", &id]);
+    let all = ["device", "games", "left", "never", "space", "written"];
+    assert_eq!(keys(&plan), all);
+    let game = [
+        "files",
+        "game",
+        "new_folder",
+        "renamed",
+        "system",
+        "title",
+        "warn",
+    ];
+    assert_eq!(keys(&plan["games"][0]), game);
+    let file = ["from", "mtime_ns", "root_id", "size", "to"];
+    assert_eq!(keys(&plan["games"][0]["files"][0]), file);
+    assert_eq!(keys(&plan["space"]), space);
+    assert_eq!(keys(&plan["never"]), ["bios", "licences", "saves"]);
     let picked = ["all_updates", "stays", "to_copy", "to_update", "waiting"];
     assert_eq!(keys(&done["picked"]), picked);
     let v = c.json(&["missing", &id]);
@@ -1070,4 +1088,111 @@ fn a_collection_that_needs_a_disk_that_is_away_says_it() {
     (c.device(&["rules", &id]).assert().success()).stdout(contains(
         "Follows Sin caratula (0 games).\nWhether Sin caratula has 5 games is not known: their disk is not connected or could not be read.",
     ));
+}
+
+/// `B` is another version there with the same name, and `Comet` with a name
+/// of its own. Both are chosen.
+fn two_versions(c: &Cards) -> String {
+    c.put("Library", "gba/Comet (USA).gba", 900);
+    c.put("Uno", "roms/gba/Comet (Europe).gba", 950);
+    c.put("Uno", "roms/gba/B.gba", 650);
+    let id = c.choice();
+    c.json(&["pick", &id, "--system", "gba"]);
+    id
+}
+
+#[test]
+fn sync_lists_and_writes_nothing() {
+    let c = Cards::new();
+    let id = c.choice();
+    let nothing = c.device(&["sync", &id]).assert().success();
+    nothing.stdout(contains("Nothing would be copied to Uno."));
+    c.json(&["pick", &id, "--search", "aurora"]);
+    let before = (tree(&c.path("Uno")), tree(&c.path("Library")));
+    c.device(&["sync", &id]).assert().success().stdout(
+        contains("roms/switch/Aurora.nsp")
+            .and(contains("1 game would be copied to Uno: 3 files."))
+            .and(contains("Nothing was written on the device")),
+    );
+    let plan = c.json(&["sync", &id]);
+    assert_eq!(plan["games"].as_array().unwrap().len(), 1);
+    assert_eq!(plan["written"], false);
+    assert_eq!((tree(&c.path("Uno")), tree(&c.path("Library"))), before);
+    // What is there is looked at now: it needs the card.
+    c.unplug("Uno");
+    c.device(&["sync", &id]).assert().code(3);
+}
+
+#[test]
+fn there_is_no_apply_yet() {
+    let c = Cards::new();
+    let id = c.choice();
+    c.device(&["sync", &id, "--apply"]).assert().code(2);
+    c.device(&["sync", "--help"])
+        .assert()
+        .success()
+        .stdout(contains("--apply").not());
+}
+
+#[test]
+fn the_reasons_are_said() {
+    let c = Cards::new();
+    let id = two_versions(&c);
+    // One that was copied by hand, and that the user took away there.
+    c.json(&["pick", &id, "--search", "bravo"]);
+    c.nsp("Uno", "roms/switch/Bravo.nsp", 5200);
+    c.json(&["compare", &id]);
+    std::fs::remove_file(c.path("Uno").join("roms/switch/Bravo.nsp")).unwrap();
+    c.device(&["sync", &id]).assert().success().stdout(
+        contains("Chosen, and would not be copied:")
+            .and(contains("B (gba): what the device has is another version"))
+            .and(contains("Bravo (switch): you removed it there")),
+    );
+    let plan = c.json(&["sync", &id]);
+    let mut why: Vec<&str> = (plan["left"].as_array().unwrap().iter())
+        .map(|l| l["why"]["kind"].as_str().unwrap())
+        .collect();
+    why.sort_unstable();
+    assert_eq!(why, ["held", "to-decide", "to-decide"]);
+}
+
+#[test]
+fn a_decision_is_said_of_one_or_of_all() {
+    let c = Cards::new();
+    let id = two_versions(&c);
+    let before = tree(&c.path("Uno"));
+    let both = c.device(&["pick", &id, "--search", "", "--both"]).assert();
+    both.code(2);
+    // They may be the same game, so they are read whole first.
+    c.device(&["pick", &id, "--system", "gba", "--both"])
+        .assert()
+        .success()
+        .stdout(contains("Nothing changed.").and(contains("compare --check")));
+    c.json(&["compare", &id, "--check"]);
+    // Only the one whose names are free.
+    c.device(&["pick", &id, "--system", "gba", "--both"])
+        .assert()
+        .success()
+        .stdout(
+            contains("1 game: Uno will have both.").and(contains("It cannot be so for 1 game")),
+        );
+    let plan = c.json(&["sync", &id]);
+    assert_eq!(
+        plan["games"][0]["files"][0]["to"],
+        "roms/gba/Comet (USA).gba"
+    );
+    let b = c.game(&id, "B");
+    let done = c.json(&["pick", &id, "--game", &b, "--keep-theirs"]);
+    assert_eq!((&done["games"], &done["to_decide"]), (&1.into(), &0.into()));
+    assert_eq!(c.json(&["sync", &id])["left"], serde_json::json!([]));
+    assert_eq!(tree(&c.path("Uno")), before);
+    for args in [
+        &["pick", &id, "--game", &b, "--both", "--keep-theirs"][..],
+        &["pick", &id, "--game", &b, "--both", "--no"],
+        &["pick", &id, "--game", &b, "--keep-theirs", "--dlc", "all"],
+        &["pick", &id, "--game", "nope", "--both"],
+        &["pick", &id, "--both"],
+    ] {
+        c.device(args).assert().code(2);
+    }
 }

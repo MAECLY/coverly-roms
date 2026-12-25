@@ -44,6 +44,7 @@ use coverly_core::volumes::OsVolumeResolver;
 use serde_json::json;
 
 use crate::device_choice::{self, MissingArgs, PickArgs, RulesArgs};
+use crate::device_sync::{self, SyncArgs};
 use crate::library::{forbidden, library_dir, library_failure, now_unix, open_db};
 use crate::library_check::open_cache;
 use crate::library_collection::layout_of;
@@ -84,6 +85,8 @@ enum DeviceCommand {
     /// Choose which games go on a device, and what goes with them. Nothing
     /// is copied.
     Pick(PickArgs),
+    /// Show what a copy to a device would write. It cannot copy yet.
+    Sync(SyncArgs),
     /// What the games of a device lack, and choose it for all or for some.
     Missing(MissingArgs),
     /// Show or change what goes with every game, or with one.
@@ -280,6 +283,7 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
         DeviceCommand::Compare(a) => compare(&mut db, &dir, &cache()?, a),
         DeviceCommand::CardFile(a) => card_file(&mut db, &dir, &cache()?, a),
         DeviceCommand::Pick(a) => device_choice::pick(&mut db, &cache()?, a),
+        DeviceCommand::Sync(a) => device_sync::sync(&mut db, &cache()?, a),
         DeviceCommand::Missing(a) => device_choice::missing(&mut db, &cache()?, a),
         DeviceCommand::Rules(a) => device_choice::rules(&mut db, &cache()?, a),
         DeviceCommand::Pair(a) => pair(&mut db, &cache()?, &a.id, &a.game, Some(&a.library_game)),
@@ -373,7 +377,7 @@ pub(crate) fn device(db: &LibraryDb, id: &str) -> Result<Device, Failure> {
     })
 }
 
-fn storage(device: &Device) -> Result<&DeviceStorage, Failure> {
+pub(crate) fn storage(device: &Device) -> Result<&DeviceStorage, Failure> {
     (device.storages.first()).ok_or_else(|| failure(DeviceError::NotFound))
 }
 
@@ -682,7 +686,7 @@ fn read(
 }
 
 /// What the user can answer when a card cannot be told.
-fn ask(db: &LibraryDb, e: DeviceError) -> Failure {
+pub(crate) fn ask(db: &LibraryDb, e: DeviceError) -> Failure {
     let DeviceError::NeedsAnswer(q) = e else {
         return failure(e);
     };
@@ -758,15 +762,15 @@ fn answer(
 }
 
 /// How a device is read.
-struct Reading<'a> {
-    same_as: Option<&'a str>,
-    not_same: bool,
-    accept_missing: bool,
-    again: Again,
+pub(crate) struct Reading<'a> {
+    pub same_as: Option<&'a str>,
+    pub not_same: bool,
+    pub accept_missing: bool,
+    pub again: Again,
 }
 
 /// Reads a device whole, as «Comparar ahora».
-fn read_through(
+pub(crate) fn read_through(
     db: &mut LibraryDb,
     cache: &Cache,
     target: &Device,
@@ -1031,6 +1035,8 @@ fn compare(
             "systems": view.systems,
             "to_copy": view.to_copy,
             "to_update": view.to_update,
+            "to_decide": view.to_decide,
+            "held": view.held,
             "lacking": view.lacking,
             "space": view.space,
             "unknown_folders": unknown_folders,

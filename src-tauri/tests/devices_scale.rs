@@ -7,7 +7,7 @@
 
 mod common;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -23,7 +23,7 @@ use coverly_core::devices::card_format::{
 };
 use coverly_core::devices::card_store::Written;
 use coverly_core::devices::choice::{
-    load_rules, pick_games, resolve, ChoicePart, GameAnswer, Take,
+    load_rules, pick_games, resolve, take_all, ChoicePart, GameAnswer, Take,
 };
 use coverly_core::devices::draft::{choice, draft_space, on_device, take_draft, Draft, Which};
 use coverly_core::devices::evidence::Evidence;
@@ -33,6 +33,7 @@ use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::{confirm_answer, store_read, Stored};
 use coverly_core::devices::pairs::pair_games;
 use coverly_core::devices::places::check_place;
+use coverly_core::devices::plan::{plan_sync, PlanQuery};
 use coverly_core::devices::read::{read_storage, ReadEnv};
 use coverly_core::devices::store::NewDevice;
 use coverly_core::devices::view::{device_rows, outcome, pick_filter, RowsQuery, Shown, Status};
@@ -196,6 +197,8 @@ fn a_device_of_twelve_thousand_games() {
     };
     following(&mut db, &device.id, art);
 
+    copying(&mut db, &systems, &fake, &library, &new, &forbidden);
+
     // Connected again, and nothing changed.
     start_open_log();
     timed("read again", Duration::from_secs(30), || {
@@ -271,6 +274,45 @@ fn a_device_of_twelve_thousand_games() {
         .count();
     assert_eq!(opened.len() - of_ours, PROBES);
     assert!((1..=3).contains(&of_ours), "{of_ours}");
+}
+
+/// What copying the whole library to an empty card would write. The
+/// device that is added for it is forgotten.
+fn copying(
+    db: &mut LibraryDb,
+    systems: &SystemDb,
+    fake: &FakeResolver,
+    library: &Path,
+    like: &NewDevice,
+    forbidden: &ForbiddenDirs,
+) {
+    let empty = TempDir::new().unwrap();
+    let card = empty.path().canonicalize().unwrap();
+    fs::create_dir_all(card.join("ROMS")).unwrap();
+    fake.mount(&card, "uuid:EMPTY");
+    let new = NewDevice {
+        place: check_place(db, fake, forbidden, &card).unwrap(),
+        ..like.clone()
+    };
+    let device = db.add_device(&new, 1).unwrap();
+    take_all(db, &device.id, true).unwrap();
+    pair_games(db, &device.id, &NoDats).unwrap();
+    let device = db.device(&device.id).unwrap();
+    let root = db.roots(fake).unwrap()[0].id.clone();
+    let roots = HashMap::from([(root, library.to_path_buf())]);
+    let query = PlanQuery {
+        systems,
+        resolver: fake,
+        roots: &roots,
+        base: &RowsQuery::default(),
+        cancel: &AtomicBool::new(false),
+    };
+    let plan = timed("the plan of a copy", Duration::from_secs(30), || {
+        plan_sync(db, &device, &card, &query).unwrap()
+    });
+    assert_eq!((plan.games.len(), plan.left.len()), (GAMES, 0));
+    assert_eq!(fs::read_dir(card.join("ROMS")).unwrap().count(), 0);
+    db.forget_device(&device.id).unwrap();
 }
 
 /// What goes on the device, with an update and a DLC of each game: forty
