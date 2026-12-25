@@ -5,6 +5,7 @@
 pub mod card_file;
 pub mod card_format;
 pub mod card_store;
+pub mod choice;
 pub mod compare;
 pub mod dates;
 pub mod detect;
@@ -316,6 +317,12 @@ pub enum DeviceError {
     /// The folder as it was given.
     #[error("a folder of a device must be inside it")]
     BadFolder(String),
+    /// A part with an answer it does not have, or single items for several
+    /// games.
+    #[error("that cannot be chosen")]
+    BadChoice,
+    #[error("the games on screen are no longer those")]
+    ChoiceChanged,
     #[error("cancelled")]
     Cancelled,
     #[error(transparent)]

@@ -1,0 +1,551 @@
+//! What goes on each device: which games, and which parts of them (devices
+//! spec V21 to V23). No row is what is inherited, and nothing here looks at
+//! a disk.
+
+use std::collections::{BTreeSet, HashMap};
+
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use serde::{Deserialize, Serialize};
+
+use super::DeviceError;
+use crate::library::snapshot::GameKind;
+use crate::library::LibraryDb;
+
+/// A part of a game that goes or not. Its base always goes with it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ChoicePart {
+    Updates,
+    Dlc,
+    Demo,
+    Mods,
+    Cheats,
+    Art,
+    /// A category of its `Extras/`: `soundtrack`, `user:<name>`, `root`…
+    Extras(String),
+}
+
+impl ChoicePart {
+    pub fn key(&self) -> String {
+        match self {
+            ChoicePart::Updates => "updates".into(),
+            ChoicePart::Dlc => "dlc".into(),
+            ChoicePart::Demo => "demo".into(),
+            ChoicePart::Mods => "mods".into(),
+            ChoicePart::Cheats => "cheats".into(),
+            ChoicePart::Art => "art".into(),
+            ChoicePart::Extras(name) => format!("extras:{name}"),
+        }
+    }
+
+    pub fn parse(key: &str) -> Option<ChoicePart> {
+        Some(match key {
+            "updates" => ChoicePart::Updates,
+            "dlc" => ChoicePart::Dlc,
+            "demo" => ChoicePart::Demo,
+            "mods" => ChoicePart::Mods,
+            "cheats" => ChoicePart::Cheats,
+            "art" => ChoicePart::Art,
+            _ => ChoicePart::Extras(key.strip_prefix("extras:")?.to_string()),
+        })
+        .filter(|p| *p != ChoicePart::Extras(String::new()))
+    }
+
+    /// What goes where nobody said anything (V22).
+    pub fn normal(&self) -> Take {
+        match self {
+            ChoicePart::Updates => Take::Latest,
+            ChoicePart::Dlc | ChoicePart::Art => Take::All,
+            _ => Take::No,
+        }
+    }
+}
+
+impl Serialize for ChoicePart {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for ChoicePart {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<ChoicePart, D::Error> {
+        let key = String::deserialize(d)?;
+        ChoicePart::parse(&key).ok_or_else(|| serde::de::Error::custom("no such part"))
+    }
+}
+
+/// How much of a part goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Take {
+    No,
+    /// Only of the updates: the newest.
+    Latest,
+    All,
+}
+
+impl Take {
+    fn of(part: &ChoicePart, stored: i64) -> Take {
+        match (part, stored) {
+            (_, 0) => Take::No,
+            (ChoicePart::Updates, 1) => Take::Latest,
+            _ => Take::All,
+        }
+    }
+
+    /// `None`: that part has no such answer.
+    fn stored(self, part: &ChoicePart) -> Option<i64> {
+        match (self, part) {
+            (Take::No, _) => Some(0),
+            (Take::Latest, ChoicePart::Updates) => Some(1),
+            (Take::All, ChoicePart::Updates) => Some(2),
+            (Take::All, _) => Some(1),
+            (Take::Latest, _) => None,
+        }
+    }
+}
+
+/// Who gave an answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum From {
+    Normal,
+    Device,
+    System,
+    Game,
+}
+
+/// An answer and where it comes from: they are always shown together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Resolved {
+    pub take: Take,
+    pub from: From,
+}
+
+/// Why a game goes, or does not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Goes {
+    /// The user chose it.
+    Picked,
+    /// It was there already: it stays as it is until they say more.
+    AsIs,
+    /// The whole library goes.
+    Everything,
+    /// «No llevarlo más», of what would go by itself.
+    Refused,
+    /// Nobody asked for it.
+    No,
+}
+
+impl Goes {
+    pub fn is_yes(self) -> bool {
+        matches!(self, Goes::Picked | Goes::AsIs | Goes::Everything)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Pick {
+    take: bool,
+    as_is: bool,
+}
+
+/// Everything the user said of a device.
+#[derive(Clone, Debug, Default)]
+pub struct Rules {
+    pub take_all: bool,
+    picks: HashMap<String, Pick>,
+    device: HashMap<ChoicePart, Take>,
+    systems: HashMap<String, HashMap<ChoicePart, Take>>,
+    games: HashMap<String, HashMap<ChoicePart, Take>>,
+    items: HashMap<String, HashMap<String, bool>>,
+}
+
+/// The first that says something: the game, its system, the device.
+pub fn resolve(r: &Rules, system: &str, game: &str, part: &ChoicePart) -> Resolved {
+    let said = (r.games.get(game).and_then(|p| p.get(part)))
+        .map(|t| (t, From::Game))
+        .or_else(|| (r.systems.get(system).and_then(|p| p.get(part))).map(|t| (t, From::System)))
+        .or_else(|| r.device.get(part).map(|t| (t, From::Device)));
+    match said {
+        Some((take, from)) => Resolved { take: *take, from },
+        None => Resolved {
+            take: part.normal(),
+            from: From::Normal,
+        },
+    }
+}
+
+/// Whether one update or DLC goes, by its path inside the game. `newest`:
+/// it is the update to take, or nobody knows which one is.
+pub fn item_goes(
+    r: &Rules,
+    system: &str,
+    game: &str,
+    part: &ChoicePart,
+    item: &str,
+    newest: bool,
+) -> bool {
+    if let Some(take) = r.item_rule(game, item) {
+        return take;
+    }
+    match resolve(r, system, game, part).take {
+        Take::No => false,
+        Take::Latest => newest,
+        Take::All => true,
+    }
+}
+
+/// The key of an item: names on a card ignore case, and macOS may split the
+/// accents of a letter.
+pub(crate) fn item_key(item: &str) -> String {
+    crate::write::name_key(item)
+}
+
+impl Rules {
+    /// Whether a game goes. `there`: the device has it.
+    pub fn goes(&self, game: &str, kind: GameKind, there: bool) -> Goes {
+        match self.picks.get(game) {
+            Some(Pick { take: false, .. }) => return Goes::Refused,
+            Some(Pick { as_is: false, .. }) => return Goes::Picked,
+            // It says nothing of a game that is no longer there.
+            Some(_) if there => return Goes::AsIs,
+            _ => {}
+        }
+        // A demo, and an update without its game, only by hand.
+        match self.take_all && matches!(kind, GameKind::Base | GameKind::Folder) {
+            true => Goes::Everything,
+            false => Goes::No,
+        }
+    }
+
+    pub fn item_rule(&self, game: &str, item: &str) -> Option<bool> {
+        self.items.get(game)?.get(&item_key(item)).copied()
+    }
+
+    /// The single items the user answered of a game, as they are kept.
+    pub fn items_of(&self, game: &str) -> impl Iterator<Item = (&str, bool)> {
+        (self.items.get(game).into_iter().flatten()).map(|(item, take)| (item.as_str(), *take))
+    }
+
+    /// The games with an answer of their own: on a part, on an item, or a
+    /// «no». Being chosen is none.
+    pub fn exceptions(&self) -> BTreeSet<&str> {
+        let refused = (self.picks.iter()).filter(|(_, p)| !p.take).map(|(g, _)| g);
+        (self.games.keys().chain(self.items.keys()).chain(refused))
+            .map(String::as_str)
+            .collect()
+    }
+
+    pub fn is_exception(&self, game: &str) -> bool {
+        self.games.contains_key(game)
+            || self.items.contains_key(game)
+            || self.picks.get(game).is_some_and(|p| !p.take)
+    }
+
+    /// `part` of the game was answered apart, whole or by items.
+    fn has_own(&self, game: &str, parts: &[ChoicePart]) -> bool {
+        self.items.contains_key(game)
+            || (self.games.get(game)).is_some_and(|own| parts.iter().any(|p| own.contains_key(p)))
+    }
+}
+
+/// What the user said of `device`, all of it.
+pub fn load_rules(db: &LibraryDb, device: &str) -> Result<Rules, DeviceError> {
+    rules_of(db.conn(), device)
+}
+
+fn rules_of(conn: &Connection, device: &str) -> Result<Rules, DeviceError> {
+    let mut out = Rules {
+        take_all: conn
+            .query_row(
+                "SELECT take_all FROM devices WHERE id = ?1",
+                [device],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(DeviceError::NotFound)?,
+        ..Rules::default()
+    };
+    let mut query =
+        conn.prepare_cached("SELECT game_id, take, as_is FROM device_picks WHERE device_id = ?1")?;
+    let mut rows = query.query([device])?;
+    while let Some(r) = rows.next()? {
+        let pick = Pick {
+            take: r.get(1)?,
+            as_is: r.get(2)?,
+        };
+        out.picks.insert(r.get(0)?, pick);
+    }
+    let mut query = conn.prepare_cached(
+        "SELECT system_id, game_id, part, take FROM device_rules WHERE device_id = ?1",
+    )?;
+    let mut rows = query.query([device])?;
+    while let Some(r) = rows.next()? {
+        // A part of a newer version is not this one's to read.
+        let Some(part) = ChoicePart::parse(&r.get::<_, String>(2)?) else {
+            continue;
+        };
+        let take = Take::of(&part, r.get(3)?);
+        let of = match (
+            r.get::<_, Option<String>>(0)?,
+            r.get::<_, Option<String>>(1)?,
+        ) {
+            (_, Some(game)) => out.games.entry(game).or_default(),
+            (Some(system), None) => out.systems.entry(system).or_default(),
+            (None, None) => &mut out.device,
+        };
+        of.insert(part, take);
+    }
+    let mut query = conn
+        .prepare_cached("SELECT game_id, item, take FROM device_item_rules WHERE device_id = ?1")?;
+    let mut rows = query.query([device])?;
+    while let Some(r) = rows.next()? {
+        let items = out.items.entry(r.get(0)?).or_default();
+        items.insert(item_key(&r.get::<_, String>(1)?), r.get(2)?);
+    }
+    Ok(out)
+}
+
+/// What goes with the games that are picked. Empty: what is normal.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GameAnswer {
+    pub parts: Vec<(ChoicePart, Take)>,
+    /// Updates and DLC, by their path inside the game: of one game only.
+    pub items: Vec<(String, bool)>,
+    /// Over the games that were answered apart too.
+    pub over_own: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Picked {
+    pub games: usize,
+    /// They go, with the answer they had of their own.
+    pub kept_own: usize,
+}
+
+/// Chooses `games`, or stops taking them, in one transaction. What is the
+/// same as the normal of the device is not stored, and an answer for
+/// several leaves the games that have their own.
+pub fn pick_games(
+    db: &mut LibraryDb,
+    device: &str,
+    games: &[String],
+    take: bool,
+    answer: &GameAnswer,
+) -> Result<Picked, DeviceError> {
+    let tx = db
+        .conn_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let out = pick_in(&tx, device, games, take, answer)?;
+    tx.commit()?;
+    Ok(out)
+}
+
+pub(super) fn pick_in(
+    tx: &Transaction<'_>,
+    device: &str,
+    games: &[String],
+    take: bool,
+    answer: &GameAnswer,
+) -> Result<Picked, DeviceError> {
+    let rules = rules_of(tx, device)?;
+    let parts: Vec<ChoicePart> = answer.parts.iter().map(|(p, _)| p.clone()).collect();
+    let one = games.len() == 1;
+    if !answer.items.is_empty() && !one {
+        return Err(DeviceError::BadChoice);
+    }
+    let mut game_row = tx.prepare_cached("SELECT system_id, kind FROM games WHERE id = ?1")?;
+    let mut pick = tx.prepare_cached(
+        "INSERT INTO device_picks (device_id, game_id, take, as_is) VALUES (?1, ?2, ?3, 0)
+         ON CONFLICT (device_id, game_id) DO UPDATE SET take = excluded.take, as_is = 0",
+    )?;
+    let mut forget = [
+        tx.prepare_cached("DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2")?,
+        tx.prepare_cached("DELETE FROM device_rules WHERE device_id = ?1 AND game_id = ?2")?,
+        tx.prepare_cached("DELETE FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2")?,
+    ];
+    let mut item_row = tx.prepare_cached(
+        "INSERT INTO device_item_rules (device_id, game_id, item, take) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (device_id, game_id, item) DO UPDATE SET take = excluded.take",
+    )?;
+    let mut out = Picked::default();
+    for game in games {
+        let row: Option<(String, String)> = game_row
+            .query_row([game], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let Some((system, kind)) = row else {
+            return Err(DeviceError::NotFound);
+        };
+        out.games += 1;
+        if !take {
+            for statement in &mut forget {
+                statement.execute(params![device, game])?;
+            }
+            // A «no» only where something else would take it.
+            let rest = Rules {
+                take_all: rules.take_all,
+                ..Rules::default()
+            };
+            if rest.goes(game, GameKind::parse(&kind), false).is_yes() {
+                pick.execute(params![device, game, false])?;
+            }
+            continue;
+        }
+        pick.execute(params![device, game, true])?;
+        if !one && !answer.over_own && rules.has_own(game, &parts) {
+            out.kept_own += 1;
+            continue;
+        }
+        if answer.over_own {
+            forget[2].execute(params![device, game])?;
+        }
+        for (part, take) in &answer.parts {
+            put_rule(tx, &rules, device, Some((&system, game)), part, Some(*take))?;
+        }
+        for (item, take) in &answer.items {
+            item_row.execute(params![device, game, item, take])?;
+        }
+    }
+    Ok(out)
+}
+
+/// Writes one answer, or deletes it when it says what is inherited.
+fn put_rule(
+    tx: &Transaction<'_>,
+    rules: &Rules,
+    device: &str,
+    game: Option<(&str, &str)>,
+    part: &ChoicePart,
+    take: Option<Take>,
+) -> Result<(), DeviceError> {
+    let inherited = match game {
+        // No game is named "": what its system or the device says.
+        Some((system, _)) => resolve(rules, system, "", part).take,
+        None => part.normal(),
+    };
+    let key = part.key();
+    let game = game.map(|(_, id)| id);
+    tx.prepare_cached(
+        "DELETE FROM device_rules
+         WHERE device_id = ?1 AND system_id IS NULL AND game_id IS ?2 AND part = ?3",
+    )?
+    .execute(params![device, game, key])?;
+    let Some(take) = take.filter(|t| *t != inherited) else {
+        return Ok(());
+    };
+    let stored = take.stored(part).ok_or(DeviceError::BadChoice)?;
+    tx.prepare_cached(
+        "INSERT INTO device_rules (device_id, game_id, part, take) VALUES (?1, ?2, ?3, ?4)",
+    )?
+    .execute(params![device, game, key, stored])?;
+    Ok(())
+}
+
+/// Answers one part of the device, or of a game. `None`: as inherited; of a
+/// game, its single items of that part too are the caller's to forget.
+pub fn set_rule(
+    db: &mut LibraryDb,
+    device: &str,
+    game: Option<&str>,
+    part: &ChoicePart,
+    take: Option<Take>,
+) -> Result<(), DeviceError> {
+    if take.is_some_and(|t| t.stored(part).is_none()) {
+        return Err(DeviceError::BadChoice);
+    }
+    let tx = db
+        .conn_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let rules = rules_of(&tx, device)?;
+    let system: Option<String> = match game {
+        Some(id) => Some(
+            tx.query_row("SELECT system_id FROM games WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .ok_or(DeviceError::NotFound)?,
+        ),
+        None => None,
+    };
+    put_rule(&tx, &rules, device, system.as_deref().zip(game), part, take)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Answers one update or DLC of a game. `None`: as its part says.
+pub fn set_item(
+    db: &mut LibraryDb,
+    device: &str,
+    game: &str,
+    item: &str,
+    take: Option<bool>,
+) -> Result<(), DeviceError> {
+    let tx = db
+        .conn_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let kept: Vec<String> = tx
+        .prepare("SELECT item FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2")?
+        .query_map([device, game], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for same in kept.iter().filter(|k| item_key(k) == item_key(item)) {
+        tx.execute(
+            "DELETE FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2 AND item = ?3",
+            [device, game, same],
+        )?;
+    }
+    if let Some(take) = take {
+        tx.execute(
+            "INSERT INTO device_item_rules (device_id, game_id, item, take) VALUES (?1, ?2, ?3, ?4)",
+            params![device, game, item, take],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// The whole library goes, or only what is chosen.
+pub fn take_all(db: &mut LibraryDb, device: &str, on: bool) -> Result<(), DeviceError> {
+    let n = db.conn_mut().execute(
+        "UPDATE devices SET take_all = ?2 WHERE id = ?1",
+        params![device, on],
+    )?;
+    match n {
+        0 => Err(DeviceError::NotFound),
+        _ => Ok(()),
+    }
+}
+
+/// The games that are on both sides stay as they are until the user says
+/// something of them. Only what is stored counts, which is of a complete
+/// read, and no read takes a pick away: what the user decides of a game
+/// that left the card needs it (V29).
+pub(super) fn pick_what_is_there(tx: &Transaction<'_>, storage: &str) -> Result<(), DeviceError> {
+    tx.execute(
+        "INSERT OR IGNORE INTO device_picks (device_id, game_id, take, as_is)
+         SELECT s.device_id, g.game_id, 1, 1
+         FROM device_games g JOIN device_storages s ON s.id = g.storage_id
+         WHERE s.id = ?1 AND g.game_id IS NOT NULL AND g.missing_since IS NULL
+           AND g.relation IN ('same', 'other-format', 'other-version')",
+        [storage],
+    )?;
+    Ok(())
+}
+
+/// The user says that a game of the device is another, or none: it was
+/// never the one that was taken for being there.
+pub(super) fn unpick_what_was_there(
+    tx: &Transaction<'_>,
+    device_game: &str,
+    now: Option<&str>,
+) -> Result<(), DeviceError> {
+    tx.execute(
+        "DELETE FROM device_picks WHERE as_is = 1
+           AND device_id = (SELECT s.device_id FROM device_games g
+                            JOIN device_storages s ON s.id = g.storage_id WHERE g.id = ?1)
+           AND game_id = (SELECT game_id FROM device_games WHERE id = ?1)
+           AND game_id IS NOT ?2",
+        params![device_game, now],
+    )?;
+    Ok(())
+}

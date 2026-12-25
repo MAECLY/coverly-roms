@@ -368,6 +368,10 @@ impl From<DeviceError> for IpcError {
             DeviceError::BadName => IpcError::BadRequest("the name is empty or too long".into()),
             DeviceError::BadProfile => IpcError::BadRequest("unknown frontend".into()),
             DeviceError::BadFolder(folder) => IpcError::DeviceBadFolder { folder },
+            DeviceError::BadChoice => IpcError::BadRequest("that cannot be chosen".into()),
+            DeviceError::ChoiceChanged => {
+                IpcError::BadRequest("the games on screen are no longer those".into())
+            }
             DeviceError::Cancelled => IpcError::Cancelled,
             DeviceError::Db(e) => e.into(),
             DeviceError::Io(e) => IpcError::Io(e.to_string()),

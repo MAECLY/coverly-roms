@@ -1,0 +1,562 @@
+//! What goes on a device (devices spec V21 to V23, V48).
+
+#[path = "devices_fx/mod.rs"]
+mod devices_fx;
+#[path = "library_fx/mod.rs"]
+mod library_fx;
+#[path = "devices_fx/pair.rs"]
+mod pair;
+
+use std::sync::atomic::Ordering;
+
+use coverly_core::devices::choice::{
+    item_goes, load_rules, pick_games, resolve, set_item, set_rule, take_all, ChoicePart, From,
+    GameAnswer, Goes, Picked, Resolved, Rules, Take,
+};
+use coverly_core::devices::gather::Again;
+use coverly_core::devices::identity::Answers;
+use coverly_core::devices::kept::store_read;
+use coverly_core::devices::pairs::pair_by_hand;
+use coverly_core::devices::read::read_storage;
+use coverly_core::devices::view::{DeviceRow, Status};
+use coverly_core::devices::{Device, DeviceError};
+use coverly_core::library::snapshot::GameKind;
+use devices_fx::{copy_tree, noise, put, T};
+use pair::Pair;
+
+/// Three games in the library, a new card with nothing on it.
+fn empty_card() -> (Pair, Device, Vec<String>) {
+    let mut p = Pair::new(&[
+        ("gba/A.gba", &noise(500)),
+        ("gba/B.gba", &noise(600)),
+        ("snes/C.sfc", &noise(700)),
+    ]);
+    let d = p.compared("console");
+    let ids = library_fx::ids(&p.f, &["gba/A.gba", "gba/B.gba", "snes/C.sfc"]);
+    (p, d, ids)
+}
+
+fn part(key: &str) -> ChoicePart {
+    ChoicePart::parse(key).unwrap()
+}
+
+fn parts(said: &[(&str, Take)]) -> GameAnswer {
+    GameAnswer {
+        parts: said.iter().map(|(p, t)| (part(p), *t)).collect(),
+        ..GameAnswer::default()
+    }
+}
+
+fn count(p: &Pair, table: &str) -> i64 {
+    let sql = format!("SELECT count(*) FROM {table}");
+    p.f.db.conn().query_row(&sql, [], |r| r.get(0)).unwrap()
+}
+
+fn rules(p: &Pair, d: &Device) -> Rules {
+    load_rules(&p.f.db, &d.id).unwrap()
+}
+
+#[test]
+fn which_games_go() {
+    let (mut p, d, ids) = empty_card();
+    let demo = GameKind::Demo;
+    let goes = |p: &Pair, i: usize, kind| rules(p, &d).goes(&ids[i], kind, false);
+    let base = GameKind::Base;
+    assert_eq!(goes(&p, 0, base), Goes::No);
+    pick_games(&mut p.f.db, &d.id, &ids[..1], true, &GameAnswer::default()).unwrap();
+    assert_eq!(goes(&p, 0, base), Goes::Picked);
+    assert_eq!(goes(&p, 0, demo), Goes::Picked);
+    assert_eq!(goes(&p, 1, base), Goes::No);
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    for (kind, want) in [
+        (base, Goes::Everything),
+        (GameKind::Folder, Goes::Everything),
+        (demo, Goes::No),
+        (GameKind::Unknown, Goes::No),
+    ] {
+        assert_eq!(goes(&p, 1, kind), want);
+    }
+    pick_games(
+        &mut p.f.db,
+        &d.id,
+        &ids[1..2],
+        false,
+        &GameAnswer::default(),
+    )
+    .unwrap();
+    assert_eq!(goes(&p, 1, base), Goes::Refused);
+    take_all(&mut p.f.db, &d.id, false).unwrap();
+    assert_eq!(goes(&p, 1, base), Goes::Refused);
+    let nobody = take_all(&mut p.f.db, "nobody", true);
+    assert!(matches!(nobody, Err(DeviceError::NotFound)));
+}
+
+#[test]
+fn what_goes_with_each() {
+    let (mut p, d, ids) = empty_card();
+    let normal = |take| Resolved {
+        take,
+        from: From::Normal,
+    };
+    for (key, take) in [
+        ("updates", Take::Latest),
+        ("dlc", Take::All),
+        ("art", Take::All),
+        ("demo", Take::No),
+        ("mods", Take::No),
+        ("cheats", Take::No),
+        ("extras:soundtrack", Take::No),
+        ("extras:user:Mapas", Take::No),
+    ] {
+        let got = resolve(&rules(&p, &d), "gba", &ids[0], &part(key));
+        assert_eq!(got, normal(take), "{key}");
+        assert_eq!(part(key).key(), key);
+    }
+    assert_eq!(ChoicePart::parse("saves"), None);
+    assert_eq!(ChoicePart::parse("extras:"), None);
+
+    set_rule(&mut p.f.db, &d.id, None, &part("dlc"), Some(Take::No)).unwrap();
+    set_rule(
+        &mut p.f.db,
+        &d.id,
+        Some(&ids[0]),
+        &part("dlc"),
+        Some(Take::All),
+    )
+    .unwrap();
+    set_rule(
+        &mut p.f.db,
+        &d.id,
+        Some(&ids[1]),
+        &part("updates"),
+        Some(Take::All),
+    )
+    .unwrap();
+    let r = rules(&p, &d);
+    let of = |i: usize, key| {
+        let got = resolve(&r, "gba", &ids[i], &part(key));
+        (got.take, got.from)
+    };
+    assert_eq!(of(0, "dlc"), (Take::All, From::Game));
+    assert_eq!(of(1, "dlc"), (Take::No, From::Device));
+    assert_eq!(of(1, "updates"), (Take::All, From::Game));
+    assert_eq!(of(0, "updates"), (Take::Latest, From::Normal));
+
+    let updates = part("updates");
+    let old = |r: &Rules, i: usize| item_goes(r, "gba", &ids[i], &updates, "Updates/1.nsp", false);
+    assert!(!old(&r, 0) && old(&r, 1));
+    set_item(&mut p.f.db, &d.id, &ids[0], "Updates/1.nsp", Some(true)).unwrap();
+    set_item(&mut p.f.db, &d.id, &ids[1], "Updates/1.nsp", Some(false)).unwrap();
+    let r = rules(&p, &d);
+    assert!(old(&r, 0) && !old(&r, 1));
+    // The same name in other letters is the same item.
+    set_item(&mut p.f.db, &d.id, &ids[0], "updates/1.NSP", None).unwrap();
+    assert!(!old(&rules(&p, &d), 0));
+    let odd = set_rule(&mut p.f.db, &d.id, None, &part("dlc"), Some(Take::Latest));
+    assert!(matches!(odd, Err(DeviceError::BadChoice)));
+}
+
+/// The three levels, against the slow simple way: every row, one by one.
+#[test]
+fn random_rules_match_a_slow_simple_version() {
+    let (p, d, ids) = empty_card();
+    let systems = ["gba", "gba", "snes"];
+    let keys = ["updates", "dlc", "art", "mods"];
+    let mut x = 0x2545_F491_4F6C_DD1Du64;
+    let mut next = |n: usize| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        usize::try_from(x % n as u64).unwrap()
+    };
+    for round in 0..900 {
+        let conn = p.f.db.conn();
+        conn.execute("DELETE FROM device_rules", []).unwrap();
+        // (system, game, part, take)
+        let mut rows: Vec<(Option<&str>, Option<&str>, &str, i64)> = Vec::new();
+        for _ in 0..next(14) {
+            let (system, game) = match next(3) {
+                0 => (None, None),
+                1 => (Some(["gba", "snes"][next(2)]), None),
+                _ => (None, Some(ids[next(3)].as_str())),
+            };
+            let key = keys[next(4)];
+            let most = if key == "updates" { 3 } else { 2 };
+            let take = i64::try_from(next(most)).unwrap();
+            if !rows.iter().any(|r| (r.0, r.1, r.2) == (system, game, key)) {
+                rows.push((system, game, key, take));
+            }
+        }
+        for (system, game, key, take) in &rows {
+            conn.execute(
+                "INSERT INTO device_rules (device_id, system_id, game_id, part, take)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![d.id, system, game, key, take],
+            )
+            .unwrap();
+        }
+        let r = rules(&p, &d);
+        for (i, game) in ids.iter().enumerate() {
+            for key in keys {
+                let find = |s: Option<&str>, g: Option<&str>| {
+                    rows.iter().find(|r| (r.0, r.1, r.2) == (s, g, key))
+                };
+                let slow = if let Some(row) = find(None, Some(game)) {
+                    (Some(row.3), From::Game)
+                } else if let Some(row) = find(Some(systems[i]), None) {
+                    (Some(row.3), From::System)
+                } else if let Some(row) = find(None, None) {
+                    (Some(row.3), From::Device)
+                } else {
+                    (None, From::Normal)
+                };
+                let take = match (key, slow.0) {
+                    (_, Some(0)) | ("mods", None) => Take::No,
+                    ("updates", Some(1) | None) => Take::Latest,
+                    _ => Take::All,
+                };
+                let got = resolve(&r, systems[i], game, &part(key));
+                assert_eq!(
+                    (got.take, got.from),
+                    (take, slow.1),
+                    "{round} {key} {rows:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_answer_equal_to_the_normal_stores_nothing() {
+    let (mut p, d, ids) = empty_card();
+    let same = parts(&[
+        ("updates", Take::Latest),
+        ("dlc", Take::All),
+        ("art", Take::All),
+    ]);
+    pick_games(&mut p.f.db, &d.id, &ids, true, &same).unwrap();
+    assert_eq!(
+        (count(&p, "device_picks"), count(&p, "device_rules")),
+        (3, 0)
+    );
+    let other = parts(&[("updates", Take::All), ("dlc", Take::All)]);
+    pick_games(&mut p.f.db, &d.id, &ids, true, &other).unwrap();
+    assert_eq!(count(&p, "device_rules"), 3);
+    // The normal of this device, not the one of the start.
+    set_rule(&mut p.f.db, &d.id, None, &part("art"), Some(Take::No)).unwrap();
+    let art = parts(&[("art", Take::No)]);
+    pick_games(&mut p.f.db, &d.id, &ids[..1], true, &art).unwrap();
+    assert_eq!(count(&p, "device_rules"), 4);
+}
+
+#[test]
+fn going_back_to_inherited_deletes_the_row() {
+    let (mut p, d, ids) = empty_card();
+    let game = Some(ids[0].as_str());
+    set_rule(&mut p.f.db, &d.id, game, &part("dlc"), Some(Take::No)).unwrap();
+    assert_eq!(count(&p, "device_rules"), 1);
+    set_rule(&mut p.f.db, &d.id, game, &part("dlc"), None).unwrap();
+    assert_eq!(count(&p, "device_rules"), 0);
+    set_rule(&mut p.f.db, &d.id, game, &part("dlc"), Some(Take::No)).unwrap();
+    set_rule(&mut p.f.db, &d.id, game, &part("dlc"), Some(Take::All)).unwrap();
+    assert_eq!(count(&p, "device_rules"), 0);
+}
+
+#[test]
+fn an_answer_for_many_leaves_the_ones_with_their_own() {
+    let (mut p, d, ids) = empty_card();
+    pick_games(
+        &mut p.f.db,
+        &d.id,
+        &ids[..1],
+        true,
+        &parts(&[("dlc", Take::No)]),
+    )
+    .unwrap();
+    set_item(&mut p.f.db, &d.id, &ids[1], "DLC/x.nsp", Some(false)).unwrap();
+    let mut all = parts(&[("dlc", Take::All), ("updates", Take::No)]);
+    let got = pick_games(&mut p.f.db, &d.id, &ids, true, &all).unwrap();
+    assert_eq!(
+        got,
+        Picked {
+            games: 3,
+            kept_own: 2
+        }
+    );
+    let of = |p: &Pair, i: usize, key| resolve(&rules(p, &d), "gba", &ids[i], &part(key)).take;
+    assert_eq!(
+        (of(&p, 0, "dlc"), of(&p, 0, "updates")),
+        (Take::No, Take::Latest)
+    );
+    assert_eq!(of(&p, 2, "updates"), Take::No);
+    all.over_own = true;
+    let got = pick_games(&mut p.f.db, &d.id, &ids, true, &all).unwrap();
+    assert_eq!(
+        got,
+        Picked {
+            games: 3,
+            kept_own: 0
+        }
+    );
+    assert_eq!(
+        (of(&p, 0, "dlc"), of(&p, 0, "updates")),
+        (Take::All, Take::No)
+    );
+    assert_eq!(count(&p, "device_item_rules"), 0);
+}
+
+#[test]
+fn not_taking_it_stores_a_no_only_when_something_takes_it() {
+    let (mut p, d, ids) = empty_card();
+    let none = GameAnswer::default();
+    pick_games(&mut p.f.db, &d.id, &ids, true, &parts(&[("dlc", Take::No)])).unwrap();
+    pick_games(&mut p.f.db, &d.id, &ids, false, &none).unwrap();
+    assert_eq!(
+        (count(&p, "device_picks"), count(&p, "device_rules")),
+        (0, 0)
+    );
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    pick_games(&mut p.f.db, &d.id, &ids[..1], false, &none).unwrap();
+    assert_eq!(count(&p, "device_picks WHERE take = 0"), 1);
+}
+
+#[test]
+fn a_pick_is_not_an_exception_and_an_explicit_no_is() {
+    let (mut p, d, ids) = empty_card();
+    let none = GameAnswer::default();
+    pick_games(&mut p.f.db, &d.id, &ids, true, &none).unwrap();
+    assert_eq!(rules(&p, &d).exceptions().len(), 0);
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    pick_games(&mut p.f.db, &d.id, &ids[..1], false, &none).unwrap();
+    set_item(&mut p.f.db, &d.id, &ids[1], "DLC/x", Some(false)).unwrap();
+    set_rule(
+        &mut p.f.db,
+        &d.id,
+        Some(&ids[2]),
+        &part("mods"),
+        Some(Take::All),
+    )
+    .unwrap();
+    assert_eq!(rules(&p, &d).exceptions().len(), 3);
+    // The normal of the device leaves them as they are.
+    set_rule(&mut p.f.db, &d.id, None, &part("mods"), Some(Take::All)).unwrap();
+    assert_eq!(rules(&p, &d).exceptions().len(), 3);
+}
+
+/// A card with the games of the library but one. There are enough others for
+/// it to be the same card when some go.
+fn full_card() -> (Pair, Device, Vec<String>) {
+    let others: Vec<(String, Vec<u8>)> = (0..OTHERS)
+        .map(|i| (format!("nes/Other {i}.nes"), noise(1000 + i)))
+        .collect();
+    let mut files: Vec<(&str, &[u8])> = (others.iter())
+        .map(|(rel, body)| (rel.as_str(), body.as_slice()))
+        .collect();
+    let own = [noise(500), noise(600), noise(700), noise(900)];
+    let rels = ["gba/A.gba", "gba/B.gba", "snes/C.sfc", "snes/Other.sfc"];
+    files.extend(
+        rels.iter()
+            .zip(&own)
+            .map(|(rel, body)| (*rel, body.as_slice())),
+    );
+    let mut p = Pair::new(&files);
+    copy_tree(&p.root(), &p.path("console/roms"));
+    std::fs::remove_file(p.path("console/roms/snes/Other.sfc")).unwrap();
+    let d = p.compared("console");
+    let ids = library_fx::ids(&p.f, &rels);
+    (p, d, ids)
+}
+
+const OTHERS: usize = 20;
+
+fn row(p: &Pair, d: &Device, id: &str) -> DeviceRow {
+    let rows = p.rows(d).rows;
+    let is = |r: &DeviceRow| r.library.as_ref().is_some_and(|l| l.id == id);
+    rows.into_iter().find(is).unwrap()
+}
+
+fn goes(p: &Pair, d: &Device, id: &str) -> Goes {
+    let there = row(p, d, id).device.is_some();
+    rules(p, d).goes(id, GameKind::Base, there)
+}
+
+fn picks(p: &Pair) -> Vec<(String, i64, i64)> {
+    let sql = "SELECT game_id, take, as_is FROM device_picks ORDER BY game_id";
+    let mut q = p.f.db.conn().prepare(sql).unwrap();
+    let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)));
+    rows.unwrap().map(Result::unwrap).collect()
+}
+
+#[test]
+fn the_first_read_picks_what_is_on_both_sides_as_is() {
+    let (p, d, ids) = full_card();
+    let as_is = count(&p, "device_picks WHERE take = 1 AND as_is = 1");
+    assert_eq!(as_is, 3 + OTHERS as i64);
+    assert_eq!(goes(&p, &d, &ids[0]), Goes::AsIs);
+    assert_eq!(goes(&p, &d, &ids[3]), Goes::No);
+}
+
+#[test]
+fn an_unsure_pair_is_not_picked() {
+    let mut p = Pair::new(&[("gba/Game.gba", &noise(500))]);
+    // The same name with other content.
+    put(&p.path("console"), "roms/gba/Game.gba", &noise(501)[1..], T);
+    let d = p.compared("console");
+    assert_eq!(p.only(&d).status, Status::Unsure);
+    assert_eq!(count(&p, "device_picks"), 0);
+}
+
+#[test]
+fn what_was_there_is_not_asked_for_when_it_goes() {
+    let (mut p, d, ids) = full_card();
+    std::fs::remove_file(p.path("console/roms/gba/A.gba")).unwrap();
+    p.read(&d);
+    p.gather(&d, Again::Changed);
+    assert_eq!(goes(&p, &d, &ids[0]), Goes::No);
+    assert_eq!(goes(&p, &d, &ids[1]), Goes::AsIs);
+    // One that the user chose is asked for again.
+    let none = GameAnswer::default();
+    pick_games(&mut p.f.db, &d.id, &ids[1..2], true, &none).unwrap();
+    std::fs::remove_file(p.path("console/roms/gba/B.gba")).unwrap();
+    p.read(&d);
+    p.gather(&d, Again::Changed);
+    assert_eq!(goes(&p, &d, &ids[1]), Goes::Picked);
+}
+
+/// What the copy needs to say «lo quitaste» (V29).
+#[test]
+fn the_row_of_what_left_keeps_its_game_and_date() {
+    let (mut p, d, ids) = full_card();
+    // The card is recognised by itself: nobody has to say which one it is.
+    p.answers = Answers::default();
+    std::fs::remove_file(p.path("console/roms/gba/A.gba")).unwrap();
+    for _ in 0..3 {
+        p.read(&d);
+        p.gather(&d, Again::Changed);
+    }
+    let sql = "SELECT p.as_is, g.missing_since FROM device_picks p JOIN device_games g
+        ON g.game_id = p.game_id WHERE p.game_id = ?1";
+    let conn = p.f.db.conn();
+    let left: (i64, Option<i64>) = conn
+        .query_row(sql, [&ids[0]], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert_eq!(left, (1, Some(2)));
+    // Back on the card, it is as it was.
+    let body = std::fs::read(p.root().join("gba/A.gba")).unwrap();
+    put(&p.path("console"), "roms/gba/A.gba", &body, T);
+    p.read(&d);
+    p.gather(&d, Again::Changed);
+    assert_eq!(goes(&p, &d, &ids[0]), Goes::AsIs);
+}
+
+#[test]
+fn a_cut_read_changes_no_pick() {
+    let (mut p, d, _) = full_card();
+    let before = picks(&p);
+    std::fs::remove_dir_all(p.path("console/roms/gba")).unwrap();
+    p.cancel.store(true, Ordering::Relaxed);
+    let id = &d.storages[0].id;
+    let read = read_storage(&p.f.db, id, &p.env(), &mut |_| {});
+    assert!(matches!(read, Err(DeviceError::Cancelled)));
+    p.cancel.store(false, Ordering::Relaxed);
+    assert_eq!(picks(&p), before);
+    // Nor one that waits for an answer about what is gone.
+    let read = read_storage(&p.f.db, id, &p.env(), &mut |_| {}).unwrap();
+    store_read(&mut p.f.db, &read, false, 3).unwrap();
+    assert_eq!(picks(&p), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_with_a_closed_folder_changes_no_pick() {
+    use std::os::unix::fs::PermissionsExt;
+    let (p, d, ids) = full_card();
+    let before = picks(&p);
+    let folder = p.path("console/roms/gba");
+    let mode = |m| std::fs::set_permissions(&folder, PermissionsExt::from_mode(m)).unwrap();
+    mode(0o000);
+    let read = read_storage(&p.f.db, &d.storages[0].id, &p.env(), &mut |_| {});
+    mode(0o755);
+    assert!(matches!(read, Err(DeviceError::Incomplete { .. })));
+    assert_eq!(picks(&p), before);
+    assert_eq!(goes(&p, &d, &ids[0]), Goes::AsIs);
+}
+
+#[test]
+fn splitting_a_pair_removes_what_was_there() {
+    let (mut p, d, ids) = full_card();
+    let game = row(&p, &d, &ids[0]).device.unwrap().id;
+    pair_by_hand(&mut p.f.db, &game, None).unwrap();
+    p.gather(&d, Again::Changed);
+    assert!(picks(&p).iter().all(|(id, ..)| *id != ids[0]));
+    assert_eq!(goes(&p, &d, &ids[0]), Goes::No);
+    // One the user chose stays chosen.
+    let none = GameAnswer::default();
+    pick_games(&mut p.f.db, &d.id, &ids[1..2], true, &none).unwrap();
+    let game = row(&p, &d, &ids[1]).device.unwrap().id;
+    pair_by_hand(&mut p.f.db, &game, None).unwrap();
+    assert_eq!(goes(&p, &d, &ids[1]), Goes::Picked);
+}
+
+#[test]
+fn a_no_survives_the_next_read() {
+    let (mut p, d, ids) = full_card();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    let none = GameAnswer::default();
+    pick_games(&mut p.f.db, &d.id, &ids[..1], false, &none).unwrap();
+    p.read(&d);
+    p.gather(&d, Again::Changed);
+    assert_eq!(goes(&p, &d, &ids[0]), Goes::Refused);
+}
+
+#[test]
+fn picking_an_as_is_game_clears_it() {
+    let (mut p, d, ids) = full_card();
+    let none = GameAnswer::default();
+    pick_games(&mut p.f.db, &d.id, &ids[..1], true, &none).unwrap();
+    p.read(&d);
+    p.gather(&d, Again::Changed);
+    assert_eq!(goes(&p, &d, &ids[0]), Goes::Picked);
+}
+
+#[test]
+fn a_choice_that_cannot_be_leaves_everything_as_it_was() {
+    let (mut p, d, ids) = empty_card();
+    let none = GameAnswer::default();
+    let games = [ids[0].clone(), "nobody".into()];
+    let err = pick_games(&mut p.f.db, &d.id, &games, true, &none);
+    assert!(matches!(err, Err(DeviceError::NotFound)));
+    let odd = GameAnswer {
+        items: vec![("DLC/x".into(), true)],
+        ..GameAnswer::default()
+    };
+    let err = pick_games(&mut p.f.db, &d.id, &ids, true, &odd);
+    assert!(matches!(err, Err(DeviceError::BadChoice)));
+    let odd = parts(&[("mods", Take::Latest)]);
+    let err = pick_games(&mut p.f.db, &d.id, &ids, true, &odd);
+    assert!(matches!(err, Err(DeviceError::BadChoice)));
+    assert_eq!(count(&p, "device_picks"), 0);
+}
+
+#[test]
+fn picking_ten_thousand_is_one_transaction() {
+    let (mut p, d, _) = empty_card();
+    let conn = p.f.db.conn();
+    conn.execute_batch(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)
+         INSERT INTO games (id, root_id, system_id, title, rel_path, kind, first_seen_at, last_seen_at)
+         SELECT 'many' || i, (SELECT id FROM roots), 'gba', 'M' || i, 'gba/M' || i, 'base', 1, 1 FROM n",
+    )
+    .unwrap();
+    let mut games: Vec<String> = (1..=10_000).map(|i| format!("many{i}")).collect();
+    let answer = parts(&[("dlc", Take::No)]);
+    games.push("nobody".into());
+    assert!(pick_games(&mut p.f.db, &d.id, &games, true, &answer).is_err());
+    let rows = |p: &Pair| (count(p, "device_picks"), count(p, "device_rules"));
+    assert_eq!(rows(&p), (0, 0));
+    games.pop();
+    let start = std::time::Instant::now();
+    let got = pick_games(&mut p.f.db, &d.id, &games, true, &answer).unwrap();
+    assert_eq!((got.games, rows(&p)), (10_000, (10_000, 10_000)));
+    assert!(start.elapsed().as_secs() < 10);
+}

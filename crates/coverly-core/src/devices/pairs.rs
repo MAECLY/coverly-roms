@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
+use super::choice::{pick_what_is_there, unpick_what_was_there};
 use super::compare::{
     checksums, compare, GamePair, PairHints, PairState, Proof, SideFile, SideGame, Whole,
 };
@@ -102,6 +103,7 @@ pub fn pair_games(
             "UPDATE device_storages SET paired_from = ?2 WHERE id = ?1",
             params![storage.id, facts.of_all()],
         )?;
+        pick_what_is_there(&tx, &storage.id)?;
         tx.commit()?;
     }
     Ok(())
@@ -489,6 +491,7 @@ pub fn pair_by_hand(
         free_game(&tx, &storage, id)?;
     }
     said_again(&tx, &storage, &rel_path, library_game)?;
+    unpick_what_was_there(&tx, device_game_id, library_game)?;
     tx.execute(
         "UPDATE device_games SET game_id = ?2, by_user = 1, proof = NULL, whole = NULL,
            facts = NULL, relation = CASE WHEN ?2 IS NULL THEN NULL ELSE 'unsure' END
