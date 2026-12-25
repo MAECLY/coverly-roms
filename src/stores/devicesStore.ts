@@ -16,6 +16,7 @@ import type {
   DeviceReadEvent,
   DeviceRow,
   DeviceRows,
+  DeviceSeen,
   DeviceRowsQuery,
   DecidedGames,
   DeviceDecision,
@@ -26,6 +27,7 @@ import {
   NO_TICKS,
   setTicks,
   tickAll,
+  ticksAfter,
   ticksSince,
   type Ticks,
 } from '@/lib/deviceChoice';
@@ -189,16 +191,26 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
     say: (
       b: Backend,
       id: string,
-      which: DeviceChoiceOf,
+      which: DeviceChoiceOf & { seen?: DeviceSeen },
     ) => Promise<Partial<Pick<DevicesState, 'taken' | 'decided'>>>,
   ): Promise<void> {
     const { id, taking } = get();
     if (id === null || taking) return;
     set({ taking: true, rowsError: null });
     const rest = () => ticksSince(get().ticks, asked.ticks);
+    // One game, while a whole filter is ticked.
+    const { ticks, query, rows: before } = get();
+    const whole = asked.ticks.all === null ? ticks.all : null;
+    const seen = whole && {
+      query: { ...query, offset: 0, limit: 0 },
+      stamp: whole.stamp,
+    };
+    let stamp: string | null = null;
     let error: BackendError | null = null;
     try {
-      const said = await say(await getBackend(), id, tickedGames(asked));
+      const which = { ...tickedGames(asked), ...(seen && { seen }) };
+      const said = await say(await getBackend(), id, which);
+      stamp = (said.taken ?? said.decided)?.seen ?? null;
       if (get().id === id) set({ ticks: rest(), ...NOTHING_SAID, ...said });
     } catch (e) {
       error = toBackendError(e);
@@ -207,6 +219,10 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
         set({ ticks: rest() });
     }
     if (get().id === id) await get().refresh();
+    const { rows, ticks: left } = get();
+    // Only that game changed what is ticked. If not, it is refused later.
+    if (stamp !== null && before && left.all === whole && rows?.stamp === stamp)
+      set({ ticks: ticksAfter(left, before, rows) });
     set({ taking: false });
     if (error && get().id === id) set({ rowsError: error });
   }
@@ -421,7 +437,8 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
       set((s) => ({ ticks: setTicks(s.ticks, games, on), ...NOTHING_SAID })),
     tickAll: (on) =>
       set((s) => ({
-        ticks: on && s.rows ? tickAll(s.rows) : NO_TICKS,
+        ticks:
+          on && s.rows ? tickAll(s.rows, s.query.todo === 'held') : NO_TICKS,
         ...NOTHING_SAID,
       })),
     take: (on, asked = get()) =>

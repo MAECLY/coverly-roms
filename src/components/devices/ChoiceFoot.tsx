@@ -55,6 +55,9 @@ export function ChoiceFoot({
       : taken?.take
         ? bringNotes(t, taken, locale)
         : [];
+  const said = taken
+    ? takenText(t, taken, name, locale)
+    : decided && decidedText(t, decided, name, locale);
   /** The panel opens when there is something to choose with them. */
   const ask = async () => {
     // One that is ticked from now on was not asked for.
@@ -96,11 +99,10 @@ export function ChoiceFoot({
     >
       <div className="device-choice__line">
         <span role="status" className="tabular-nums">
-          {n === 0
-            ? taken
-              ? takenText(t, taken, name, locale)
-              : decided && decidedText(t, decided, name, locale)
-            : count(ticks.all && ticks.ids.size === 0 ? 'all' : 'picked', n)}
+          {n > 0 &&
+            count(ticks.all && ticks.ids.size === 0 ? 'all' : 'picked', n)}{' '}
+          {/* Of one row, with others still ticked. */}
+          {n > 0 && said ? <span className="block">{said}</span> : said}
         </span>
         {n > 0 && (
           <>

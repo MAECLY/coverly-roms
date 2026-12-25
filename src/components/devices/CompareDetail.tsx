@@ -104,11 +104,23 @@ export function CompareDetail({
       t('devices.detail.readOn', { date: formatDate(row.read_at, locale) }),
     );
 
+  /** What is there is another one, and nothing of this one. */
+  const otherThere =
+    row.will === 'decide' && !own && !lib?.incomplete && row.instead !== null;
   if (row.will === 'decide') {
     const known =
       row.status === 'other-version' || row.status === 'other-format';
-    const why = !own ? 'broken' : known ? 'decide' : 'incomplete';
-    notes.push(t(`devices.choice.detail.${why}`, { name }));
+    const why =
+      !own && lib?.incomplete
+        ? 'broken'
+        : otherThere
+          ? 'otherThere'
+          : known
+            ? 'decide'
+            : 'incomplete';
+    notes.push(
+      t(`devices.choice.detail.${why}`, { name, title: row.instead ?? '' }),
+    );
     if (row.both !== null && row.both !== 'yes' && row.both !== why)
       notes.push(t(`devices.choice.detail.both.${row.both}`));
     if (row.both !== null) notes.push(t('devices.choice.detail.noChange'));
@@ -123,7 +135,7 @@ export function CompareDetail({
   if (row.will === 'copy' && row.status === 'unchecked')
     notes.push(t('devices.choice.detail.maybe', { name }));
   if (row.alone) notes.push(t('devices.choice.detail.alone'));
-  if (row.instead !== null)
+  if (row.instead !== null && !otherThere)
     notes.push(
       t(
         `devices.choice.detail.${row.held_since === null ? 'instead' : 'heldOther'}`,
