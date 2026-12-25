@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::art::{target_path, unsanitised_target_path};
+use crate::art::{target_path, unsanitised_target_path, OldFiles};
 use crate::gamelist::{game_fields, gamelist_path, rel_slash};
 use crate::organize::target::{companion_ext_matches, is_wbfs_part};
 use crate::profiles::{Media, Profile};
@@ -540,13 +540,56 @@ fn kind_of(suffix: &str, companion_exts: &[String]) -> Option<TravelKind> {
 /// The art of `unit` on disk, per media slot of the profile. The rendered
 /// file is found ignoring case, in PNG or JPEG.
 fn art_of(unit: &Unit, ctx: &CompanionCtx, dirs: &mut DirListings) -> Vec<(Media, PathBuf)> {
-    art_at(unit, ctx, dirs, target_path)
+    let mut found = art_at(unit, ctx, dirs, target_path);
+    let missing = |m: &Media| !found.iter().any(|(there, _)| there == m);
+    let old: Vec<_> = Media::ALL
+        .into_iter()
+        .filter(missing)
+        .filter_map(|m| Some((m, old_places_of(unit, ctx, dirs, m).into_iter().next()?)))
+        .collect();
+    found.extend(old);
+    found.sort_by_key(|(m, _)| *m);
+    found
+}
+
+/// The pictures of `unit` where earlier versions wrote them.
+fn old_places_of(
+    unit: &Unit,
+    ctx: &CompanionCtx,
+    dirs: &mut DirListings,
+    media: Media,
+) -> Vec<PathBuf> {
+    if ctx.profile.old_slots.is_empty() {
+        return Vec::new();
+    }
+    let Some(system) = ctx.db.get(&unit.system) else {
+        return Vec::new();
+    };
+    let dir = system_dir(unit);
+    let places = (dirs.old).get_or_insert_with(|| OldFiles::new(ctx.root));
+    let mut found = places.of(ctx.profile, &dir, system, &unit.rel_dir, &unit.stem, media);
+    if !dirs.links {
+        found.retain(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_file()));
+    }
+    found
 }
 
 /// The thumbnails of `unit` on disk under the name used before the slot
-/// sanitised it ([`unsanitised_target_path`]): the ROM's, never its art.
+/// sanitised it ([`unsanitised_target_path`]), and what is still in an
+/// older place although the right one has another: the ROM's, never its
+/// art.
 fn old_art_of(unit: &Unit, ctx: &CompanionCtx, dirs: &mut DirListings) -> Vec<(Media, PathBuf)> {
-    art_at(unit, ctx, dirs, unsanitised_target_path)
+    let mut found = art_at(unit, ctx, dirs, unsanitised_target_path);
+    let art = art_of(unit, ctx, dirs);
+    for media in Media::ALL {
+        found.extend(
+            old_places_of(unit, ctx, dirs, media)
+                .into_iter()
+                .filter(|p| !art.iter().any(|(_, used)| used == p))
+                .map(|p| (media, p)),
+        );
+    }
+    found
 }
 
 /// The files on disk at the paths `path_of` renders for `unit`, per media
@@ -652,6 +695,8 @@ pub struct DirListings {
     prefixes: HashMap<PathBuf, HashMap<String, Vec<(usize, usize)>>>,
     /// Links to files are listed too.
     links: bool,
+    /// The older places of the art.
+    old: Option<OldFiles>,
     /// The listings of [`DirListings::with_links`].
     linked: Option<Box<DirListings>>,
 }

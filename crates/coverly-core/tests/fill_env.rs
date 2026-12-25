@@ -9,8 +9,8 @@ use coverly_core::art::resolve_art;
 use coverly_core::cache::Cache;
 use coverly_core::credentials::SourceKeys;
 use coverly_core::fill::{
-    remove_art, write_local_image, ArtError, Endpoints, FillEnv, FillSettings, ManualOptions,
-    RomRef,
+    remove_art, remove_art_and, write_local_image, ArtError, Endpoints, FillEnv, FillSettings,
+    ManualOptions, RomRef,
 };
 use coverly_core::image::probe_dimensions;
 use coverly_core::jobs::{ApplyOptions, ItemStatus};
@@ -1301,4 +1301,131 @@ fn a_title_search_says_that_the_source_is_down_instead_of_nothing_found() {
         e.to_string(),
         "libretro is not responding right now; try again later"
     );
+}
+
+// --- Pictures in the places of an earlier version (devices B1) ---
+
+/// Every file of the library with its bytes.
+fn tree(w: &World) -> BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
+        for e in fs::read_dir(dir).unwrap().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else {
+                out.insert(path.clone(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(w.lib.path(), &mut out);
+    out
+}
+
+/// An ES-DE card filled before ES-DE made its folder.
+fn filled_before_esde(w: &World) -> (coverly_core::profiles::Profile, PathBuf, PathBuf) {
+    let root = w.lib.path();
+    for stem in [SUN, RUSH] {
+        let art = format!("downloaded_media/gba/covers/{stem}.png");
+        common::write(root, &art, "old art");
+    }
+    common::mkdir(root, "ES-DE/gamelists");
+    let db = SystemDb::builtin();
+    let p = coverly_core::profiles::fit_to_root(&common::profile("esde"), root, &db);
+    let cover = format!("gba/covers/{SUN}.png");
+    let old = root.join("downloaded_media").join(&cover);
+    let new = root.join("ES-DE/downloaded_media").join(&cover);
+    (p, old, new)
+}
+
+fn covers_plan(w: &World, p: &coverly_core::profiles::Profile, scope: Scope) -> Plan {
+    let db = SystemDb::builtin();
+    let scan = scan_library(w.lib.path(), p, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, p, &db, &[Media::Cover]);
+    let settings = FillSettings {
+        scope,
+        ..FillSettings::default()
+    };
+    let cancel = AtomicBool::new(false);
+    w.env()
+        .plan(w.lib.path(), p, &db, &art, &settings, &NoProgress, &cancel)
+}
+
+#[test]
+fn an_old_cover_is_not_downloaded_again() {
+    let w = world();
+    let (p, ..) = filled_before_esde(&w);
+    let plan = covers_plan(&w, &p, Scope::Missing);
+    assert!(plan.items.is_empty(), "{:?}", plan.items);
+}
+
+#[test]
+fn replacing_an_old_cover_leaves_one() {
+    let w = world();
+    let (p, old, new) = filled_before_esde(&w);
+    let before = tree(&w);
+    let plan = covers_plan(&w, &p, Scope::All);
+    assert!(plan.items[at(&plan, SUN)].replaces_existing);
+    let apply = |overwrite| {
+        let opts = ApplyOptions {
+            overwrite,
+            ..ApplyOptions::default()
+        };
+        let cancel = AtomicBool::new(false);
+        w.env()
+            .apply(&plan, &p, &opts, &NoProgress, &cancel)
+            .unwrap()
+    };
+    // Without leave to replace, nothing is written beside it.
+    apply(coverly_core::write::OverwritePolicy::Never);
+    assert_eq!(tree(&w), before);
+    let report = apply(coverly_core::write::OverwritePolicy::Backup);
+    let sun = &report.items[at(&plan, SUN)].status;
+    assert!(matches!(sun, ItemStatus::Replaced { .. }), "{sun:?}");
+    assert!(new.is_file() && !old.exists());
+    undo_last(w.data.path()).unwrap();
+    assert_eq!(tree(&w), before);
+}
+
+#[test]
+fn a_picked_image_replaces_the_old_one_and_removing_it_leaves_none() {
+    let w = world();
+    let (p, old, new) = filled_before_esde(&w);
+    let before = tree(&w);
+    let dir = w.lib.path().join("ROMS/GBA");
+    let name = format!("{SUN}.gba");
+    let rom = RomRef {
+        system_dir: &dir,
+        rel_path: Path::new(&name),
+        stem: SUN,
+        ..no_rom()
+    };
+    let opts = ManualOptions::default();
+    write_local_image(
+        w.lib.path(),
+        &p,
+        &rom,
+        Media::Cover,
+        &new,
+        &png_bytes(80, 80),
+        w.data.path(),
+        &opts,
+    )
+    .unwrap();
+    assert!(new.is_file() && !old.exists());
+    undo_last(w.data.path()).unwrap();
+    assert_eq!(tree(&w), before);
+
+    common::write(
+        w.lib.path(),
+        &format!("ES-DE/downloaded_media/gba/covers/{SUN}.png"),
+        "new",
+    );
+    let before = tree(&w);
+    let others = rom.old_files(w.lib.path(), &p, Media::Cover);
+    assert_eq!(others, [old.clone()]);
+    remove_art_and(w.lib.path(), &new, &others, w.data.path(), &opts).unwrap();
+    assert!(!new.exists() && !old.exists());
+    undo_last(w.data.path()).unwrap();
+    assert_eq!(tree(&w), before);
 }

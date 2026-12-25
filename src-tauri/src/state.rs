@@ -25,8 +25,8 @@ use coverly_core::credentials::{
     SourceKeys,
 };
 use coverly_core::fill::{
-    read_children_art, remove_art, write_child_image, write_local_image, ArtError, FillSettings,
-    ManualOptions, RomRef,
+    read_children_art, remove_art_and, write_child_image, write_local_image, ArtError,
+    FillSettings, ManualOptions, RomRef,
 };
 use coverly_core::gather::Scope;
 use coverly_core::identify::dat::DatStore;
@@ -1961,9 +1961,23 @@ impl AppState {
             .cloned()
             .ok_or_else(|| IpcError::ArtMissing(media_name(media)))?;
         inside_root(&session, &path)?;
-        remove_art(
-            &absolute_root(&session)?,
+        let entry = &session.entries[local as usize];
+        let sys = &session.systems[entry.system as usize];
+        let rel_path = (entry.rom.path)
+            .strip_prefix(&sys.dir)
+            .unwrap_or(&entry.rom.path);
+        let rom = RomRef {
+            system_id: &entry.system_id,
+            folder: &sys.folder,
+            system_dir: &sys.dir,
+            rel_path,
+            stem: &entry.rom.stem,
+        };
+        let root = absolute_root(&session)?;
+        remove_art_and(
+            &root,
             &path,
+            &rom.old_files(&root, &session.profile, media),
             &cfg.data_dir,
             &self.manual_options_for(&cfg, generation, id),
         )?;

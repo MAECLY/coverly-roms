@@ -14,7 +14,7 @@ use crate::art::choices::{
     animated_limits, keep_animated, keep_bytes, sniff_animated, ArtChoice, ArtChoices,
     CHOICES_FILE, MAX_ANIMATED_BYTES,
 };
-use crate::art::SystemArt;
+use crate::art::{OldFiles, SystemArt};
 use crate::cache::Cache;
 use crate::credentials::SourceKeys;
 use crate::gamelist::{merge_into, rel_slash, GameArt};
@@ -336,6 +336,23 @@ pub struct RomRef<'a> {
     /// The ROM path relative to `system_dir`.
     pub rel_path: &'a Path,
     pub stem: &'a str,
+}
+
+impl RomRef<'_> {
+    /// Its pictures of `media` where an earlier version wrote them
+    /// ([`OldFiles::of`]).
+    pub fn old_files(&self, root: &Path, profile: &Profile, media: Media) -> Vec<PathBuf> {
+        if profile.old_slots.is_empty() || self.system_dir.as_os_str().is_empty() {
+            return Vec::new();
+        }
+        let systems = SystemDb::builtin();
+        let Some(system) = systems.get(self.system_id) else {
+            return Vec::new();
+        };
+        let rel_dir = self.rel_path.parent().unwrap_or(Path::new(""));
+        let mut places = OldFiles::new(root);
+        places.of(profile, self.system_dir, system, rel_dir, self.stem, media)
+    }
 }
 
 /// A typed title, trimmed; refused when empty, over 120 characters or
@@ -939,6 +956,7 @@ impl FillEnv<'_> {
         c: &Candidate,
         history: &ManualOptions,
     ) -> Result<JobReport, WriteError> {
+        let old_files = rom.old_files(root, profile, media);
         let item = PlanItem {
             system_id: rom.system_id.to_string(),
             folder: rom.folder.to_string(),
@@ -948,10 +966,11 @@ impl FillEnv<'_> {
             target: target.to_path_buf(),
             identity_method: IdMethod::Manual,
             canonical: Some(c.name.clone()),
-            replaces_existing: target.exists(),
+            replaces_existing: target.exists() || !old_files.is_empty(),
             note: None,
             reason: Some(crate::matching::PickReason::User),
             system_dir: rom.system_dir.to_path_buf(),
+            old_files,
             action: PlanAction::Auto {
                 chosen: c.clone(),
                 confidence: 1.0,
@@ -1254,6 +1273,15 @@ pub fn write_local_image(
         },
     )?;
     let outcome = writer.write(target, &img.bytes, OverwritePolicy::Backup);
+    if matches!(
+        outcome,
+        Ok(WriteOutcome::Created { .. } | WriteOutcome::Replaced { .. })
+    ) {
+        for old in rom.old_files(root, profile, media) {
+            // One that cannot be removed stays: the frontend reads the new.
+            let _ = writer.remove(&old);
+        }
+    }
     if profile.gamelist
         && !rom.system_dir.as_os_str().is_empty()
         && outcome
@@ -1284,6 +1312,18 @@ pub fn remove_art(
     data_dir: &Path,
     opts: &ManualOptions,
 ) -> Result<(Option<String>, RemoveOutcome), WriteError> {
+    remove_art_and(root, target, &[], data_dir, opts)
+}
+
+/// [`remove_art`], and the same picture where earlier versions wrote it
+/// ([`RomRef::old_files`]): it would show up again in its place.
+pub fn remove_art_and(
+    root: &Path,
+    target: &Path,
+    old_files: &[PathBuf],
+    data_dir: &Path,
+    opts: &ManualOptions,
+) -> Result<(Option<String>, RemoveOutcome), WriteError> {
     ensure_within(root, target)?;
     let mut writer = Writer::begin_with(
         root,
@@ -1294,6 +1334,11 @@ pub fn remove_art(
         },
     )?;
     let outcome = writer.remove(target);
+    if outcome.is_ok() {
+        for old in old_files.iter().filter(|old| *old != target) {
+            let _ = writer.remove(old);
+        }
+    }
     settle(close(writer, data_dir, opts), outcome)
 }
 
