@@ -40,6 +40,7 @@ struct World {
     cache: Cache,
     src: TempDir,
     card: TempDir,
+    mode: TransferMode,
 }
 
 impl World {
@@ -50,6 +51,7 @@ impl World {
             cache: Cache::in_memory().unwrap(),
             src: TempDir::new().unwrap(),
             card: TempDir::new().unwrap(),
+            mode: TransferMode::Copy,
         }
     }
 
@@ -88,7 +90,7 @@ impl World {
             layout: layout.into(),
             target: Some(self.card.path().to_path_buf()),
             offline: true,
-            mode: Some(TransferMode::Copy),
+            mode: Some(self.mode),
             ..OrganizeOptions::default()
         };
         let cancel = AtomicBool::new(false);
@@ -317,7 +319,7 @@ fn apply(plan: &OrganizePlan) -> ItemStatus {
         data_dir: data.path(),
         progress: &|_| {},
         cancel: &AtomicBool::new(false),
-        trash: &FakeTrash::unavailable("no-trash"),
+        trash: &FakeTrash::new(data.path().join("trash")),
         tools: Some(&[]),
     };
     let mut report = apply_organize(plan, &env).unwrap();
@@ -355,55 +357,146 @@ fn the_original_archive_is_untouched_when_copying() {
 }
 
 #[test]
-fn a_save_beside_a_hidden_archive_still_arrives() {
-    let w = World::new();
-    w.put_zip("Game (Japan).zip", &[("Game (Japan).d88", DISK)]);
-    w.put("Game (Japan).srm", b"save");
-    let p = w.plan_as("esde", Some("pc88"));
-    let item = only(&p);
-    // Extracting leaves behind what is beside the archive.
-    assert_eq!(item.transfer, Transfer::AsIs);
-    assert_eq!(noted(item), Some("zip"));
-    assert_eq!(apply(&p), ItemStatus::Copied);
-    assert_eq!(
-        files(w.card.path()),
-        ["Game (Japan).srm", "Game (Japan).zip"]
-    );
-}
-
-#[test]
-fn two_hidden_archives_with_the_same_names_inside_both_go() {
-    let w = World::new();
-    for (zip, byte) in [("One.zip", 1u8), ("Two.zip", 2)] {
-        let (a, b) = (vec![byte; 4096], vec![byte + 8; 5000]);
-        w.put_zip(zip, &[("Disk 1.d88", &a), ("Disk 2.d88", &b)]);
+fn a_save_beside_a_hidden_archive_goes_with_the_game() {
+    for mode in [TransferMode::Copy, TransferMode::Move] {
+        let mut w = World::new();
+        w.mode = mode;
+        w.put_zip("Game (Japan).zip", &[("DISK.d88", DISK)]);
+        w.put("Game (Japan).srm", b"save");
+        let p = w.plan_as("esde", Some("pc88"));
+        assert_eq!(noted(only(&p)), None);
+        assert_eq!(apply(&p), ItemStatus::Extracted);
+        assert_eq!(
+            files(w.card.path()),
+            ["Game (Japan).d88", "Game (Japan).srm"]
+        );
+        let left = files(w.src.path()).len();
+        assert_eq!(left, if mode == TransferMode::Copy { 2 } else { 0 });
     }
-    let p = w.plan_as("esde", Some("pc88"));
-    let [one, two] = &p.items[..] else {
-        panic!("two archives");
-    };
-    assert!(matches!(one.transfer, Transfer::Extract { .. }));
-    assert_eq!(noted(one), None);
-    // Its disks would land on those of the first.
-    assert_eq!(two.transfer, Transfer::AsIs);
-    assert_eq!(target(two), "ROMs/pc88/Two.zip");
-    assert_eq!(noted(two), Some("zip"));
-    assert!(!(two.notes.iter()).any(|n| matches!(n, ItemNote::MultiRomExtract { .. })));
-    assert!(two.notes.contains(&ItemNote::MultiRomZip { count: 2 }));
+}
+
+/// The archive goes as it is, named as it was, with the note.
+fn assert_whole(item: &OrganizeItem, at: &str) {
+    assert!(item.moves_in(), "{:?}", item.action);
+    assert_eq!(item.transfer, Transfer::AsIs);
+    assert_eq!(target(item), at);
+    assert_eq!(noted(item), Some("zip"));
 }
 
 #[test]
-fn a_second_run_does_not_put_the_archive_beside_its_disks() {
+fn the_game_takes_the_name_of_its_archive() {
     let w = World::new();
-    let b = vec![9u8; 5000];
-    w.put_zip("Game.zip", &[("Disk 1.d88", DISK), ("Disk 2.d88", &b)]);
+    w.put_zip("Ys (Japan).zip", &[("DISK.d88", DISK)]);
+    w.put_zip("Sorcerian (Japan).zip", &[("DISK.d88", &[7; 5000])]);
+    let p = w.plan_as("esde", Some("pc88"));
+    let mut at: Vec<_> = p.items.iter().map(target).collect();
+    at.sort();
     assert_eq!(
-        apply(&w.plan_as("esde", Some("pc88"))),
-        ItemStatus::Extracted
+        at,
+        [
+            "ROMs/pc88/Sorcerian (Japan).d88",
+            "ROMs/pc88/Ys (Japan).d88"
+        ]
     );
-    let again = w.plan_as("esde", Some("pc88"));
-    assert!(!only(&again).moves_in(), "{:#?}", only(&again));
-    assert_eq!(files(w.card.path()), ["Disk 1.d88", "Disk 2.d88"]);
+    assert!(p.items.iter().all(|i| noted(i).is_none()));
+}
+
+#[test]
+fn archives_of_several_disks_go_whole() {
+    let w = World::new();
+    w.put_zip(
+        "Ys (Japan).zip",
+        &[("Disk 1.d88", DISK), ("Disk 2.d88", &[8; 5000])],
+    );
+    w.put_zip(
+        "Sorcerian (Japan).zip",
+        &[("Disk 1.d88", &[7; 5000]), ("Disk 2.d88", &[9; 5000])],
+    );
+    w.put_zip(
+        "Xanadu (Japan).zip",
+        &[
+            ("Disk A/game.d88", &[1; 5000]),
+            ("Disk B/game.d88", &[2; 5000]),
+        ],
+    );
+    let p = w.plan_as("esde", Some("pc88"));
+    assert_eq!(p.items.len(), 3);
+    for item in &p.items {
+        let name = item.sources[0].to_str().unwrap();
+        assert_whole(item, &format!("ROMs/pc88/{name}"));
+    }
+}
+
+#[test]
+fn an_archive_with_anything_else_inside_goes_whole() {
+    for (what, other) in [
+        ("a save", "Game (Japan).srm"),
+        ("a disk that is not one of ours", "Game (Japan) B.d77"),
+        ("a readme", "readme.txt"),
+    ] {
+        let w = World::new();
+        w.put_zip(
+            "Game (Japan).zip",
+            &[("Game (Japan).d88", DISK), (other, b"something")],
+        );
+        let p = w.plan_as("esde", Some("pc88"));
+        println!("{what}");
+        assert_whole(only(&p), "ROMs/pc88/Game (Japan).zip");
+    }
+    // What a Mac leaves does not count.
+    let w = World::new();
+    w.put_zip(
+        "Game (Japan).zip",
+        &[
+            ("Game (Japan).d88", DISK),
+            ("__MACOSX/._Game (Japan).d88", b"x"),
+        ],
+    );
+    let p = w.plan_as("esde", Some("pc88"));
+    assert_eq!(target(only(&p)), "ROMs/pc88/Game (Japan).d88");
+}
+
+#[test]
+fn an_extension_of_another_system_is_not_a_listed_one() {
+    let w = World::new();
+    w.put_zip("Game.zip", &[("Game.bin", DISK)]);
+    assert_whole(only(&w.plan_as("esde", Some("pc88"))), "ROMs/pc88/Game.zip");
+    let w = World::new();
+    w.put_zip("Game.zip", &[("GAME.BAS", b"10 PRINT"), ("GAME.BIN", DISK)]);
+    for system in ["pc88", "coco"] {
+        let p = w.plan_as("esde", Some(system));
+        assert_whole(only(&p), &format!("ROMs/{system}/Game.zip"));
+    }
+}
+
+#[test]
+fn a_name_already_taken_leaves_the_archive_whole() {
+    let w = World::new();
+    w.put_zip("Game (Japan).zip", &[("DISK.d88", DISK)]);
+    let dir = w.card.path().join("ROMs/pc88");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("Game (Japan).d88"), [1u8; 4096]).unwrap();
+    let p = w.plan_as("esde", Some("pc88"));
+    assert_whole(only(&p), "ROMs/pc88/Game (Japan).zip");
+}
+
+#[test]
+fn a_second_run_copies_nothing() {
+    for disks in [&["DISK.d88"][..], &["Disk 1.d88", "Disk 2.d88"]] {
+        let w = World::new();
+        let bytes = [DISK.to_vec(), vec![9; 5000]];
+        let entries: Vec<_> = disks
+            .iter()
+            .zip(&bytes)
+            .map(|(n, b)| (*n, &b[..]))
+            .collect();
+        w.put_zip("Game.zip", &entries);
+        apply(&w.plan_as("esde", Some("pc88")));
+        let before = files(w.card.path());
+        assert_eq!(before.len(), 1);
+        let again = w.plan_as("esde", Some("pc88"));
+        assert!(!only(&again).moves_in(), "{:#?}", only(&again));
+    }
 }
 
 #[test]

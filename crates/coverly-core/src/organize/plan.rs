@@ -5208,7 +5208,7 @@ pub fn space_needed(items: &[OrganizeItem], source_root: &Path, copies: bool, cl
 /// - A cartridge archive moves as it is when the profile's emulators load
 ///   its container for the system, else its ROM entries are extracted. They
 ///   are too when the frontend does not list the archive and that helps
-///   ([`worth_extracting`]).
+///   ([`one_listed_game`]).
 /// - An incomplete listing is never extracted: the archive moves as it is.
 /// - Move mode sends the archive to the Trash only when every file entry
 ///   is extracted or OS junk (an unsafe name
@@ -5279,7 +5279,7 @@ fn plan_transfer(
                 if chosen.is_empty() {
                     return Ok(None);
                 }
-                if accepted && !worth_extracting(insp, &chosen, profile, &system.id) {
+                if accepted && !one_listed_game(insp, &chosen, profile, system) {
                     return Ok(None);
                 }
                 if chosen.len() > 1 {
@@ -5290,7 +5290,7 @@ fn plan_transfer(
                     });
                 }
                 let shape = if accepted {
-                    ExtractShape::HiddenRoms
+                    ExtractShape::HiddenRom
                 } else {
                     ExtractShape::Roms
                 };
@@ -5302,18 +5302,29 @@ fn plan_transfer(
 }
 
 /// Whether to extract an archive only because the frontend does not list it
-/// (devices spec V20): it lists something of what is inside, and nothing in
-/// it says that the extraction would fail. Otherwise it goes as it is.
-fn worth_extracting(
+/// (devices spec V20): it holds one game file, with an extension of the
+/// system that the frontend lists, and nothing else but what an operating
+/// system leaves; and nothing in it says that the extraction would fail.
+/// Any other goes as it is.
+fn one_listed_game(
     insp: &Inspection,
     chosen: &[&ZipEntryInfo],
     profile: &Profile,
-    system_id: &str,
+    system: &System,
 ) -> bool {
+    let &[game] = chosen else {
+        return false;
+    };
+    let ext = extension(Path::new(&game.name));
     let unreadable = |n: &String| n == NOTE_ENCRYPTED || n == NOTE_UNSUPPORTED_COMPRESSION;
-    !insp.notes.iter().any(unreadable)
-        && (chosen.iter()).all(|e| e.unsafe_why.is_none() && e.index.is_some())
-        && (chosen.iter()).any(|e| !profile.hides(system_id, &extension(Path::new(&e.name))))
+    let alone = (insp.entries.iter())
+        .all(|e| e.name == game.name || (e.unsafe_why.is_none() && is_metadata_entry(&e.name)));
+    alone
+        && game.unsafe_why.is_none()
+        && game.index.is_some()
+        && !insp.notes.iter().any(unreadable)
+        && system.extensions.contains(&ext)
+        && !profile.hides(&system.id, &ext)
 }
 
 /// Notes the games that `profile`'s frontend does not list because of their
