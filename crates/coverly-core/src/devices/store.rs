@@ -72,7 +72,7 @@ const STORAGE_COLUMNS: &str =
     "id, device_id, volume_id, volume_weak, volume_shared, volume_serial, \
      volume_label, rel_path, last_path, sample_json, apart_ok, disk_total, disk_free, fat32, \
      last_seen_at, last_read_at, links_json, card_file, card_id, card_shared, card_index, \
-     cluster, art_place";
+     cluster, art_place, accepted_at, android";
 
 fn storage_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceStorage> {
     let bytes = |v: Option<i64>| v.and_then(|v| u64::try_from(v).ok());
@@ -94,6 +94,8 @@ fn storage_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceStorage> {
         fat32: r.get(13)?,
         cluster: bytes(r.get(21)?).filter(|c| *c > 0),
         art_place: (r.get::<_, Option<String>>(22)?).and_then(|p| ArtPlace::parse(&p)),
+        accepted_at: r.get(23)?,
+        android: r.get(24)?,
         last_seen_at: r.get(14)?,
         last_read_at: r.get(15)?,
         skipped_links: serde_json::from_str(&r.get::<_, String>(16)?).unwrap_or_default(),

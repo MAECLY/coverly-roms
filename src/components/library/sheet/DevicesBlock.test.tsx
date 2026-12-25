@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -67,6 +67,46 @@ describe('the devices of a game, in its sheet', () => {
       on.getByRole('button', { name: 'Volver a lo de Mi Anbernic' }),
     );
     expect(await on.findByText(/^Sí, por la colección/)).toBeVisible();
+  });
+
+  it('a game removed there says so, and can be copied again', async () => {
+    start('chosen');
+    const { rows } = await b.deviceComparison('dev-1', {
+      status: null,
+      todo: 'held',
+      chosen: false,
+      system: null,
+      text: '',
+      by_size: false,
+      offset: 0,
+      limit: 500,
+    });
+    show(rows[0]!.library!.id);
+    const on = await block();
+    expect(on.getByText(/^Lo quitaste de Mi Anbernic\./)).toBeVisible();
+    expect(on.getByRole('button', { name: 'No llevarlo más' })).toBeEnabled();
+    await user.click(on.getByRole('button', { name: 'Volver a copiarlo' }));
+    expect(await on.findByText(/Todavía no se ha copiado\./)).toBeVisible();
+  });
+
+  it('the keys stay in the sheet after each button', async () => {
+    start('chosen');
+    show(await find((r) => r.will === 'held' && r.goes === 'no'));
+    const on = await block();
+    const title = on.getByRole('heading', { name: 'En Mi Anbernic' });
+    const press = (name: string) =>
+      user.click(on.getByRole('button', { name }));
+    await press('Volver a copiarlo');
+    await on.findByText(/Todavía no se ha copiado\./);
+    expect(title).toHaveFocus();
+    act(() => title.blur());
+    await press('No llevarlo');
+    await on.findByRole('button', { name: 'Llevarlo' });
+    expect(title).toHaveFocus();
+    act(() => title.blur());
+    await press('Llevarlo');
+    await on.findByRole('button', { name: 'No llevarlo' });
+    expect(title).toHaveFocus();
   });
 
   it('one DLC is unticked and the line says 2 de 3', async () => {
@@ -154,6 +194,43 @@ describe('the devices of a game, in its sheet', () => {
     expect(
       (await block('En Mi Ayaneo')).queryByText(/^Todavía no se sabe/),
     ).toBeNull();
+  });
+
+  it('it says that the other version was removed there', async () => {
+    start('chosen');
+    const real = b.gameOnDevices.bind(b);
+    b.gameOnDevices = async (game) =>
+      (await real(game)).map((o) => ({
+        ...o,
+        instead: 'Star (Rev 1)',
+        held_since: FIXTURE_NOW,
+      }));
+    show(await find((r) => r.status === 'only-library' && r.goes === 'no'));
+    const on = await block();
+    expect(
+      on.getByText(/^Quitaste Star \(Rev 1\) de Mi Anbernic, así que/),
+    ).toBeVisible();
+    // Here there is a button for it.
+    expect(on.getByRole('button', { name: 'Llevarlo' })).toBeEnabled();
+    expect(on.getByText(/Si la quieres, elígela\.$/)).toBeVisible();
+  });
+
+  it('without a button for it, it says where it is chosen', async () => {
+    start('followed');
+    const real = b.gameOnDevices.bind(b);
+    b.gameOnDevices = async (game) =>
+      (await real(game)).map((o) => ({
+        ...o,
+        will: 'nothing' as const,
+        instead: 'Star (Rev 1)',
+        held_since: FIXTURE_NOW,
+      }));
+    show(await find((r) => r.goes === 'collection'));
+    const on = await block();
+    expect(on.queryByRole('button', { name: 'Llevarlo' })).toBeNull();
+    expect(
+      on.getByText(/Si la quieres, elígela en la tabla de Mi Anbernic\.$/),
+    ).toBeVisible();
   });
 
   it('another version that goes instead is said', async () => {

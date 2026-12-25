@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 10;
+pub const SCHEMA_VERSION: i32 = 11;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -555,6 +555,47 @@ CREATE TABLE IF NOT EXISTS device_collections (
 );
 ";
 
+/// v10 → v11 (devices spec §3, V28, V29): what Coverly left on each device,
+/// and what the user removed there.
+pub(crate) const SCHEMA_V11: &str = "
+-- 1: the card has another version or format of it, and both stay (V30).
+ALTER TABLE device_picks ADD COLUMN beside INTEGER NOT NULL DEFAULT 0 CHECK (beside IN (0, 1));
+ALTER TABLE device_storages ADD COLUMN android INTEGER;     -- it was in an Android console; NULL: not looked at yet
+ALTER TABLE device_storages ADD COLUMN accepted_at INTEGER; -- the first copy the user said yes to (V7)
+
+-- What Coverly left, to know it again.
+CREATE TABLE IF NOT EXISTS device_left (
+  storage_id     TEXT NOT NULL REFERENCES device_storages(id) ON DELETE CASCADE,
+  rel_path       TEXT NOT NULL,
+  game_id        TEXT REFERENCES games(id) ON DELETE SET NULL,
+  part           TEXT NOT NULL,
+  size           INTEGER NOT NULL,
+  mtime_ns       INTEGER NOT NULL,
+  crc32          TEXT NOT NULL,
+  sha1           TEXT NOT NULL,              -- both worked out in the same pass (V40)
+  verified       INTEGER NOT NULL CHECK (verified IN (0, 1)), -- read back from the card (V32)
+  job            TEXT NOT NULL,
+  PRIMARY KEY (storage_id, rel_path)
+);
+CREATE INDEX IF NOT EXISTS device_left_game ON device_left (game_id);
+
+-- Removed on the console: not copied again until the user says so (V29).
+CREATE TABLE IF NOT EXISTS device_held (
+  storage_id     TEXT NOT NULL REFERENCES device_storages(id) ON DELETE CASCADE,
+  game_id        TEXT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+  since          INTEGER NOT NULL,
+  PRIMARY KEY (storage_id, game_id)
+);
+CREATE INDEX IF NOT EXISTS device_held_game ON device_held (game_id);
+INSERT OR IGNORE INTO device_held (storage_id, game_id, since)
+  SELECT storage_id, game_id, min(missing_since) FROM device_games gone
+  WHERE missing_since IS NOT NULL AND game_id IS NOT NULL
+    AND relation = 'same' AND COALESCE(whole, '') NOT IN ('no-device', 'no-both') AND NOT EXISTS (
+    SELECT 1 FROM device_games g WHERE g.storage_id = gone.storage_id
+      AND g.game_id = gone.game_id AND g.missing_since IS NULL)
+  GROUP BY storage_id, game_id;
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
@@ -568,6 +609,7 @@ pub(crate) fn step(from: i32) -> Option<&'static str> {
         7 => Some(SCHEMA_V8),
         8 => Some(SCHEMA_V9),
         9 => Some(SCHEMA_V10),
+        10 => Some(SCHEMA_V11),
         _ => None,
     }
 }

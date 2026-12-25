@@ -95,6 +95,7 @@ impl Kept {
             fat32: None,
             cluster: None,
             art_place: None,
+            android: false,
             at: 1,
             shift: Some(0),
             learned: BTreeMap::new(),

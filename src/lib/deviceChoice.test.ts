@@ -10,6 +10,7 @@ import {
   setTicks,
   spaceParts,
   tickAll,
+  ticksAfter,
   ticksSince,
   tickCount,
   tickedBring,
@@ -35,6 +36,20 @@ describe('ticks', () => {
     expect(tickCount(left(setTicks(all, ['b'], false), all))).toBe(0);
     // All of them after one: that one went already.
     expect([...left(tickAll(table([], 3)), none('a')).ids]).toEqual(['a']);
+  });
+
+  it('after one of them, the ones that are not ticked go on so', () => {
+    const held = { ...row('h', 'no'), will: 'held' } as DeviceRow;
+    const before = table([row('a', 'no'), row('b', 'no'), held], 5);
+    const all = setTicks(tickAll(before), ['a'], false);
+    // The one that was left out went: it is no longer of the filter.
+    const gone = table([row('b', 'no'), held], 4);
+    expect(tickCount(ticksAfter(all, before, gone))).toBe(4);
+    // A removed one was not ticked, and still is not.
+    const back = table([row('a', 'no'), row('b', 'no'), row('h', 'no')], 6);
+    const next = ticksAfter(all, before, back);
+    expect([tickCount(next), [...next.ids]]).toEqual([4, ['a', 'h']]);
+    expect(ticksAfter(tickAll(before), before, table([], 0))).toBe(NO_TICKS);
   });
 
   it('of a filter, the ones that are taken off are kept apart', () => {

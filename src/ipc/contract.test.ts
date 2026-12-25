@@ -35,6 +35,7 @@ import {
   DEVICE_GOES,
   DEVICE_PROOFS,
   DEVICE_TODOS,
+  DEVICE_BOTH,
   DEVICE_WILLS,
   DEVICE_STATES,
   DEVICE_STATUSES,
@@ -68,6 +69,8 @@ import {
   type DeviceChoiceItem,
   type DeviceDraft,
   DEVICE_FROM,
+  type DecidedGames,
+  type DecideGames,
   type PickedGames,
   type PickGames,
   type DeviceSystem,
@@ -1548,12 +1551,14 @@ describe('wire contract', () => {
       'all_updates',
       'alone',
       'also_on',
+      'both',
       'brings',
       'by_user',
       'collection',
       'device',
       'from_card',
       'goes',
+      'held_since',
       'instead',
       'library',
       'library_offline',
@@ -1595,6 +1600,7 @@ describe('wire contract', () => {
       'chosen',
       'counts',
       'followed',
+      'held',
       'lacking',
       'rows',
       'space',
@@ -1643,14 +1649,22 @@ describe('wire contract', () => {
       'waiting',
     ] satisfies (keyof DeviceSpace)[]);
     expect(sample.device_art_places).toEqual([...DEVICE_ART_PLACES]);
+    expect(sample.device_both).toEqual([...DEVICE_BOTH]);
+    expect(sample.device_decided satisfies DecidedGames).toEqual({
+      done: 3,
+      left: 1,
+      seen: '40',
+    });
     expect(sample.device_picked satisfies PickedGames).toEqual({
       games: 38,
+      freed: 2,
       kept_own: 3,
       to_copy: 30,
       to_update: 2,
       waiting: 4,
       stays: table.stays,
       all_updates: 1,
+      seen: null,
     });
     const sheet = sample.game_on_devices as unknown as GameOnDevice[];
     expect(keys(sheet[0]!)).toEqual([
@@ -1661,6 +1675,7 @@ describe('wire contract', () => {
       'device_id',
       'goes',
       'gone',
+      'held_since',
       'instead',
       'items',
       'nickname',
@@ -1788,6 +1803,8 @@ describe('wire contract', () => {
     expect(requests.device_todos).toEqual([...DEVICE_TODOS]);
     expect(requests.device_pick_games as PickGames).toBeTruthy();
     expect(requests.device_pick_filter as PickGames).toBeTruthy();
+    expect(requests.device_decide_games as DecideGames).toBeTruthy();
+    expect(requests.device_decide_filter as DecideGames).toBeTruthy();
   });
 
   it('the game panel answers use the Rust spellings (part C D3, D11)', () => {

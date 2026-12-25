@@ -1,6 +1,8 @@
 // Choosing what goes on a device (devices spec §6 and §11.3): pure pieces.
 import type { TFunction } from '@/i18n/useT';
 import type {
+  DecidedGames,
+  DeviceDecision,
   DeviceChoiceGame,
   DeviceItem,
   DeviceOwnAnswer,
@@ -18,8 +20,9 @@ import { counted } from './storage';
 /** The rows that are ticked: some games of the library, or all of a filter,
  * in every page, but for some. */
 export interface Ticks {
-  /** Which filter it is, and how many games it has. */
-  all: { stamp: string; games: number } | null;
+  /** Which filter it is, how many games it has, and whether it is the one of
+   * the games that were removed there. */
+  all: { stamp: string; games: number; held: boolean } | null;
   /** The ones that are ticked; with `all`, the ones that are not. */
   ids: ReadonlySet<string>;
 }
@@ -29,11 +32,14 @@ export const NO_TICKS: Ticks = { all: null, ids: new Set() };
 export const isTicked = ({ all, ids }: Ticks, id: string) =>
   (all !== null) !== ids.has(id);
 
-/** A whole filter does not take an update without its game. */
-export const isRowTicked = (ticks: Ticks, row: DeviceRow) =>
+/** A whole filter does not take an update without its game, nor what was
+ * removed there unless that is what it shows. */
+export const canTick = ({ all }: Ticks, row: DeviceRow) =>
   row.library !== null &&
-  !(ticks.all !== null && row.alone) &&
-  isTicked(ticks, row.library.id);
+  (all === null || (!row.alone && (row.will !== 'held' || all.held)));
+
+export const isRowTicked = (ticks: Ticks, row: DeviceRow) =>
+  canTick(ticks, row) && isTicked(ticks, row.library!.id);
 
 export const tickCount = ({ all, ids }: Ticks) =>
   all ? all.games - ids.size : ids.size;
@@ -66,10 +72,34 @@ export function ticksSince(now: Ticks, then: Ticks): Ticks {
   return setTicks(now, [...then.ids], false);
 }
 
-export const tickAll = (rows: DeviceRows): Ticks => ({
-  all: { stamp: rows.stamp, games: rows.takeable },
+export const tickAll = (rows: DeviceRows, held = false): Ticks => ({
+  all: { stamp: rows.stamp, games: rows.takeable, held },
   ids: new Set(),
 });
+
+/** The ticks of a whole filter once one game of it was said something of, and
+ * only that changed it. `now` are its rows after it, and `before` the ones that
+ * were on screen. */
+export function ticksAfter(
+  ticks: Ticks,
+  before: DeviceRows,
+  now: DeviceRows,
+): Ticks {
+  if (ticks.all === null) return ticks;
+  const { held } = ticks.all;
+  const all = { stamp: now.stamp, games: now.takeable, held };
+  const could = new Set(
+    before.rows.filter((r) => canTick(ticks, r)).map((r) => r.library!.id),
+  );
+  const seen = new Set(before.rows.map((r) => r.library?.id));
+  // The ones that were not ticked: the user's, and the ones that could not be.
+  const ids = now.rows
+    .filter((r) => canTick(ticks, r))
+    .map((r) => r.library!.id)
+    .filter((id) => ticks.ids.has(id) || (seen.has(id) && !could.has(id)));
+  const next = { all, ids: new Set(ids) };
+  return tickCount(next) <= 0 ? NO_TICKS : next;
+}
 
 /** What can be done with the ticked rows. Of the pages that were not read
  * yet nothing is known, so both can. */
@@ -80,7 +110,7 @@ export function canDo(
   const known = rows.rows.filter((r) => isRowTicked(ticks, r));
   if (known.length < tickCount(ticks)) return { take: true, stop: true };
   return {
-    take: known.some((r) => r.goes !== 'picked'),
+    take: known.some((r) => r.goes !== 'picked' || r.will === 'held'),
     // A demo goes with its game, and what was there already stays.
     stop: known.some((r) =>
       ['picked', 'collection', 'everything'].includes(r.goes),
@@ -256,8 +286,28 @@ export function takenText(
         say('takenNothing', games - to_copy - to_update - waiting),
         t('devices.choice.notYet'),
       ]
-    : [games > 0 ? say('stopped', games) : t('devices.choice.stoppedNone')];
+    : games + taken.freed > 0
+      ? [say('stopped', games), say('freed', taken.freed)]
+      : [t('devices.choice.stoppedNone')];
   return [...said, say('keptOwn', taken.kept_own)].filter(Boolean).join(' ');
+}
+
+/** What was just decided, and the ones that could not be. */
+export function decidedText(
+  t: TFunction,
+  { decision, done, left }: DecidedGames & { decision: DeviceDecision },
+  name: string,
+  locale: string,
+): string {
+  const say = (key: string, n: number) =>
+    n > 0 ? counted(t, `devices.choice.${key}`, n, locale, { name }) : '';
+  return [
+    say(decision === 'both' ? 'keptBoth' : 'keptTheirs', done),
+    say('notDecided', left),
+    decision === 'both' && done > 0 ? t('devices.choice.notYet') : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** «Qué pasará». */
@@ -267,8 +317,12 @@ export function willText(t: TFunction, row: DeviceRow, locale: string): string {
   if (row.will === 'complete')
     return say('complete', { what: lacks(t, row, locale) });
   if (row.will === 'decide') return say('decide');
+  if (row.will === 'held') return say('held');
   if (row.goes === 'refused') return say('refused');
-  if (row.instead !== null) return say('instead', { title: row.instead });
+  if (row.instead !== null)
+    return say(row.held_since === null ? 'instead' : 'heldOther', {
+      title: row.instead,
+    });
   if (row.alone && row.goes !== 'no' && row.stays.length > 0)
     return say('stays');
   if (row.goes === 'as-is' && row.missing.length > 0)

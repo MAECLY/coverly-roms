@@ -28,6 +28,8 @@ import type {
   DeviceDraftSpace,
   DeviceSpace,
   DeviceTake,
+  DecideGames,
+  DecidedGames,
   PickedGames,
   PickGames,
   DeviceSystem,
@@ -259,6 +261,8 @@ export interface Backend {
   ): Promise<DeviceRows>;
   /** Chooses games for a device, or stops taking them; nothing is copied. */
   pickDeviceGames(id: string, request: PickGames): Promise<PickedGames>;
+  /** Keeps what the device has, or has both; nothing is copied. */
+  decideDeviceGames(id: string, request: DecideGames): Promise<DecidedGames>;
   /** Some games, with what may go with each one. */
   deviceChoice(id: string, of: DeviceChoiceOf): Promise<DeviceChoice>;
   /** The space that everything would take with a draft; nothing is stored. */

@@ -16,13 +16,17 @@ pub mod evidence;
 mod facts;
 pub mod follow;
 pub mod gather;
+mod held;
 pub mod identity;
 pub mod kept;
+pub mod leave;
 pub mod listing;
 pub mod pairs;
 pub mod parts;
 pub mod places;
+pub mod plan;
 pub mod read;
+pub mod shows;
 pub mod space;
 pub mod store;
 pub mod twins;
@@ -37,10 +41,13 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::consoles::never_travels;
+use crate::game_folder::FixedFolder;
 use crate::library::collections::CollectionError;
 use crate::library::LibraryDbError;
+use crate::organize::walk::is_folder_per_game;
 use crate::paths::is_plain_name;
 use crate::profiles::{art_is_here, Profile};
+use crate::scan::classify::is_bios_name;
 use crate::write::is_junk_name;
 
 /// A file in the folder of a game that is no part of it: a licence, or what
@@ -48,6 +55,18 @@ use crate::write::is_junk_name;
 pub(crate) fn is_left_out(rel_path: &str) -> bool {
     let name = rel_path.rsplit('/').next().unwrap_or_default();
     never_travels(name) || is_junk_name(name)
+}
+
+/// Whether `inner`, from the folder of a folder game, is not the game: a
+/// BIOS, or what Coverly keeps beside it (`Mods/`, `Saves/`…). The folder
+/// of a PC game of an arcade is all its own.
+pub(crate) fn is_aside(system: &str, inner: &str) -> bool {
+    let mut pieces = inner.trim_start_matches('/').split('/');
+    let first = pieces.next().unwrap_or_default();
+    let name = pieces.next_back();
+    !is_folder_per_game(system)
+        && ((name.is_some() && FixedFolder::from_dir_name(first).is_some())
+            || is_bios_name(name.unwrap_or(first)))
 }
 
 /// A device of the user: a console or a card, by the name they give it.
@@ -100,6 +119,11 @@ pub struct DeviceStorage {
     pub card_shared: bool,
     /// The last index this computer read from it or wrote on it.
     pub card_index: Option<Lineage>,
+    /// It was in an Android device at a read, whichever frontend it has.
+    /// `None`: not read since Coverly looks at it.
+    pub android: Option<bool>,
+    /// The first copy that the user said yes to (Unix seconds).
+    pub accepted_at: Option<i64>,
 }
 
 /// Where the frontend of a card keeps the covers (spec V18, V19).
@@ -287,7 +311,11 @@ pub enum NotAllowedWhy {
     SystemRoot,
     Home,
     AppDir,
-    OtherDevice { device_id: String },
+    /// The partition a console starts from.
+    Boot,
+    OtherDevice {
+        device_id: String,
+    },
 }
 
 /// Why an operation on a device failed. The messages name no file.
@@ -301,6 +329,11 @@ pub enum DeviceError {
     NeedsAnswer(Question),
     #[error("this is not that card")]
     NotTheSame,
+    /// The card that was shown is not certain to be the one that is there.
+    #[error("which card this is has to be asked again")]
+    AskAgain,
+    #[error("nothing can be written on that card")]
+    ReadOnly,
     /// Folders of the device's own places that could not be read whole.
     #[error("the device could not be read whole")]
     /// `links`: the ones of them not read because a link is in the way.

@@ -4,13 +4,14 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::choice::{
     forget_item, item_goes, item_key, load_rules, pick_with, put_rule, resolve, rules_of,
     ChoicePart, GameAnswer, Goes, Picked, Resolved, Rules, Take,
 };
+use super::held::held_rows;
 use super::parts::{game_parts, Fit, Item};
 use super::space::{going, Space, Wanted};
 use super::view::{matching, whole, DeviceRow, RowsQuery, Shown, Will};
@@ -114,6 +115,8 @@ pub struct GameOn {
     pub unsure: bool,
     /// Another version or copy of it goes, or is there, instead.
     pub instead: Option<String>,
+    /// When it was seen that the user had removed it there, or `instead`.
+    pub held_since: Option<i64>,
     /// Something of it was answered apart: it can go back to what the
     /// device says.
     pub own: bool,
@@ -173,6 +176,7 @@ pub fn on_device(
         // A demo may go with its game.
         unsure: may_go && row.as_ref().is_some_and(|r| r.goes == Goes::No),
         instead: row.as_ref().and_then(|r| r.instead.clone()),
+        held_since: row.as_ref().and_then(|r| r.held_since),
         collection: row.and_then(|r| r.collection),
         own: rules.is_exception(game),
         alone,
@@ -205,7 +209,7 @@ pub fn choice(
             let except: HashSet<&str> = shown.except.iter().map(String::as_str).collect();
             let left = |id: &str| except.contains(id);
             let rows = (found.rows.into_iter())
-                .filter(|r| !r.alone)
+                .filter(|r| shown.query.takes(r))
                 .filter(|r| r.library.as_ref().is_some_and(|l| !left(&l.id)));
             (rows.collect::<Vec<_>>(), 0)
         }
@@ -393,6 +397,7 @@ fn apply(
     }
     let device_id = &*device.id;
     let before = rules_of(tx, device_id)?;
+    let held = held_rows(tx, device_id)?;
     if draft.next {
         for (part, take) in &draft.all {
             put_rule(tx, &before, device_id, None, part, Some(*take))?;
@@ -469,6 +474,12 @@ fn apply(
             tx.prepare_cached("DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2")?;
         for id in draft.games.iter().filter(|id| !rules.is_picked(id)) {
             forget.execute([device_id, id])?;
+        }
+        // Nor is one that was removed there asked for again.
+        let mut hold =
+            tx.prepare_cached("INSERT OR IGNORE INTO device_held VALUES (?1, ?2, ?3)")?;
+        for (storage, id, since) in held.iter().filter(|(_, id, _)| taken.contains(&**id)) {
+            hold.execute(params![storage, id, since])?;
         }
     }
     Ok(out)

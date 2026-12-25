@@ -104,6 +104,7 @@ function OnDevice({
     t(`devices.sheet.${key}`, { name, ...vars });
   const wanted =
     goes === 'picked' || goes === 'collection' || goes === 'everything';
+  const held = on.will === 'held';
   // What the device does not take would not be added.
   const lacks = on.items.some((i) => goesNow(i) && i.take);
   // Only what will really be copied.
@@ -113,11 +114,24 @@ function OnDevice({
           .filter((i) => goesNow(i) && i.take)
           .reduce((n, i) => n + i.bytes, 0)
       : 0;
-  const pick = (take: boolean) =>
+  /** The buttons change when it is stored: the keys stay here. */
+  const stay = () => title.current?.focus({ preventScroll: true });
+  const pick = (take: boolean) => {
+    stay();
     act((b) => b.pickDeviceGames(device_id, { games: [gameId], take }));
+  };
 
   const button =
-    goes === null || goes === 'with-its-game' ? null : wanted ? (
+    goes === null || goes === 'with-its-game' ? null : held ? (
+      <span className="flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => pick(true)}>
+          {t('devices.choice.again')}
+        </Button>
+        <Button size="sm" onClick={() => pick(false)}>
+          {t('devices.choice.stopHeld')}
+        </Button>
+      </span>
+    ) : wanted ? (
       <Button size="sm" onClick={() => pick(false)}>
         {t('devices.choice.stopOne')}
       </Button>
@@ -142,16 +156,27 @@ function OnDevice({
         <span className="on-device__what">
           {goes === null
             ? say('goes.off')
-            : on.by && goes === 'collection'
-              ? say('goes.collection', { collection: collectionName(t, on.by) })
-              : say(`goes.${on.unsure ? 'unsure' : goes}`)}{' '}
-          {wanted && <Will on={on} />}
+            : held
+              ? say('will.held')
+              : on.by && goes === 'collection'
+                ? say('goes.collection', {
+                    collection: collectionName(t, on.by),
+                  })
+                : say(`goes.${on.unsure ? 'unsure' : goes}`)}{' '}
+          {wanted && !held && <Will on={on} />}
         </span>
         {button}
       </p>
       {on.instead !== null && (
         <p className="device-note">
-          {t('devices.choice.detail.instead', { name, title: on.instead })}
+          {t(
+            on.held_since === null
+              ? 'devices.choice.detail.instead'
+              : wanted
+                ? 'devices.sheet.heldOther'
+                : 'devices.choice.detail.heldOther',
+            { name, title: on.instead },
+          )}
         </p>
       )}
       {wanted && !on.alone && (
@@ -181,8 +206,7 @@ function OnDevice({
           variant="link"
           size="sm"
           onClick={() => {
-            // It goes when it is stored.
-            title.current?.focus({ preventScroll: true });
+            stay();
             act((b) => b.forgetDeviceAnswers(device_id, gameId));
           }}
         >

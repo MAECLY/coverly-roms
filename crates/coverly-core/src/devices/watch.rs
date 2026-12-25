@@ -6,24 +6,25 @@ use std::path::{Path, PathBuf};
 
 use super::card_store::CardFileError;
 use crate::volumes::VolumeResolver;
-use crate::write::Disks;
+use crate::write::HeldDisks;
 
-pub struct StorageWatch<'a> {
-    resolver: &'a dyn VolumeResolver,
+/// A card kept open: another one at its path is not it, even with its id
+/// and its files, and even if the change was not seen.
+#[derive(Clone, Debug)]
+pub(super) struct CardHold {
     path: PathBuf,
     id: String,
     serial: Option<u32>,
-    disks: Disks,
+    disks: HeldDisks,
 }
 
-impl<'a> StorageWatch<'a> {
+impl CardHold {
     /// `None`: nothing is there, or its volume cannot be told.
-    pub fn of(resolver: &'a dyn VolumeResolver, path: &Path) -> Option<StorageWatch<'a>> {
+    pub fn of(resolver: &dyn VolumeResolver, path: &Path) -> Option<CardHold> {
         // The disk first: what is asked of it next is of that one.
-        let disks = Disks::of([path]);
+        let disks = HeldDisks::of(path, path);
         let id = resolver.identity(path)?.id;
-        path.is_dir().then(|| StorageWatch {
-            resolver,
+        path.is_dir().then(|| CardHold {
             path: path.to_path_buf(),
             id,
             serial: resolver.serial(path),
@@ -31,14 +32,34 @@ impl<'a> StorageWatch<'a> {
         })
     }
 
-    pub fn still_there(&self) -> bool {
+    pub fn still_there(&self, resolver: &dyn VolumeResolver) -> bool {
         self.disks.still_there().is_ok()
-            && (self.resolver.identity(&self.path)).is_some_and(|v| v.id == self.id)
-            && self.resolver.serial(&self.path) == self.serial
+            && (resolver.identity(&self.path)).is_some_and(|v| v.id == self.id)
+            && resolver.serial(&self.path) == self.serial
+    }
+}
+
+pub struct StorageWatch<'a> {
+    resolver: &'a dyn VolumeResolver,
+    hold: CardHold,
+}
+
+impl<'a> StorageWatch<'a> {
+    /// `None`: nothing is there, or its volume cannot be told.
+    pub fn of(resolver: &'a dyn VolumeResolver, path: &Path) -> Option<StorageWatch<'a>> {
+        CardHold::of(resolver, path).map(|hold| StorageWatch { resolver, hold })
+    }
+
+    pub(super) fn holding(resolver: &'a dyn VolumeResolver, hold: CardHold) -> StorageWatch<'a> {
+        StorageWatch { resolver, hold }
+    }
+
+    pub fn still_there(&self) -> bool {
+        self.hold.still_there(self.resolver)
     }
 
     pub(super) fn free(&self) -> Option<u64> {
-        self.resolver.space(&self.path).map(|s| s.free)
+        self.resolver.space(&self.hold.path).map(|s| s.free)
     }
 
     /// That it may be written on, now.
@@ -46,7 +67,7 @@ impl<'a> StorageWatch<'a> {
         if !self.still_there() {
             return Err(CardFileError::Left);
         }
-        match self.resolver.read_only(&self.path) {
+        match self.resolver.read_only(&self.hold.path) {
             Some(true) => Err(CardFileError::ReadOnly),
             _ => Ok(()),
         }

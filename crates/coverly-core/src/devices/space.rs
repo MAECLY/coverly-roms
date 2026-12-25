@@ -52,6 +52,10 @@ impl Versions {
 pub(super) enum Now {
     There,
     Absent,
+    /// As [`Now::Absent`], and the user chose it by hand.
+    Picked,
+    /// The user removed it there; it was seen then.
+    Held(i64),
 }
 
 /// The one that goes instead of a game, or is there: of each version group,
@@ -62,6 +66,8 @@ pub(super) struct Instead {
     pub there: bool,
     /// The same revision: another location has it too.
     pub same: bool,
+    /// Nor does this one go: the user removed it there, and it was seen then.
+    pub held_since: Option<i64>,
 }
 
 /// Of the games of `now`, the ones that give way to another.
@@ -76,7 +82,7 @@ pub(super) fn one_of_each(
         root: String,
         rel_path: String,
         title: String,
-        there: bool,
+        state: Now,
     }
     // Two releases of a region in other languages are not versions of one
     // game here: the user may want the one in theirs.
@@ -98,7 +104,7 @@ pub(super) fn one_of_each(
             root: r.get(2)?,
             rel_path: r.get(3)?,
             title,
-            there: *state == Now::There,
+            state: *state,
         });
     }
     let mut out = HashMap::new();
@@ -110,9 +116,14 @@ pub(super) fn one_of_each(
                 letter: 0,
             })
         };
+        let any = |state| members.iter().any(|m| m.state == state);
+        // One that was removed holds the rest back with it, unless there is
+        // one there or the user chose another.
+        let holds = !any(Now::There) && !any(Now::Picked);
         let first = members.iter().max_by_key(|m| {
             (
-                m.there,
+                m.state == Now::There,
+                matches!(m.state, Now::Held(_)) == holds,
                 versions.is_chosen(&m.root, &group, &m.rel_path),
                 dump_rank(parse_tags(&m.title).flags),
                 revision(m),
@@ -121,10 +132,14 @@ pub(super) fn one_of_each(
             )
         });
         let Some(first) = first else { continue };
-        for m in members.iter().filter(|m| !m.there && m.id != first.id) {
+        for m in (members.iter()).filter(|m| m.state != Now::There && m.id != first.id) {
             let instead = Instead {
                 title: first.title.clone(),
-                there: first.there,
+                there: first.state == Now::There,
+                held_since: match first.state {
+                    Now::Held(since) => Some(since),
+                    _ => None,
+                },
                 same: revision(first) == revision(m),
             };
             out.insert(m.id.clone(), instead);
@@ -146,6 +161,26 @@ pub struct Going {
     pub(super) image_bytes: u64,
     /// It may be there already, or the size of nothing of it is known.
     unsure: bool,
+}
+
+impl Going {
+    /// One whose files and folders are known one by one.
+    pub(super) fn exact(
+        game: &str,
+        system: &str,
+        files: Vec<(String, u64)>,
+        folders: usize,
+    ) -> Going {
+        Going {
+            game: game.into(),
+            system: system.into(),
+            files,
+            folders,
+            images: 0,
+            image_bytes: 0,
+            unsure: false,
+        }
+    }
 }
 
 /// A game to copy: whole, or only `lacks`.

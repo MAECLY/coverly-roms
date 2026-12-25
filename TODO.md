@@ -46,7 +46,7 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
 
 - [ ] **Test inestable en CI:** `keys::tests::a_store_that_does_not_answer_times_out_as_unavailable` (`crates/coverly-cli/src/keys.rs`) exige que la espera termine en menos de 150 ms, y en un runner de macOS lento se pasa. Pasó al relanzarlo en el PR #44. Hay que medir el tiempo de espera de forma que no dependa de lo rápido que sea el runner (un reloj falso o un margen relativo).
 - [x] **Test inestable en CI de Windows:** `devices_state::an_answer_is_forgotten_with_the_card` (`src-tauri/tests/devices_state.rs`) falló en el PR #94 y en `main` (`4beb8b97`). Era el test: una pasada del monitor que miraba qué había montado antes de sacar la tarjeta podía decir después que no estaba, y el test la volvía a meter sin que el monitor la hubiera visto salir. Reproducido forzando ese orden; ahora espera a que el monitor termine su propia pasada. Lo mismo hacía que `the_newest_pair_made_by_hand_stays` agotara su tiempo, como en el PR #96; también reproducido.
-- [ ] **Decidir antes de C1a: una respuesta puede servir para otra tarjeta.** Si se cambia una tarjeta por otra tan deprisa (o con el equipo dormido) que Coverly no ve salir la primera, lo que el usuario dijo de ella sigue valiendo, y esa respuesta permite escribir. Hace falta que las dos tengan la misma ruta, el mismo identificador o ninguno, y casi los mismos juegos. En Windows ya no pasa si las tarjetas tienen distinto número de serie. En macOS y Linux falta: por ejemplo, volver a preguntar justo antes de copiar.
+- [ ] **Decidir antes de C1a: una respuesta puede servir para otra tarjeta.** Si se cambia una tarjeta por otra tan deprisa (o con el equipo dormido) que Coverly no ve salir la primera, lo que el usuario dijo de ella sigue valiendo, y esa respuesta permite escribir. Hace falta que las dos tengan la misma ruta, el mismo identificador o ninguno, y casi los mismos juegos. En Windows ya no pasa si las tarjetas tienen distinto número de serie. En macOS y Linux falta. Propuesta en el [plan de C1a](docs/superpowers/plans/2026-12-25-devices-c1a.md), apartado 3: una respuesta solo deja leer; la primera copia a cada tarjeta se pregunta siempre, y las siguientes también, salvo que tenga la ficha de Coverly con su identificador. Quedará abierto solo el caso de una tarjeta clonada después de escribir la ficha: hasta que una de las dos cambie, Coverly no las distingue.
 - [ ] **La guía de formatos se queda corta con RetroArch** (`docs/guide/layouts-and-systems.md` y su versión en español): dice que guarda portada, captura y título, pero desde la 0.6.0 también se escriben los logos en `Named_Logos`.
 - [ ] **Volver de 0.6.0 a 0.5.3 deja las reglas de Duplicados como de fábrica.** Lo vio la comprobación de 0.6.0 como usuario de 0.5.3 (2026-12-24).
 - [ ] **El diario de un trabajo que está dañado desaparece del historial sin avisar.** Debería salir en la lista, dicho como dañado. Misma comprobación.
@@ -919,9 +919,9 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **B2:** la raya de las carátulas en «Anbernic con Android»: «Todavía no sabemos dónde guarda las carátulas esta consola» (V19).
 - [x] **Antes de publicar una versión con dispositivos: B2a y B2b salen juntas.** Las dos están hechas.
 - [ ] **En las notas de esa versión: volver a la 0.6.1.** La 0.6.1 no abre una biblioteca que esta versión ya abrió: lo dice y no cambia nada. Para volver hay que poner a mano la copia de `backups/` de antes del cambio, que dura alrededor de una semana de uso, y se pierde lo hecho desde entonces.
-- [ ] **C1a: «lo quitaste» (V29) para los juegos que ya estaban en la tarjeta.** Hasta entonces salen en «Solo en la biblioteca». Todo lo que hace falta está guardado: la elección `as_is` de `device_picks`, que ninguna lectura borra, y la fila de `device_games` con su juego y su `missing_since`. Hay que mirarlas antes de ofrecer un juego, también con «toda la biblioteca», y pasarlo a `device_held`.
-- [ ] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
-- [ ] **C1a: resolver los juegos «Por decidir».** Si en el dispositivo hay otra versión u otro formato de un juego elegido, el juego espera una decisión y no se añade nada. C1a tiene que dejar que el usuario lo resuelva: quedarse con el que hay allí, cambiarlo o tener los dos. Hoy nada lo resuelve.
+- [x] **C1a: «lo quitaste» (V29) para los juegos que ya estaban en la tarjeta.** Hecho en C1a-1. Antes salían en «Solo en la biblioteca». Todo lo que hace falta está guardado: la elección `as_is` de `device_picks`, que ninguna lectura borra, y la fila de `device_games` con su juego y su `missing_since`. Hay que mirarlas antes de ofrecer un juego, también con «toda la biblioteca», y pasarlo a `device_held`.
+- [ ] **C1a** (hecho en el plan de C1a-1; falta la pantalla, en C1a-2)**:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
+- [x] **C1a: resolver los juegos «Por decidir».** Hecho en C1a-1. Si en el dispositivo hay otra versión u otro formato de un juego elegido, el juego espera una decisión y no se añade nada. C1a solo añade: deja quedarse con el que hay allí y, si caben los dos con sus nombres, tener los dos. Cambiarlo llega con C2, porque quita un archivo de la tarjeta.
 - [ ] **C1b:** poner el arte y las listas en las carpetas propias del dispositivo, que pueden estar en otra raíz (V18).
 
 ### Límites conocidos de la tanda B2a
@@ -945,6 +945,17 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - «Llevar a…» lleva la versión que la biblioteca enseña de cada juego, no todas.
 - El espacio de lo que se dice en el panel y el de toda la biblioteca se calculan guardando la respuesta y deshaciéndola: cada cifra toma el permiso de escritura de la base de datos y espera hasta 5 s si lo tiene otro. Una escritura muy larga en otra parte de Coverly podría enseñar un error en la barra. No se ha visto pasar.
 - En la línea de comandos, `device pick --collection` no admite respuestas por juego: se dicen con `device rules`.
+
+### Límites conocidos de la tanda C1a-1
+
+- No se copia nada todavía. La lista de lo que se copiaría y los motivos solo se ven con `coverly device sync`; su pantalla llega con C1a-2, y con ella la pregunta de en qué carpeta va un sistema nuevo de «Anbernic con Android».
+- Una tarjeta copiada sector a sector **después** de que Coverly escribiera en ella su ficha tiene el mismo número, los mismos juegos y la misma ficha: no se pregunta hasta que una de las dos cambie.
+- Donde el sistema no sabe cambiar un nombre sin pisar otro (tarjetas FAT en macOS), Coverly mira y después lo cambia: un programa que escribiera justo ese nombre en esos microsegundos podría perderlo (C1a-2).
+- «Tener los dos» mira los nombres en todas las carpetas de ese sistema de la tarjeta: puede decir que no se puede cuando el otro está en una subcarpeta.
+- Al volver a elegir un juego se olvida lo que se dijo de la otra versión, y se pregunta otra vez.
+- Un juego que parece incompleto en la biblioteca no se copia, y todavía no hay forma de decir que vaya igualmente (C1a-2).
+- En la carpeta de un juego, un archivo con nombre de partida se copia como parte del juego; solo se queda lo que está en su carpeta `Saves/`.
+- Ninguna prueba compara, con la misma biblioteca, dónde pone una actualización Organizar y dónde la pone la lista de una copia. Los dos usan la misma función.
 
 ### Límites conocidos de la tanda B1b
 

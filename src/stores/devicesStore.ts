@@ -16,7 +16,10 @@ import type {
   DeviceReadEvent,
   DeviceRow,
   DeviceRows,
+  DeviceSeen,
   DeviceRowsQuery,
+  DecidedGames,
+  DeviceDecision,
   DevicesView,
   PickedGames,
 } from '@/ipc/types';
@@ -24,6 +27,7 @@ import {
   NO_TICKS,
   setTicks,
   tickAll,
+  ticksAfter,
   ticksSince,
   type Ticks,
 } from '@/lib/deviceChoice';
@@ -46,6 +50,11 @@ export interface OpenRows extends DeviceRows {
 /** What was just chosen, to say it. */
 export interface Taken extends PickedGames {
   take: boolean;
+}
+
+/** What was just decided. */
+export interface Decided extends DecidedGames {
+  decision: DeviceDecision;
 }
 
 export const NO_FILTER: DeviceFilter = {
@@ -75,6 +84,7 @@ interface DevicesState {
   /** The ticked games are being chosen. */
   taking: boolean;
   taken: Taken | null;
+  decided: Decided | null;
   /** Listens to the backend until what it answers is called. */
   connect(): Promise<() => void>;
   load(): Promise<void>;
@@ -100,6 +110,8 @@ interface DevicesState {
   tickAll(on: boolean): void;
   /** The ticked games go on the device, or stop going. */
   take(on: boolean, asked?: Asked): Promise<void>;
+  /** What is there stays as it is, or both are to be there. */
+  decide(decision: DeviceDecision, asked?: Asked): Promise<void>;
   /** What the panel stored, to say it. */
   /** `asked`: the ticks it was opened with. */
   tookDraft(id: string, done: PickedGames, asked: Ticks): Promise<void>;
@@ -119,8 +131,10 @@ const INITIAL = {
   ticks: NO_TICKS,
   taking: false,
   taken: null as Taken | null,
+  decided: null as Decided | null,
 };
-const NOTHING_TICKED = { ticks: NO_TICKS, taken: null };
+const NOTHING_SAID = { taken: null, decided: null };
+const NOTHING_TICKED = { ticks: NO_TICKS, ...NOTHING_SAID };
 
 let viewSeq = 0;
 let rowsSeq = 0;
@@ -156,6 +170,12 @@ export const tickedGames = ({
       }
     : { games: [...ids] };
 
+/** One game, whatever is ticked. */
+export const onlyGame = (id: string): Asked => ({
+  ticks: { all: null, ids: new Set([id]) },
+  query: NO_FILTER,
+});
+
 export const useDevicesStore = create<DevicesState>()((set, get) => {
   function show(view: DevicesView) {
     viewSeq += 1;
@@ -163,6 +183,48 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
     set({ view, status: 'ready' });
     if (before && before.looks !== view.looks && get().id !== null)
       refreshSoon(true);
+  }
+
+  /** Says something of the games of `asked`, which are no longer ticked. */
+  async function choose(
+    asked: Asked,
+    say: (
+      b: Backend,
+      id: string,
+      which: DeviceChoiceOf & { seen?: DeviceSeen },
+    ) => Promise<Partial<Pick<DevicesState, 'taken' | 'decided'>>>,
+  ): Promise<void> {
+    const { id, taking } = get();
+    if (id === null || taking) return;
+    set({ taking: true, rowsError: null });
+    const rest = () => ticksSince(get().ticks, asked.ticks);
+    // One game, while a whole filter is ticked.
+    const { ticks, query, rows: before } = get();
+    const whole = asked.ticks.all === null ? ticks.all : null;
+    const seen = whole && {
+      query: { ...query, offset: 0, limit: 0 },
+      stamp: whole.stamp,
+    };
+    let stamp: string | null = null;
+    let error: BackendError | null = null;
+    try {
+      const which = { ...tickedGames(asked), ...(seen && { seen }) };
+      const said = await say(await getBackend(), id, which);
+      stamp = (said.taken ?? said.decided)?.seen ?? null;
+      if (get().id === id) set({ ticks: rest(), ...NOTHING_SAID, ...said });
+    } catch (e) {
+      error = toBackendError(e);
+      // They are not the ones that were ticked.
+      if (error.code === 'device-choice-changed' && get().id === id)
+        set({ ticks: rest() });
+    }
+    if (get().id === id) await get().refresh();
+    const { rows, ticks: left } = get();
+    // Only that game changed what is ticked. If not, it is refused later.
+    if (stamp !== null && before && left.all === whole && rows?.stamp === stamp)
+      set({ ticks: ticksAfter(left, before, rows) });
+    set({ taking: false });
+    if (error && get().id === id) set({ rowsError: error });
   }
 
   /** The first `count` rows of the open table, in the backend's pages. */
@@ -372,39 +434,32 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
       }
     },
     tick: (games, on) =>
-      set((s) => ({ ticks: setTicks(s.ticks, games, on), taken: null })),
+      set((s) => ({ ticks: setTicks(s.ticks, games, on), ...NOTHING_SAID })),
     tickAll: (on) =>
       set((s) => ({
-        ticks: on && s.rows ? tickAll(s.rows) : NO_TICKS,
-        taken: null,
+        ticks:
+          on && s.rows ? tickAll(s.rows, s.query.todo === 'held') : NO_TICKS,
+        ...NOTHING_SAID,
       })),
-    async take(on, asked = get()) {
-      const { id, taking } = get();
-      if (id === null || taking) return;
-      set({ taking: true, rowsError: null });
-      const which = tickedGames(asked);
-      const rest = () => ticksSince(get().ticks, asked.ticks);
-      let error: BackendError | null = null;
-      try {
-        const done = await (
-          await getBackend()
-        ).pickDeviceGames(id, { ...which, take: on });
-        if (get().id === id)
-          set({ ticks: rest(), taken: { ...done, take: on } });
-      } catch (e) {
-        error = toBackendError(e);
-        // They are not the ones that were ticked.
-        if (error.code === 'device-choice-changed' && get().id === id)
-          set({ ticks: rest() });
-      }
-      if (get().id === id) await refresh();
-      set({ taking: false });
-      if (error && get().id === id) set({ rowsError: error });
-    },
+    take: (on, asked = get()) =>
+      choose(asked, async (b, id, which) => ({
+        taken: {
+          ...(await b.pickDeviceGames(id, { ...which, take: on })),
+          take: on,
+        },
+      })),
+    decide: (decision, asked = get()) =>
+      choose(asked, async (b, id, which) => ({
+        decided: {
+          ...(await b.decideDeviceGames(id, { ...which, decision })),
+          decision,
+        },
+      })),
     async tookDraft(id, done, asked) {
       if (get().id !== id) return;
       set((s) => ({
         ticks: ticksSince(s.ticks, asked),
+        ...NOTHING_SAID,
         taken: { ...done, take: true },
       }));
       await refresh();

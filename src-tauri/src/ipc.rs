@@ -27,8 +27,8 @@ use crate::dedupe::DedupeEvents;
 use crate::device_choice::{ChoiceOf, GameOnDevice};
 use crate::device_follow::{follow_collections, look_again};
 use crate::devices::{
-    self, AddDevice, Answer, CardFileAction, DeviceChange, DeviceEvents, DeviceReadEvent,
-    DevicesView, PickGames, PlaceView, ProbeView,
+    self, AddDevice, Answer, CardFileAction, DecideGames, DeviceChange, DeviceEvents,
+    DeviceReadEvent, DevicesView, PickGames, PlaceView, ProbeView,
 };
 use crate::error::IpcError;
 use crate::jobs::view::{
@@ -61,7 +61,7 @@ use coverly_core::devices::choice::{ChoicePart, Picked, Take};
 use coverly_core::devices::draft::{Choice, Draft, DraftSpace};
 use coverly_core::devices::space::Space;
 use coverly_core::devices::store::SystemPatch;
-use coverly_core::devices::view::{DeviceRows, RowsQuery};
+use coverly_core::devices::view::{Decided, DeviceRows, RowsQuery};
 use coverly_core::library::reclaim::ReclaimItem;
 use coverly_core::library::storage::Problems;
 
@@ -503,6 +503,17 @@ pub async fn pick_device_games(
     request: PickGames,
 ) -> Result<Picked, IpcError> {
     blocking(move || app.state::<AppState>().pick_device_games(&id, request)).await
+}
+
+/// Keeps what a device has of the games to decide, or has both. Nothing is
+/// copied.
+#[tauri::command]
+pub async fn decide_device_games(
+    app: AppHandle,
+    id: String,
+    request: DecideGames,
+) -> Result<Decided, IpcError> {
+    blocking(move || app.state::<AppState>().decide_device_games(&id, request)).await
 }
 
 /// The games of the panel «Llevar», with what may go with each one.

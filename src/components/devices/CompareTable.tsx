@@ -17,7 +17,7 @@ import { SlotMark, type SlotState } from '@/components/ui/slot-mark';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { DeviceCard, DeviceRow, DeviceRowSide } from '@/ipc/types';
-import { isRowTicked, tickCount, willText } from '@/lib/deviceChoice';
+import { canTick, isRowTicked, tickCount, willText } from '@/lib/deviceChoice';
 import { formatOf } from '@/lib/devices';
 import { statusWords } from '@/lib/deviceStatus';
 import { formatDecimalSize } from '@/lib/format';
@@ -142,15 +142,12 @@ export function CompareTable({
       const [a, b] = [Math.min(from, index), Math.max(from, index)];
       const ids = games
         .slice(a, b + 1)
-        .flatMap((r) =>
-          r.library && !(ticks.all && r.alone) ? r.library.id : [],
-        );
+        .flatMap((r) => (canTick(ticks, r) ? r.library!.id : []));
       if (ids.length > 0) tick(ids, true);
       return;
     }
     anchor.current = keyOf(at);
-    if (at.library && !(ticks.all && at.alone))
-      tick([at.library.id], !isRowTicked(ticks, at));
+    if (canTick(ticks, at)) tick([at.library!.id], !isRowTicked(ticks, at));
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -295,7 +292,7 @@ export function CompareTable({
                         title: side.title,
                       })}
                       checked={on}
-                      disabled={r.alone && ticks.all !== null}
+                      disabled={!canTick(ticks, r)}
                       onClick={(e) => pick(item.index, e.shiftKey)}
                     />
                   )}
@@ -352,6 +349,7 @@ export function CompareTable({
                     row={r}
                     device={device}
                     onPair={() => onPair(r)}
+                    onDone={() => grid.current?.focus({ preventScroll: true })}
                     onSplit={() => {
                       grid.current?.focus({ preventScroll: true });
                       void pair(r.device!.id, null);

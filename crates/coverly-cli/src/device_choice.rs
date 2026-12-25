@@ -14,7 +14,8 @@ use coverly_core::devices::follow::{follow, followed_collections, Followed, Foll
 use coverly_core::devices::parts::{game_parts, Item};
 use coverly_core::devices::space::Space;
 use coverly_core::devices::view::{
-    outcome, pick_filter, DeviceRow, RowsQuery, Shown, Status, Tally, Will,
+    decide_games, outcome, pick_filter, Decide, Decision, DeviceRow, RowsQuery, Shown, Status,
+    Tally, Todo, Will,
 };
 use coverly_core::devices::{ArtPlace, Device};
 use coverly_core::library::collections::SystemKey;
@@ -55,6 +56,14 @@ pub struct PickArgs {
     /// Stop taking them. What is on the device stays there.
     #[arg(long, conflicts_with_all = ["updates", "dlc", "art", "items"])]
     no: bool,
+    /// Of the chosen ones where the device has another version: leave that
+    /// one, and copy nothing.
+    #[arg(long, conflicts_with_all = ["no", "both", "collection", "updates", "dlc", "art", "items"])]
+    keep_theirs: bool,
+    /// Of the chosen ones where the device has another version: have both,
+    /// if their names are not the same.
+    #[arg(long, conflicts_with_all = ["no", "collection", "updates", "dlc", "art", "items"])]
+    both: bool,
     /// Which updates go with them.
     #[arg(long, value_name = "latest|all|none", value_parser = updates)]
     updates: Option<Take>,
@@ -244,7 +253,7 @@ fn items(db: &LibraryDb, id: &str, args: &PickArgs) -> Result<Vec<(String, bool)
         .collect()
 }
 
-fn games_text(n: usize) -> String {
+pub(crate) fn games_text(n: usize) -> String {
     match n {
         1 => "1 game".into(),
         n => format!("{n} games"),
@@ -287,6 +296,16 @@ fn stays_text<'a>(stays: impl IntoIterator<Item = (&'a &'static str, &'a Tally)>
     out
 }
 
+fn known_system(system: Option<&str>) -> Result<(), Failure> {
+    match system.filter(|s| SystemDb::builtin().get(s).is_none()) {
+        Some(system) => Err(Failure::usage(format!(
+            "unknown system {}; see `coverly systems`",
+            one_line(system)
+        ))),
+        None => Ok(()),
+    }
+}
+
 pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Failure> {
     let target = device(db, &args.id)?;
     if (args.search.as_ref()).is_some_and(|text| text.trim().is_empty()) {
@@ -294,6 +313,9 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
     }
     if let Some(collection) = &args.collection {
         return pick_collection(db, cache, args, &target, collection);
+    }
+    if args.keep_theirs || args.both {
+        return decide(db, cache, args, &target);
     }
     let said = [
         (ChoicePart::Updates, args.updates),
@@ -309,14 +331,7 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
     };
     let mut alone = 0;
     let picked = if args.games.is_empty() {
-        if let Some(system) = &args.system {
-            if SystemDb::builtin().get(system).is_none() {
-                return Err(Failure::usage(format!(
-                    "unknown system {}; see `coverly systems`",
-                    one_line(system)
-                )));
-            }
-        }
+        known_system(args.system.as_deref())?;
         let (offline, base) = locations(db, &target.id)?;
         let query = RowsQuery {
             system: args.system.clone(),
@@ -343,11 +358,19 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
     .map_err(failure)?;
     let name = one_line(&target.nickname);
     let mut out = match (picked.games, args.no) {
+        (0, true) if picked.freed > 0 => String::new(),
         (0, true) => "None of them was chosen, so nothing changed.\n".to_string(),
         (0, false) => "No game of the library matches, so nothing changed.\n".to_string(),
         (n, false) => format!("{} chosen for {name}.\n", games_text(n)),
         (n, true) => format!("{} no longer chosen for {name}.\n", games_text(n)),
     };
+    if picked.freed > 0 {
+        let _ = writeln!(
+            out,
+            "{} you removed there: no longer listed as such, and not taken.",
+            games_text(picked.freed)
+        );
+    }
     say_kept(&mut out, &picked);
     if alone > 0 {
         let _ = writeln!(
@@ -359,6 +382,63 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
             }
         );
     }
+    finish(db, cache, &target.id, args.json, picked, out)
+}
+
+/// What to do where the device has another version.
+fn decide(
+    db: &mut LibraryDb,
+    cache: &Cache,
+    args: &PickArgs,
+    target: &Device,
+) -> Result<(), Failure> {
+    let decision = match args.both {
+        true => Decision::Both,
+        false => Decision::KeepTheirs,
+    };
+    known_games(db, &args.games)?;
+    known_system(args.system.as_deref())?;
+    // Compared again, if the library changed.
+    rows_now(db, cache, &target.id, &RowsQuery::default())?;
+    let (offline, base) = locations(db, &target.id)?;
+    let query = RowsQuery {
+        system: args.system.clone(),
+        text: args.search.clone().unwrap_or_default(),
+        todo: Some(Todo::ToDecide),
+        ..base.clone()
+    };
+    let decided = if args.games.is_empty() {
+        let stamp = rows_now(db, cache, &target.id, &query)?.stamp;
+        let shown = Shown {
+            query: &query,
+            stamp: &stamp,
+            except: &[],
+        };
+        decide_games(db, &target.id, &offline, Decide::Filter(shown), decision)
+    } else {
+        let of = Decide::Games(&args.games, &base);
+        decide_games(db, &target.id, &offline, of, decision)
+    }
+    .map_err(failure)?;
+    let name = one_line(&target.nickname);
+    let mut out = match (decided.done, args.both) {
+        (0, _) => "Nothing changed.\n".to_string(),
+        (n, false) => format!("{}: {name} keeps the one it has.\n", games_text(n)),
+        (n, true) => format!("{}: {name} will have both.\n", games_text(n)),
+    };
+    if decided.left > 0 {
+        let _ = writeln!(
+            out,
+            "It cannot be so for {}: they do not wait for a decision, both have the same name, \
+             they may be the same game (see `coverly device compare --check`), or the one of the \
+             library seems incomplete.",
+            games_text(decided.left)
+        );
+    }
+    let picked = Picked {
+        games: decided.done,
+        ..Picked::default()
+    };
     finish(db, cache, &target.id, args.json, picked, out)
 }
 
@@ -458,10 +538,12 @@ fn finish(
             "device": id,
             "collections": view.followed,
             "games": picked.games,
+            "freed": picked.freed,
             "kept_own": picked.kept_own,
             "to_copy": view.to_copy,
             "to_update": view.to_update,
             "to_decide": view.to_decide,
+            "held": view.held,
             "picked": {
                 "to_copy": picked.to_copy,
                 "to_update": picked.to_update,
@@ -492,8 +574,17 @@ fn finish(
         let _ = writeln!(
             out,
             "Waiting for a decision, so not in these figures: {}. What the device has is \
-             another version or format, or is not known to be the same.",
+             another version or format, or is not known to be the same. Say it with \
+             `coverly device pick --keep-theirs` or `--both`.",
             games_text(view.to_decide)
+        );
+    }
+    if view.held > 0 {
+        let _ = writeln!(
+            out,
+            "You removed {} on the device: not copied again unless you choose them \
+             with `coverly device pick --game`.",
+            games_text(view.held)
         );
     }
     out.push_str(&stays_text(&picked.stays));

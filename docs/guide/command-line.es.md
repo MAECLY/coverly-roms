@@ -95,6 +95,8 @@ coverly device compare ID --check --system gba                # lee enteros, en 
 coverly device pair ID GAME_ID GAME_ID_BIBLIOTECA             # estos dos son el mismo juego
 coverly device pick ID --system gba                           # elige qué va en él y mira si cabe; no se copia nada
 coverly device pick ID --collection "Para el tren"             # sigue una colección: van sus juegos, también los que entren después
+coverly device pick ID --search zelda --keep-theirs            # si tiene otra versión, se queda esa; con --both, las dos
+coverly device sync ID                                        # lo lee y enseña qué escribiría una copia; no se copia nada
 coverly device missing ID --take updates,dlc                  # elige las actualizaciones y los DLC que les faltan a sus juegos
 coverly device rules ID --skip dlc                            # qué va con cada juego; con --game, con uno
 coverly undo --list
@@ -158,13 +160,24 @@ biblioteca: van sus juegos, y también los que entren después. Un juego que sal
 de ella deja de estar elegido, y no se quita nada del dispositivo. Con `--no`
 deja de seguirla. No admite `--updates`, `--dlc`, `--art` ni `--item`: lo que
 va con sus juegos se dice con `device rules`.
+`--keep-theirs` y `--both` contestan a los juegos que esperan una decisión: se
+queda la versión que hay en el dispositivo, o la tuya se copia a su lado. Solo
+pueden estar las dos si se llaman distinto y se sabe que no son el mismo juego
+(`device compare --check`).
+**`device sync`:** lee el dispositivo y enseña cada archivo que escribiría una
+copia y cada juego elegido que se quedaría fuera, con el motivo: un formato que
+la consola no muestra, un sistema sin carpeta, un archivo demasiado grande para
+la tarjeta, un nombre ocupado, un disco al que le falta una pista, un juego que
+quitaste allí… `--same-as
+ID`/`--not-same`, `--accept-missing` y `--json`. Todavía no tiene opción de
+copiar.
 **`device missing`:** sin `--take` solo los muestra, también lo que ya
 está elegido; `--game ID` para algunos.
 **`device rules`:** sin opciones enseña qué va y quién lo dijo;
 `--games all|chosen` (toda la biblioteca, o lo que elijas), `--take`, `--skip`
 e `--inherit` (vuelve a lo que diga el dispositivo) con `updates`,
 `updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` o `extras:manuals`.
-Estos tres solo cambian la lista de Coverly. Coverly todavía no copia a un
+`pick`, `missing` y `rules` solo cambian la lista de Coverly. Coverly todavía no copia a un
 dispositivo, y lo que digas de mods, trucos y extras se guarda sin contarlo en
 el espacio.
 

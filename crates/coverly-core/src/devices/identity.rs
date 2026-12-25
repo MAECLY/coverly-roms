@@ -380,7 +380,7 @@ fn signature(place: &Path, sample: &[SampleFile]) -> u64 {
 /// `file` is in `place` with its size and, but for the hours a FAT card
 /// changes with the time zone, its date. Its name in either Unicode form:
 /// macOS writes one and most others the other.
-fn is_there(place: &Path, file: &SampleFile) -> bool {
+pub(super) fn is_there(place: &Path, file: &SampleFile) -> bool {
     let same = |rel: &str| {
         real_file(place, rel).is_ok_and(|(_, m)| {
             m.len() == file.size
@@ -399,7 +399,7 @@ fn is_there(place: &Path, file: &SampleFile) -> bool {
 /// The id of the volume `v` against the one of `s`. A number of the volume
 /// that both have is worth more than its id, which on Windows may be the
 /// one of the slot. An id of another system tells nothing.
-fn id_clue(s: &DeviceStorage, v: &VolumeIdentity, serial: Option<u32>) -> IdClue {
+pub(super) fn id_clue(s: &DeviceStorage, v: &VolumeIdentity, serial: Option<u32>) -> IdClue {
     let clue = |same| if same { IdClue::Same } else { IdClue::Other };
     let known = |n: Option<u32>| n.filter(|n| *n != 0);
     if let (Some(then), Some(now)) = (known(s.volume_serial), known(serial)) {

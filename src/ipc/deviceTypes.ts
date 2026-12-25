@@ -253,8 +253,35 @@ export const DEVICE_GOES = [
 export type DeviceGoes = (typeof DEVICE_GOES)[number];
 
 /** What the next copy does with a game. */
-export const DEVICE_WILLS = ['copy', 'complete', 'nothing', 'decide'] as const;
+export const DEVICE_WILLS = [
+  'copy',
+  'complete',
+  'nothing',
+  'decide',
+  'held',
+] as const;
 export type DeviceWill = (typeof DEVICE_WILLS)[number];
+
+/** Whether a game to decide may live beside what is there. */
+export const DEVICE_BOTH = [
+  'yes',
+  'same-name',
+  'check-first',
+  'broken',
+] as const;
+export type DeviceBoth = (typeof DEVICE_BOTH)[number];
+
+/** What the user says of a game to decide; neither removes anything. */
+export type DeviceDecision = 'keep-theirs' | 'both';
+
+/** The games that were decided, and the ones that could not be so. */
+export interface DecidedGames {
+  done: number;
+  left: number;
+  /** The stamp that the ticked filter has after it, when only this changed
+   * it. */
+  seen: string | null;
+}
 
 /** The rows with something to do. */
 export const DEVICE_TODOS = [
@@ -262,6 +289,7 @@ export const DEVICE_TODOS = [
   'to-update',
   'lacking',
   'to-decide',
+  'held',
 ] as const;
 export type DeviceTodo = (typeof DEVICE_TODOS)[number];
 
@@ -340,6 +368,8 @@ export interface DeviceRow {
   also_on: string[];
   goes: DeviceGoes;
   will: DeviceWill;
+  /** Of one to decide that has something there. */
+  both: DeviceBoth | null;
   /** What it lacks of what the user wants there. */
   missing: DeviceItem[];
   /** What the user wants there and stays in the library. */
@@ -354,6 +384,9 @@ export interface DeviceRow {
   collection: string | null;
   /** Another version or copy of it goes, or is there, instead. */
   instead: string | null;
+  /** When it was seen that the user had removed it there, or `instead`
+   * (Unix seconds). */
+  held_since: number | null;
 }
 
 /** A collection a device follows, with what it holds. */
@@ -393,6 +426,7 @@ export interface DeviceRows {
   to_update: number;
   lacking: number;
   to_decide: number;
+  held: number;
   /** Of the rows that match, the ones that a whole filter takes. */
   takeable: number;
   /** Of those, what goes with them, what stays in the library and how many
@@ -453,9 +487,16 @@ export interface DeviceGameAnswer {
   over_own: boolean;
 }
 
+/** The filter that is ticked while one game of it is said something of. */
+export interface DeviceSeen {
+  query: DeviceRowsQuery;
+  stamp: string;
+}
+
 /** The games that are named, or every one of a filter. */
 export type PickGames = {
   take: boolean;
+  seen?: DeviceSeen;
   answer?: DeviceGameAnswer;
 } & (
   | { games: string[] }
@@ -482,6 +523,11 @@ export type DeviceChoiceOf =
   | {
       filter: { query: DeviceRowsQuery; stamp: string; except: string[] };
     };
+
+export type DecideGames = DeviceChoiceOf & {
+  decision: DeviceDecision;
+  seen?: DeviceSeen;
+};
 
 /** An update or a DLC that may go, and whether it does as things are. */
 export interface DeviceChoiceItem extends DeviceItem {
@@ -571,6 +617,8 @@ export interface GameOnDevice {
   unsure: boolean;
   /** Another version or copy of it goes, or is there, instead. */
   instead: string | null;
+  /** When it was seen that the user had removed it there, or `instead`. */
+  held_since: number | null;
   art_place: DeviceChoice['art_place'];
 }
 
@@ -590,6 +638,9 @@ export interface DeviceDraft {
 
 export interface PickedGames {
   games: number;
+  /** Of a «no», the others: they are no longer the ones that were removed
+   * there. */
+  freed: number;
   /** They go, with the answer they had of their own. */
   kept_own: number;
   /** What will happen to the ones that were taken now. */
@@ -598,6 +649,8 @@ export interface PickedGames {
   waiting: number;
   stays: DeviceStays;
   all_updates: number;
+  /** As `DecidedGames.seen`. */
+  seen: string | null;
 }
 
 export const DEVICE_STEPS = [

@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 use serde::Serialize;
 
 use super::evidence::Evidence;
-use super::is_left_out;
 use super::whole::extension;
+use super::{is_aside, is_left_out};
 use crate::identify::names::parse_tags;
 use crate::library::snapshot::{FileRole, GameKind};
 use crate::scan::multifile::is_list_extension;
@@ -165,14 +165,20 @@ impl<'a> Side<'a> {
         let part = |f: &SideFile| {
             matches!(f.role, FileRole::Update | FileRole::Dlc) && game.kind != GameKind::Unknown
         };
+        let folder = game.files.iter().all(|f| f.rel_path != game.rel_path);
+        let aside = |f: &SideFile| {
+            let inner = f.rel_path.strip_prefix(&game.rel_path);
+            folder && inner.is_some_and(|inner| is_aside(&game.system_id, inner))
+        };
         let content = (game.files.iter())
-            .filter(|f| !part(f) && !is_list_extension(&extension(&f.rel_path)))
+            .filter(|f| !part(f) && !aside(f))
+            .filter(|f| !is_list_extension(&extension(&f.rel_path)))
             .filter(|f| !is_left_out(&f.rel_path))
             .collect();
         Side {
             game,
             content,
-            folder: game.files.iter().all(|f| f.rel_path != game.rel_path),
+            folder,
             name: name_key(&game.title),
         }
     }

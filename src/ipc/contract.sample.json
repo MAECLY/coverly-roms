@@ -7039,12 +7039,14 @@
         "unknown": 3
       }
     ],
+    "held": 1,
     "lacking": 1,
     "rows": [
       {
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": "same-name",
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7062,6 +7064,7 @@
         },
         "from_card": false,
         "goes": "picked",
+        "held_since": null,
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7089,6 +7092,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 1,
           "updates": 0
@@ -7106,6 +7110,7 @@
         },
         "from_card": false,
         "goes": "as-is",
+        "held_since": null,
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7145,6 +7150,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7162,6 +7168,7 @@
         },
         "from_card": false,
         "goes": "collection",
+        "held_since": null,
         "instead": "Aurora Tales (Rev 2)",
         "library": {
           "bytes": 1000,
@@ -7189,6 +7196,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7206,6 +7214,7 @@
         },
         "from_card": true,
         "goes": "everything",
+        "held_since": null,
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7245,6 +7254,7 @@
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7262,6 +7272,7 @@
         },
         "from_card": false,
         "goes": "with-its-game",
+        "held_since": 1700000000,
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7283,14 +7294,15 @@
         "unread_device": null,
         "unread_library": null,
         "whole": false,
-        "will": "decide"
+        "will": "held"
       },
       {
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": "same-name",
         "brings": {
-          "dlc": 1,
+          "dlc": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7298,6 +7310,7 @@
         "device": null,
         "from_card": false,
         "goes": "refused",
+        "held_since": null,
         "instead": null,
         "library": {
           "bytes": 1000,
@@ -7309,19 +7322,7 @@
           "title": "Aurora Tales"
         },
         "library_offline": false,
-        "missing": [
-          {
-            "bytes": 2000,
-            "fit": {
-              "kind": "goes"
-            },
-            "newest": true,
-            "on_device": false,
-            "part": "dlc",
-            "rel": "DLC/Extra.nsp",
-            "version": "65536"
-          }
-        ],
+        "missing": [],
         "odd_sheet": false,
         "proof": "full",
         "read_at": 1700000000,
@@ -7331,14 +7332,15 @@
         "unread_device": null,
         "unread_library": null,
         "whole": false,
-        "will": "complete"
+        "will": "decide"
       },
       {
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
-          "dlc": 0,
+          "dlc": 1,
           "updates": 0
         },
         "by_user": false,
@@ -7354,10 +7356,23 @@
         },
         "from_card": false,
         "goes": "no",
-        "instead": "Aurora Tales (Rev 2)",
+        "held_since": null,
+        "instead": null,
         "library": null,
         "library_offline": false,
-        "missing": [],
+        "missing": [
+          {
+            "bytes": 2000,
+            "fit": {
+              "kind": "goes"
+            },
+            "newest": true,
+            "on_device": false,
+            "part": "dlc",
+            "rel": "DLC/Extra.nsp",
+            "version": "65536"
+          }
+        ],
         "odd_sheet": false,
         "proof": "declared",
         "read_at": 1700000000,
@@ -7367,12 +7382,13 @@
         "unread_device": null,
         "unread_library": null,
         "whole": false,
-        "will": "nothing"
+        "will": "complete"
       },
       {
         "all_updates": false,
         "alone": false,
         "also_on": ["RG SP"],
+        "both": null,
         "brings": {
           "dlc": 0,
           "updates": 0
@@ -7390,7 +7406,8 @@
         },
         "from_card": false,
         "goes": "picked",
-        "instead": null,
+        "held_since": null,
+        "instead": "Aurora Tales (Rev 2)",
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7406,24 +7423,12 @@
         "proof": "title",
         "read_at": 1700000000,
         "status": "unchecked",
-        "stays": [
-          {
-            "bytes": 3000,
-            "fit": {
-              "kind": "installed-in-emulator"
-            },
-            "newest": true,
-            "on_device": false,
-            "part": "updates",
-            "rel": "Updates/v2.wua",
-            "version": "2"
-          }
-        ],
+        "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": "gba/B.gba",
         "whole": false,
-        "will": "copy"
+        "will": "nothing"
       }
     ],
     "space": {
@@ -7476,8 +7481,10 @@
   "device_art_places": ["card", "internal", "unknown"],
   "device_picked": {
     "all_updates": 1,
+    "freed": 2,
     "games": 38,
     "kept_own": 3,
+    "seen": null,
     "stays": {
       "extract-first": {
         "dlc": 2,
@@ -7853,6 +7860,7 @@
       "device_id": "d1",
       "goes": "collection",
       "gone": ["DLC/Extra.nsp"],
+      "held_since": 1760000000,
       "instead": "A (Rev 1)",
       "items": [],
       "nickname": "Mi Anbernic",
@@ -7884,5 +7892,11 @@
     "sure": false,
     "total": null,
     "waiting": 0
+  },
+  "device_both": ["yes", "same-name", "check-first", "broken"],
+  "device_decided": {
+    "done": 3,
+    "left": 1,
+    "seen": "40"
   }
 }

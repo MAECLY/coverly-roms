@@ -1558,7 +1558,7 @@ impl LibraryDb {
 
 /// What the user or a source said about a game, one row per thing, keyed
 /// by the game: what a second row of the same game leaves to the first.
-const KEPT_WITH_A_GAME: [&str; 13] = [
+const KEPT_WITH_A_GAME: [&str; 15] = [
     "game_tags",
     "collection_members",
     "game_play",
@@ -1572,6 +1572,8 @@ const KEPT_WITH_A_GAME: [&str; 13] = [
     "device_picks",
     "device_rules",
     "device_item_rules",
+    "device_left",
+    "device_held",
 ];
 
 /// Where the row of a game that lost its place to another one goes.
@@ -1644,11 +1646,11 @@ fn merge(tx: &rusqlite::Connection, game: &str, other: &str) -> Result<(), Libra
 /// The user said nothing about `game`, nor did it get data of its own.
 fn nothing_said(tx: &rusqlite::Connection, game: &str) -> Result<bool, LibraryDbError> {
     for table in KEPT_WITH_A_GAME {
-        // A read writes this one by itself.
-        let but = if table == "device_picks" {
-            " AND as_is = 0"
-        } else {
-            ""
+        // A read or a copy writes these by itself.
+        let but = match table {
+            "device_left" | "device_held" => continue,
+            "device_picks" => " AND as_is = 0",
+            _ => "",
         };
         let sql = format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE game_id = ?1{but})");
         if tx.query_row(&sql, [game], |r| r.get(0))? {

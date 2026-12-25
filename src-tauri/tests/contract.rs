@@ -4636,7 +4636,9 @@ fn device_samples() -> Value {
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
     use coverly_core::devices::store::SystemPatch;
-    use coverly_core::devices::view::{DeviceRow, DeviceRows, RowSide, Status, Tally, Will};
+    use coverly_core::devices::view::{
+        Both, Decided, DeviceRow, DeviceRows, RowSide, Status, Tally, Will,
+    };
     use coverly_core::devices::{ArtPlace, CardWant};
     use coverly_core::library::collections::SystemKey;
     use coverly_core::translate::NotSupportedWhy;
@@ -4820,13 +4822,21 @@ fn device_samples() -> Value {
         Goes::Refused,
         Goes::No,
     ];
-    let will = [Will::Decide, Will::Complete, Will::Nothing, Will::Copy];
+    let will = [
+        Will::Decide,
+        Will::Complete,
+        Will::Nothing,
+        Will::Copy,
+        Will::Held,
+    ];
     let mut said = (goes.into_iter().cycle()).zip(will.into_iter().cycle());
     let rows: Vec<DeviceRow> = (Status::ALL.into_iter().zip(proofs.into_iter().cycle()))
         .map(|(status, proof)| (status, proof, said.next().unwrap()))
         .map(|(status, proof, (goes, will))| DeviceRow {
             goes,
             will,
+            going: Vec::new(),
+            both: (will == Will::Decide).then_some(Both::SameName),
             missing: (will == Will::Complete)
                 .then(|| Item {
                     part: ChoicePart::Dlc,
@@ -4840,6 +4850,7 @@ fn device_samples() -> Value {
                 .into_iter()
                 .collect(),
             instead: (will == Will::Nothing).then(|| "Aurora Tales (Rev 2)".into()),
+            held_since: (will == Will::Held).then_some(1_700_000_000),
             stays: (will == Will::Copy)
                 .then(|| Item {
                     part: ChoicePart::Updates,
@@ -4927,6 +4938,7 @@ fn device_samples() -> Value {
             to_update: 2,
             lacking: 1,
             to_decide: 2,
+            held: 1,
             takeable: 7,
             brings: Tally { updates: 3, dlc: 2 },
             stays: stays.clone(),
@@ -4968,14 +4980,18 @@ fn device_samples() -> Value {
             outdated: false,
         },
         "device_art_places": [ArtPlace::Card, ArtPlace::Internal, ArtPlace::Unknown],
+        "device_both": [Both::Yes, Both::SameName, Both::CheckFirst, Both::Broken],
+        "device_decided": Decided { done: 3, left: 1, seen: Some("40".into()) },
         "device_picked": Picked {
             games: 38,
+            freed: 2,
             kept_own: 3,
             to_copy: 30,
             to_update: 2,
             waiting: 4,
             stays,
             all_updates: 1,
+            seen: None,
             ids: Vec::new(),
         },
         "game_on_devices": [GameOnDevice {
@@ -5003,6 +5019,7 @@ fn device_samples() -> Value {
                 gone: vec!["DLC/Extra.nsp".into()],
                 unsure: false,
                 instead: Some("A (Rev 1)".into()),
+                held_since: Some(1_760_000_000),
                 art_place: Some(ArtPlace::Card),
             },
         }],
@@ -5141,9 +5158,11 @@ fn print_device_samples() {
 fn rust_reads_the_shared_device_requests() {
     use coverly_core::devices::choice::{ChoicePart, Take};
     use coverly_core::devices::draft::Draft;
-    use coverly_core::devices::view::{RowsQuery, Status, Todo};
+    use coverly_core::devices::view::{Decision, RowsQuery, Status, Todo};
     use coverly_roms_lib::device_choice::ChoiceOf;
-    use coverly_roms_lib::devices::{AddDevice, Answer, CardFileAction, DeviceChange, PickGames};
+    use coverly_roms_lib::devices::{
+        AddDevice, Answer, CardFileAction, DecideGames, DeviceChange, PickGames,
+    };
     let req: Value =
         serde_json::from_str(include_str!("../../src/ipc/contract.requests.json")).unwrap();
     let add: AddDevice = serde_json::from_value(req["device_add"].clone()).unwrap();
@@ -5158,7 +5177,13 @@ fn rust_reads_the_shared_device_requests() {
     assert_eq!((query.offset, query.limit, query.by_size), (200, 200, true));
     assert_eq!((query.todo, query.chosen), (None, false));
     let todos: Vec<Todo> = serde_json::from_value(req["device_todos"].clone()).unwrap();
-    let all = [Todo::ToCopy, Todo::ToUpdate, Todo::Lacking, Todo::ToDecide];
+    let all = [
+        Todo::ToCopy,
+        Todo::ToUpdate,
+        Todo::Lacking,
+        Todo::ToDecide,
+        Todo::Held,
+    ];
     assert_eq!(todos, all);
     let named: PickGames = serde_json::from_value(req["device_pick_games"].clone()).unwrap();
     assert!(named.take && named.filter.is_none());
@@ -5173,6 +5198,13 @@ fn rust_reads_the_shared_device_requests() {
         ("3f", Some(Todo::ToCopy))
     );
     assert_eq!(filter.except, ["g2"]);
+    let one: DecideGames = serde_json::from_value(req["device_decide_games"].clone()).unwrap();
+    assert_eq!((one.games.len(), one.filter), (1, None));
+    assert_eq!(one.seen.map(|f| f.stamp).as_deref(), Some("3f"));
+    assert_eq!(one.decision, Decision::KeepTheirs);
+    let all: DecideGames = serde_json::from_value(req["device_decide_filter"].clone()).unwrap();
+    assert_eq!(all.filter.map(|f| f.stamp).as_deref(), Some("3f"));
+    assert_eq!(all.decision, Decision::Both);
     let of: ChoiceOf = serde_json::from_value(req["device_choice_games"].clone()).unwrap();
     assert_eq!((of.games.len(), of.filter), (1, None));
     let of: ChoiceOf = serde_json::from_value(req["device_choice_filter"].clone()).unwrap();

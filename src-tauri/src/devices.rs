@@ -29,7 +29,8 @@ use coverly_core::devices::space::Versions;
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
 use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{
-    device_of_game, device_rows, outcome, pick_filter, DeviceRows, RowsQuery, Shown,
+    decide_games, device_of_game, device_rows, outcome, pick_filter, pick_seen, Decide, Decided,
+    Decision, DeviceRows, RowsQuery, Shown,
 };
 use coverly_core::devices::{
     AskWhy, CardWant, Device, DeviceError, DeviceStorage, NotAllowedWhy, Place, PlaceRole, Question,
@@ -363,7 +364,7 @@ impl From<DeviceError> for IpcError {
         match e {
             DeviceError::NotFound => IpcError::BadRequest("unknown device or game".into()),
             DeviceError::NotConnected => IpcError::DeviceNotConnected,
-            DeviceError::NeedsAnswer(_) => IpcError::DeviceNeedsAnswer,
+            DeviceError::NeedsAnswer(_) | DeviceError::AskAgain => IpcError::DeviceNeedsAnswer,
             DeviceError::NotTheSame | DeviceError::Changed => IpcError::DeviceChanged,
             DeviceError::Incomplete { folders, links } => {
                 IpcError::DeviceIncomplete { folders, links }
@@ -374,6 +375,7 @@ impl From<DeviceError> for IpcError {
             DeviceError::NotAllowed(why) => IpcError::DeviceNotAllowed {
                 why: refusal(&why).into(),
             },
+            DeviceError::ReadOnly => CardFileError::ReadOnly.into(),
             DeviceError::BadName => IpcError::BadRequest("the name is empty or too long".into()),
             DeviceError::BadProfile => IpcError::BadRequest("unknown frontend".into()),
             DeviceError::BadFolder(folder) => IpcError::DeviceBadFolder { folder },
@@ -419,6 +421,7 @@ fn refusal(why: &NotAllowedWhy) -> &'static str {
         NotAllowedWhy::SystemRoot => "system-root",
         NotAllowedWhy::Home => "home",
         NotAllowedWhy::AppDir => "app-dir",
+        NotAllowedWhy::Boot => "boot",
         NotAllowedWhy::OtherDevice { .. } => "same-id",
     }
 }
@@ -463,6 +466,8 @@ pub struct PickGames {
     /// Without a filter.
     pub games: Vec<String>,
     pub filter: Option<PickFilter>,
+    /// The filter that is ticked while `games` are named.
+    pub seen: Option<PickFilter>,
     pub take: bool,
     pub answer: GameAnswer,
 }
@@ -476,6 +481,37 @@ pub struct PickFilter {
     /// The games that were left out by hand.
     #[serde(default)]
     pub except: Vec<String>,
+}
+
+/// What the user says of the games to decide that are named, or of every one
+/// of a filter.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct DecideGames {
+    #[serde(default)]
+    pub games: Vec<String>,
+    #[serde(default)]
+    pub filter: Option<PickFilter>,
+    /// As in [`PickGames`].
+    #[serde(default)]
+    pub seen: Option<PickFilter>,
+    pub decision: Decision,
+}
+
+impl PickFilter {
+    /// With what is not in the database.
+    fn with(mut self, base: &RowsQuery) -> Self {
+        self.query.versions = base.versions.clone();
+        self.query.followed = base.followed.clone();
+        self
+    }
+
+    fn shown(&self) -> Shown<'_> {
+        Shown {
+            query: &self.query,
+            stamp: &self.stamp,
+            except: &self.except,
+        }
+    }
 }
 
 impl AppState {
@@ -981,29 +1017,34 @@ impl AppState {
         let PickGames {
             games,
             filter,
+            seen,
             take,
             answer,
         } = request;
         let (offline, base) = self.query_for_device(&db, id)?;
-        let mut picked = match filter {
-            None => pick_games(&mut db, id, &games, take, &answer, &base.followed)?,
-            Some(PickFilter {
-                mut query,
-                stamp,
-                except,
-            }) => {
-                query.versions = base.versions.clone();
-                query.followed = base.followed.clone();
-                let shown = Shown {
-                    query: &query,
-                    stamp: &stamp,
-                    except: &except,
-                };
-                pick_filter(&db, id, &offline, shown, take, &answer)?
-            }
+        let (filter, seen) = (filter.map(|f| f.with(&base)), seen.map(|f| f.with(&base)));
+        let mut picked = match (&filter, &seen) {
+            (Some(f), _) => pick_filter(&db, id, &offline, f.shown(), take, &answer)?,
+            (None, Some(f)) => pick_seen(&db, id, &offline, f.shown(), &games, take, &answer)?,
+            (None, None) => pick_games(&mut db, id, &games, take, &answer, &base.followed)?,
         };
         outcome(&db, id, &offline, &base, &mut picked)?;
         Ok(picked)
+    }
+
+    /// Keeps what a device has of the games to decide, or has both. Only the
+    /// database changes.
+    pub fn decide_device_games(&self, id: &str, request: DecideGames) -> Result<Decided, IpcError> {
+        let (db, _) = self.require_library_db()?;
+        let (offline, base) = self.query_for_device(&db, id)?;
+        let filter = request.filter.map(|f| f.with(&base));
+        let seen = request.seen.map(|f| f.with(&base));
+        let of = match (&filter, &seen) {
+            (Some(f), _) => Decide::Filter(f.shown()),
+            (None, Some(f)) => Decide::Seen(&request.games, f.shown()),
+            (None, None) => Decide::Games(&request.games, &base),
+        };
+        Ok(decide_games(&db, id, &offline, of, request.decision)?)
     }
 
     /// The user says which game of the library it is, or that it is none.

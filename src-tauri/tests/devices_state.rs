@@ -16,7 +16,7 @@ use coverly_core::devices::card_file::CardState;
 use coverly_core::devices::choice::{ChoicePart, Goes, Take};
 use coverly_core::devices::compare::Proof;
 use coverly_core::devices::draft::Draft;
-use coverly_core::devices::view::{RowsQuery, Status, Will};
+use coverly_core::devices::view::{RowsQuery, Status, Todo, Will};
 use coverly_core::devices::CardWant;
 use coverly_core::library::LibraryDb;
 use coverly_core::volumes::testing::FakeResolver;
@@ -1272,6 +1272,46 @@ fn a_tick_does_not_evaluate_again() {
     assert_eq!(followed(&f, &id), "A");
 }
 
+/// One game is said something of while a whole filter is ticked: the filter is
+/// the one that a collection makes, as the table shows it.
+#[test]
+fn a_ticked_filter_goes_on_after_one_of_its_games() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    let c = collection(&f, "manual", None);
+    let rows = f.rows(&id);
+    let (a, b) = (named(&rows, "A"), named(&rows, "B"));
+    (f.st.set_collection_members(&c, &[a.clone(), b], &[])).unwrap();
+    follow_collections(&f.st, &id, &[c], &f.events).unwrap();
+    let query = RowsQuery {
+        todo: Some(Todo::ToCopy),
+        limit: 100,
+        ..RowsQuery::default()
+    };
+    let stamp = || f.st.device_comparison(&id, query.clone()).unwrap().stamp;
+    let first = stamp();
+    let no = |stamp: &str| {
+        let seen = PickFilter {
+            query: query.clone(),
+            stamp: stamp.into(),
+            except: vec![],
+        };
+        let request = PickGames {
+            games: vec![a.clone()],
+            seen: Some(seen),
+            ..PickGames::default()
+        };
+        f.st.pick_device_games(&id, request).unwrap().seen
+    };
+    assert_eq!(no("other"), None);
+    f.st.forget_device_answers(&id, &a).unwrap();
+    assert_eq!(stamp(), first);
+    let now = no(&first);
+    assert_ne!(stamp(), first);
+    assert_eq!(now, Some(stamp()));
+}
+
 #[test]
 fn a_collection_that_changes_is_known_at_once() {
     let f = Fx::new();
@@ -1465,8 +1505,11 @@ fn a_filter_that_changed_is_not_taken() {
     let refused = f.pick_shown(&id, &now.stamp);
     assert_eq!(refused, Err(IpcError::DeviceChoiceChanged));
     assert!(f.rows(&id).rows.iter().all(|r| r.goes != Goes::Picked));
-    let stamp = f.only_library(&id).stamp;
-    assert_eq!(f.pick_shown(&id, &stamp), Ok(2));
+    // As it is now, it can be taken; but both were removed there, and only
+    // asking for them by name does it.
+    let now = f.only_library(&id);
+    assert_eq!((now.held, now.takeable), (2, 0));
+    assert_eq!(f.pick_shown(&id, &now.stamp), Ok(0));
 }
 
 #[test]

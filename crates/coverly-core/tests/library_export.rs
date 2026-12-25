@@ -562,7 +562,8 @@ fn older_v4_export_migrates_on_import() {
     rezip(&file, &old, false, |entries| {
         edit_db(
             entries,
-            "DROP TABLE device_picks; DROP TABLE device_rules; DROP TABLE device_item_rules;
+            "DROP TABLE device_left; DROP TABLE device_held;
+             DROP TABLE device_picks; DROP TABLE device_rules; DROP TABLE device_item_rules;
              DROP TABLE device_collections; DROP TABLE device_files; DROP TABLE device_games; DROP TABLE device_systems;
              DROP TABLE device_places; DROP TABLE device_storages; DROP TABLE devices;
              DROP TABLE file_evidence;
@@ -642,7 +643,9 @@ fn device_sql(rel_path: &str) -> String {
              '77777777777777777777777777777777');
          INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
            SELECT id, 'GBA/Evidencia-77.gba', 1, 1, '[]' FROM roots;
-         INSERT INTO device_picks SELECT 'd77', id, 1, 0 FROM games;
+         INSERT INTO device_picks (device_id, game_id, take) SELECT 'd77', id, 1 FROM games;
+         INSERT INTO device_left SELECT 's77', 'roms/Dejado-77-' || id, id, 'base', 1, 1, '', '', 1, 'j' FROM games;
+         INSERT INTO device_held SELECT 's77', id, 1 FROM games;
          INSERT INTO device_rules (device_id, game_id, part, take) SELECT 'd77', id, 'extras:user:Categoria-77', 0 FROM games;
          INSERT INTO device_item_rules SELECT 'd77', id, 'DLC/Elegido-77.nsp', 1 FROM games;"
     )
@@ -662,6 +665,7 @@ fn devices_never_leave_in_an_export() {
         "Evidencia-77",
         "Categoria-77",
         "Elegido-77",
+        "Dejado-77",
         "77777777777777777777777777777777",
     ] {
         assert!(
@@ -692,6 +696,8 @@ fn an_imported_file_brings_no_devices() {
         "device_picks",
         "device_rules",
         "device_item_rules",
+        "device_left",
+        "device_held",
     ] {
         assert_eq!(count_in(&new, table), 0, "{table}");
     }
