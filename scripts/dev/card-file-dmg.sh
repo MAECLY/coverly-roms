@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Write and delete a card's own file on a real FAT32 and a real exFAT: with
-# no room, locked, and pulled halfway (src-tauri/tests/card_file_dmg.rs).
+# no room, locked, and pulled halfway (src-tauri/tests/card_file_dmg.rs); and
+# move pictures there and back (crates/coverly-core/tests/covers_dmg.rs).
 # macOS only.
 #
 #   scripts/dev/card-file-dmg.sh [TEST_NAME]
@@ -30,3 +31,4 @@ cleanup() {
 trap cleanup EXIT
 
 cargo test -p coverly-roms --test card_file_dmg -- --ignored --nocapture --test-threads=1 "$@"
+cargo test -p coverly-core --features test-util --test covers_dmg -- --ignored --nocapture --test-threads=1 "$@"
