@@ -115,6 +115,8 @@ pub struct GameOn {
     pub unsure: bool,
     /// Another version or copy of it goes, or is there, instead.
     pub instead: Option<String>,
+    /// When it was seen that the user had removed it there, or `instead`.
+    pub held_since: Option<i64>,
     /// Something of it was answered apart: it can go back to what the
     /// device says.
     pub own: bool,
@@ -174,6 +176,7 @@ pub fn on_device(
         // A demo may go with its game.
         unsure: may_go && row.as_ref().is_some_and(|r| r.goes == Goes::No),
         instead: row.as_ref().and_then(|r| r.instead.clone()),
+        held_since: row.as_ref().and_then(|r| r.held_since),
         collection: row.and_then(|r| r.collection),
         own: rules.is_exception(game),
         alone,

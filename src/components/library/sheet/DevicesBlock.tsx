@@ -165,7 +165,10 @@ function OnDevice({
       </p>
       {on.instead !== null && (
         <p className="device-note">
-          {t('devices.choice.detail.instead', { name, title: on.instead })}
+          {t(
+            `devices.choice.detail.${on.held_since === null ? 'instead' : 'heldOther'}`,
+            { name, title: on.instead },
+          )}
         </p>
       )}
       {wanted && !on.alone && (

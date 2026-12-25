@@ -176,6 +176,22 @@ describe('the devices of a game, in its sheet', () => {
     ).toBeNull();
   });
 
+  it('it says that the other version was removed there', async () => {
+    start('chosen');
+    const real = b.gameOnDevices.bind(b);
+    b.gameOnDevices = async (game) =>
+      (await real(game)).map((o) => ({
+        ...o,
+        instead: 'Star (Rev 1)',
+        held_since: FIXTURE_NOW,
+      }));
+    show(await find((r) => r.status === 'only-library' && r.goes === 'no'));
+    const on = await block();
+    expect(
+      on.getByText(/^Quitaste Star \(Rev 1\) de Mi Anbernic, así que/),
+    ).toBeVisible();
+  });
+
   it('another version that goes instead is said', async () => {
     start('chosen');
     const id = await find((r) => r.goes === 'no');

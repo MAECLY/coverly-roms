@@ -1672,6 +1672,7 @@ describe('wire contract', () => {
       'device_id',
       'goes',
       'gone',
+      'held_since',
       'instead',
       'items',
       'nickname',

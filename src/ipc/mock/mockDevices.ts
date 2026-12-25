@@ -923,6 +923,7 @@ export function createMockDevices(
         r.goes === 'no' &&
         followed(d.id).some((c) => c.pending || c.unknown > 0),
       instead: r.instead,
+      held_since: r.held_since,
       art_place: space(d.id).art_place,
     };
   }

@@ -604,6 +604,8 @@ export interface GameOnDevice {
   unsure: boolean;
   /** Another version or copy of it goes, or is there, instead. */
   instead: string | null;
+  /** When it was seen that the user had removed it there, or `instead`. */
+  held_since: number | null;
   art_place: DeviceChoice['art_place'];
 }
 

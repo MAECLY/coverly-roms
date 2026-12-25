@@ -7858,6 +7858,7 @@
       "device_id": "d1",
       "goes": "collection",
       "gone": ["DLC/Extra.nsp"],
+      "held_since": 1760000000,
       "instead": "A (Rev 1)",
       "items": [],
       "nickname": "Mi Anbernic",

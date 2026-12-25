@@ -9,7 +9,7 @@ mod library_fx;
 mod pair;
 
 use coverly_core::devices::choice::{take_all, GameAnswer, Goes};
-use coverly_core::devices::draft::{choice, take_draft, Draft, Which};
+use coverly_core::devices::draft::{choice, on_device, take_draft, Draft, Which};
 use coverly_core::devices::follow::{evaluate, follow, followed_collections};
 use coverly_core::devices::gather::Again;
 use coverly_core::devices::identity::Answers;
@@ -130,6 +130,9 @@ fn the_other_version_is_not_offered_instead() {
     assert_eq!((other.will, other.held_since), (Will::Nothing, Some(2)));
     assert_eq!(other.instead.as_deref(), Some("Night (USA)"));
     assert_eq!(p.rows(&d).to_copy, 0);
+    let game = &id(&p, REV)[0];
+    let on = on_device(&p.f.db, &d.id, &p.offline, &all(), game).unwrap();
+    assert_eq!((on.instead, on.held_since), (other.instead, Some(2)));
 }
 
 #[test]

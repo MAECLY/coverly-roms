@@ -5017,6 +5017,7 @@ fn device_samples() -> Value {
                 gone: vec!["DLC/Extra.nsp".into()],
                 unsure: false,
                 instead: Some("A (Rev 1)".into()),
+                held_since: Some(1_760_000_000),
                 art_place: Some(ArtPlace::Card),
             },
         }],
