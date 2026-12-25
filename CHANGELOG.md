@@ -39,7 +39,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 ### Changed
 
 - A game in a `.zip` or `.7z` that ES-DE, Batocera or Knulli does not show, like
-  one of PC-88, is extracted if that makes it appear. Arcade games never are.
+  one of PC-88, is extracted if that makes it appear. Arcade games never are, nor
+  is a file with a save or a cover beside it, so that they still go together.
 
 ### Fixed
 

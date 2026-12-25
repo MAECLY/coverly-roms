@@ -1147,7 +1147,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Hecho:**
   - Núcleo: tabla de lo que ES-DE, Batocera y Knulli no listan, comparada con sus fuentes por un script. Organizar lo avisa, extrae el `.zip` o `.7z` que esconde un juego (nunca en arcade) y no escribe un `.m3u` donde no se lista. Varios discos de PS2, Xbox o Xbox 360 en un archivo ya no reciben `.m3u`, como los sueltos.
   - App y CLI: el aviso en la vista previa.
-- **Si no se puede extraer:** con contraseña, o si dentro no hay nada que se liste, el archivo se copia como está. Dañado y descubierto al extraer: no queda nada a medias, el original sigue y el resultado lo dice.
+- **Si no se puede extraer:** con contraseña, si dentro no hay nada que se liste, si lleva al lado una partida o una carátula, o si sus archivos chocarían con otros, el archivo se copia como está. Dañado y descubierto al extraer: no queda nada a medias, el original sigue y el resultado lo dice.
 - **Pasa a otras tandas:** V19 a B2 y C1a, V18 a C1b (TODO §4).
 - **Capturas:** `/private/tmp/claude-501/s/115731894289/scratchpad/devices-b1b/shots/`.
 - **Sin verificar:** ninguna consola ni tarjeta real. Prueba para Miguel: en ES-DE, ¿falta de verdad un `.cia` en la lista, y aparece un juego de PC-88 que venía en `.zip`?

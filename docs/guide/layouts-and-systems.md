@@ -50,8 +50,8 @@ This has not been tried on a handheld: check on yours that they show.
 formats of each system: ES-DE does not show `.cia` for the 3DS, nor any of the
 three `.vpk` for the PS Vita. When you organize for one of them, Coverly says
 which games will not appear, and they still go. If what hides a game is its
-`.zip` or `.7z`, Coverly extracts it, except in arcade systems, and it writes no
-`.m3u` where the frontend does not list it. With the other layouts Coverly does
+`.zip` or `.7z`, Coverly extracts it, except in arcade systems or when a save or a
+cover with its name is beside it: then it goes as it is. It writes no `.m3u` where the frontend does not list it. With the other layouts Coverly does
 not know, and says nothing. These lists come from the source of each frontend;
 they have not been tried on a handheld.
 

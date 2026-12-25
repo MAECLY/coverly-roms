@@ -925,7 +925,9 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - ES-DE no lista lo mismo en todas partes: `zso` de PS2 y `solarus` faltan en Android, `pak` de OpenBOR solo está en macOS y los de Type X dependen del sistema. Organizar no sabe para cuál es la tarjeta y no avisa.
 - Una compilación de Batocera para una máquina concreta puede listar menos formatos de los que miramos.
 - Si se añade una extensión a `systems.toml`, hay que mirar a mano si estos tres la listan.
-- Un `.zip` o `.7z` que el frontend no muestra se copia como está, con el aviso, si tiene contraseña o una compresión que no leemos, o si dentro no hay nada que el frontend muestre.
+- Un `.zip` o `.7z` que el frontend no muestra se copia como está, con el aviso, si tiene contraseña o una compresión que no leemos, si dentro no hay nada que el frontend muestre, si lleva al lado una partida o una carátula con su nombre, o si lo extraído chocaría con otros archivos.
+- Al extraer un archivo, lo que va a su lado con el mismo nombre (partidas, carátulas) se queda en el origen, aunque la vista previa diga que va. Ya pasaba en la 0.6.1 con los discos y los juegos que siempre se extraen. Arreglarlo pide que reanudar un trabajo a medias sepa llevarlos.
+- Si la tarjeta ya tiene el `.zip` que copió la 0.6.1, Organizar lo da por repetido y no lo cambia por el juego extraído.
 - Un `.zip` o `.7z` que el frontend no muestra se extrae. Si está dañado y solo se nota al extraerlo, ese juego no se copia y el resultado lo dice; la 0.6.1 copiaba el archivo dañado. Si lo extraído no cabe, el trabajo no empieza aunque el `.zip` sí cupiera.
 
 ### Cómo lo resuelve hoy la gente (investigación)
