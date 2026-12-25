@@ -19,7 +19,7 @@ fi
 
 # What the runner lacks, all at once: never skipped in silence.
 missing=()
-for tool in mkfs.vfat mkfs.exfat losetup mount umount dmsetup blockdev; do
+for tool in python3 mkfs.vfat mkfs.exfat losetup mount umount dmsetup blockdev; do
   command -v "$tool" >/dev/null || missing+=("$tool")
 done
 for fs in vfat exfat; do
@@ -69,8 +69,17 @@ probe() {
   dmsetup suspend --noflush --nolockfs "$name"
   dmsetup reload "$name" --table "0 $sectors error"
   dmsetup resume "$name"
-  if (echo more >"$work/$fs/more" && sync "$work/$fs/more") 2>/dev/null; then
+  # `sync FILE` does not tell the error with every coreutils.
+  if python3 - "$work/$fs/more" 2>/dev/null <<'PY'; then
+import os, sys
+f = os.open(sys.argv[1], os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+os.write(f, b"more" * 100000)
+os.fsync(f)
+PY
     echo "device-copy-loop: $fs: a write on a dead disk did not fail" >&2
+    dmsetup table "$name" >&2
+    dmsetup info "$name" >&2
+    dmesg | tail -20 >&2
     return 1
   fi
   echo "$fs: mounted, written and made to fail"
