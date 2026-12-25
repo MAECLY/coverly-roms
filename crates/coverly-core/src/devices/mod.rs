@@ -25,6 +25,7 @@ pub mod pairs;
 pub mod parts;
 pub mod places;
 pub mod read;
+pub mod shows;
 pub mod space;
 pub mod store;
 pub mod twins;
@@ -102,6 +103,9 @@ pub struct DeviceStorage {
     pub card_shared: bool,
     /// The last index this computer read from it or wrote on it.
     pub card_index: Option<Lineage>,
+    /// It was in an Android device at a read, whichever frontend it has.
+    /// `None`: not read since Coverly looks at it.
+    pub android: Option<bool>,
     /// The first copy that the user said yes to (Unix seconds).
     pub accepted_at: Option<i64>,
 }

@@ -334,7 +334,8 @@ pub fn store_read(
         "UPDATE device_storages SET last_path = ?2, disk_total = COALESCE(?3, disk_total),
            disk_free = COALESCE(?4, disk_free), fat32 = COALESCE(?5, fat32),
            last_seen_at = ?6, last_read_at = ?6, links_json = ?7,
-           cluster = COALESCE(?8, cluster), art_place = COALESCE(?9, art_place) WHERE id = ?1",
+           cluster = COALESCE(?8, cluster), art_place = COALESCE(?9, art_place),
+           android = max(COALESCE(android, 0), ?10) WHERE id = ?1",
         params![
             read.storage_id,
             read.path.to_string_lossy(),
@@ -344,7 +345,8 @@ pub fn store_read(
             now,
             to_json(&read.skipped_links)?,
             read.cluster.map(bytes),
-            read.art_place.map(ArtPlace::as_str)
+            read.art_place.map(ArtPlace::as_str),
+            read.android,
         ],
     )?;
     if let Some((id, line)) = card.filter(|_| own) {

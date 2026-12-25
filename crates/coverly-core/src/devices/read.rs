@@ -55,6 +55,8 @@ pub struct DeviceRead {
     /// Bytes of a block of its disk.
     pub cluster: Option<u64>,
     pub art_place: Option<ArtPlace>,
+    /// The storage has the folder that Android makes.
+    pub android: bool,
     /// When it started (Unix seconds).
     pub at: i64,
     /// How much its dates moved since the last one (spec V15).
@@ -256,6 +258,7 @@ pub fn read_storage(
         fat32: Some(file_system_is_fat32(&path)),
         cluster: cluster_size(&path),
         art_place: Some(art_place),
+        android: real_dir(&path, "Android").is_ok(),
         path,
         answered,
         games: folder.games,
@@ -629,7 +632,7 @@ fn hidden_by_links(kept: &[KeptGame], listing: &Listing, scanned: &ScannedRoot) 
 /// MinUI names a folder as its user likes and puts the system in a tag at
 /// the end: `Game Boy Advance (GBA)`. One folder per system; a second one
 /// is among the unknown ones, to be pointed at.
-fn tagged_folders(
+pub(super) fn tagged_folders(
     corrected: &[SystemPatch],
     root: &Path,
     roms: &str,
@@ -661,9 +664,9 @@ fn tagged_folders(
 }
 
 /// What the root of a storage has, when it is its own games folder.
-struct RootFolders {
+pub(super) struct RootFolders {
     /// The ones of a system.
-    known: Vec<String>,
+    pub known: Vec<String>,
     unknown: Vec<String>,
     /// Links, which are neither.
     links: BTreeSet<String>,
@@ -671,7 +674,7 @@ struct RootFolders {
 
 /// The folders of a storage that is its own games folder. In an Android device the root is not listed: it is
 /// asked for each name a system may have, and the rest is not told.
-fn root_folders(
+pub(super) fn root_folders(
     root: &Path,
     profile: &Profile,
     systems: &SystemDb,
