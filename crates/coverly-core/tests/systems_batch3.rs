@@ -38,9 +38,9 @@ const NAMES: &[(&str, &str, Option<u32>)] = &[
 ];
 /// (profile, id, expected folder, on device): spot checks of spec §6.
 const TARGETS: &[(&str, &str, &str, Option<bool>)] = &[
-    ("esde", "ps4", "ps4", None),
-    ("batocera", "ps4", "ps4", None),
-    ("esde", "xboxone", "xboxone", None),
+    ("esde", "ps4", "ps4", Some(true)),
+    ("batocera", "ps4", "ps4", Some(true)),
+    ("esde", "xboxone", "xboxone", Some(true)),
     ("batocera", "xboxone", "xboxone", Some(false)),
     ("esde", "ps5", "ps5", Some(false)),
     ("batocera", "xboxseries", "xboxseries", Some(false)),
@@ -50,7 +50,12 @@ const TARGETS: &[(&str, &str, &str, Option<bool>)] = &[
 ];
 /// (profile, id): the `Named` cells of spec §6; every other built-in ×
 /// new system cell is Absent.
-const NAMED: &[(&str, &str)] = &[("esde", "ps4"), ("batocera", "ps4"), ("esde", "xboxone")];
+const NAMED: &[(&str, &str)] = &[
+    ("esde", "ps4"),
+    ("batocera", "ps4"),
+    ("knulli", "ps4"),
+    ("esde", "xboxone"),
+];
 /// Builds a sparse file whose far offsets matter.
 type Sparse = fn() -> coverly_core::consoles::testing::SparseAt;
 /// (id, ext, sparse file, expected system, expected serial): one
@@ -316,7 +321,7 @@ fn every_builtin_names_only_the_researched_folders() {
                     "{} {id}",
                     p.id
                 );
-                assert_eq!(c.on_device, None, "{} {id}", p.id);
+                assert_eq!(c.on_device, Some(true), "{} {id}", p.id);
             } else {
                 assert_eq!(
                     p.folders.get(*id),

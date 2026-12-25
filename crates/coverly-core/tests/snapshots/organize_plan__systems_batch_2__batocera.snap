@@ -81,7 +81,7 @@ expression: redact(&p)
       "notes": [
         {
           "kind": "folder-suffix",
-          "layout": "Batocera / Knulli / EmulationStation",
+          "layout": "Batocera / EmulationStation",
           "name": "Demon's Souls (BLUS-30443).ps3"
         }
       ],
@@ -819,7 +819,12 @@ expression: redact(&p)
       "id": 16,
       "kind": "file",
       "method": "header",
-      "notes": [],
+      "notes": [
+        {
+          "folder": "switch",
+          "kind": "no-folder-on-device"
+        }
+      ],
       "rename": null,
       "set_targets": [],
       "size": 160,
@@ -868,6 +873,10 @@ expression: redact(&p)
       "kind": "file",
       "method": "header",
       "notes": [
+        {
+          "folder": "switch",
+          "kind": "no-folder-on-device"
+        },
         {
           "kind": "update",
           "of": "Super Mario Odyssey"
@@ -920,7 +929,12 @@ expression: redact(&p)
       "id": 18,
       "kind": "file",
       "method": "header",
-      "notes": [],
+      "notes": [
+        {
+          "folder": "switch",
+          "kind": "no-folder-on-device"
+        }
+      ],
       "rename": null,
       "set_targets": [],
       "size": 62048,

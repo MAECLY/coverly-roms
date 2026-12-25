@@ -18,6 +18,7 @@ use coverly_core::library::snapshot::{
     self, FileRole, GameKind, ScannedFile, ScannedGame, ScannedRoot,
 };
 use coverly_core::library::{ForbiddenDirs, LibraryDb, RootStatus};
+use coverly_core::profiles::naming::system_folder;
 use coverly_core::profiles::{builtin_profiles, Profile};
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::testing::FakeResolver;
@@ -270,6 +271,24 @@ fn esde_maps_folders_and_uses_rompath() {
         "%ROMPATH%/snes/Chrono Trigger (USA).sfc\n%ROMPATH%/gba/A/Twin.gba\n"
     );
     assert_eq!(counts.games, 2);
+}
+
+/// A folder ES-DE does not list by default, named by the user: they may
+/// have added it to their ES-DE.
+#[test]
+fn esde_keeps_a_folder_the_user_named() {
+    let f = fx();
+    let systems = SystemDb::builtin();
+    let ids = vec![id(&f, 0, "SFC/Chrono Trigger (USA).sfc")];
+    let games = f.db.export_games(&ids, &roots(&f), &systems).unwrap();
+    let user = BTreeMap::from([("snes".to_string(), "supernintendo".to_string())]);
+    let folder = system_folder(&esde(), systems.get("snes").unwrap(), &systems, &user);
+    assert_eq!(
+        (folder.folder.as_str(), folder.on_device),
+        ("supernintendo", Some(false))
+    );
+    let (text, _) = write_esde(&games, &esde(), &systems, &user, None);
+    assert_eq!(text, "%ROMPATH%/supernintendo/Chrono Trigger (USA).sfc\n");
 }
 
 #[test]

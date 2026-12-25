@@ -73,7 +73,7 @@
     "ignored_dirs": ["bios"]
   },
   "settings": {
-    "version": 3,
+    "version": 4,
     "general": {
       "language": "auto",
       "theme": "system",
@@ -295,6 +295,9 @@
         },
         "garlicos": {
           "disc": ["chd", "pbp", "cue", "iso", "img", "bin"]
+        },
+        "knulli": {
+          "disc": ["chd", "cue", "pbp", "iso", "img", "bin"]
         },
         "minui": {
           "disc": ["chd", "pbp", "cue", "iso", "img", "bin"]
@@ -680,8 +683,10 @@
   },
   "builtin_profiles": [
     {
+      "builtin": true,
+      "mirror_subdirs": true,
       "profile": {
-        "id": "anbernic-stock",
+        "art_dirs": ["Imgs"],
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -786,9 +791,6 @@
           "zx81": "retroarch",
           "zxspectrum": "retroarch"
         },
-        "name": "Anbernic stock",
-        "roms_root": "ROMS",
-        "art_dirs": ["Imgs"],
         "gamelist": false,
         "host_folders": {
           "atarixe": "a800",
@@ -798,21 +800,24 @@
           "supergrafx": "pcengine",
           "wonderswancolor": "wonderswan"
         },
+        "id": "anbernic-stock",
+        "name": "Anbernic stock",
+        "roms_root": "ROMS",
         "slots": {
           "cover": {
-            "template": "{system_dir}/{rel_dir}/Imgs/{stem}.png",
             "format": "png",
+            "max_height": 360,
             "max_width": 250,
-            "max_height": 360
+            "template": "{system_dir}/{rel_dir}/Imgs/{stem}.png"
           }
         }
-      },
-      "builtin": true,
-      "mirror_subdirs": true
+      }
     },
     {
+      "builtin": true,
+      "mirror_subdirs": true,
       "profile": {
-        "id": "garlicos",
+        "art_dirs": ["Imgs"],
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -933,30 +938,30 @@
           "vectrex": "VECTREX",
           "zxspectrum": "ZXS"
         },
+        "gamelist": false,
+        "host_folders": {
+          "msx2": "msx",
+          "ngpc": "ngp",
+          "wonderswancolor": "wonderswan"
+        },
+        "id": "garlicos",
         "name": "GarlicOS",
         "roms_root": "Roms",
-        "art_dirs": ["Imgs"],
-        "gamelist": false,
-        "host_folders": {
-          "msx2": "msx",
-          "ngpc": "ngp",
-          "wonderswancolor": "wonderswan"
-        },
         "slots": {
           "cover": {
-            "template": "{system_dir}/{rel_dir}/Imgs/{stem}.png",
             "format": "png",
+            "max_height": 360,
             "max_width": 250,
-            "max_height": 360
+            "template": "{system_dir}/{rel_dir}/Imgs/{stem}.png"
           }
         }
-      },
-      "builtin": true,
-      "mirror_subdirs": true
+      }
     },
     {
+      "builtin": true,
+      "mirror_subdirs": true,
       "profile": {
-        "id": "onion",
+        "art_dirs": ["Imgs"],
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -1077,30 +1082,30 @@
           "vectrex": "VECTREX",
           "zxspectrum": "ZXS"
         },
-        "name": "Onion OS",
-        "roms_root": "Roms",
-        "art_dirs": ["Imgs"],
         "gamelist": false,
         "host_folders": {
           "msx2": "msx",
           "ngpc": "ngp",
           "wonderswancolor": "wonderswan"
         },
+        "id": "onion",
+        "name": "Onion OS",
+        "roms_root": "Roms",
         "slots": {
           "cover": {
-            "template": "{system_dir}/{rel_dir}/Imgs/{stem}.png",
             "format": "png",
+            "max_height": 360,
             "max_width": 250,
-            "max_height": 360
+            "template": "{system_dir}/{rel_dir}/Imgs/{stem}.png"
           }
         }
-      },
-      "builtin": true,
-      "mirror_subdirs": true
+      }
     },
     {
+      "builtin": true,
+      "mirror_subdirs": false,
       "profile": {
-        "id": "muos",
+        "art_dirs": [],
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -1250,38 +1255,43 @@
           "zx81": "zx81",
           "zxspectrum": "spectrum"
         },
+        "gamelist": false,
+        "id": "muos",
         "name": "muOS",
         "roms_root": "ROMS",
-        "art_dirs": [],
-        "gamelist": false,
-        "system_folder": "id",
         "slots": {
-          "cover": {
-            "template": "{root}/MUOS/info/catalogue/{system_id}/box/{stem}.png",
+          "background": {
             "format": "png",
+            "max_height": 1080,
+            "max_width": 1920,
+            "template": "{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png"
+          },
+          "cover": {
+            "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{root}/MUOS/info/catalogue/{system_id}/box/{stem}.png"
           },
           "screenshot": {
-            "template": "{root}/MUOS/info/catalogue/{system_id}/preview/{stem}.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
-          },
-          "background": {
-            "template": "{root}/MUOS/info/catalogue/{system_id}/splash/{stem}.png",
-            "format": "png",
-            "max_width": 1920,
-            "max_height": 1080
+            "template": "{root}/MUOS/info/catalogue/{system_id}/preview/{stem}.png"
           }
-        }
-      },
-      "builtin": true,
-      "mirror_subdirs": false
+        },
+        "system_folder": "id"
+      }
     },
     {
+      "builtin": true,
+      "mirror_subdirs": true,
       "profile": {
-        "id": "minui",
+        "accepts_containers": ["zip"],
+        "art_dirs": [".media", ".res"],
+        "disc_layout": {
+          "kind": "game-folder",
+          "m3u_for_multi": true
+        },
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -1386,11 +1396,6 @@
           "zx81": "retroarch",
           "zxspectrum": "retroarch"
         },
-        "accepts_containers": ["zip"],
-        "disc_layout": {
-          "kind": "game-folder",
-          "m3u_for_multi": true
-        },
         "folder_names": {
           "amstradcpc": "CPC",
           "c128": "C128",
@@ -1400,29 +1405,33 @@
           "plus4": "PLUS4",
           "sg1000": "SG1000"
         },
-        "name": "MinUI / NextUI",
-        "roms_root": "Roms",
-        "art_dirs": [".media", ".res"],
         "gamelist": false,
         "host_folders": {
           "msx2": "msx",
           "satellaview": "snes"
         },
+        "id": "minui",
+        "name": "MinUI / NextUI",
+        "roms_root": "Roms",
         "slots": {
           "cover": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{system_dir}/{rel_dir}/.media/{stem}.png"
           }
         }
-      },
-      "builtin": true,
-      "mirror_subdirs": true
+      }
     },
     {
+      "builtin": true,
+      "mirror_subdirs": true,
       "profile": {
-        "id": "esde",
+        "art_dirs": [],
+        "disc_layout": {
+          "kind": "game-folder",
+          "m3u_for_multi": true
+        },
         "emulators": {
           "3do": "retroarch",
           "3ds": "azahar",
@@ -1540,14 +1549,13 @@
         "folder_game_suffix": {
           "ps3": ".ps3"
         },
-        "folder_stem_keeps_suffix": true,
-        "disc_layout": {
-          "kind": "game-folder",
-          "m3u_for_multi": true
-        },
         "folder_names": {
           "3do": "3do",
           "3ds": "n3ds",
+          "a2600": "atari2600",
+          "a5200": "atari5200",
+          "a7800": "atari7800",
+          "a800": "atari800",
           "amigacd32": "amigacd32",
           "amstradcpc": "amstradcpc",
           "apple2": "apple2",
@@ -1565,11 +1573,13 @@
           "fmtowns": "fmtowns",
           "gamecom": "gamecom",
           "gamecube": "gc",
+          "gw": "gameandwatch",
           "intellivision": "intellivision",
           "jaguar": "atarijaguar",
           "jaguarcd": "atarijaguarcd",
           "lowresnx": "lowresnx",
           "lutro": "lutro",
+          "lynx": "atarilynx",
           "megaduck": "megaduck",
           "model2": "model2",
           "model3": "model3",
@@ -1577,6 +1587,7 @@
           "msxturbor": "msxturbor",
           "n64dd": "n64dd",
           "naomi2": "naomi2",
+          "neocd": "neogeocd",
           "odyssey2": "odyssey2",
           "pc88": "pc88",
           "pc98": "pc98",
@@ -1614,68 +1625,76 @@
           "zx81": "zx81",
           "zxspectrum": "zxspectrum"
         },
+        "folder_stem_keeps_suffix": true,
+        "gamelist": false,
+        "id": "esde",
         "name": "ES-DE",
         "roms_root": "ROMs",
-        "art_dirs": [],
-        "gamelist": false,
-        "system_folder": "id",
         "slots": {
-          "box-back": {
-            "template": "{root}/downloaded_media/{system_id}/backcovers/{rel_dir}/{stem}.png",
+          "background": {
             "format": "png",
-            "max_width": 1024,
-            "max_height": 1024
+            "max_height": 1080,
+            "max_width": 1920,
+            "template": "{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png"
           },
           "box-3d": {
-            "template": "{root}/downloaded_media/{system_id}/3dboxes/{rel_dir}/{stem}.png",
             "format": "png",
+            "max_height": 1024,
             "max_width": 1024,
-            "max_height": 1024
+            "template": "{root}/downloaded_media/{system_id}/3dboxes/{rel_dir}/{stem}.png"
           },
-          "physical": {
-            "template": "{root}/downloaded_media/{system_id}/physicalmedia/{rel_dir}/{stem}.png",
+          "box-back": {
             "format": "png",
+            "max_height": 1024,
             "max_width": 1024,
-            "max_height": 1024
-          },
-          "background": {
-            "template": "{root}/downloaded_media/{system_id}/fanart/{rel_dir}/{stem}.png",
-            "format": "png",
-            "max_width": 1920,
-            "max_height": 1080
+            "template": "{root}/downloaded_media/{system_id}/backcovers/{rel_dir}/{stem}.png"
           },
           "cover": {
-            "template": "{root}/downloaded_media/{system_id}/covers/{rel_dir}/{stem}.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{root}/downloaded_media/{system_id}/covers/{rel_dir}/{stem}.png"
           },
           "logo": {
-            "template": "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png",
             "format": "png",
+            "max_height": 400,
             "max_width": 800,
-            "max_height": 400
+            "template": "{root}/downloaded_media/{system_id}/marquees/{rel_dir}/{stem}.png"
+          },
+          "physical": {
+            "format": "png",
+            "max_height": 1024,
+            "max_width": 1024,
+            "template": "{root}/downloaded_media/{system_id}/physicalmedia/{rel_dir}/{stem}.png"
           },
           "screenshot": {
-            "template": "{root}/downloaded_media/{system_id}/screenshots/{rel_dir}/{stem}.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{root}/downloaded_media/{system_id}/screenshots/{rel_dir}/{stem}.png"
           },
           "title": {
-            "template": "{root}/downloaded_media/{system_id}/titlescreens/{rel_dir}/{stem}.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{root}/downloaded_media/{system_id}/titlescreens/{rel_dir}/{stem}.png"
           }
-        }
-      },
-      "builtin": true,
-      "mirror_subdirs": true
+        },
+        "system_folder": "id"
+      }
     },
     {
+      "builtin": true,
+      "mirror_subdirs": false,
       "profile": {
-        "id": "batocera",
+        "art_dirs": ["images", "videos", "manuals", "magazines"],
+        "disc_layout": {
+          "kind": "flat",
+          "m3u_for_multi": true
+        },
+        "dlc_folder": {
+          "ps4": "DLC/{title_id}"
+        },
         "emulators": {
           "3do": "retroarch",
           "3ds": "azahar",
@@ -1794,16 +1813,14 @@
           "ps3": ".ps3",
           "ps4": ".ps4"
         },
-        "dlc_folder": {
-          "ps4": "DLC/{title_id}"
-        },
-        "disc_layout": {
-          "kind": "flat",
-          "m3u_for_multi": true
-        },
         "folder_names": {
           "3do": "3do",
           "3ds": "3ds",
+          "a2600": "atari2600",
+          "a5200": "atari5200",
+          "a7800": "atari7800",
+          "a800": "atari800",
+          "amiga": "amiga500",
           "amigacd32": "amigacd32",
           "amstradcpc": "amstradcpc",
           "apple2": "apple2",
@@ -1825,6 +1842,7 @@
           "fmtowns": "fmtowns",
           "gamecom": "gamecom",
           "gamecube": "gamecube",
+          "gw": "gameandwatch",
           "intellivision": "intellivision",
           "jaguar": "jaguar",
           "jaguarcd": "jaguarcd",
@@ -1834,11 +1852,291 @@
           "model2": "model2",
           "model3": "model3",
           "mrboom": "mrboom",
+          "msx": "msx1",
           "msx2": "msx2",
           "msxturbor": "msxturbor",
           "n64dd": "n64dd",
           "naomi2": "naomi2",
+          "neocd": "neogeocd",
           "odyssey2": "odyssey2",
+          "pc88": "pc88",
+          "pc98": "pc98",
+          "pcfx": "pcfx",
+          "pet": "pet",
+          "pico": "pico",
+          "plus4": "cplus4",
+          "ps2": "ps2",
+          "ps3": "ps3",
+          "ps4": "ps4",
+          "psvita": "psvita",
+          "quake": "quake",
+          "satellaview": "satellaview",
+          "scv": "scv",
+          "segacd": "megacd",
+          "sg1000": "sg1000",
+          "solarus": "solarus",
+          "sufami": "sufami",
+          "supergrafx": "supergrafx",
+          "supervision": "supervision",
+          "thomson": "thomson",
+          "ti99": "ti99",
+          "tic80": "tic80",
+          "triforce": "triforce",
+          "uzebox": "uzebox",
+          "vectrex": "vectrex",
+          "vic20": "c20",
+          "vircon32": "vircon32",
+          "wasm4": "wasm4",
+          "wii": "wii",
+          "wiiu": "wiiu",
+          "wolf3d": "ecwolf",
+          "wonderswan": "wswan",
+          "wonderswancolor": "wswanc",
+          "x1": "x1",
+          "x68000": "x68000",
+          "xbox": "xbox",
+          "xbox360": "xbox360",
+          "xrick": "xrick",
+          "zx81": "zx81",
+          "zxspectrum": "zxspectrum"
+        },
+        "gamelist": true,
+        "host_folders": {
+          "cps1": "fbneo",
+          "cps2": "fbneo",
+          "cps3": "fbneo"
+        },
+        "id": "batocera",
+        "name": "Batocera / EmulationStation",
+        "roms_root": "roms",
+        "slots": {
+          "background": {
+            "format": "png",
+            "max_height": 1080,
+            "max_width": 1920,
+            "template": "{system_dir}/images/{stem}-fanart.png"
+          },
+          "bezel": {
+            "format": "png",
+            "max_height": 1080,
+            "max_width": 1920,
+            "template": "{system_dir}/images/{stem}-bezel.png"
+          },
+          "box-back": {
+            "format": "png",
+            "max_height": 1024,
+            "max_width": 1024,
+            "template": "{system_dir}/images/{stem}-boxback.png"
+          },
+          "cover": {
+            "format": "png",
+            "max_height": null,
+            "max_width": null,
+            "template": "{system_dir}/images/{stem}-image.png"
+          },
+          "logo": {
+            "format": "png",
+            "max_height": 400,
+            "max_width": 800,
+            "template": "{system_dir}/images/{stem}-marquee.png"
+          },
+          "physical": {
+            "format": "png",
+            "max_height": 1024,
+            "max_width": 1024,
+            "template": "{system_dir}/images/{stem}-cartridge.png"
+          },
+          "screenshot": {
+            "format": "png",
+            "max_height": null,
+            "max_width": null,
+            "template": "{system_dir}/images/{stem}-screenshot.png"
+          },
+          "title": {
+            "format": "png",
+            "max_height": null,
+            "max_width": null,
+            "template": "{system_dir}/images/{stem}-titleshot.png"
+          }
+        },
+        "system_folder": "id"
+      }
+    },
+    {
+      "builtin": true,
+      "mirror_subdirs": false,
+      "profile": {
+        "art_dirs": ["images", "videos", "manuals", "magazines"],
+        "disc_layout": {
+          "kind": "flat",
+          "m3u_for_multi": true
+        },
+        "dlc_folder": {
+          "ps4": "DLC/{title_id}"
+        },
+        "emulators": {
+          "3do": "retroarch",
+          "3ds": "azahar",
+          "a2600": "retroarch",
+          "a5200": "retroarch",
+          "a7800": "retroarch",
+          "a800": "retroarch",
+          "amiga": "retroarch",
+          "amigacd32": "retroarch",
+          "amstradcpc": "retroarch",
+          "arcadia": "retroarch",
+          "arduboy": "retroarch",
+          "atarist": "retroarch",
+          "atarixe": "retroarch",
+          "atomiswave": "retroarch",
+          "c64": "retroarch",
+          "cave3rd": "retroarch",
+          "cavestory": "retroarch",
+          "cdi": "retroarch",
+          "cdtv": "retroarch",
+          "channelf": "retroarch",
+          "colecovision": "retroarch",
+          "cps1": "retroarch",
+          "cps2": "retroarch",
+          "cps3": "retroarch",
+          "dinothawr": "retroarch",
+          "doom": "retroarch",
+          "dos": "retroarch",
+          "dreamcast": "flycast",
+          "easyrpg": "retroarch",
+          "fbneo": "retroarch",
+          "fds": "retroarch",
+          "flashback": "retroarch",
+          "gamecom": "retroarch",
+          "gamecube": "dolphin",
+          "gamegear": "retroarch",
+          "gb": "retroarch",
+          "gba": "retroarch",
+          "gbc": "retroarch",
+          "gw": "retroarch",
+          "hbmame": "retroarch",
+          "intellivision": "retroarch",
+          "jaguar": "retroarch",
+          "lowresnx": "retroarch",
+          "lutro": "retroarch",
+          "lynx": "retroarch",
+          "mame": "retroarch",
+          "mastersystem": "retroarch",
+          "megadrive": "retroarch",
+          "model2": "retroarch",
+          "model3": "retroarch",
+          "mrboom": "retroarch",
+          "msx": "retroarch",
+          "msx2": "retroarch",
+          "n64": "retroarch",
+          "n64dd": "retroarch",
+          "naomi": "retroarch",
+          "naomi2": "retroarch",
+          "nds": "retroarch",
+          "neocd": "retroarch",
+          "neogeo": "retroarch",
+          "nes": "retroarch",
+          "ngp": "retroarch",
+          "ngpc": "retroarch",
+          "odyssey2": "retroarch",
+          "pc88": "retroarch",
+          "pc98": "retroarch",
+          "pcengine": "retroarch",
+          "pcenginecd": "retroarch",
+          "pcfx": "retroarch",
+          "pet": "retroarch",
+          "pgm2": "retroarch",
+          "pico": "retroarch",
+          "plus4": "retroarch",
+          "pokemini": "retroarch",
+          "ps2": "pcsx2",
+          "ps3": "rpcs3",
+          "ps4": "shadps4",
+          "psp": "ppsspp",
+          "psvita": "vita3k",
+          "psx": "duckstation",
+          "quake": "retroarch",
+          "satellaview": "retroarch",
+          "saturn": "retroarch",
+          "scummvm": "retroarch",
+          "scv": "retroarch",
+          "sega32x": "retroarch",
+          "segacd": "retroarch",
+          "sg1000": "retroarch",
+          "snes": "retroarch",
+          "sufami": "retroarch",
+          "supergrafx": "retroarch",
+          "supervision": "retroarch",
+          "switch": "ryujinx",
+          "thomson": "retroarch",
+          "tic80": "retroarch",
+          "varcade": "retroarch",
+          "vectrex": "retroarch",
+          "vic20": "retroarch",
+          "vircon32": "retroarch",
+          "virtualboy": "retroarch",
+          "wasm4": "retroarch",
+          "wii": "dolphin",
+          "wiiu": "cemu",
+          "wolf3d": "retroarch",
+          "wonderswan": "retroarch",
+          "wonderswancolor": "retroarch",
+          "x1": "retroarch",
+          "x68000": "retroarch",
+          "xbox360": "xenia",
+          "xrick": "retroarch",
+          "zx81": "retroarch",
+          "zxspectrum": "retroarch"
+        },
+        "folder_game_suffix": {
+          "ps3": ".ps3",
+          "ps4": ".ps4"
+        },
+        "folder_names": {
+          "3do": "3do",
+          "3ds": "3ds",
+          "a2600": "atari2600",
+          "a5200": "atari5200",
+          "a7800": "atari7800",
+          "a800": "atari800",
+          "amiga": "amiga500",
+          "amigacd32": "amigacd32",
+          "amstradcpc": "amstradcpc",
+          "apple2": "apple2",
+          "arcadia": "arcadia",
+          "arduboy": "arduboy",
+          "atarixe": "xegs",
+          "bbcmicro": "bbc",
+          "c128": "c128",
+          "cave3rd": "cave3rd",
+          "cavestory": "cavestory",
+          "cdi": "cdi",
+          "cdtv": "amigacdtv",
+          "channelf": "channelf",
+          "coco": "coco",
+          "colecovision": "colecovision",
+          "doom": "prboom",
+          "flashback": "reminiscence",
+          "fmtowns": "fmtowns",
+          "gamecom": "gamecom",
+          "gamecube": "gamecube",
+          "gw": "gameandwatch",
+          "intellivision": "intellivision",
+          "jaguar": "jaguar",
+          "jaguarcd": "jaguarcd",
+          "lowresnx": "lowresnx",
+          "lutro": "lutro",
+          "megaduck": "megaduck",
+          "model2": "model2",
+          "model3": "model3",
+          "mrboom": "mrboom",
+          "msx": "msx1",
+          "msx2": "msx2",
+          "msxturbor": "msxturbor",
+          "n64dd": "n64dd",
+          "naomi2": "naomi2",
+          "neocd": "neogeocd",
+          "odyssey2": "o2em",
           "pc88": "pc88",
           "pc98": "pc98",
           "pcfx": "pcfx",
@@ -1864,11 +2162,14 @@
           "triforce": "triforce",
           "uzebox": "uzebox",
           "vectrex": "vectrex",
+          "vic20": "c20",
           "vircon32": "vircon32",
           "wasm4": "wasm4",
           "wii": "wii",
           "wiiu": "wiiu",
           "wolf3d": "ecwolf",
+          "wonderswan": "wswan",
+          "wonderswancolor": "wswanc",
           "x1": "x1",
           "x68000": "x68000",
           "xbox": "xbox",
@@ -1877,68 +2178,77 @@
           "zx81": "zx81",
           "zxspectrum": "zxspectrum"
         },
-        "name": "Batocera / Knulli / EmulationStation",
-        "roms_root": "roms",
-        "art_dirs": ["images", "videos", "manuals", "magazines"],
         "gamelist": true,
-        "system_folder": "id",
+        "host_folders": {
+          "cps1": "fbneo",
+          "cps2": "fbneo",
+          "cps3": "fbneo"
+        },
+        "id": "knulli",
+        "name": "Knulli",
+        "roms_root": "roms",
         "slots": {
-          "box-back": {
-            "template": "{system_dir}/images/{stem}-boxback.png",
+          "background": {
             "format": "png",
-            "max_width": 1024,
-            "max_height": 1024
-          },
-          "physical": {
-            "template": "{system_dir}/images/{stem}-cartridge.png",
-            "format": "png",
-            "max_width": 1024,
-            "max_height": 1024
+            "max_height": 1080,
+            "max_width": 1920,
+            "template": "{system_dir}/images/{stem}-fanart.png"
           },
           "bezel": {
-            "template": "{system_dir}/images/{stem}-bezel.png",
             "format": "png",
+            "max_height": 1080,
             "max_width": 1920,
-            "max_height": 1080
+            "template": "{system_dir}/images/{stem}-bezel.png"
           },
-          "background": {
-            "template": "{system_dir}/images/{stem}-fanart.png",
+          "box-back": {
             "format": "png",
-            "max_width": 1920,
-            "max_height": 1080
+            "max_height": 1024,
+            "max_width": 1024,
+            "template": "{system_dir}/images/{stem}-boxback.png"
           },
           "cover": {
-            "template": "{system_dir}/images/{stem}-image.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{system_dir}/images/{stem}-image.png"
           },
           "logo": {
-            "template": "{system_dir}/images/{stem}-marquee.png",
             "format": "png",
+            "max_height": 400,
             "max_width": 800,
-            "max_height": 400
+            "template": "{system_dir}/images/{stem}-marquee.png"
+          },
+          "physical": {
+            "format": "png",
+            "max_height": 1024,
+            "max_width": 1024,
+            "template": "{system_dir}/images/{stem}-cartridge.png"
           },
           "screenshot": {
-            "template": "{system_dir}/images/{stem}-screenshot.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{system_dir}/images/{stem}-screenshot.png"
           },
           "title": {
-            "template": "{system_dir}/images/{stem}-titleshot.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{system_dir}/images/{stem}-titleshot.png"
           }
-        }
-      },
-      "builtin": true,
-      "mirror_subdirs": false
+        },
+        "system_folder": "id"
+      }
     },
     {
+      "builtin": true,
+      "mirror_subdirs": false,
       "profile": {
-        "id": "retroarch",
+        "art_dirs": ["thumbnails"],
+        "disc_layout": {
+          "kind": "flat",
+          "m3u_for_multi": true
+        },
         "emulators": {
           "3do": "retroarch",
           "a2600": "retroarch",
@@ -2043,146 +2353,140 @@
           "zx81": "retroarch",
           "zxspectrum": "retroarch"
         },
-        "disc_layout": {
-          "kind": "flat",
-          "m3u_for_multi": true
-        },
+        "gamelist": false,
+        "id": "retroarch",
         "name": "RetroArch",
         "roms_root": "",
-        "art_dirs": ["thumbnails"],
-        "gamelist": false,
-        "system_folder": "id",
         "slots": {
           "cover": {
-            "template": "{root}/thumbnails/{libretro}/Named_Boxarts/{libretro_stem}.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{root}/thumbnails/{libretro}/Named_Boxarts/{libretro_stem}.png"
           },
           "logo": {
-            "template": "{root}/thumbnails/{libretro}/Named_Logos/{libretro_stem}.png",
             "format": "png",
+            "max_height": 400,
             "max_width": 800,
-            "max_height": 400
+            "template": "{root}/thumbnails/{libretro}/Named_Logos/{libretro_stem}.png"
           },
           "screenshot": {
-            "template": "{root}/thumbnails/{libretro}/Named_Snaps/{libretro_stem}.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{root}/thumbnails/{libretro}/Named_Snaps/{libretro_stem}.png"
           },
           "title": {
-            "template": "{root}/thumbnails/{libretro}/Named_Titles/{libretro_stem}.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{root}/thumbnails/{libretro}/Named_Titles/{libretro_stem}.png"
           }
-        }
-      },
-      "builtin": true,
-      "mirror_subdirs": false
+        },
+        "system_folder": "id"
+      }
     },
     {
+      "builtin": true,
+      "mirror_subdirs": true,
       "profile": {
-        "id": "coverly-library",
-        "name": "Coverly",
-        "roms_root": "ROMS",
         "art_dirs": [".media"],
-        "gamelist": false,
         "disc_layout": {
           "kind": "game-folder",
           "m3u_for_multi": true
         },
         "game_folders": true,
+        "gamelist": false,
+        "id": "coverly-library",
+        "name": "Coverly",
+        "roms_root": "ROMS",
         "slots": {
-          "marquee": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-marquee.png",
+          "background": {
             "format": "png",
-            "max_width": 1280,
-            "max_height": 400
-          },
-          "box-back": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-box-back.png",
-            "format": "png",
-            "max_width": 1024,
-            "max_height": 1024
-          },
-          "box-spine": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-box-spine.png",
-            "format": "png",
-            "max_width": 256,
-            "max_height": 1024
-          },
-          "box-3d": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-box-3d.png",
-            "format": "png",
-            "max_width": 1024,
-            "max_height": 1024
-          },
-          "physical": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-physical.png",
-            "format": "png",
-            "max_width": 1024,
-            "max_height": 1024
+            "max_height": 1080,
+            "max_width": 1920,
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-background.png"
           },
           "bezel": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-bezel.png",
             "format": "png",
+            "max_height": 1080,
             "max_width": 1920,
-            "max_height": 1080
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-bezel.png"
           },
-          "background": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-background.png",
+          "box-3d": {
             "format": "png",
-            "max_width": 1920,
-            "max_height": 1080
+            "max_height": 1024,
+            "max_width": 1024,
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-box-3d.png"
+          },
+          "box-back": {
+            "format": "png",
+            "max_height": 1024,
+            "max_width": 1024,
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-box-back.png"
+          },
+          "box-spine": {
+            "format": "png",
+            "max_height": 1024,
+            "max_width": 256,
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-box-spine.png"
           },
           "cover": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{system_dir}/{rel_dir}/.media/{stem}.png"
           },
           "cover-square": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-square.png",
             "format": "png",
+            "max_height": 1024,
             "max_width": 1024,
-            "max_height": 1024
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-square.png"
           },
           "cover-wide": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-wide.png",
             "format": "png",
+            "max_height": 430,
             "max_width": 920,
-            "max_height": 430
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-wide.png"
           },
           "icon": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-icon.png",
             "format": "png",
+            "max_height": 256,
             "max_width": 256,
-            "max_height": 256
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-icon.png"
           },
           "logo": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-logo.png",
             "format": "png",
+            "max_height": 400,
             "max_width": 800,
-            "max_height": 400
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-logo.png"
+          },
+          "marquee": {
+            "format": "png",
+            "max_height": 400,
+            "max_width": 1280,
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-marquee.png"
+          },
+          "physical": {
+            "format": "png",
+            "max_height": 1024,
+            "max_width": 1024,
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-physical.png"
           },
           "screenshot": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-screenshot.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-screenshot.png"
           },
           "title": {
-            "template": "{system_dir}/{rel_dir}/.media/{stem}-title.png",
             "format": "png",
+            "max_height": null,
             "max_width": null,
-            "max_height": null
+            "template": "{system_dir}/{rel_dir}/.media/{stem}-title.png"
           }
         }
-      },
-      "builtin": true,
-      "mirror_subdirs": true
+      }
     }
   ],
   "source_info": {

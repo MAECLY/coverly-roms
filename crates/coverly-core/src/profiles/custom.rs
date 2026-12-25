@@ -243,6 +243,7 @@ impl ProfileFile {
             host_folders: self.host_folders.clone(),
             arcade_order: vec!["fbneo".to_string(), "mame".to_string()],
             known_folders: Vec::new(),
+            older_folders: BTreeMap::new(),
             disc_layout: self.disc_layout,
             accepts_containers: self.accepts_containers.clone(),
             container_overrides: self.container_overrides.clone(),
@@ -615,6 +616,13 @@ pub struct PreviewExample {
 /// kept under (game folders spec D2): the built-in took its id.
 pub const LIBRARY_CUSTOM_ID: &str = "coverly-library-custom";
 
+/// Built-in ids that came after custom profiles, and the id a file that
+/// already used one is kept under.
+const TAKEN_IDS: [(&str, &str); 2] = [
+    (LIBRARY_PROFILE_ID, LIBRARY_CUSTOM_ID),
+    ("knulli", "knulli-custom"),
+];
+
 /// A custom profile kept under a new id because a built-in took its old
 /// one (game folders spec D2). Settings that named `from` follow it to
 /// `to` in the same load ([`crate::settings::read_settings_with_renames`]).
@@ -666,9 +674,8 @@ impl ProfileStore {
     }
 
     /// [`Self::load`] plus the profiles kept under a new id. Never writes:
-    /// a custom file whose id is [`LIBRARY_PROFILE_ID`] (made before the
-    /// built-in existed) is loaded as [`LIBRARY_CUSTOM_ID`], name
-    /// unchanged, with one warning, unless a file with that id exists
+    /// a custom file whose id is one of [`TAKEN_IDS`] (made before the
+    /// built-in existed) is loaded under the other id, name unchanged, with one warning, unless a file with that id exists
     /// (then it is skipped). Other built-in ids are still dropped.
     pub fn load_all(&self) -> ProfileLoad {
         let mut found: Vec<ProfileFile> = Vec::new();
@@ -719,23 +726,22 @@ impl ProfileStore {
                 continue;
             }
             let mut file = file;
-            if file.id == LIBRARY_PROFILE_ID {
-                if self.dir.join(format!("{LIBRARY_CUSTOM_ID}.toml")).exists() {
+            if let Some((taken, kept)) = TAKEN_IDS.iter().find(|(id, _)| *id == file.id) {
+                if self.dir.join(format!("{kept}.toml")).exists() {
                     warnings.push(format!(
-                        "{shown}: `{LIBRARY_PROFILE_ID}` is now a built-in profile and \
-                         `{LIBRARY_CUSTOM_ID}` already exists; skipped"
+                        "{shown}: `{taken}` is now a built-in profile and \
+                         `{kept}` already exists; skipped"
                     ));
                     continue;
                 }
-                file.id = LIBRARY_CUSTOM_ID.to_string();
+                file.id = kept.to_string();
                 if validate_profile(&file, &builtin_ids).is_empty() {
                     warnings.push(format!(
-                        "{shown}: `{LIBRARY_PROFILE_ID}` is now a built-in profile; \
-                         kept as `{LIBRARY_CUSTOM_ID}`"
+                        "{shown}: `{taken}` is now a built-in profile; kept as `{kept}`"
                     ));
                     renamed.push(ProfileRename {
-                        from: LIBRARY_PROFILE_ID.to_string(),
-                        to: LIBRARY_CUSTOM_ID.to_string(),
+                        from: taken.to_string(),
+                        to: kept.to_string(),
                     });
                 }
             }

@@ -129,6 +129,10 @@ enum Marker {
     ImagesDirs,
     /// `<SYS>/gamelist.xml`.
     Gamelists,
+    /// `system/knulli.conf` from the root.
+    KnulliConf,
+    /// `system/batocera.conf` from the root.
+    BatoceraConf,
 }
 
 /// `(marker, points, evidence label)` rules of one built-in profile.
@@ -147,7 +151,10 @@ fn rules_for(profile_id: &str) -> &'static [(Marker, u32, &'static str)] {
         "batocera" => &[
             (Marker::Gamelists, 30, "gamelist.xml files"),
             (Marker::ImagesDirs, 30, "images folders"),
+            (Marker::BatoceraConf, 40, "system/batocera.conf file"),
         ],
+        // It has a `batocera.conf` too, and the same lists and pictures.
+        "knulli" => &[(Marker::KnulliConf, 150, "system/knulli.conf file")],
         "retroarch" => &[(
             Marker::RetroarchThumbnails,
             60,
@@ -188,6 +195,17 @@ impl Markers {
             let info = find_dir(&list(&muos), "info");
             if info.is_some_and(|info| find_dir(&list(&info), "catalogue").is_some()) {
                 m.found.push(Marker::MuosCatalogue);
+            }
+        }
+        if let Some(system) = root_dir("system") {
+            let files = list(&system);
+            for (marker, name) in [
+                (Marker::KnulliConf, "knulli.conf"),
+                (Marker::BatoceraConf, "batocera.conf"),
+            ] {
+                if files.iter().any(|e| !e.is_dir && e.lower == name) {
+                    m.found.push(marker);
+                }
             }
         }
         if let Some(thumbs) = root_dir("thumbnails") {
@@ -315,6 +333,18 @@ mod tests {
     fn missing_dir_detects_nothing() {
         let tmp = tree(&[], &[]);
         assert!(detect(&tmp.path().join("nope")).is_empty());
+    }
+
+    #[test]
+    fn knulli_and_batocera_are_told_apart() {
+        let lists = ["roms/snes/gamelist.xml", "roms/snes/images/a-image.png"];
+        let with = |conf: &[&str]| top(&tree(&[], &[&lists, conf].concat())).profile_id;
+        assert_eq!(with(&[]), "batocera");
+        assert_eq!(with(&["system/batocera.conf"]), "batocera");
+        assert_eq!(
+            with(&["system/batocera.conf", "system/knulli.conf"]),
+            "knulli"
+        );
     }
 
     #[test]

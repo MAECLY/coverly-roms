@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_SETTINGS,
+  SETTINGS_VERSION,
   cloneSettings,
   leafPaths,
   mergePatch,
@@ -150,7 +151,7 @@ describe('settings rules (mirror of coverly_core::settings)', () => {
       { id: 'screenscraper', enabled: false },
     ];
     const n = normaliseSettings(old);
-    expect(n.version).toBe(3);
+    expect(n.version).toBe(SETTINGS_VERSION);
     expect(n.sources.order).toEqual([
       { id: 'steamgriddb', enabled: true },
       { id: 'libretro', enabled: true },
@@ -180,7 +181,7 @@ describe('settings rules (mirror of coverly_core::settings)', () => {
 
   it('keeps the embedded source off in version 3 settings', () => {
     const s = cloneSettings(DEFAULT_SETTINGS);
-    expect(s.version).toBe(3);
+    expect(s.version).toBe(SETTINGS_VERSION);
     expect(s.sources.order.at(3)).toEqual({ id: 'embedded', enabled: true });
     s.sources.order = [
       { id: 'libretro', enabled: true },

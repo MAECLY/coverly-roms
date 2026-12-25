@@ -288,6 +288,11 @@ fn parse_tolerant(text: &str, known: &[String], renames: &[ProfileRename]) -> Op
     for r in renames {
         settings.rename_profile(&r.from, &r.to);
     }
+    // Knulli used the profile of Batocera until version 4 (devices spec
+    // V19): once, what was set for one is set for the other.
+    if written_by < 4 {
+        settings.copy_profile("batocera", "knulli");
+    }
     // What can be cleaned (spelling, duplicates, unknown sources) is
     // cleaned before validating, so it is not reset.
     settings.normalise();

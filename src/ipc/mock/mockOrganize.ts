@@ -1476,12 +1476,12 @@ const ABSENT_ON: Readonly<Record<string, readonly string[]>> = {
   zxspectrum: ['anbernic-stock', 'minui'],
   amstradcpc: ['anbernic-stock'],
   // Systems batch 2 (spec §6): only ES-DE and Batocera name them, and
-  // muOS 3DS; Batocera's Switch folder follows Knulli (D19).
+  // muOS 3DS. Of the two, only Knulli has Switch.
   gamecube: ['anbernic-stock', 'garlicos', 'onion', 'muos', 'minui'],
   wii: ['anbernic-stock', 'garlicos', 'onion', 'muos', 'minui'],
   wiiu: ['anbernic-stock', 'garlicos', 'onion', 'muos', 'minui'],
   '3ds': ['anbernic-stock', 'garlicos', 'onion', 'minui'],
-  switch: ['anbernic-stock', 'garlicos', 'onion', 'muos', 'minui'],
+  switch: ['anbernic-stock', 'garlicos', 'onion', 'muos', 'minui', 'batocera'],
   psvita: ['anbernic-stock', 'garlicos', 'onion', 'muos', 'minui'],
   ps3: ['anbernic-stock', 'garlicos', 'onion', 'muos', 'minui'],
   xbox: ['anbernic-stock', 'garlicos', 'onion', 'muos', 'minui'],
@@ -1497,8 +1497,17 @@ const ABSENT_ON: Readonly<Record<string, readonly string[]>> = {
     'minui',
     'esde',
     'batocera',
+    'knulli',
   ],
-  xboxone: ['anbernic-stock', 'garlicos', 'onion', 'muos', 'minui', 'batocera'],
+  xboxone: [
+    'anbernic-stock',
+    'garlicos',
+    'onion',
+    'muos',
+    'minui',
+    'batocera',
+    'knulli',
+  ],
   xboxseries: [
     'anbernic-stock',
     'garlicos',
@@ -1507,6 +1516,7 @@ const ABSENT_ON: Readonly<Record<string, readonly string[]>> = {
     'minui',
     'esde',
     'batocera',
+    'knulli',
   ],
 };
 const SYSTEMS = new Map<string, { id: string; name: string; folder: string }>(

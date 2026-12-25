@@ -431,6 +431,14 @@ const MUOS_FOLDERS = {
   '3ds': '3ds',
 };
 const ESDE_FOLDERS = {
+  // Not named as Coverly's id (devices spec V18).
+  a2600: 'atari2600',
+  a5200: 'atari5200',
+  a7800: 'atari7800',
+  a800: 'atari800',
+  gw: 'gameandwatch',
+  lynx: 'atarilynx',
+  neocd: 'neogeocd',
   '3do': '3do',
   amigacd32: 'amigacd32',
   cdi: 'cdimono1',
@@ -479,7 +487,19 @@ const ESDE_FOLDERS = {
   ps4: 'ps4',
   xboxone: 'xboxone',
 };
-const BATOCERA_FOLDERS = {
+/** What Batocera and Knulli name alike. */
+const BATOCERA_FAMILY = {
+  a2600: 'atari2600',
+  a5200: 'atari5200',
+  a7800: 'atari7800',
+  a800: 'atari800',
+  amiga: 'amiga500',
+  gw: 'gameandwatch',
+  msx: 'msx1',
+  neocd: 'neogeocd',
+  vic20: 'c20',
+  wonderswan: 'wswan',
+  wonderswancolor: 'wswanc',
   '3do': '3do',
   amigacd32: 'amigacd32',
   cdi: 'cdi',
@@ -497,8 +517,6 @@ const BATOCERA_FOLDERS = {
   ...HANDHELDS,
   gamecom: 'gamecom',
   ...COMPUTERS_I,
-  bbcmicro: 'bbcmicro',
-  dragon: 'dragon64',
   thomson: 'thomson',
   ti99: 'ti99',
   zxspectrum: 'zxspectrum',
@@ -520,14 +538,13 @@ const BATOCERA_FOLDERS = {
   wolf3d: 'ecwolf',
   xrick: 'xrick',
   ...EXTRA_ARCADE,
-  // PC arcade (spec 2026-10-26-pc-arcade P14): Batocera/Knulli only.
+  // PC arcade (spec 2026-10-26-pc-arcade P14): Batocera and Knulli only.
   cave3rd: 'cave3rd',
   // Systems batch 2 (spec §6).
   gamecube: 'gamecube',
   wii: 'wii',
   '3ds': '3ds',
   wiiu: 'wiiu',
-  switch: 'switch',
   psvita: 'psvita',
   ps3: 'ps3',
   xbox: 'xbox',
@@ -535,6 +552,57 @@ const BATOCERA_FOLDERS = {
   // Systems batch 3 (spec §6).
   ps4: 'ps4',
 };
+const BATOCERA_FOLDERS = {
+  ...BATOCERA_FAMILY,
+  bbcmicro: 'bbcmicro',
+  dragon: 'dragon64',
+  segacd: 'megacd',
+};
+const KNULLI_FOLDERS = {
+  ...BATOCERA_FAMILY,
+  bbcmicro: 'bbc',
+  odyssey2: 'o2em',
+  switch: 'switch',
+};
+
+/** Batocera and Knulli: art beside the games, and a `gamelist.xml`. */
+function batoceraLike(
+  id: string,
+  name: string,
+  folder_names: Record<string, string>,
+): ProfileInfo {
+  return {
+    profile: {
+      id,
+      emulators: FRONTEND_EMULATORS,
+      folder_game_suffix: { ps3: '.ps3', ps4: '.ps4' },
+      dlc_folder: { ps4: 'DLC/{title_id}' },
+      disc_layout: { kind: 'flat', m3u_for_multi: true },
+      folder_names,
+      host_folders: { cps1: 'fbneo', cps2: 'fbneo', cps3: 'fbneo' },
+      name,
+      roms_root: 'roms',
+      art_dirs: ['images', 'videos', 'manuals', 'magazines'],
+      gamelist: true,
+      system_folder: 'id',
+      slots: {
+        cover: png('{system_dir}/images/{stem}-image.png'),
+        screenshot: png('{system_dir}/images/{stem}-screenshot.png'),
+        title: png('{system_dir}/images/{stem}-titleshot.png'),
+        logo: boxed('logo', '{system_dir}/images/{stem}-marquee.png'),
+        background: boxed(
+          'background',
+          '{system_dir}/images/{stem}-fanart.png',
+        ),
+        'box-back': boxed('box-back', '{system_dir}/images/{stem}-boxback.png'),
+        physical: boxed('physical', '{system_dir}/images/{stem}-cartridge.png'),
+        bezel: boxed('bezel', '{system_dir}/images/{stem}-bezel.png'),
+      },
+    },
+    builtin: true,
+    mirror_subdirs: false,
+  };
+}
 
 /** The built-in profiles of `profiles/builtin.rs`, as `list_profiles` sends
  * them (pinned to the Rust ones by the contract sample). */
@@ -637,36 +705,8 @@ export const MOCK_BUILTIN_PROFILES: readonly ProfileInfo[] = [
     builtin: true,
     mirror_subdirs: true,
   },
-  {
-    profile: {
-      id: 'batocera',
-      emulators: FRONTEND_EMULATORS,
-      folder_game_suffix: { ps3: '.ps3', ps4: '.ps4' },
-      dlc_folder: { ps4: 'DLC/{title_id}' },
-      disc_layout: { kind: 'flat', m3u_for_multi: true },
-      folder_names: BATOCERA_FOLDERS,
-      name: 'Batocera / Knulli / EmulationStation',
-      roms_root: 'roms',
-      art_dirs: ['images', 'videos', 'manuals', 'magazines'],
-      gamelist: true,
-      system_folder: 'id',
-      slots: {
-        cover: png('{system_dir}/images/{stem}-image.png'),
-        screenshot: png('{system_dir}/images/{stem}-screenshot.png'),
-        title: png('{system_dir}/images/{stem}-titleshot.png'),
-        logo: boxed('logo', '{system_dir}/images/{stem}-marquee.png'),
-        background: boxed(
-          'background',
-          '{system_dir}/images/{stem}-fanart.png',
-        ),
-        'box-back': boxed('box-back', '{system_dir}/images/{stem}-boxback.png'),
-        physical: boxed('physical', '{system_dir}/images/{stem}-cartridge.png'),
-        bezel: boxed('bezel', '{system_dir}/images/{stem}-bezel.png'),
-      },
-    },
-    builtin: true,
-    mirror_subdirs: false,
-  },
+  batoceraLike('batocera', 'Batocera / EmulationStation', BATOCERA_FOLDERS),
+  batoceraLike('knulli', 'Knulli', KNULLI_FOLDERS),
   {
     profile: {
       id: 'retroarch',

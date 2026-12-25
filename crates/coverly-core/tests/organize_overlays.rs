@@ -226,7 +226,7 @@ fn batocera_derives_the_update_name_and_places_dlc_in_its_folder() {
     );
     assert_eq!(
         world.profile_name("batocera"),
-        "Batocera / Knulli / EmulationStation"
+        "Batocera / EmulationStation"
     );
 }
 

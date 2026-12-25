@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::{FolderNaming, Profile, ProfileFolder};
-use crate::systems::{System, SystemDb};
+use crate::systems::{Family, System, SystemDb};
 
 /// The folder a system's ROMs go to under a layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +44,13 @@ pub fn system_folder(
         .get(&system.id)
         .map(|f| f.trim().to_string())
         .filter(|f| validate_folder_override(db, profile, &system.id, f).is_ok());
+    // A folder of its own that the user named: shared with nobody.
+    let host = host.filter(|_| {
+        !user
+            .as_deref()
+            .and_then(|f| db.resolve_folder_in(Some(profile), f))
+            .is_some_and(|s| s.id == system.id)
+    });
     let folder = user
         .clone()
         .or_else(|| match own {
@@ -99,7 +106,8 @@ fn default_name(profile: &Profile, system: &System, db: &SystemDb) -> String {
 /// A user folder name for `system_id` must resolve back to that system or
 /// to its host under `profile` (resolved with the profile's own folders,
 /// [`SystemDb::resolve_folder_in`]). A system the profile names a folder
-/// for has no host there.
+/// for has no host there, and an arcade board may have a folder of its own
+/// too: its host only runs the same sets, the device does not merge them.
 pub fn validate_folder_override(
     db: &SystemDb,
     profile: &Profile,
@@ -115,6 +123,7 @@ pub fn validate_folder_override(
     };
     match db.resolve_folder_in(Some(profile), folder.trim()) {
         Some(s) if s.id == wanted => Ok(()),
+        Some(s) if s.id == system_id && s.family == Family::Arcade => Ok(()),
         Some(s) => Err(format!("`{folder}` is the folder of {} ({})", s.name, s.id)),
         None => Err(format!("`{folder}` is not a known system folder name")),
     }
