@@ -1,6 +1,7 @@
 //! Tauri shell of Coverly ROMs: a thin IPC layer over `coverly-core`.
 
 pub mod dedupe;
+pub mod device_choice;
 pub mod device_follow;
 pub mod devices;
 pub mod error;
@@ -148,6 +149,9 @@ pub fn run() {
             ipc::check_device_game,
             ipc::pair_device_game,
             ipc::pick_device_games,
+            ipc::device_choice,
+            ipc::device_draft_space,
+            ipc::take_device_draft,
             ipc::library_storage,
             ipc::set_main_location,
             ipc::set_location_rule,

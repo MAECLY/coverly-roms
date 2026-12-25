@@ -24,6 +24,7 @@ use crate::dedupe::view::{
     DEDUPE_PROGRESS_EVENT,
 };
 use crate::dedupe::DedupeEvents;
+use crate::device_choice::ChoiceOf;
 use crate::device_follow::look_again;
 use crate::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceChange, DeviceEvents, DeviceReadEvent,
@@ -56,6 +57,8 @@ use crate::update::{
 };
 use crate::AppHost;
 use coverly_core::devices::choice::Picked;
+use coverly_core::devices::draft::{Choice, Draft};
+use coverly_core::devices::space::Space;
 use coverly_core::devices::store::SystemPatch;
 use coverly_core::devices::view::{DeviceRows, RowsQuery};
 use coverly_core::library::reclaim::ReclaimItem;
@@ -499,6 +502,32 @@ pub async fn pick_device_games(
     request: PickGames,
 ) -> Result<Picked, IpcError> {
     blocking(move || app.state::<AppState>().pick_device_games(&id, request)).await
+}
+
+/// The games of the panel «Llevar», with what may go with each one.
+#[tauri::command]
+pub async fn device_choice(app: AppHandle, id: String, of: ChoiceOf) -> Result<Choice, IpcError> {
+    blocking(move || app.state::<AppState>().device_choice(&id, of)).await
+}
+
+/// The space that everything would take with the draft of the panel.
+#[tauri::command]
+pub async fn device_draft_space(
+    app: AppHandle,
+    id: String,
+    draft: Draft,
+) -> Result<Space, IpcError> {
+    blocking(move || app.state::<AppState>().device_draft_space(&id, &draft)).await
+}
+
+/// Stores what the panel says, all or nothing. Nothing is copied.
+#[tauri::command]
+pub async fn take_device_draft(
+    app: AppHandle,
+    id: String,
+    draft: Draft,
+) -> Result<Picked, IpcError> {
+    blocking(move || app.state::<AppState>().take_device_draft(&id, &draft)).await
 }
 
 /// «Almacenamiento»: locations, games and systems with their sizes, and

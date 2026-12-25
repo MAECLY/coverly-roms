@@ -13,13 +13,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use coverly_core::devices::card_file::CardState;
-use coverly_core::devices::choice::Goes;
+use coverly_core::devices::choice::{ChoicePart, Goes, Take};
 use coverly_core::devices::compare::Proof;
+use coverly_core::devices::draft::Draft;
 use coverly_core::devices::view::{RowsQuery, Status, Will};
 use coverly_core::devices::CardWant;
 use coverly_core::library::LibraryDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::volumes::watch::testing::{FakeWake, FakeWatcher};
+use coverly_roms_lib::device_choice::ChoiceOf;
 use coverly_roms_lib::device_follow::{follow_collections, look_again};
 use coverly_roms_lib::devices::{
     self, AddDevice, Answer, CardFileAction, DeviceCard, DeviceChange, DeviceEvents,
@@ -1326,6 +1328,39 @@ fn choosing_writes_nothing_on_the_card() {
     };
     f.st.pick_device_games(&id, stop).unwrap();
     assert_eq!(f.rows(&id).to_copy, 0);
+
+    // The panel: looking and trying store nothing, and adding only a choice.
+    let of = ChoiceOf {
+        games: vec![named(&rows, "B")],
+        ..ChoiceOf::default()
+    };
+    let panel = f.st.device_choice(&id, of).unwrap();
+    assert_eq!((panel.games.len(), panel.games[0].goes), (1, Goes::No));
+    let seen = f.only_library(&id);
+    let of = ChoiceOf {
+        filter: Some(PickFilter {
+            query: RowsQuery {
+                status: Some(Status::OnlyLibrary),
+                ..RowsQuery::default()
+            },
+            stamp: seen.stamp,
+            except: Vec::new(),
+        }),
+        ..ChoiceOf::default()
+    };
+    assert_eq!(f.st.device_choice(&id, of).unwrap().games, panel.games);
+    let draft = Draft {
+        games: vec![panel.games[0].id.clone()],
+        all: vec![(ChoicePart::Dlc, Take::No)],
+        next: true,
+        ..Draft::default()
+    };
+    let space = f.st.device_draft_space(&id, &draft).unwrap();
+    assert_eq!((space.games, f.rows(&id).to_copy), (1, 0));
+    let picked = f.st.take_device_draft(&id, &draft).unwrap();
+    assert_eq!((picked.games, picked.to_copy), (1, 1));
+    let rows = f.rows(&id);
+    assert_eq!((rows.space, rows.to_copy), (space, 1));
     assert_eq!((tree(&f.path("Uno")), tree(&f.path("Library"))), before);
 }
 

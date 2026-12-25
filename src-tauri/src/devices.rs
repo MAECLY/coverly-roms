@@ -962,7 +962,7 @@ impl AppState {
 
     /// The locations that are not connected, and the versions the user
     /// chose in each one.
-    fn locations_for_devices(
+    pub(crate) fn locations_for_devices(
         &self,
         db: &LibraryDb,
     ) -> Result<(HashSet<String>, Versions), IpcError> {
@@ -984,13 +984,7 @@ impl AppState {
             take,
             answer,
         } = request;
-        db.device(id)?;
-        let (offline, versions) = self.locations_for_devices(&db)?;
-        let base = RowsQuery {
-            versions,
-            followed: self.followed(&db, id)?,
-            ..RowsQuery::default()
-        };
+        let (offline, base) = self.query_for_device(&db, id)?;
         let mut picked = match filter {
             None => pick_games(&mut db, id, &games, take, &answer, &base.followed)?,
             Some(PickFilter {
