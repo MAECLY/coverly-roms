@@ -2,11 +2,12 @@
 //! spec V21 to V23). No row is what is inherited, and nothing here looks at
 //! a disk.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use super::view::Tally;
 use super::DeviceError;
 use crate::library::snapshot::GameKind;
 use crate::library::LibraryDb;
@@ -337,11 +338,23 @@ pub struct GameAnswer {
     pub over_own: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Picked {
+    /// The games that were taken; of a «no», only the ones that went.
     pub games: usize,
     /// They go, with the answer they had of their own.
     pub kept_own: usize,
+    /// Of them, what [`super::view::outcome`] says: the ones to copy, the ones
+    /// that get what they lack, and the ones with something to decide.
+    pub to_copy: usize,
+    pub to_update: usize,
+    pub waiting: usize,
+    /// Their updates and DLC that stay in the library, and how many of them
+    /// take every update, as in [`super::view::DeviceRows`].
+    pub stays: BTreeMap<&'static str, Tally>,
+    pub all_updates: usize,
+    #[serde(skip)]
+    pub ids: Vec<String>,
 }
 
 /// Chooses `games`, or stops taking them, in one transaction. What is the
@@ -389,6 +402,15 @@ pub(super) fn pick_in(
         "INSERT INTO device_item_rules (device_id, game_id, item, take) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (device_id, game_id, item) DO UPDATE SET take = excluded.take",
     )?;
+    // It is on the device, whatever the user said of it since.
+    let mut there = tx.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM device_games g JOIN device_storages s ON s.id = g.storage_id
+          WHERE s.device_id = ?1 AND g.game_id = ?2 AND g.missing_since IS NULL
+            AND g.relation IN ('same', 'other-format', 'other-version'))",
+    )?;
+    let mut as_is = tx.prepare_cached(
+        "INSERT INTO device_picks (device_id, game_id, take, as_is) VALUES (?1, ?2, 1, 1)",
+    )?;
     let mut out = Picked::default();
     for game in games {
         let row: Option<(String, String)> = game_row
@@ -397,8 +419,8 @@ pub(super) fn pick_in(
         let Some((system, kind)) = row else {
             return Err(DeviceError::NotFound);
         };
-        out.games += 1;
         if !take {
+            let before = rules.picks.get(game).copied();
             for statement in &mut forget {
                 statement.execute(params![device, game])?;
             }
@@ -407,11 +429,25 @@ pub(super) fn pick_in(
                 take_all: rules.take_all,
                 ..Rules::default()
             };
-            if rest.goes(game, GameKind::parse(&kind), false).is_yes() {
+            let everything = rest.goes(game, GameKind::parse(&kind), false).is_yes();
+            let went = match before {
+                Some(p) if !p.take => false,
+                Some(p) if !p.as_is => true,
+                _ => everything,
+            };
+            out.games += usize::from(went);
+            if everything {
                 pick.execute(params![device, game, false])?;
+            } else if before.is_some_and(|p| p.as_is)
+                || there.query_row([device, game], |r| r.get(0))?
+            {
+                // It was there before the user chose it, and still is.
+                as_is.execute([device, game])?;
             }
             continue;
         }
+        out.games += 1;
+        out.ids.push(game.clone());
         pick.execute(params![device, game, true])?;
         if !one && !answer.over_own && rules.has_own(game, &parts) {
             out.kept_own += 1;

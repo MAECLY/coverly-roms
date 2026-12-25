@@ -7005,6 +7005,11 @@
     }
   ],
   "device_rows": {
+    "all_updates": 1,
+    "brings": {
+      "dlc": 2,
+      "updates": 3
+    },
     "chosen": 4,
     "counts": {
       "incomplete": 1,
@@ -7019,7 +7024,13 @@
     "lacking": 1,
     "rows": [
       {
+        "all_updates": false,
+        "alone": false,
         "also_on": ["RG SP"],
+        "brings": {
+          "dlc": 0,
+          "updates": 0
+        },
         "by_user": false,
         "device": {
           "bytes": 1000,
@@ -7048,6 +7059,7 @@
         "proof": "full",
         "read_at": 1700000000,
         "status": "incomplete",
+        "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
@@ -7055,7 +7067,13 @@
         "will": "decide"
       },
       {
+        "all_updates": false,
+        "alone": false,
         "also_on": ["RG SP"],
+        "brings": {
+          "dlc": 1,
+          "updates": 0
+        },
         "by_user": false,
         "device": {
           "bytes": 1000,
@@ -7096,6 +7114,7 @@
         "proof": "declared",
         "read_at": 1700000000,
         "status": "same",
+        "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
@@ -7103,7 +7122,13 @@
         "will": "complete"
       },
       {
+        "all_updates": false,
+        "alone": false,
         "also_on": ["RG SP"],
+        "brings": {
+          "dlc": 0,
+          "updates": 0
+        },
         "by_user": false,
         "device": {
           "bytes": 1000,
@@ -7132,6 +7157,7 @@
         "proof": "title",
         "read_at": 1700000000,
         "status": "other-format",
+        "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
@@ -7139,7 +7165,13 @@
         "will": "nothing"
       },
       {
+        "all_updates": false,
+        "alone": false,
         "also_on": ["RG SP"],
+        "brings": {
+          "dlc": 0,
+          "updates": 0
+        },
         "by_user": false,
         "device": {
           "bytes": 1000,
@@ -7168,6 +7200,19 @@
         "proof": "prefix",
         "read_at": 1700000000,
         "status": "other-version",
+        "stays": [
+          {
+            "bytes": 3000,
+            "fit": {
+              "kind": "installed-in-emulator"
+            },
+            "newest": true,
+            "on_device": false,
+            "part": "updates",
+            "rel": "Updates/v2.wua",
+            "version": "2"
+          }
+        ],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
@@ -7175,7 +7220,13 @@
         "will": "copy"
       },
       {
+        "all_updates": false,
+        "alone": false,
         "also_on": ["RG SP"],
+        "brings": {
+          "dlc": 0,
+          "updates": 0
+        },
         "by_user": false,
         "device": {
           "bytes": 1000,
@@ -7204,6 +7255,7 @@
         "proof": null,
         "read_at": 1700000000,
         "status": "unsure",
+        "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
@@ -7211,7 +7263,13 @@
         "will": "decide"
       },
       {
+        "all_updates": false,
+        "alone": false,
         "also_on": ["RG SP"],
+        "brings": {
+          "dlc": 1,
+          "updates": 0
+        },
         "by_user": false,
         "device": null,
         "from_card": false,
@@ -7244,6 +7302,7 @@
         "proof": "full",
         "read_at": 1700000000,
         "status": "only-library",
+        "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
@@ -7251,7 +7310,13 @@
         "will": "complete"
       },
       {
+        "all_updates": false,
+        "alone": false,
         "also_on": ["RG SP"],
+        "brings": {
+          "dlc": 0,
+          "updates": 0
+        },
         "by_user": false,
         "device": {
           "bytes": 1000,
@@ -7272,6 +7337,7 @@
         "proof": "declared",
         "read_at": 1700000000,
         "status": "only-device",
+        "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
@@ -7279,7 +7345,13 @@
         "will": "nothing"
       },
       {
+        "all_updates": false,
+        "alone": false,
         "also_on": ["RG SP"],
+        "brings": {
+          "dlc": 0,
+          "updates": 0
+        },
         "by_user": false,
         "device": {
           "bytes": 1000,
@@ -7308,6 +7380,19 @@
         "proof": "title",
         "read_at": 1700000000,
         "status": "unchecked",
+        "stays": [
+          {
+            "bytes": 3000,
+            "fit": {
+              "kind": "installed-in-emulator"
+            },
+            "newest": true,
+            "on_device": false,
+            "part": "updates",
+            "rel": "Updates/v2.wua",
+            "version": "2"
+          }
+        ],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": "gba/B.gba",
@@ -7325,12 +7410,36 @@
       "need": 50000000,
       "short_by": 10000000,
       "sure": true,
-      "total": 64000000000
+      "total": 64000000000,
+      "waiting": 2
     },
     "stamp": "3f",
+    "stays": {
+      "extract-first": {
+        "dlc": 2,
+        "updates": 1
+      },
+      "installed-in-emulator": {
+        "dlc": 2,
+        "updates": 1
+      },
+      "no-emulator": {
+        "dlc": 2,
+        "updates": 1
+      },
+      "not-known": {
+        "dlc": 2,
+        "updates": 1
+      },
+      "not-supported": {
+        "dlc": 2,
+        "updates": 1
+      }
+    },
     "systems": [["gba", 8]],
     "takeable": 7,
     "to_copy": 2,
+    "to_decide": 2,
     "to_update": 2,
     "total": 8,
     "with_each": [
@@ -7340,8 +7449,34 @@
   },
   "device_art_places": ["card", "internal", "unknown"],
   "device_picked": {
+    "all_updates": 1,
     "games": 38,
-    "kept_own": 3
+    "kept_own": 3,
+    "stays": {
+      "extract-first": {
+        "dlc": 2,
+        "updates": 1
+      },
+      "installed-in-emulator": {
+        "dlc": 2,
+        "updates": 1
+      },
+      "no-emulator": {
+        "dlc": 2,
+        "updates": 1
+      },
+      "not-known": {
+        "dlc": 2,
+        "updates": 1
+      },
+      "not-supported": {
+        "dlc": 2,
+        "updates": 1
+      }
+    },
+    "to_copy": 30,
+    "to_update": 2,
+    "waiting": 4
   },
   "device_steps": ["waiting", "listing", "games", "contents", "checking"],
   "devices_view": {

@@ -492,7 +492,7 @@
     "offset": 200,
     "limit": 200
   },
-  "device_todos": ["to-copy", "to-update", "lacking"],
+  "device_todos": ["to-copy", "to-update", "lacking", "to-decide"],
   "device_pick_games": {
     "games": ["g1"],
     "take": true,

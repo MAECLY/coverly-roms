@@ -34,8 +34,23 @@ pub enum Fit {
     /// It has to be extracted first, and Coverly never does.
     ExtractFirst,
     NotSupported(NotSupportedWhy),
-    /// Which emulator it is, or where it wants it, is not known.
+    /// Which emulator opens the system there is not known.
+    NoEmulator,
+    /// The id of the game, or the folder of its emulator, is not known.
     NotKnown,
+}
+
+impl Fit {
+    pub fn key(self) -> &'static str {
+        match self {
+            Fit::Goes => "goes",
+            Fit::InstalledInEmulator => "installed-in-emulator",
+            Fit::ExtractFirst => "extract-first",
+            Fit::NotSupported(_) => "not-supported",
+            Fit::NoEmulator => "no-emulator",
+            Fit::NotKnown => "not-known",
+        }
+    }
 }
 
 /// An update or a DLC of a game: a file, or a whole folder.
@@ -50,7 +65,8 @@ pub struct Item {
     /// which one that is, all of them are.
     pub newest: bool,
     pub fit: Fit,
-    /// `None`: a file of the device that was not read yet may be it.
+    /// `None`: a file of the device that was not read yet may be it, or has
+    /// its version written in another way.
     pub on_device: Option<bool>,
 }
 
@@ -59,6 +75,9 @@ pub struct GameParts {
     pub items: Vec<Item>,
     /// It is known which update is the newest.
     pub sure_newest: bool,
+    /// Updates or DLC without their game. They go when they are picked by
+    /// hand, whatever the rules say of the parts of a game.
+    pub alone: bool,
 }
 
 /// What the user wants on the device, fits it, and is not there.
@@ -66,6 +85,28 @@ pub fn missing<'a>(r: &Rules, system: &str, game: &str, parts: &'a GameParts) ->
     (parts.items.iter())
         .filter(|i| i.fit == Fit::Goes && i.on_device == Some(false))
         .filter(|i| item_goes(r, system, game, &i.part, &i.rel, i.newest))
+        .collect()
+}
+
+/// What the user wants on the device, is not there, and does not fit it:
+/// it stays in the library.
+pub fn stays<'a>(r: &Rules, system: &str, game: &str, parts: &'a GameParts) -> Vec<&'a Item> {
+    (parts.items.iter())
+        .filter(|i| i.fit != Fit::Goes && i.on_device != Some(true))
+        .filter(|i| parts.alone || item_goes(r, system, game, &i.part, &i.rel, i.newest))
+        .collect()
+}
+
+/// What goes with the game when it is not there.
+pub(super) fn going_with<'a>(
+    r: &Rules,
+    system: &str,
+    game: &str,
+    parts: &'a GameParts,
+) -> Vec<&'a Item> {
+    (parts.items.iter())
+        .filter(|i| i.fit == Fit::Goes)
+        .filter(|i| parts.alone || item_goes(r, system, game, &i.part, &i.rel, i.newest))
         .collect()
 }
 
@@ -83,6 +124,7 @@ pub fn left_library(r: &Rules, game: &str, parts: Option<&GameParts>) -> Vec<(St
 }
 
 struct Game {
+    alone: bool,
     system: String,
     rel_path: String,
     base: Option<SideFile>,
@@ -146,6 +188,7 @@ fn parts_of(id: &str, game: &Game, there: &There, target: &Target) -> GameParts 
     GameParts {
         items,
         sure_newest: updates.is_empty() || top.is_some(),
+        alone: game.alone,
     }
 }
 
@@ -192,11 +235,12 @@ fn with_children(
 ) -> Result<HashMap<String, Game>, DeviceError> {
     let mut out: HashMap<String, Game> = HashMap::new();
     let mut query = conn.prepare_cached(
-        "SELECT g.id, g.system_id, g.rel_path, f.rel_path, f.role, f.size, e.evidence_json
+        "SELECT g.id, g.system_id, g.rel_path, f.rel_path, f.role, f.size, e.evidence_json,
+                g.kind = 'unknown'
          FROM files f JOIN games g ON g.id = f.game_id
          LEFT JOIN file_evidence e ON e.root_id = f.root_id
            AND e.rel_path = f.rel_path AND e.size = f.size AND e.mtime_ns = f.mtime_ns
-         WHERE f.role IN ('update', 'dlc') AND g.kind <> 'unknown'
+         WHERE f.role IN ('update', 'dlc')
            AND f.missing_since IS NULL AND g.missing_since IS NULL
          ORDER BY f.rel_path",
     )?;
@@ -210,6 +254,7 @@ fn with_children(
         let game = match out.entry(id) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => e.insert(Game {
+                alone: r.get(7)?,
                 system: r.get(1)?,
                 rel_path: r.get(2)?,
                 base: None,
@@ -325,15 +370,28 @@ impl There {
         if item.role == FileRole::Update {
             let order = |f: &SideFile| version_order(system, &version_of(f)?);
             let mine = order(item);
+            // `v1.2.0` and `v65536` are not numbers of one count.
+            let dotted = |f: &SideFile| version_of(f).map(|v| v.contains('.'));
+            let other_count = |d: &&OnDevice| {
+                says_whole(&d.file) != Some(false)
+                    && (dotted(item).zip(dotted(&d.file))).is_some_and(|(a, b)| a != b)
+            };
             let of_it = |d: &&&OnDevice| match (title(item), title(&d.file)) {
                 (Some((a, _)), Some((b, _))) => a == b,
                 _ => d.game.as_deref() == Some(game) && d.file.role == FileRole::Update,
             };
             let later = |d: &&OnDevice| {
-                says_whole(&d.file) != Some(false) && mine.is_some() && order(&d.file) >= mine
+                says_whole(&d.file) != Some(false)
+                    && !other_count(d)
+                    && mine.is_some()
+                    && order(&d.file) >= mine
             };
-            if (titled.iter().chain(&own)).filter(of_it).any(later) {
+            let known = || titled.iter().chain(&own).filter(of_it);
+            if known().any(later) {
                 return Some(true);
+            }
+            if known().any(other_count) {
+                return None;
             }
         }
         let may_be = |d: &&OnDevice| !d.read && !is_left_out(&d.file.rel_path);
@@ -385,7 +443,7 @@ impl Target {
     /// Of each update and DLC of `game`, in their order.
     fn fits(&self, game: &Game, newest: &dyn Fn(&SideFile) -> bool) -> Vec<Fit> {
         let Some(emulator) = self.emulator(&game.system) else {
-            return vec![Fit::NotKnown; game.children.len()];
+            return vec![Fit::NoEmulator; game.children.len()];
         };
         let entry = |rel: &str, f: Option<&SideFile>| {
             // Of a folder of a console there is only its name.
@@ -426,7 +484,8 @@ impl Target {
                 serial,
                 game_id,
             },
-            base: entry(&game.rel_path, base),
+            // Without its game, the file is not the game.
+            base: entry(if game.alone { "" } else { &game.rel_path }, base),
             updates: all(FileRole::Update),
             dlc: all(FileRole::Dlc),
             mods: Vec::new(),

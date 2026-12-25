@@ -14,6 +14,7 @@ use std::time::SystemTime;
 use coverly_core::cache::Cache;
 use coverly_core::devices::choice::{pick_games, set_rule, take_all, ChoicePart, GameAnswer, Take};
 use coverly_core::devices::space::{Space, Versions};
+use coverly_core::devices::store::DevicePatch;
 use coverly_core::devices::view::{device_rows, DeviceRow, RowsQuery, Will};
 use coverly_core::devices::Device;
 use coverly_core::library::ForbiddenDirs;
@@ -277,6 +278,75 @@ fn the_chosen_version_goes_and_the_newest_without_one() {
         (row.will, row.instead.as_deref()),
         (Will::Decide, Some("Star (USA) (Rev 1)"))
     );
+}
+
+/// Every game of it is taken.
+fn all_taken(files: &[(&str, &[u8])]) -> Vec<String> {
+    let (p, d) = card(files);
+    let rows = p.rows(&d);
+    let mut out: Vec<String> = copied(&rows.rows).iter().map(|s| s.to_string()).collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_bad_dump_never_goes_before_a_good_one() {
+    let (good, bad) = ("snes/Star (USA).sfc", "snes/Star (USA) [b1].sfc");
+    let (a, b, c) = (noise(500), noise(501), noise(502));
+    assert_eq!(all_taken(&[(good, &a), (bad, &b)]), [good]);
+    let over = "snes/Star (USA) [o1].sfc";
+    assert_eq!(all_taken(&[(over, &a), (bad, &b)]), [over]);
+    // Not for being a later revision either.
+    let later = "snes/Star (USA) (Rev 1) [b1].sfc";
+    assert_eq!(all_taken(&[(good, &a), (later, &c)]), [good]);
+}
+
+#[test]
+fn other_languages_are_another_game() {
+    let (fr, es) = (
+        "snes/Moon (Europe) (En,Fr,De).sfc",
+        "snes/Moon (Europe) (Es,It).sfc",
+    );
+    let (a, b, c) = (noise(600), noise(601), noise(602));
+    assert_eq!(all_taken(&[(fr, &a), (es, &b)]), [fr, es]);
+    let later = "snes/Moon (Europe) (Es,It) (Rev 1).sfc";
+    assert_eq!(all_taken(&[(fr, &a), (es, &b), (later, &c)]), [fr, later]);
+}
+
+#[test]
+fn an_update_without_its_game_has_its_size_and_its_emulator() {
+    let up = "switch/Game/Updates/Game [0100000000010800][v65536].nsp";
+    let (mut p, d) = card(&[(up, &noise(900_000)), ("gba/A.gba", &noise(500))]);
+    let id = library_fx::ids(&p.f, &[up]);
+    pick_games(&mut p.f.db, &d.id, &id, true, &GameAnswer::default()).unwrap();
+    let with = space(&p, &d);
+    assert!(with.adds > 900_000 && with.sure);
+    // Without an emulator nobody knows where it goes.
+    let patch = DevicePatch {
+        profile_id: Some("muos".into()),
+        ..DevicePatch::default()
+    };
+    p.f.db.update_device(&d.id, &patch).unwrap();
+    assert!(space(&p, &d).adds < 900_000);
+}
+
+#[test]
+fn what_was_not_compared_yet_counts_and_is_not_sure() {
+    let mut p = Pair::new(&[("gba/A.gba", &noise(500)), ("gba/B.gba", &noise(5000))]);
+    put(&p.path("console"), "roms/gba/A.gba", &noise(500), T);
+    // Read, and not one file opened.
+    let d = p.add("console");
+    p.read(&d);
+    blocks(&p, Some(BLOCK));
+    let ids = library_fx::ids(&p.f, &["gba/B.gba"]);
+    pick_games(&mut p.f.db, &d.id, &ids, true, &GameAnswer::default()).unwrap();
+    let rows = p.rows(&d);
+    assert_eq!(copied(&rows.rows), ["gba/B.gba"]);
+    assert_eq!((rows.space.games, rows.space.sure), (1, false));
+    assert!(rows.space.adds >= 5000);
+    p.gather(&d, coverly_core::devices::gather::Again::Changed);
+    let after = space(&p, &d);
+    assert_eq!((after.games, after.sure), (1, true));
 }
 
 #[test]

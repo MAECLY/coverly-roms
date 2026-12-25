@@ -4633,13 +4633,15 @@ fn device_samples() -> Value {
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
     use coverly_core::devices::store::SystemPatch;
-    use coverly_core::devices::view::{DeviceRow, DeviceRows, RowSide, Status, Will};
+    use coverly_core::devices::view::{DeviceRow, DeviceRows, RowSide, Status, Tally, Will};
     use coverly_core::devices::{ArtPlace, CardWant};
+    use coverly_core::translate::NotSupportedWhy;
     use coverly_roms_lib::devices::{
         Answer, CardFileAction, CardFileView, DeviceCard, DeviceReadEvent, DeviceState,
         DeviceVolume, DevicesView, PlaceView, ProbeView, ProfileChoice, QuestionOption,
         QuestionView, Step,
     };
+    use std::collections::BTreeMap;
 
     let place = PlaceView {
         role: "roms".into(),
@@ -4831,6 +4833,24 @@ fn device_samples() -> Value {
                 .into_iter()
                 .collect(),
             instead: (will == Will::Nothing).then(|| "Aurora Tales (Rev 2)".into()),
+            stays: (will == Will::Copy)
+                .then(|| Item {
+                    part: ChoicePart::Updates,
+                    rel: "Updates/v2.wua".into(),
+                    bytes: 3000,
+                    version: Some("2".into()),
+                    newest: true,
+                    fit: Fit::InstalledInEmulator,
+                    on_device: Some(false),
+                })
+                .into_iter()
+                .collect(),
+            brings: Tally {
+                updates: 0,
+                dlc: usize::from(will == Will::Complete),
+            },
+            all_updates: false,
+            alone: false,
             status,
             proof,
             whole: status == Status::Same,
@@ -4847,6 +4867,16 @@ fn device_samples() -> Value {
             also_on: vec!["RG SP".into()],
         })
         .collect();
+    let stays: BTreeMap<_, _> = [
+        Fit::InstalledInEmulator,
+        Fit::ExtractFirst,
+        Fit::NotSupported(NotSupportedWhy::OlderUpdate),
+        Fit::NoEmulator,
+        Fit::NotKnown,
+    ]
+    .into_iter()
+    .map(|f| (f.key(), Tally { updates: 1, dlc: 2 }))
+    .collect();
     let read = DeviceReadEvent {
         id: "d1".into(),
         step: Step::Games,
@@ -4888,7 +4918,11 @@ fn device_samples() -> Value {
             to_copy: 2,
             to_update: 2,
             lacking: 1,
+            to_decide: 2,
             takeable: 7,
+            brings: Tally { updates: 3, dlc: 2 },
+            stays: stays.clone(),
+            all_updates: 1,
             chosen: 4,
             with_each: vec![
                 (ChoicePart::Updates, Take::Latest),
@@ -4905,12 +4939,22 @@ fn device_samples() -> Value {
                 short_by: 10_000_000,
                 heaviest: vec![("gba".into(), 6_000_000)],
                 sure: true,
+                waiting: 2,
             },
             stamp: "3f".into(),
             outdated: false,
         },
         "device_art_places": [ArtPlace::Card, ArtPlace::Internal, ArtPlace::Unknown],
-        "device_picked": Picked { games: 38, kept_own: 3 },
+        "device_picked": Picked {
+            games: 38,
+            kept_own: 3,
+            to_copy: 30,
+            to_update: 2,
+            waiting: 4,
+            stays,
+            all_updates: 1,
+            ids: Vec::new(),
+        },
         "device_read_events": [
             read.clone(),
             DeviceReadEvent {
@@ -4988,7 +5032,8 @@ fn rust_reads_the_shared_device_requests() {
     assert_eq!((query.offset, query.limit, query.by_size), (200, 200, true));
     assert_eq!((query.todo, query.chosen), (None, false));
     let todos: Vec<Todo> = serde_json::from_value(req["device_todos"].clone()).unwrap();
-    assert_eq!(todos, [Todo::ToCopy, Todo::ToUpdate, Todo::Lacking]);
+    let all = [Todo::ToCopy, Todo::ToUpdate, Todo::Lacking, Todo::ToDecide];
+    assert_eq!(todos, all);
     let named: PickGames = serde_json::from_value(req["device_pick_games"].clone()).unwrap();
     assert!(named.take && named.filter.is_none());
     assert_eq!(named.games, ["g1"]);

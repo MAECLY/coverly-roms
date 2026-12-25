@@ -19,7 +19,11 @@ use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::store_read;
 use coverly_core::devices::pairs::pair_by_hand;
 use coverly_core::devices::read::read_storage;
-use coverly_core::devices::view::{pick_filter, DeviceRow, RowsQuery, Shown, Status, Todo, Will};
+use coverly_core::devices::space::Versions;
+use coverly_core::devices::store::DevicePatch;
+use coverly_core::devices::view::{
+    outcome, pick_filter, DeviceRow, RowsQuery, Shown, Status, Tally, Todo, Will,
+};
 use coverly_core::devices::{Device, DeviceError};
 use coverly_core::library::snapshot::GameKind;
 use devices_fx::{copy_tree, noise, put, tree, T};
@@ -277,13 +281,7 @@ fn an_answer_for_many_leaves_the_ones_with_their_own() {
     set_item(&mut p.f.db, &d.id, &ids[1], "DLC/x.nsp", Some(false)).unwrap();
     let mut all = parts(&[("dlc", Take::All), ("updates", Take::No)]);
     let got = pick_games(&mut p.f.db, &d.id, &ids, true, &all).unwrap();
-    assert_eq!(
-        got,
-        Picked {
-            games: 3,
-            kept_own: 2
-        }
-    );
+    assert_eq!((got.games, got.kept_own), (3, 2));
     let of = |p: &Pair, i: usize, key| resolve(&rules(p, &d), "gba", &ids[i], &part(key)).take;
     assert_eq!(
         (of(&p, 0, "dlc"), of(&p, 0, "updates")),
@@ -292,13 +290,7 @@ fn an_answer_for_many_leaves_the_ones_with_their_own() {
     assert_eq!(of(&p, 2, "updates"), Take::No);
     all.over_own = true;
     let got = pick_games(&mut p.f.db, &d.id, &ids, true, &all).unwrap();
-    assert_eq!(
-        got,
-        Picked {
-            games: 3,
-            kept_own: 0
-        }
-    );
+    assert_eq!((got.games, got.kept_own), (3, 0));
     assert_eq!(
         (of(&p, 0, "dlc"), of(&p, 0, "updates")),
         (Take::All, Take::No)
@@ -521,6 +513,24 @@ fn picking_an_as_is_game_clears_it() {
 }
 
 #[test]
+fn stopping_a_game_that_is_there_leaves_it_as_it_was() {
+    let (mut p, d, ids) = mixed_card();
+    let stop = |p: &mut Pair| {
+        let none = GameAnswer::default();
+        pick_games(&mut p.f.db, &d.id, &ids[1..3], false, &none).unwrap()
+    };
+    // Neither was chosen: nothing stops.
+    assert_eq!(stop(&mut p).games, 0);
+    assert_eq!(goes(&p, &d, &ids[2]), Goes::AsIs);
+    pick(&mut p, &d, &ids[1..3]);
+    assert_eq!(stop(&mut p).games, 2);
+    // It is there, and what it lacks is offered again.
+    assert_eq!(goes(&p, &d, &ids[2]), Goes::AsIs);
+    assert_eq!(p.rows(&d).lacking, 1);
+    assert_eq!(goes(&p, &d, &ids[1]), Goes::No);
+}
+
+#[test]
 fn a_choice_that_cannot_be_leaves_everything_as_it_was() {
     let (mut p, d, ids) = empty_card();
     let none = GameAnswer::default();
@@ -664,8 +674,107 @@ fn other_versions_and_formats_wait_for_a_decision() {
         assert_eq!(will(&p, &d, &ids[0]), (Goes::AsIs, Will::Nothing));
         pick(&mut p, &d, &ids[..1]);
         assert_eq!(will(&p, &d, &ids[0]), (Goes::Picked, Will::Decide));
-        assert_eq!(p.rows(&d).space.games, 0);
+        let rows = p.rows(&d);
+        assert_eq!((rows.space.games, rows.space.waiting), (0, 1));
+        assert_eq!(rows.to_decide, 1);
+        let q = RowsQuery {
+            todo: Some(Todo::ToDecide),
+            ..all()
+        };
+        assert_eq!(p.page(&d, &q).total, 1);
     }
+}
+
+#[test]
+fn accepting_what_another_format_lacks_waits_and_is_not_done() {
+    let (mut p, d, ids) = mixed_card();
+    let sql = "UPDATE device_games SET relation = 'other-format' WHERE game_id = ?1";
+    p.f.db.conn().execute(sql, [&ids[2]]).unwrap();
+    assert_eq!(p.rows(&d).lacking, 1);
+    let none = GameAnswer::default();
+    // One to copy, one to decide.
+    let mut got = pick_games(&mut p.f.db, &d.id, &ids[1..3], true, &none).unwrap();
+    outcome(&p.f.db, &d.id, &p.offline, &Versions::default(), &mut got).unwrap();
+    assert_eq!((got.games, got.to_copy, got.to_update), (2, 1, 0));
+    assert_eq!(got.waiting, 1);
+    let rows = p.rows(&d);
+    assert_eq!((rows.lacking, rows.to_decide), (0, 1));
+}
+
+fn profile(p: &mut Pair, d: &Device, id: &str) {
+    let patch = DevicePatch {
+        profile_id: Some(id.into()),
+        ..DevicePatch::default()
+    };
+    p.f.db.update_device(&d.id, &patch).unwrap();
+}
+
+#[test]
+fn what_stays_in_the_library_is_said_with_its_reason() {
+    let one = Tally { updates: 1, dlc: 0 };
+    let left = |p: &Pair, d: &Device| p.rows(d).stays.into_iter().collect::<Vec<_>>();
+    let (mut p, d, ids) = mixed_card();
+    let rows = p.rows(&d);
+    assert_eq!((rows.brings, rows.stays.len()), (one, 0));
+    profile(&mut p, &d, "muos");
+    assert_eq!(left(&p, &d), [("no-emulator", one)]);
+    assert_eq!(p.rows(&d).brings, Tally::default());
+    assert_eq!(p.rows(&d).lacking, 0);
+    assert_eq!(row(&p, &d, &ids[2]).stays.len(), 1);
+    // What is not wanted does not stay either.
+    let no = Some(Take::No);
+    set_rule(&mut p.f.db, &d.id, None, &ChoicePart::Updates, no).unwrap();
+    assert!(left(&p, &d).is_empty());
+    // A game that is not there yet, and an emulator that installs it.
+    let mut p = Pair::new(&[
+        ("wiiu/Game/Game.wua", &noise(900)),
+        ("wiiu/Game/Updates/Game [v16].wua", &noise(901)),
+    ]);
+    let d = p.compared("console");
+    assert_eq!(left(&p, &d), [("installed-in-emulator", one)]);
+}
+
+#[test]
+fn all_the_updates_go_when_the_newest_is_not_known() {
+    let (a, b) = ("switch/Game/Updates/one.nsp", "switch/Game/Updates/two.nsp");
+    let mut p = Pair::new(&[
+        ("switch/Game/Game.nsp", &noise(900)),
+        (a, &noise(500)),
+        (b, &noise(600)),
+    ]);
+    let d = p.compared("console");
+    let rows = p.rows(&d);
+    assert_eq!((rows.all_updates, rows.brings.updates), (1, 2));
+    assert!(rows.rows[0].all_updates);
+    set_rule(
+        &mut p.f.db,
+        &d.id,
+        None,
+        &ChoicePart::Updates,
+        Some(Take::All),
+    )
+    .unwrap();
+    assert_eq!(p.rows(&d).all_updates, 0);
+}
+
+#[test]
+fn a_filter_leaves_out_an_update_without_its_game() {
+    let up_nx = "switch/Game/Updates/Game [0100000000010800][v65536].nsp";
+    let mut p = Pair::new(&[(up_nx, &noise(900)), ("gba/A.gba", &noise(500))]);
+    let d = p.compared("console");
+    let rows = p.rows(&d);
+    assert_eq!((rows.total, rows.takeable), (2, 1));
+    let got = filter(&p, &d, &all(), &rows.stamp, true).unwrap();
+    assert_eq!(got.games, 1);
+    let ids = library_fx::ids(&p.f, &[up_nx, "gba/A.gba"]);
+    assert_eq!(will(&p, &d, &ids[0]), (Goes::No, Will::Nothing));
+    assert!(row(&p, &d, &ids[0]).alone);
+    // By hand it goes.
+    pick(&mut p, &d, &ids[..1]);
+    assert_eq!(will(&p, &d, &ids[0]), (Goes::Picked, Will::Copy));
+    profile(&mut p, &d, "muos");
+    assert_eq!(will(&p, &d, &ids[0]), (Goes::Picked, Will::Nothing));
+    assert_eq!(row(&p, &d, &ids[0]).stays.len(), 1);
 }
 
 #[test]

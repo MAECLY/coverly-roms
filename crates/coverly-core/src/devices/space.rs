@@ -7,10 +7,11 @@ use std::path::Path;
 use rusqlite::Connection;
 use serde::Serialize;
 
-use super::choice::{item_goes, resolve, ChoicePart, Rules, Take};
-use super::parts::{Fit, GameParts, Item};
+use super::choice::{resolve, ChoicePart, Rules, Take};
+use super::parts::{going_with, GameParts, Item};
 use super::{is_left_out, ArtPlace, Device, DeviceError};
-use crate::identify::names::{parse_tags, Revision};
+use crate::dedupe::keeper::dump_rank;
+use crate::identify::names::{languages, parse_tags, Revision};
 use crate::library::snapshot::FileRole;
 use crate::organize::SPACE_RESERVE;
 use crate::settings::{same_rel, Settings};
@@ -77,7 +78,9 @@ pub(super) fn one_of_each(
         title: String,
         there: bool,
     }
-    let mut groups: HashMap<(String, String), Vec<Member>> = HashMap::new();
+    // Two releases of a region in other languages are not versions of one
+    // game here: the user may want the one in theirs.
+    let mut groups: HashMap<(String, String, Vec<String>), Vec<Member>> = HashMap::new();
     let mut query = conn.prepare_cached(
         "SELECT id, version_group, root_id, rel_path, title, system_id FROM games
          WHERE missing_since IS NULL AND version_group IS NOT NULL AND kind <> 'unknown'",
@@ -87,16 +90,19 @@ pub(super) fn one_of_each(
         let Some(state) = now.get(r.get_ref(0)?.as_str().unwrap_or_default()) else {
             continue;
         };
-        (groups.entry((r.get(5)?, r.get(1)?)).or_default()).push(Member {
+        let title: String = r.get(4)?;
+        let mut spoken = languages(&title);
+        spoken.sort();
+        (groups.entry((r.get(5)?, r.get(1)?, spoken)).or_default()).push(Member {
             id: r.get(0)?,
             root: r.get(2)?,
             rel_path: r.get(3)?,
-            title: r.get(4)?,
+            title,
             there: *state == Now::There,
         });
     }
     let mut out = HashMap::new();
-    for ((_, group), members) in groups.into_iter().filter(|(_, m)| m.len() > 1) {
+    for ((_, group, _), members) in groups.into_iter().filter(|(_, m)| m.len() > 1) {
         let revision = |m: &Member| -> Revision {
             (parse_tags(&m.title).revision).unwrap_or(Revision {
                 major: 0,
@@ -108,6 +114,7 @@ pub(super) fn one_of_each(
             (
                 m.there,
                 versions.is_chosen(&m.root, &group, &m.rel_path),
+                dump_rank(parse_tags(&m.title).flags),
                 revision(m),
                 !offline.contains(&m.root),
                 std::cmp::Reverse((&m.rel_path, &m.root)),
@@ -137,6 +144,8 @@ pub struct Going {
     folders: usize,
     images: u64,
     image_bytes: u64,
+    /// It may be there already, or the size of nothing of it is known.
+    unsure: bool,
 }
 
 /// A game to copy: whole, or only `lacks`.
@@ -144,6 +153,8 @@ pub(super) struct Wanted<'a> {
     pub game: &'a str,
     pub system: &'a str,
     pub lacks: Option<&'a [Item]>,
+    /// Not all of it was compared: it may be there already.
+    pub unsure: bool,
 }
 
 /// The files of each of `wanted`. Mods, cheats and extras are not counted:
@@ -170,6 +181,7 @@ pub(super) fn going(
             folders: kinds.len(),
             images: 0,
             image_bytes: 0,
+            unsure: w.unsure,
         });
     }
     if at.is_empty() {
@@ -205,18 +217,9 @@ pub(super) fn going(
         };
         let going = &mut out[*i];
         let mut kinds: HashSet<&ChoicePart> = HashSet::new();
-        for item in parts.items.iter().filter(|i| i.fit == Fit::Goes) {
-            if item_goes(
-                rules,
-                &going.system,
-                game,
-                &item.part,
-                &item.rel,
-                item.newest,
-            ) {
-                kinds.insert(&item.part);
-                going.files.push((item.rel.clone(), item.bytes));
-            }
+        for item in going_with(rules, &going.system, game, parts) {
+            kinds.insert(&item.part);
+            going.files.push((item.rel.clone(), item.bytes));
         }
         going.folders += kinds.len();
     }
@@ -254,8 +257,12 @@ pub struct Space {
     pub short_by: u64,
     /// The systems that take the most.
     pub heaviest: Vec<(String, u64)>,
-    /// The size of a block of the card is known.
+    /// The size of a block of the card is known, and everything that goes
+    /// was compared and has a size.
     pub sure: bool,
+    /// The chosen games that are not in the figure: what the card has is
+    /// not the same, or not all of it is known.
+    pub waiting: usize,
 }
 
 /// What copying `going` takes on `device`. `images`: how many of each game
@@ -306,6 +313,8 @@ pub(super) fn device_space_needed(device: &Device, going: &[Going], images: usiz
         total: storage.and_then(|s| s.disk_total),
         short_by: free.map_or(0, |free| need.saturating_sub(free)),
         heaviest,
-        sure: cluster.is_some(),
+        sure: cluster.is_some()
+            && !(going.iter()).any(|g| g.unsure || g.files.iter().all(|(_, size)| *size == 0)),
+        waiting: 0,
     }
 }

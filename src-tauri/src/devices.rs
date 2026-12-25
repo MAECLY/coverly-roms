@@ -29,7 +29,7 @@ use coverly_core::devices::space::Versions;
 use coverly_core::devices::store::{DevicePatch, NewDevice, SystemPatch};
 use coverly_core::devices::twins::read_twins;
 use coverly_core::devices::view::{
-    device_of_game, device_rows, pick_filter, DeviceRows, RowsQuery, Shown,
+    device_of_game, device_rows, outcome, pick_filter, DeviceRows, RowsQuery, Shown,
 };
 use coverly_core::devices::{
     AskWhy, CardWant, Device, DeviceError, DeviceStorage, NotAllowedWhy, Place, PlaceRole, Question,
@@ -976,22 +976,25 @@ impl AppState {
             answer,
         } = request;
         db.device(id)?;
-        let Some(PickFilter {
-            mut query,
-            stamp,
-            except,
-        }) = filter
-        else {
-            return Ok(pick_games(&mut db, id, &games, take, &answer)?);
+        let (offline, versions) = self.locations_for_devices(&db)?;
+        let mut picked = match filter {
+            None => pick_games(&mut db, id, &games, take, &answer)?,
+            Some(PickFilter {
+                mut query,
+                stamp,
+                except,
+            }) => {
+                query.versions = versions.clone();
+                let shown = Shown {
+                    query: &query,
+                    stamp: &stamp,
+                    except: &except,
+                };
+                pick_filter(&db, id, &offline, shown, take, &answer)?
+            }
         };
-        let offline;
-        (offline, query.versions) = self.locations_for_devices(&db)?;
-        let shown = Shown {
-            query: &query,
-            stamp: &stamp,
-            except: &except,
-        };
-        Ok(pick_filter(&db, id, &offline, shown, take, &answer)?)
+        outcome(&db, id, &offline, &versions, &mut picked)?;
+        Ok(picked)
     }
 
     /// The user says which game of the library it is, or that it is none.

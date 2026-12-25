@@ -144,14 +144,14 @@ fn without_an_emulator_it_is_not_known() {
     };
     let d = p.f.db.update_device(&d.id, &patch).unwrap();
     let fits = |p: &Pair| -> Vec<Fit> { parts(p, &d, &id).items.iter().map(|i| i.fit).collect() };
-    assert_eq!(fits(&p), [Fit::NotKnown, Fit::NotKnown]);
+    assert_eq!(fits(&p), [Fit::NoEmulator, Fit::NoEmulator]);
     assert!(lacks(&p, &d, &id).is_empty());
     emulator(&mut p, &d, "switch", "yuzu-family");
     assert_eq!(fits(&p), [Fit::Goes, Fit::Goes]);
     assert_eq!(lacks(&p, &d, &id).len(), 2);
     // One that does not run the system says nothing of it.
     emulator(&mut p, &d, "switch", "dolphin");
-    assert_eq!(fits(&p), [Fit::NotKnown, Fit::NotKnown]);
+    assert_eq!(fits(&p), [Fit::NoEmulator, Fit::NoEmulator]);
 }
 
 #[test]
@@ -199,6 +199,30 @@ fn a_newer_update_on_the_card_is_not_missing() {
     let cut = update(131_072)[..2000].to_vec();
     let (p, d, id) = with(&[65536], 0, &[(&newer, cut)]);
     assert_eq!(lacks(&p, &d, &id).len(), 1);
+}
+
+#[test]
+fn versions_written_in_two_ways_are_not_compared() {
+    for (own, there, want) in [
+        ("Game [v1.2.0].nsp", "Game [v65536].nsp", None),
+        ("Game [v131072].nsp", "Game [v1.0.1].nsp", None),
+        ("Game [v1.2.0].nsp", "Game [v1.0.0].nsp", Some(false)),
+        ("Game [v1.0.0].nsp", "Game [v1.2.0].nsp", Some(true)),
+    ] {
+        let rel = format!("{UPDATES}/{own}");
+        let mut p = Pair::new(&[(BASE, &body(0)), (&rel, &body(1))]);
+        put(&p.path("console"), &format!("roms/{BASE}"), &body(0), T);
+        let on_card = format!("roms/{UPDATES}/{there}");
+        put(&p.path("console"), &on_card, &body(2), T);
+        let d = p.compared("console");
+        let id = library_fx::ids(&p.f, &[BASE]).remove(0);
+        assert_eq!(
+            parts(&p, &d, &id).items[0].on_device,
+            want,
+            "{own}, {there}"
+        );
+        assert_eq!(lacks(&p, &d, &id).len(), usize::from(want == Some(false)));
+    }
 }
 
 #[test]
