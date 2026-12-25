@@ -18,11 +18,12 @@ use super::listing::{below, disagreements, is_below, join, list_places, ListScop
 use super::store::SystemPatch;
 use super::whole::extension;
 use super::{
-    is_left_out, list_dir, real_dir, Device, DeviceError, Lineage, NoWay, Place, PlaceRole,
+    is_left_out, list_dir, real_dir, ArtPlace, Device, DeviceError, Lineage, NoWay, Place,
+    PlaceRole,
 };
 use crate::library::snapshot::{rel, GameKind, ScannedGame, ScannedRoot};
 use crate::library::LibraryDb;
-use crate::organize::file_system_is_fat32;
+use crate::organize::{cluster_size, file_system_is_fat32};
 use crate::profiles::{Profile, ProfileFolder};
 use crate::scan::classify::{is_skipped_dir, is_skipped_entry};
 use crate::scan::{scan_library_with, ScanMemory, ScanOptions};
@@ -51,6 +52,9 @@ pub struct DeviceRead {
     pub skipped_links: Vec<String>,
     pub space: Option<DiskSpace>,
     pub fat32: Option<bool>,
+    /// Bytes of a block of its disk.
+    pub cluster: Option<u64>,
+    pub art_place: Option<ArtPlace>,
     /// When it started (Unix seconds).
     pub at: i64,
     /// How much its dates moved since the last one (spec V15).
@@ -239,6 +243,7 @@ pub fn read_storage(
             at,
         ),
     };
+    let art_place = ArtPlace::of(&card.profile, &path);
     let read = read_folder(card, env.systems, env.cancel, progress);
     // A card that left in the middle looks like one with holes.
     if !matches!(read, Err(DeviceError::Cancelled)) && !still_there(db, storage_id, env, &path)? {
@@ -249,6 +254,8 @@ pub fn read_storage(
         storage_id: storage_id.to_string(),
         space: env.resolver.space(&path),
         fat32: Some(file_system_is_fat32(&path)),
+        cluster: cluster_size(&path),
+        art_place: Some(art_place),
         path,
         answered,
         games: folder.games,

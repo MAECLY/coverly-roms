@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 use crate::consoles::never_travels;
 use crate::library::LibraryDbError;
 use crate::paths::is_plain_name;
+use crate::profiles::{art_is_here, Profile};
 use crate::write::is_junk_name;
 
 /// A file in the folder of a game that is no part of it: a licence, or what
@@ -75,6 +76,10 @@ pub struct DeviceStorage {
     pub disk_total: Option<u64>,
     pub disk_free: Option<u64>,
     pub fat32: Option<bool>,
+    /// Bytes of a block of its disk, at the last read.
+    pub cluster: Option<u64>,
+    /// `None`: not read since Coverly looks at it.
+    pub art_place: Option<ArtPlace>,
     pub last_seen_at: Option<i64>,
     /// The last complete read.
     pub last_read_at: Option<i64>,
@@ -88,6 +93,43 @@ pub struct DeviceStorage {
     pub card_shared: bool,
     /// The last index this computer read from it or wrote on it.
     pub card_index: Option<Lineage>,
+}
+
+/// Where the frontend of a card keeps the covers (spec V18, V19).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ArtPlace {
+    Card,
+    /// In the memory of the console, out of this card.
+    Internal,
+    Unknown,
+}
+
+impl ArtPlace {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ArtPlace::Card => "card",
+            ArtPlace::Internal => "internal",
+            ArtPlace::Unknown => "unknown",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<ArtPlace> {
+        [ArtPlace::Card, ArtPlace::Internal, ArtPlace::Unknown]
+            .into_iter()
+            .find(|p| p.as_str() == s)
+    }
+
+    /// Of the card at `root`. It reads names only, and the settings of ES-DE.
+    pub(crate) fn of(profile: &Profile, root: &Path) -> ArtPlace {
+        if profile.slots.is_empty() {
+            ArtPlace::Unknown
+        } else if art_is_here(profile, root) {
+            ArtPlace::Card
+        } else {
+            ArtPlace::Internal
+        }
+    }
 }
 
 /// What the user said of keeping a file of Coverly's on a card (spec V10).

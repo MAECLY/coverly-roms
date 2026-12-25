@@ -1558,7 +1558,7 @@ impl LibraryDb {
 
 /// What the user or a source said about a game, one row per thing, keyed
 /// by the game: what a second row of the same game leaves to the first.
-const KEPT_WITH_A_GAME: [&str; 10] = [
+const KEPT_WITH_A_GAME: [&str; 13] = [
     "game_tags",
     "collection_members",
     "game_play",
@@ -1569,6 +1569,9 @@ const KEPT_WITH_A_GAME: [&str; 10] = [
     "game_achievements",
     "art_assets",
     "art_origins",
+    "device_picks",
+    "device_rules",
+    "device_item_rules",
 ];
 
 /// Where the row of a game that lost its place to another one goes.
@@ -1618,6 +1621,12 @@ fn is_moving(tx: &rusqlite::Connection, game: &str) -> Result<bool, LibraryDbErr
 /// `other` is `game` too: what was said about it goes to `game`, whose own
 /// data wins, and its row goes.
 fn merge(tx: &rusqlite::Connection, game: &str, other: &str) -> Result<(), LibraryDbError> {
+    // That it was on a device is no word of the user: one of theirs wins.
+    tx.execute(
+        "DELETE FROM device_picks WHERE game_id = ?1 AND as_is = 1 AND device_id IN
+           (SELECT device_id FROM device_picks WHERE game_id = ?2 AND as_is = 0)",
+        [game, other],
+    )?;
     for table in KEPT_WITH_A_GAME {
         tx.execute(
             &format!("UPDATE OR IGNORE {table} SET game_id = ?1 WHERE game_id = ?2"),
@@ -1635,7 +1644,13 @@ fn merge(tx: &rusqlite::Connection, game: &str, other: &str) -> Result<(), Libra
 /// The user said nothing about `game`, nor did it get data of its own.
 fn nothing_said(tx: &rusqlite::Connection, game: &str) -> Result<bool, LibraryDbError> {
     for table in KEPT_WITH_A_GAME {
-        let sql = format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE game_id = ?1)");
+        // A read writes this one by itself.
+        let but = if table == "device_picks" {
+            " AND as_is = 0"
+        } else {
+            ""
+        };
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE game_id = ?1{but})");
         if tx.query_row(&sql, [game], |r| r.get(0))? {
             return Ok(false);
         }

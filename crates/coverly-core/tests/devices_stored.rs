@@ -93,6 +93,8 @@ impl Kept {
             skipped_links: Vec::new(),
             space: None,
             fat32: None,
+            cluster: None,
+            art_place: None,
             at: 1,
             shift: Some(0),
             learned: BTreeMap::new(),
