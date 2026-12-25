@@ -56,7 +56,7 @@ export function ChoiceFoot({
     const got = await useDeviceChoiceStore
       .getState()
       .ask(rows.id, tickedGames(useDevicesStore.getState()), 'take');
-    if (got === 'open') return;
+    if (got === 'open' || got === 'stale') return;
     // That they are not the ones that were ticked is said by it too.
     if (got === 'nothing' || got.code === 'device-choice-changed')
       await take(true);

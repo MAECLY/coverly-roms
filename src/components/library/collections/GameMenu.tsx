@@ -7,6 +7,7 @@ import {
   FolderMinus,
   FolderOutput,
   FolderPlus,
+  Gamepad2,
   Star,
   Tags,
 } from 'lucide-react';
@@ -17,12 +18,16 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useT } from '@/i18n/useT';
 import type { CollectionView } from '@/ipc/collectionTypes';
 
 import { collectionName } from './useCollectionActions';
+import type { TakeTo } from './useTakeTo';
 
 export interface MenuAnchor {
   x: number;
@@ -51,6 +56,9 @@ export interface GameMenuProps {
   /** Tanda C: «Etiquetar…», «Marcar como jugado / completado». */
   onTag?: (() => void) | undefined;
   onMarkStatus?: ((status: 'played' | 'completed') => void) | undefined;
+  /** «Llevar a…» (devices spec V48); without devices it is not there. */
+  devices?: TakeTo['devices'] | undefined;
+  onTake?: ((device: string) => void) | undefined;
 }
 
 /**
@@ -74,6 +82,8 @@ export function GameMenu({
   onMove,
   onTag,
   onMarkStatus,
+  devices = [],
+  onTake,
 }: GameMenuProps): JSX.Element | null {
   const t = useT();
   // The picker takes the focus after the menu: no return to the view.
@@ -174,6 +184,28 @@ export function GameMenu({
               {t('player.markCompleted')}
             </DropdownMenuItem>
           </>
+        )}
+        {onTake && devices.length > 0 && <DropdownMenuSeparator />}
+        {onTake && devices.length === 1 && (
+          <DropdownMenuItem onSelect={() => onTake(devices[0]!.id)}>
+            <Gamepad2 aria-hidden className="size-4" />
+            {t('devices.sheet.takeTo', { name: devices[0]!.nickname })}
+          </DropdownMenuItem>
+        )}
+        {onTake && devices.length > 1 && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Gamepad2 aria-hidden className="size-4" />
+              {t('devices.sheet.takeToWhich')}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent>
+              {devices.map((d) => (
+                <DropdownMenuItem key={d.id} onSelect={() => onTake(d.id)}>
+                  {d.nickname}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
         )}
         {onMove && (
           <>

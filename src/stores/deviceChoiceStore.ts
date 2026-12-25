@@ -45,7 +45,7 @@ interface DeviceChoiceState {
     id: string,
     of: DeviceChoiceOf,
     kind: PanelKind,
-  ): Promise<'open' | 'nothing' | BackendError>;
+  ): Promise<'open' | 'nothing' | 'stale' | BackendError>;
   /** With every game that has something to be done, of what is shown. */
   askTodo(id: string, todo: PanelTodo): Promise<void>;
   change(how: (panel: Panel) => Panel): void;
@@ -113,7 +113,8 @@ export const useDeviceChoiceStore = create<DeviceChoiceState>()((set, get) => {
       set({ ...INITIAL, asking: true });
       try {
         const choice = await (await getBackend()).deviceChoice(id, of);
-        if (mine !== askSeq) return 'nothing';
+        // Something else was asked, or it was closed.
+        if (mine !== askSeq) return 'stale';
         const having = choice.games.filter((g) => g.items.length > 0).length;
         if (having === 0) {
           set({ asking: false });

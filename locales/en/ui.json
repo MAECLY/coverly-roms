@@ -4448,7 +4448,11 @@
       "stays": "{item}: stays in the library. {why}",
       "gone": "You said something about “{item}”, which is no longer in the library.",
       "adds": "With what is chosen, {size} of updates and DLC will be added.",
-      "takeIt": "Take it"
-    }
+      "takeIt": "Take it",
+      "takeTo": "Take to {name}",
+      "takeToWhich": "Take to",
+      "see": "See {name}"
+    },
+    "backLibrary": "Library"
   }
 }

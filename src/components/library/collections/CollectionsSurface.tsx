@@ -34,6 +34,7 @@ import { SelectionBar } from './SelectionBar';
 import { TagsPopover } from '../tags/TagsPopover';
 import { useCollectionActions } from './useCollectionActions';
 import { usePointerDrag } from './usePointerDrag';
+import { useTakeTo } from './useTakeTo';
 import { useT } from '@/i18n/useT';
 
 export interface CollectionsSurfaceProps {
@@ -133,6 +134,7 @@ export function CollectionsSurface({
   const [tagger, setTagger] = useState<Picker | null>(null);
   const library = view.library !== null && view.library !== undefined;
 
+  const takeTo = useTakeTo(library);
   const canMove = library && view.locations.length > 1;
   const move = (games: readonly Game[]) =>
     useStorageJobStore.getState().openMove(games.flatMap((g) => gameIdsOf(g)));
@@ -332,6 +334,8 @@ export function CollectionsSurface({
                     .getState()
                     .open(selectedGames.flatMap((g) => gameIdsOf(g)))
                 }
+                devices={takeTo.devices}
+                onTake={(id) => takeTo.take(id, selectedGames)}
                 onMove={canMove ? () => move(selectedGames) : undefined}
                 onClear={() => useSelectionStore.getState().clear()}
               />
@@ -366,6 +370,8 @@ export function CollectionsSurface({
             onMarkStatus={(status) =>
               void markStatus(menuGames, status, offlineOf, t)
             }
+            devices={takeTo.devices}
+            onTake={(id) => takeTo.take(id, menuGames)}
             onMove={canMove ? () => move(menuGames) : undefined}
             onOpenSheet={() => {
               const g = menuGames[0];

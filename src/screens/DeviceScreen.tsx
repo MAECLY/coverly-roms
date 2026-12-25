@@ -62,6 +62,7 @@ import {
   useDevicesStore,
   type ReadProgress,
 } from '@/stores/devicesStore';
+import { useLibraryStore } from '@/stores/libraryStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useDeviceChoiceStore } from '@/stores/deviceChoiceStore';
 import { useNavStore } from '@/stores/navStore';
@@ -94,6 +95,8 @@ export function DeviceScreen(): JSX.Element {
   );
   const rows = useDevicesStore((s) => (s.rows?.id === id ? s.rows : null));
   const panel = useDeviceChoiceStore((s) => (s.id === id ? s.panel : null));
+  // Closing it goes back to where it was opened from.
+  const inLibrary = useLibraryStore((s) => s.status === 'ready');
   const progress = useDevicesStore((s) => (id ? s.reading[id] : undefined));
   // Until the first event of a read that was already going.
   const reading =
@@ -125,7 +128,10 @@ export function DeviceScreen(): JSX.Element {
     return () => {
       window.removeEventListener('focus', again);
       store().close();
-      useDeviceChoiceStore.getState().close();
+      // Not when it is only drawn again, with a panel that was opened first.
+      const nav = useNavStore.getState();
+      if (nav.screen !== 'device' || nav.deviceId !== id)
+        useDeviceChoiceStore.getState().close();
       store().clearError();
     };
   }, [id]);
@@ -142,7 +148,7 @@ export function DeviceScreen(): JSX.Element {
           ) : (
             <Button onClick={back}>
               <ArrowLeft aria-hidden />
-              {t('devices.back')}
+              {t(inLibrary ? 'devices.backLibrary' : 'devices.back')}
             </Button>
           )}
           {device && (
