@@ -1465,8 +1465,11 @@ fn a_filter_that_changed_is_not_taken() {
     let refused = f.pick_shown(&id, &now.stamp);
     assert_eq!(refused, Err(IpcError::DeviceChoiceChanged));
     assert!(f.rows(&id).rows.iter().all(|r| r.goes != Goes::Picked));
-    let stamp = f.only_library(&id).stamp;
-    assert_eq!(f.pick_shown(&id, &stamp), Ok(2));
+    // As it is now, it can be taken; but both were removed there, and only
+    // asking for them by name does it.
+    let now = f.only_library(&id);
+    assert_eq!((now.held, now.takeable), (2, 0));
+    assert_eq!(f.pick_shown(&id, &now.stamp), Ok(0));
 }
 
 #[test]
