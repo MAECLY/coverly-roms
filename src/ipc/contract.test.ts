@@ -2085,8 +2085,14 @@ describe('duplicates contract', () => {
       'encrypted-content',
       'install-first',
       'folder-not-shown',
+      'format-not-shown',
     ]);
     expect(item.notes.at(-1)).toEqual({
+      kind: 'format-not-shown',
+      ext: 'cia',
+      layout: 'ES-DE',
+    });
+    expect(item.notes.at(-2)).toEqual({
       kind: 'folder-not-shown',
       folder: 'a2600',
       shown_as: 'atari2600',

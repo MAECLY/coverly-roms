@@ -1463,6 +1463,30 @@ export const ORGANIZE_SYSTEMS: readonly {
 ];
 
 /**
+ * Formats of the mock piles that a layout's frontend does not list (devices
+ * spec V20, `profiles/frontends.rs`): the game goes and says so
+ * (`format-not-shown`).
+ */
+const UNLISTED_ON: Readonly<
+  Record<string, Readonly<Record<string, readonly string[]>>>
+> = {
+  esde: { '3ds': ['cia'], psvita: ['vpk'], ps3: ['pkg'], ps4: ['pkg'] },
+  batocera: { psvita: ['vpk'], ps3: ['pkg'], ps4: ['pkg'] },
+  knulli: { '3ds': ['cia'], psvita: ['vpk'], ps3: ['pkg'], ps4: ['pkg'] },
+};
+
+/** Notes that already explain why a game is not listed, or say that the
+ * file is not a game of its own (Rust `note_formats`). */
+const EXPLAINED: ReadonlySet<ItemNote['kind']> = new Set([
+  'update',
+  'dlc',
+  'no-folder-on-device',
+  'install-first',
+  'extract-first',
+  'no-emulator',
+]);
+
+/**
  * Layouts with no folder for a system of the retro pile (spec §6.1,
  * `SYSTEM_FOLDERS` of `profiles/builtin.rs`): the core still makes the
  * folder and notes it (`no-folder-on-device`). Anbernic stock has none for
@@ -2483,6 +2507,7 @@ export function createMockOrganize(
     }
     placeAddons(r, items, files, taken);
     const translated = translateGames(r, items, files);
+    noteFormats(r, items);
     if (
       r.gameFolders &&
       r.mode === 'move' &&
@@ -2490,6 +2515,19 @@ export function createMockOrganize(
     )
       licenceCompanions(items);
     return { items, files, translated };
+  }
+
+  /** Says which games the frontend does not list for their format. */
+  function noteFormats(r: Resolved, items: OrganizeItem[]) {
+    const { id, name: layout } = r.layout.profile;
+    for (const item of items) {
+      if (item.action === 'left' || !item.system_id || !item.target) continue;
+      const ext = extOf(item.target).slice(1).toLowerCase();
+      if (!UNLISTED_ON[id]?.[item.system_id]?.includes(ext)) continue;
+      if (item.kind === 'folder' || item.game?.role === 'mod') continue;
+      if (item.notes.some((n) => EXPLAINED.has(n.kind))) continue;
+      item.notes = [...item.notes, { kind: 'format-not-shown', ext, layout }];
+    }
   }
 
   /**

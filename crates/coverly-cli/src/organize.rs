@@ -3105,6 +3105,13 @@ mod tests {
                 },
                 "renamed to Game.ps3 so ES-DE shows it",
             ),
+            (
+                ItemNote::FormatNotShown {
+                    ext: "cia".into(),
+                    layout: "ES-DE".into(),
+                },
+                "ES-DE does not list .cia files of this system",
+            ),
         ];
         for (note, text) in cases {
             assert_eq!(note_text(&note).as_deref(), Some(text));
