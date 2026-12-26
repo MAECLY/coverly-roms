@@ -925,12 +925,25 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **C1b: las carátulas van con los juegos** (V18). Hecho en C1b-1, donde la consola las busca por su nombre.
 - [ ] **C1b-3: Batocera y Knulli.** Solo enseñan la carátula que diga su lista de juegos, que es un archivo del usuario. Falta que Miguel diga si Coverly puede añadir líneas en él.
 - [x] **C1b-2: extraer al copiar los archivos comprimidos que la consola no abre.** Hecho, con un solo juego dentro, como en Organizar.
-- [ ] **Sin encargar, por decidir por Miguel:** la biblioteca no enseña los juegos comprimidos (`.zip`, `.7z`) de los sistemas de disco (PS1, PSP, PS2, Dreamcast). Por eso tampoco se pueden llevar a un dispositivo.
+- [x] **La biblioteca enseña los juegos comprimidos (`.zip`, `.7z`) de PS1, PSP, PS2, Dreamcast, Saturn y Sega CD.** Lo aprobó Miguel el 2026-12-26. Solo si dentro hay un juego; los límites están abajo.
+- [ ] Llevar a un dispositivo un disco con sus pistas (`.cue` y `.bin`, `.gdi`) que está en un comprimido. Hoy se queda, con «no es un solo juego»: solo se extrae el que tiene un único archivo dentro.
+- [ ] Decir en la app, y no solo con `coverly audit`, qué comprimidos no se enseñan y por qué. La pantalla de la biblioteca solo da el número de avisos cuando está vacía.
 - [x] **C1b: «Expulsar» también en la pantalla del dispositivo.** Hecho en C1b-1: en su menú.
 
 - [x] **B3-1: qué se lleva, por sistema** (V21, V22, §11.5). Hecho: la tabla con el dispositivo y sus sistemas, «PS2 no», el panel, la ficha del juego y `device rules --system`.
 - [ ] **B3-2: plantillas** (V26) y `coverly device template`.
 - [ ] **B3-3: mods sueltos que van junto al juego.** Los trucos y los extras quedan fuera: no hay un sitio seguro en la tarjeta que Coverly conozca ([plan](docs/superpowers/plans/2026-12-26-devices-b3.md) §1).
+
+### Límites conocidos de los juegos de disco comprimidos
+
+- Se decide por los nombres y los tamaños de lo que hay dentro, sin extraer nada. Un juego de otro sistema con un nombre y un formato válidos (un `.iso` de PS2 en la carpeta de PSP) sale como juego, igual que si estuviera suelto.
+- No se miran los `.rar`, ni los comprimidos de los demás sistemas de disco (3DO, PC Engine CD, PC-FX, Neo Geo CD, CD-i, CD32, CDTV, Jaguar CD, FM Towns, GameCube, Wii).
+- Varios discos son un juego solo si tienen el mismo título y cada uno su número. Con pistas que no se llaman como su `.cue`, solo si hay un único disco.
+- Las actualizaciones y los DLC comprimidos de estos sistemas siguen sin salir bajo su juego.
+- Duplicados: un disco con sus pistas en un comprimido y el mismo suelto se enseñan juntos cuando coincide su serial, pero no se aparta ninguno, porque no se comparan sus bytes. Con un solo archivo dentro sí se comparan.
+- Integridad: solo se comprueba un `.zip` con un único archivo dentro, de hasta 4 GB. Un `.7z`, o un disco con sus pistas, se conoce solo por el nombre. RetroAchievements no calcula el hash de un disco comprimido y lo dice.
+- El espacio que hará falta en un dispositivo sale como aproximado mientras no se sepa lo que ocupa el juego fuera de su comprimido.
+- La línea de comandos vuelve a listar los comprimidos cada vez, menos en `dedupe`. Listar 5000 tarda medio segundo en un disco interno.
 
 ### Límites conocidos de la tanda B3-1
 

@@ -54,6 +54,14 @@ nombre o formato, se aparta en vez de copiarse otra vez. No pisa ningún
 archivo, las copias entre discos se verifican y un trabajo interrumpido se
 puede reanudar o deshacer.
 
+**Juegos de disco comprimidos.** En la biblioteca, un `.zip` o `.7z` en la
+carpeta de PS1, PSP, PS2, Dreamcast, Saturn o Sega CD aparece si dentro hay un
+juego: una imagen de disco, un `.cue` o `.gdi` con sus pistas, o todos los
+discos de un título. Sigue comprimido, y su tamaño es el del comprimido. Los que
+tienen varios juegos, contraseña, daños o nada de ese sistema no aparecen;
+`coverly audit` dice por qué. Al copiarlo a un dispositivo, Coverly lo extrae si
+dentro hay un solo archivo; un disco con sus pistas se queda, y el plan lo dice.
+
 **133 sistemas, de los cartuchos a las consolas actuales.** De la Atari 2600 a
 la PlayStation 5, cada uno con los nombres de carpeta que usan los formatos.
 Las imágenes de disco y los comprimidos se identifican por lo que llevan
