@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::follow::Followed;
 use super::held::let_go;
+use super::mods::{excludes, is_mod};
 use super::parts::{game_parts, Item};
 use super::view::Tally;
 use super::DeviceError;
@@ -215,8 +216,8 @@ pub fn resolve(r: &Rules, system: &str, game: &str, part: &ChoicePart) -> Resolv
     }
 }
 
-/// Whether one update or DLC goes, by its path inside the game. `newest`:
-/// it is the update to take, or nobody knows which one is.
+/// Whether one update, DLC or mod goes, by its path inside the game.
+/// `newest`: it is the update to take, or nobody knows which one is.
 pub fn item_goes(
     r: &Rules,
     system: &str,
@@ -228,7 +229,8 @@ pub fn item_goes(
     if let Some(take) = r.item_rule(game, item) {
         return take;
     }
-    resolve(r, system, game, part).take.takes(newest)
+    // Which mod is wanted, only the user knows.
+    *part != ChoicePart::Mods && resolve(r, system, game, part).take.takes(newest)
 }
 
 /// The key of an item: names on a card ignore case, and macOS may split the
@@ -325,17 +327,32 @@ impl Rules {
     }
 
     /// The games with an answer of their own: on a part, on an item, or a
-    /// «no». Being chosen is none.
+    /// «no». Being chosen is none, and a mod that is ticked neither: the
+    /// device says nothing of it.
     pub fn exceptions(&self) -> BTreeSet<&str> {
         let refused = (self.picks.iter()).filter(|(_, p)| !p.take).map(|(g, _)| g);
-        (self.games.keys().chain(self.items.keys()).chain(refused))
+        let items = (self.items.keys()).filter(|g| self.answered_items(g).next().is_some());
+        (self.games.keys().chain(items).chain(refused))
             .map(String::as_str)
             .collect()
     }
 
+    /// The games with a mod that is ticked.
+    pub(super) fn with_mods(&self) -> Vec<&str> {
+        let ticked = |g: &str| self.items_of(g).any(|(rel, take)| take && is_mod(rel));
+        (self.items.keys().map(String::as_str))
+            .filter(|g| ticked(g))
+            .collect()
+    }
+
+    /// The updates and DLC that were answered by themselves.
+    pub(super) fn answered_items(&self, game: &str) -> impl Iterator<Item = &str> {
+        (self.items_of(game).map(|(item, _)| item)).filter(|item| !is_mod(item))
+    }
+
     pub fn is_exception(&self, game: &str) -> bool {
         self.games.contains_key(game)
-            || self.items.contains_key(game)
+            || self.answered_items(game).next().is_some()
             || self.picks.get(game).is_some_and(|p| !p.take)
     }
 
@@ -369,9 +386,10 @@ impl Rules {
         self.picks.contains_key(game)
     }
 
-    /// `part` of the game was answered apart, whole or by items.
+    /// `part` of the game was answered apart, whole or by items. A mod that is
+    /// ticked says nothing of the rest.
     pub(super) fn has_own(&self, game: &str, parts: &[ChoicePart]) -> bool {
-        self.items.contains_key(game)
+        self.answered_items(game).next().is_some()
             || (self.games.get(game)).is_some_and(|own| parts.iter().any(|p| own.contains_key(p)))
     }
 }
@@ -548,6 +566,9 @@ pub(super) fn pick_with(
         tx.prepare_cached("DELETE FROM device_rules WHERE device_id = ?1 AND game_id = ?2")?,
         tx.prepare_cached("DELETE FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2")?,
     ];
+    let mut unsay = tx.prepare_cached(
+        "DELETE FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2 AND item = ?3",
+    )?;
     let mut item_row = tx.prepare_cached(
         "INSERT INTO device_item_rules (device_id, game_id, item, take) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (device_id, game_id, item) DO UPDATE SET take = excluded.take",
@@ -612,7 +633,9 @@ pub(super) fn pick_with(
             continue;
         }
         if answer.over_own {
-            forget[2].execute(params![device, game])?;
+            for item in rules.answered_items(game) {
+                forget_item(tx, rules, device, game, item)?;
+            }
         }
         for (part, take) in &answer.parts {
             put_rule(
@@ -625,6 +648,19 @@ pub(super) fn pick_with(
             )?;
         }
         for (item, take) in &answer.items {
+            if is_mod(item) {
+                let before = rules.items_of(game).map(|(other, _)| other);
+                let said = answer.items.iter().map(|(other, _)| other.as_str());
+                for other in before
+                    .chain(said)
+                    .filter(|o| *o == item || (*take && excludes(o, item)))
+                {
+                    unsay.execute([device, game, other])?;
+                }
+                if !take {
+                    continue;
+                }
+            }
             item_row.execute(params![device, game, item, take])?;
         }
     }
@@ -825,8 +861,9 @@ pub(super) fn forget_item(
     Ok(())
 }
 
-/// Answers one update or DLC of a game. What its part says already is not
-/// stored. `None`: as its part says.
+/// Answers one update, DLC or mod of a game. What its part says already is not
+/// stored. `None`: as its part says. Of the mods with the same place there,
+/// only the last one that is ticked goes.
 pub fn set_item(
     db: &mut LibraryDb,
     device: &str,
@@ -845,10 +882,19 @@ pub fn set_item(
             r.get(0)
         }))
         .optional()?;
+    if is_mod(item) {
+        for (other, _) in rules
+            .items_of(game)
+            .filter(|(o, _)| take == Some(true) && excludes(o, item))
+        {
+            forget_item(&tx, &rules, device, game, other)?;
+        }
+    }
     // One that is not in the library has no part to say it.
     let known = items.iter().find(|i| item_key(&i.rel) == item_key(item));
     let part_says = (known.zip(system))
-        .map(|(i, system)| resolve(&rules, &system, game, &i.part).take.takes(i.newest));
+        .map(|(i, system)| resolve(&rules, &system, game, &i.part).take.takes(i.newest))
+        .or(is_mod(item).then_some(false));
     if let Some(take) = take.filter(|t| Some(*t) != part_says) {
         tx.execute(
             "INSERT INTO device_item_rules (device_id, game_id, item, take) VALUES (?1, ?2, ?3, ?4)",

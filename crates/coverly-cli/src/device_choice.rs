@@ -10,8 +10,9 @@ use coverly_core::devices::choice::{
     is_in_library, load_rules, pick_games, resolve, set_item, set_rule, set_system_goes,
     set_system_rule, take_all, ChoicePart, From, GameAnswer, Goes, Picked, Take,
 };
+use coverly_core::devices::draft::{on_device, ChoiceItem};
 use coverly_core::devices::follow::{follow, followed_collections, Followed, FollowedCollection};
-use coverly_core::devices::parts::{game_parts, Item};
+use coverly_core::devices::parts::{game_parts, Fit, Item};
 use coverly_core::devices::space::Space;
 use coverly_core::devices::view::{
     decide_games, outcome, pick_filter, Decide, Decision, DeviceRow, RowsQuery, Shown, Status,
@@ -73,8 +74,9 @@ pub struct PickArgs {
     /// Whether their cover goes.
     #[arg(long, value_name = "yes|no", value_parser = yes_or_no)]
     art: Option<Take>,
-    /// One update or DLC, by its path in the folder of the game
-    /// (repeatable; with one --game).
+    /// One update, DLC or mod, by its path in the folder of the game
+    /// (repeatable; with one --game). A mod goes only when it is said here:
+    /// `coverly device rules ID --game GAME` lists them.
     #[arg(long = "item", value_name = "PATH=yes|no")]
     items: Vec<String>,
     /// Print JSON.
@@ -116,8 +118,8 @@ pub struct RulesArgs {
     /// Of this game of the library only, by its id.
     #[arg(long, value_name = "GAME")]
     game: Option<String>,
-    /// It goes (repeatable). One of updates, updates=all, dlc, demo, mods,
-    /// cheats, art, extras:manuals…; `updates` is only the latest.
+    /// It goes (repeatable). One of updates, updates=all, dlc, demo, cheats,
+    /// art, extras:manuals…; `updates` is only the latest.
     #[arg(long, value_name = "PART")]
     take: Vec<String>,
     /// It does not go (repeatable).
@@ -155,12 +157,9 @@ fn yes_or_no(text: &str) -> Result<Take, String> {
     }
 }
 
-/// What is said of mods, cheats and extras is kept, and nothing uses it yet.
+/// What is said of cheats and extras is kept, and nothing uses it yet.
 fn is_counted(part: &ChoicePart) -> bool {
-    !matches!(
-        part,
-        ChoicePart::Mods | ChoicePart::Cheats | ChoicePart::Extras(_)
-    )
+    !matches!(part, ChoicePart::Cheats | ChoicePart::Extras(_))
 }
 
 /// The folders of extras that Coverly names; the user's own are `user:NAME`.
@@ -179,14 +178,20 @@ fn part(text: &str) -> Result<ChoicePart, Failure> {
         ChoicePart::Extras(name) => {
             EXTRAS.contains(&&**name) || name.strip_prefix("user:").is_some_and(|n| !n.is_empty())
         }
+        ChoicePart::Mods => false,
         _ => true,
     });
     known.ok_or_else(|| {
         Failure::usage(match text {
             "saves" => "saves cannot be chosen yet".into(),
+            "mods" => {
+                "mods are chosen one by one, with `coverly device pick ID --game GAME --item \
+                       Mods/FILE=yes`"
+                    .into()
+            }
             _ => format!(
-                "unknown part {}; one of updates, dlc, demo, mods, cheats, art, extras:NAME, where \
-                 NAME is {} or user:YOUR_FOLDER",
+                "unknown part {}; one of updates, dlc, demo, cheats, art, extras:NAME, where NAME \
+                 is {} or user:YOUR_FOLDER",
                 one_line(text),
                 EXTRAS.join(", ")
             ),
@@ -230,10 +235,10 @@ fn items(db: &LibraryDb, id: &str, args: &PickArgs) -> Result<Vec<(String, bool)
     let [game] = &args.games[..] else {
         return Err(Failure::usage("--item goes with one --game"));
     };
-    let device = device(db, id)?;
-    let of_game = std::slice::from_ref(game);
-    let mut parts = game_parts(db, &device, Some(of_game)).map_err(failure)?;
-    let there: Vec<Item> = parts.remove(game).map(|p| p.items).unwrap_or_default();
+    known_games(db, &args.games)?;
+    let (offline, base) = locations(db, id)?;
+    let on = on_device(db, id, &offline, &base, game).map_err(failure)?;
+    let there: Vec<Item> = on.items.into_iter().map(|i| i.item).collect();
     (args.items.iter())
         .map(|text| {
             let (path, answer) = (text.rsplit_once('='))
@@ -242,6 +247,13 @@ fn items(db: &LibraryDb, id: &str, args: &PickArgs) -> Result<Vec<(String, bool)
                 yes_or_no(answer).map_err(|_| Failure::usage("--item is PATH=yes or PATH=no"))?;
             let path = path.replace('\\', "/");
             match there.iter().find(|i| i.rel == path) {
+                Some(i) if i.part == ChoicePart::Mods && i.fit != Fit::Goes && take != Take::No => {
+                    Err(Failure::usage(format!(
+                        "{} stays in the library, as {}",
+                        one_line(&i.rel),
+                        why(i.fit.key())
+                    )))
+                }
                 Some(item) => Ok((item.rel.clone(), take != Take::No)),
                 None => {
                     let names: Vec<String> = there
@@ -249,8 +261,9 @@ fn items(db: &LibraryDb, id: &str, args: &PickArgs) -> Result<Vec<(String, bool)
                         .map(|i| format!("\n  {}", one_line(&i.rel)))
                         .collect();
                     Err(Failure::usage(format!(
-                        "that game has no update or DLC {}{}",
+                        "that game has no update, DLC or mod {}{}{}",
                         one_line(&path),
+                        if on.mods_away { AWAY } else { "" },
                         names.concat()
                     )))
                 }
@@ -266,33 +279,54 @@ pub(crate) fn games_text(n: usize) -> String {
     }
 }
 
-/// `1 update and 3 DLC`.
+/// What is said of a game whose mods cannot be looked at.
+const AWAY: &str = " (it has mods, in a location that is not connected)";
+
+/// `1 update, 3 DLC and 1 mod`.
 fn tally_text(t: Tally) -> String {
-    let updates = match t.updates {
-        1 => "1 update".into(),
-        n => format!("{n} updates"),
+    let count = |n: usize, one: &str| match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {one}s"),
     };
-    match (t.updates, t.dlc) {
-        (_, 0) => updates,
-        (0, n) => format!("{n} DLC"),
-        (_, n) => format!("{updates} and {n} DLC"),
+    let mut all = Vec::new();
+    if t.updates > 0 || (t.dlc, t.mods) == (0, 0) {
+        all.push(count(t.updates, "update"));
+    }
+    if t.dlc > 0 {
+        all.push(format!("{} DLC", t.dlc));
+    }
+    if t.mods > 0 {
+        all.push(count(t.mods, "mod"));
+    }
+    match all.pop() {
+        Some(last) if !all.is_empty() => format!("{} and {last}", all.join(", ")),
+        last => last.unwrap_or_default(),
+    }
+}
+
+/// Why something stays in the library.
+fn why(key: &str) -> &'static str {
+    match key {
+        "installed-in-emulator" => "the emulator of the device installs it",
+        "extract-first" => "it has to be extracted first",
+        "not-supported" => "the emulator of the device does not use it",
+        "no-emulator" => {
+            "which emulator the device uses is not known; say it with `coverly device set \
+             --emulator SYSTEM=EMULATOR`"
+        }
+        "in-archive" => "a patch goes only beside a game that is not in an archive",
+        "not-on-discs" => "RetroArch applies no patch to a game on a disc",
+        "other-there" => "there is another patch beside the game there; remove it first",
+        "other-rom" => "it is for another version of the game",
+        _ => "where the emulator of the device wants it is not known",
     }
 }
 
 /// What stays in the library, and why (spec V24).
 fn stays_text<'a>(stays: impl IntoIterator<Item = (&'a &'static str, &'a Tally)>) -> String {
     let mut out = String::new();
-    for (why, tally) in stays {
-        let why = match *why {
-            "installed-in-emulator" => "the emulator of the device installs it",
-            "extract-first" => "it has to be extracted first",
-            "not-supported" => "the emulator of the device does not use it",
-            "no-emulator" => {
-                "which emulator the device uses is not known; say it with `coverly device set \
-                 --emulator SYSTEM=EMULATOR`"
-            }
-            _ => "where the emulator of the device wants it is not known",
-        };
+    for (key, tally) in stays {
+        let why = why(key);
         let _ = writeln!(
             out,
             "Stays in the library: {}, as {why}.",
@@ -731,6 +765,7 @@ pub fn missing(db: &mut LibraryDb, cache: &Cache, args: &MissingArgs) -> Result<
         let t = stays.entry(i.fit.key()).or_default();
         match i.part {
             ChoicePart::Updates => t.updates += 1,
+            ChoicePart::Mods => t.mods += 1,
             _ => t.dlc += 1,
         }
     }
@@ -903,7 +938,6 @@ fn show_rules(
         ChoicePart::Updates,
         ChoicePart::Dlc,
         ChoicePart::Demo,
-        ChoicePart::Mods,
         ChoicePart::Cheats,
         ChoicePart::Art,
     ];
@@ -915,6 +949,18 @@ fn show_rules(
         })
         .collect();
     let items: Vec<(&str, bool)> = rules.items_of(game).collect();
+    let (mods, mods_away) = match &args.game {
+        Some(game) => {
+            let (offline, base) = locations(db, id)?;
+            let on = on_device(db, id, &offline, &base, game).map_err(failure)?;
+            let mods = on
+                .items
+                .into_iter()
+                .filter(|i| i.item.part == ChoicePart::Mods);
+            (mods.collect(), on.mods_away)
+        }
+        None => (Vec::new(), false),
+    };
     if args.json {
         let parts: Vec<_> = (said.iter())
             .map(|(p, r)| {
@@ -939,6 +985,8 @@ fn show_rules(
             "collections": followed,
             "parts": parts,
             "items": items,
+            "mods": mods,
+            "mods_away": mods_away,
             "with_own_answer": rules.exceptions().len(),
         }));
     }
@@ -1011,7 +1059,8 @@ fn show_rules(
         lines.push(vec![one_line(&p.key()), goes.into(), from.into()]);
     }
     out.push_str(&table::render(&lines));
-    for (rel, take) in &items {
+    let is_listed = |rel: &str| mods.iter().any(|m: &ChoiceItem| m.item.rel == rel);
+    for (rel, take) in items.iter().filter(|(rel, _)| !is_listed(rel)) {
         let _ = writeln!(
             out,
             "{}: {}, said of it alone",
@@ -1019,9 +1068,32 @@ fn show_rules(
             if *take { "yes" } else { "no" }
         );
     }
+    if !mods.is_empty() {
+        out.push_str("\nIts mods, that go only one by one:\n");
+    }
+    for m in &mods {
+        let (rel, fit) = (one_line(&m.item.rel), m.item.fit);
+        let _ = match (fit, m.item.on_device) {
+            (_, Some(true)) => writeln!(out, "{rel}: on the device"),
+            (Fit::Goes, _) => writeln!(out, "{rel}: {}", if m.take { "yes" } else { "no" }),
+            _ => writeln!(out, "{rel}: stays in the library, as {}", why(fit.key())),
+        };
+    }
+    if mods
+        .iter()
+        .any(|m| m.item.fit == Fit::Goes && !m.item.rel.ends_with(".msu"))
+    {
+        out.push_str(
+            "With a patch beside a game, the emulator applies it by itself: the original no \
+             longer starts there.\n",
+        );
+    }
+    if mods_away {
+        out.push_str("\nIt has mods, in a location that is not connected.\n");
+    }
     if changes.iter().any(|(p, t)| !is_counted(p) && t.is_some()) {
         out.push_str(
-            "\nWhat you say of mods, cheats and extras is kept, but Coverly does not count or \
+            "\nWhat you say of cheats and extras is kept, but Coverly does not count or \
              copy them yet.\n",
         );
     }

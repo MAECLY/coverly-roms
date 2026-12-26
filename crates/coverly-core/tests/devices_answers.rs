@@ -56,16 +56,11 @@ fn each_part_is_said_with_its_origin() {
     assert_eq!(of("updates"), (Take::Latest, From::Normal));
     assert_eq!(of("dlc"), (Take::No, From::Device));
     assert_eq!(of("extras:manuals"), (Take::All, From::Device));
-    for key in [
-        "art",
-        "demo",
-        "mods",
-        "cheats",
-        "extras:soundtrack",
-        "extras:root",
-    ] {
+    for key in ["art", "demo", "cheats", "extras:soundtrack", "extras:root"] {
         assert_eq!(of(key).1, From::Normal, "{key}");
     }
+    // They are ticked in each game.
+    assert!(got.parts.iter().all(|(p, _)| *p != ChoicePart::Mods));
 }
 
 #[test]

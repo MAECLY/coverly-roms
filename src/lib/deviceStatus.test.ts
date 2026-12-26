@@ -36,7 +36,7 @@ const same = (
   will: 'nothing',
   missing: [],
   stays: [],
-  brings: { updates: 0, dlc: 0 },
+  brings: { updates: 0, dlc: 0, mods: 0 },
   all_updates: false,
   alone: false,
   collection: null,

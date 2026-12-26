@@ -4210,7 +4210,9 @@
         "updates": "{n} updates",
         "updatesOne": "1 update",
         "dlc": "{n} DLC",
-        "dlcOne": "1 DLC"
+        "dlcOne": "1 DLC",
+        "mods": "{n} mods",
+        "modsOne": "1 mod"
       },
       "will": {
         "title": "What will happen",
@@ -4289,6 +4291,10 @@
         "extract-first": "It has to be extracted first.",
         "not-supported": "The emulator of this console does not use it.",
         "no-emulator": "We do not know which emulator this console uses.",
+        "in-archive": "A patch only goes beside a game that is not compressed.",
+        "not-on-discs": "RetroArch does not apply patches to games on discs.",
+        "other-rom": "It is for another version of the game.",
+        "other-there": "There is another patch beside the game there: delete it from the console to use this one.",
         "not-known": "We do not know where the emulator of this console looks for it."
       },
       "allUpdates": "All the updates of {n} games go: which one is the latest is not known.",
@@ -4380,7 +4386,8 @@
         "updateFile": "Update: {name}",
         "dlc": "DLC: {name}",
         "art": "Cover",
-        "of": "{item}, of {title}"
+        "of": "{item}, of {title}",
+        "mod": "Mod: {name}"
       },
       "own": "{n} games with their own answer",
       "ownOne": "1 game with its own answer",
@@ -4446,7 +4453,7 @@
       "extras": "Extras",
       "saves": "Saves",
       "savesLater": "It will come with the saves.",
-      "notYet": "Coverly keeps what you say here, but it does not copy or count mods, cheats or extras yet.",
+      "notYet": "Coverly keeps what you say here, but it does not copy or count cheats or extras yet. Mods are chosen one by one in the sheet of each game.",
       "emulators": "Which emulator you use",
       "emulatorOf": "Emulator for {system}",
       "emulatorNone": "I have not said",
@@ -4807,12 +4814,15 @@
       "maybeHas": "{item}: it is not known whether it is on {name}",
       "stays": "{item}: stays in the library. {why}",
       "gone": "You said something about “{item}”, which is no longer in the library.",
-      "adds": "With what is chosen, {size} of updates and DLC will be added.",
+      "adds": "With what is chosen, {size} of updates, DLC and mods will be added.",
       "takeIt": "Take it",
       "heldOther": "You removed {title} from {name}, so this other version is not copied by itself either. If you want it, choose it in the table of {name}.",
       "takeTo": "Take to {name}",
       "takeToWhich": "Take to",
-      "see": "See {name}"
+      "see": "See {name}",
+      "mods": "Mods",
+      "modsNote": "Only the ones you tick are copied. A patch beside a game is applied by itself: on {name} the original will no longer start. Only one patch of a game goes.",
+      "modsAway": "It has mods, but they are in a location that is not connected."
     },
     "backLibrary": "Library"
   }

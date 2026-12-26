@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use rusqlite::{params, Row, Transaction, TransactionBehavior};
 use serde::Serialize;
 
-use super::choice::{load_rules, resolve, ChoicePart, Resolved, Rules, Take};
+use super::choice::{
+    forget_item, load_rules, resolve, rules_of, ChoicePart, Resolved, Rules, Take,
+};
 use super::parts::{game_parts, Fit};
 use super::space::Space;
 use super::view::{matching, whole, RowsQuery};
@@ -81,7 +83,8 @@ pub struct Answers {
     pub emulators: Vec<SystemEmulator>,
 }
 
-/// The parts that a device answers, but for the user's own extras.
+/// The parts that a device answers, but for the user's own extras. The mods
+/// are ticked one by one, in each game.
 fn asked() -> Vec<ChoicePart> {
     let extras = [
         "soundtrack",
@@ -97,7 +100,6 @@ fn asked() -> Vec<ChoicePart> {
         ChoicePart::Dlc,
         ChoicePart::Art,
         ChoicePart::Demo,
-        ChoicePart::Mods,
         ChoicePart::Cheats,
     ];
     let extras = extras.map(|name| ChoicePart::Extras(name.into()));
@@ -127,7 +129,7 @@ pub fn answers(db: &LibraryDb, device_id: &str) -> Result<Answers, DeviceError> 
             system_id: r.get(1)?,
             refused: rules.is_refused(id),
             parts: rules.parts_of(id),
-            items: rules.items_of(id).count(),
+            items: rules.answered_items(id).count(),
         });
     }
     own.sort_by_cached_key(|o| (o.title.to_lowercase(), o.id.clone()));
@@ -254,9 +256,12 @@ fn systems(
 pub fn forget_answers(db: &LibraryDb, device: &str, game: &str) -> Result<(), DeviceError> {
     db.device(device)?;
     let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
-    for table in ["device_rules", "device_item_rules"] {
-        let sql = format!("DELETE FROM {table} WHERE device_id = ?1 AND game_id = ?2");
-        tx.execute(&sql, [device, game])?;
+    let sql = "DELETE FROM device_rules WHERE device_id = ?1 AND game_id = ?2";
+    tx.execute(sql, [device, game])?;
+    // The device says nothing of the mods: they stay.
+    let rules = rules_of(&tx, device)?;
+    for item in rules.answered_items(game) {
+        forget_item(&tx, &rules, device, game, item)?;
     }
     let refused = tx.execute(
         "DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2 AND take = 0",

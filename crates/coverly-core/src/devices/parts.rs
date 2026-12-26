@@ -37,6 +37,14 @@ pub enum Fit {
     NotSupported(NotSupportedWhy),
     /// Which emulator opens the system there is not known.
     NoEmulator,
+    /// A patch, of a game that is in an archive.
+    InArchive,
+    /// A patch, that the emulator only applies to cartridges.
+    NotOnDiscs,
+    /// A patch that is for another version of the game.
+    OtherRom,
+    /// A patch, and there is another one beside the game there.
+    OtherThere,
     /// The id of the game, or the folder of its emulator, is not known.
     NotKnown,
 }
@@ -49,12 +57,16 @@ impl Fit {
             Fit::ExtractFirst => "extract-first",
             Fit::NotSupported(_) => "not-supported",
             Fit::NoEmulator => "no-emulator",
+            Fit::InArchive => "in-archive",
+            Fit::NotOnDiscs => "not-on-discs",
+            Fit::OtherRom => "other-rom",
+            Fit::OtherThere => "other-there",
             Fit::NotKnown => "not-known",
         }
     }
 }
 
-/// An update or a DLC of a game: a file, or a whole folder.
+/// An update, a DLC or a mod of a game: a file, or a whole folder.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Item {
     pub part: ChoicePart,
@@ -491,7 +503,7 @@ impl There {
 }
 
 /// How the device wants what it is given.
-struct Target {
+pub(super) struct Target {
     profile: Profile,
     /// What the user said, by system.
     emulators: HashMap<String, String>,
@@ -500,7 +512,7 @@ struct Target {
 }
 
 impl Target {
-    fn of(db: &LibraryDb, device: &Device) -> Result<Target, DeviceError> {
+    pub fn of(db: &LibraryDb, device: &Device) -> Result<Target, DeviceError> {
         let profile = (device_profiles().into_iter())
             .map(|p| p.profile)
             .find(|p| p.id == device.profile_id)
@@ -520,7 +532,7 @@ impl Target {
     }
 
     /// The one the user said, or the one the frontend uses.
-    fn emulator(&self, system: &str) -> Option<EmulatorId> {
+    pub fn emulator(&self, system: &str) -> Option<EmulatorId> {
         let said = (self.emulators.get(system)).map(|e| EmulatorId::from_id(e));
         said.unwrap_or_else(|| self.profile.emulators.get(system).copied())
             .filter(|e| e.systems().contains(&system))

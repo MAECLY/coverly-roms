@@ -49,6 +49,12 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     chose are the same; demos go, or stop going, with their game if the
     template says so. What systems and games say apart stays unless you ask to
     remove it too. `coverly device template` does the same.
+  - **Mods beside the game, one by one.** In the sheet of a game, tick a
+    translation patch or a set of MSU-1 music from its `Mods` folder, also for
+    a game that is on the card already. It is copied beside the game with the
+    name that the emulator looks for. None goes by itself, and only one patch
+    of a game does: with it there, the original no longer starts. Remove it on
+    the console and it does not come back. Cheats and extras are not copied.
   - **From the library too.** «Take to…» in the menu of a game and with
     several selected, also with the disks away, and a block in the sheet of
     each game that says whether it goes on each device, and why.
