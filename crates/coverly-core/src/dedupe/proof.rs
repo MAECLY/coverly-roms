@@ -42,7 +42,7 @@ use crate::write::name_key;
 use super::archive::ArchiveEntryListing;
 use super::keys::{catalogue_crcs, sheet_layout};
 use super::source::EntryListing;
-use super::units::UnitKind;
+use super::units::{Unit, UnitKind};
 use super::{Relation, UnitRef};
 
 /// Bytes compared at a time.
@@ -248,6 +248,11 @@ pub(crate) fn comparable(keeper: &UnitRef, extra: &UnitRef, relation: Relation) 
         }
         _ => one_data_track(extra).is_some() && first_track(keeper).is_some(),
     }
+}
+
+/// A disc with its tracks in an archive, or several.
+pub(super) fn is_packed_set(u: &Unit) -> bool {
+    u.kind == UnitKind::Image && by_extension(&u.ext.to_lowercase()).is_some()
 }
 
 /// A disc in an archive, which is not read sector by sector.

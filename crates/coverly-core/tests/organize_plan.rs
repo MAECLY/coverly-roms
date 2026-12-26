@@ -2782,6 +2782,43 @@ mod duplicates {
         assert_eq!(plan.counts.set_aside, 0);
     }
 
+    /// The library has the disc and an archive of it: the archive does not
+    /// decide for what arrives.
+    #[test]
+    fn an_archive_of_the_library_does_not_hide_its_loose_disc() {
+        let track = dt::psx_track(true, "cdrom:\\SLUS_008.62;1");
+        let sheet = cue(&["Tetris.bin"]);
+        for [loose, zip, arrives] in [
+            ["A", "B", "C"],
+            ["A", "C", "B"],
+            ["B", "A", "C"],
+            ["B", "C", "A"],
+            ["C", "A", "B"],
+            ["C", "B", "A"],
+        ] {
+            let (_tmp, pile, card) = pile_and_card();
+            let ps = card.join("ROMS/PS");
+            for dir in [ps.join(loose), pile.join(arrives)] {
+                put(&dir.join("Tetris.cue"), &sheet);
+                put(&dir.join("Tetris.bin"), &track);
+            }
+            write7z(
+                &ps.join(zip).join("Tetris.7z"),
+                &[("Tetris.cue", &sheet), ("Tetris.bin", &track)],
+            );
+            let world = World::new();
+            let plan = plan(&world, &pile, into(&card, OrganizeDedupeMode::SetAside));
+            let item = plan
+                .items
+                .iter()
+                .find(|i| i.sources.iter().any(|s| s.ends_with("Tetris.cue")))
+                .unwrap();
+            let (keeper, ..) = set_aside_of(item);
+            let own = PathBuf::from(format!("ROMS/PS/{loose}/Tetris.cue"));
+            assert_eq!(keeper, own);
+        }
+    }
+
     #[test]
     fn pile_pair_headered_and_headerless_is_one_group() {
         let (_tmp, pile, card) = pile_and_card();

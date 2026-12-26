@@ -90,3 +90,138 @@ fn two_archives_with_the_same_bytes_are_copies() {
     let there = cleaned(&f, &[&one, &two]);
     assert_eq!(there.iter().filter(|t| **t).count(), 1);
 }
+
+/// Every order of three.
+const ORDERS: [[usize; 3]; 6] = [
+    [0, 1, 2],
+    [0, 2, 1],
+    [1, 0, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+    [2, 1, 0],
+];
+
+/// The archive does not decide for the loose copies, and is told apart.
+#[test]
+fn an_archive_of_tracks_does_not_hold_back_the_loose_copies() {
+    let bin = disc(true, 0x5A);
+    let inside = zipped(&[("Crash.cue", CUE), ("Crash.bin", &bin)]);
+    for order in ORDERS {
+        for keep in [None, Some(0), Some(1)] {
+            let mut f = fx_new();
+            let at = |n: usize, name: &str| format!("PS1/{}/{name}", order[n]);
+            let loose = [0, 1].map(|n| {
+                f.put("A", &at(n, "Crash.bin"), &bin);
+                f.put("A", &at(n, "Crash.cue"), CUE)
+            });
+            let zip = f.put("A", &at(2, "Crash.zip"), &inside);
+            f.keep = keep.map(|n: usize| loose[n].clone()).into_iter().collect();
+            let plan = f.plan_with(&["A"], false);
+            let acts: Vec<_> = (plan.groups.iter())
+                .filter(|g| g.action == GroupAction::Act)
+                .collect();
+            assert_eq!(
+                (acts.len(), plan.totals.extras),
+                (1, 1),
+                "{order:?} {keep:?}"
+            );
+            assert!(acts[0].members.iter().all(|m| m.unit.primary != zip));
+            let told = |g: &&DupGroup| g.members.iter().any(|m| m.unit.primary == zip);
+            let told = plan.groups.iter().find(told).expect("the archive is told");
+            assert_ne!(told.members[told.keeper].unit.primary, zip);
+            let why = ReportWhy::NotComparable;
+            assert_eq!(told.action, GroupAction::ReportOnly { why });
+
+            f.apply_all(&plan);
+            assert!(zip.exists());
+            let left: Vec<bool> = loose.iter().map(|p| p.exists()).collect();
+            assert!(left[0] != left[1], "{order:?} {left:?}");
+            if let Some(n) = keep {
+                assert!(left[n]);
+            }
+        }
+    }
+}
+
+/// Neither does one with the track alone, beside another format of it.
+#[test]
+fn an_archive_of_one_file_does_not_hold_back_another_format() {
+    let bin = disc(true, 0x5A);
+    let inside = zipped(&[("Crash.bin", &bin)]);
+    for order in ORDERS {
+        let f = fx_new();
+        let at = |n: usize, name: &str| format!("PS1/{}/{name}", order[n]);
+        f.put("A", &at(0, "Crash.bin"), &bin);
+        let cue = f.put("A", &at(0, "Crash.cue"), CUE);
+        let alone = f.put("A", &at(1, "Crash.bin"), &bin);
+        let without = f.plan_with(&["A"], false).totals.extras;
+        assert_eq!(without, 1);
+        f.put("A", &at(2, "Crash.zip"), &inside);
+        let plan = f.plan_with(&["A"], false);
+        assert!(plan.totals.extras >= without, "{order:?}");
+        f.apply_all(&plan);
+        assert!(cue.exists() != alone.exists(), "{order:?}");
+    }
+}
+
+/// Nor the discs of a game that leave together.
+#[test]
+fn an_archive_does_not_split_a_set_of_discs() {
+    for with_archive in [false, true] {
+        let f = fx_new();
+        let mut cues = Vec::new();
+        for n in 1..=2u8 {
+            let mut bin = disc(true, n);
+            // Each disc has its serial.
+            let at = bin.windows(11).position(|w| w == b"SCUS_945.70").unwrap();
+            bin[at + 10] = b'0' + n;
+            let name = format!("Game (Disc {n})");
+            let cue = String::from_utf8_lossy(CUE).replace("Crash", &name);
+            for folder in ["a", "b"] {
+                f.put("A", &format!("PS1/{folder}/{name}.bin"), &bin);
+                cues.push(f.put("A", &format!("PS1/{folder}/{name}.cue"), cue.as_bytes()));
+            }
+            if with_archive && n == 1 {
+                let (cue_in, bin_in) = (format!("{name}.cue"), format!("{name}.bin"));
+                let inside = zipped(&[(&*cue_in, cue.as_bytes()), (&*bin_in, &bin)]);
+                f.put("A", &format!("PS1/b/{name}.zip"), &inside);
+            }
+        }
+        f.apply_all(&f.plan_with(&["A"], false));
+        let left = cues.iter().filter(|p| p.exists()).count();
+        assert_eq!(left, 2, "with the archive: {with_archive}");
+    }
+}
+
+/// The user picks the other copy: the archive is told beside that one.
+#[test]
+fn the_archive_follows_the_copy_that_stays() {
+    let f = fx_new();
+    let bin = disc(true, 0x5A);
+    for folder in ["a", "b"] {
+        f.put("A", &format!("PS1/{folder}/Crash.bin"), &bin);
+        f.put("A", &format!("PS1/{folder}/Crash.cue"), CUE);
+    }
+    let inside = zipped(&[("Crash.cue", CUE), ("Crash.bin", &bin)]);
+    let zip = f.put("A", "PS1/b/Crash.zip", &inside);
+    let mut plan = f.plan_with(&["A"], false);
+    let acts = |p: &DedupePlan| {
+        let n = p.groups.iter().position(|g| g.action == GroupAction::Act);
+        n.expect("the loose ones act")
+    };
+    for _ in 0..2 {
+        let g = &plan.groups[acts(&plan)];
+        let (id, other) = (g.id, 1 - g.keeper);
+        set_keeper(&mut plan, id, other, &f.cache).unwrap();
+        let stays = {
+            let g = &plan.groups[acts(&plan)];
+            g.members[g.keeper].unit.primary.clone()
+        };
+        let told = &plan.groups[1 - acts(&plan)];
+        let shown: Vec<_> = told.members.iter().map(|m| &m.unit.primary).collect();
+        assert_eq!(shown.len(), 2);
+        assert!(shown.contains(&&zip) && shown.contains(&&stays));
+    }
+    f.apply_all(&plan);
+    assert!(zip.exists());
+}

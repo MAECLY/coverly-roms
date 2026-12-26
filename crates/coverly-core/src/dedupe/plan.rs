@@ -47,7 +47,7 @@ use super::keys::{
 };
 use super::locations::PlanLocation;
 use super::one_place::{keep_in_one_place, Ties};
-use super::proof::{comparable, loses_its_sheet};
+use super::proof::{comparable, is_packed_set, loses_its_sheet};
 use super::same_file::{same_by_metadata, share_a_file, unnamed_volume};
 use super::saves::{conflict, off_card, OffCard, SaveIndex, SaveInfo};
 use super::source::{CacheDats, DatHit, DatLookup, DiscProbe, EntryListing};
@@ -734,6 +734,12 @@ pub fn group_units(
         let raw = raw_groups(&units, &l1, &l2, &l3, env.db, &rec, opts);
         (l2, l3, raw)
     };
+    // What arrives is compared with the other copies, not with an archive of
+    // the library that is there besides them.
+    raw.retain(|(_, group)| {
+        let others = group.keeper_only.as_ref().map_or(0, Vec::len);
+        !is_apart(group) || others < 2
+    });
     for (_, group) in &mut raw {
         library_keeps(&units, group);
     }
@@ -882,7 +888,11 @@ pub fn set_keeper(
         .find(|(id, _)| *id == group)
         .map(|(_, r)| r)
         .ok_or(DedupeError::NoState)?;
-    let unit = raw.members[member].0;
+    // The group of an archive shows only some of its members.
+    let picked = &g.members[member].unit.primary;
+    let unit = (raw.members.iter().map(|(u, _)| *u))
+        .find(|u| state.base.units[*u].primary == *picked)
+        .ok_or(DedupeError::NoState)?;
     if raw
         .keeper_only
         .as_ref()
@@ -1087,6 +1097,30 @@ fn keep_sets_whole(plan: &mut DedupePlan, state: &PlanState) {
     };
     let ids = |set: BTreeSet<usize>| set.into_iter().filter_map(id).collect();
     plan.together = together.into_iter().map(ids).collect();
+    let leave: HashSet<usize> = goes.into_keys().collect();
+    show_apart(plan, state, &leave);
+}
+
+/// The group of an archive shows it with the copies that stay: the ones that
+/// `leave` are of another group.
+fn show_apart(plan: &mut DedupePlan, state: &PlanState, leave: &HashSet<usize>) {
+    let raw: HashMap<u64, &RawGroup> = state.raw.iter().map(|(id, r)| (*id, r)).collect();
+    for g in &mut plan.groups {
+        let Some(all) = raw.get(&g.id).filter(|r| is_apart(r)) else {
+            continue;
+        };
+        let mut raw = RawGroup::clone(all);
+        raw.members.retain(|(u, _)| !leave.contains(u));
+        if let Some(only) = &mut raw.keeper_only {
+            only.retain(|u| !leave.contains(u));
+        }
+        *g = state.base.build_group(g.id, &raw, &state.opts, None);
+    }
+}
+
+/// Whether it shows an archive with loose copies ([`grouped_apart`]).
+fn is_apart(group: &RawGroup) -> bool {
+    group.keeper_only.is_some() && group.keys.iter().any(|k| k == APART)
 }
 
 /// The game folder that has the update or DLC `unit` in one of its fixed
@@ -1470,9 +1504,12 @@ impl Base {
             .zip(&facts)
             .map(|((u, _), f)| (*u, f.saves.clone()))
             .collect();
+        let not_comparable = GroupAction::ReportOnly {
+            why: ReportWhy::NotComparable,
+        };
         let mut action = match conflict(&saves) {
-            Some(saves) => GroupAction::Conflict { saves },
-            None => raw.action.clone(),
+            Some(saves) if raw.action != not_comparable => GroupAction::Conflict { saves },
+            _ => raw.action.clone(),
         };
         // A game whose folder holds its updates, DLC or saves stays (game
         // folders spec D9, Q13): it may be the keeper, but when the rules
@@ -1811,6 +1848,78 @@ fn scoped(scan: &LibraryScan, opts: &DedupeOptions, exclude: &[String]) -> Libra
     }
 }
 
+/// What the key of a group of [`grouped_apart`] has besides.
+const APART: &str = "packed";
+
+/// The groups of the units, where an archive of a disc in the library never
+/// decides for the other copies: they are grouped as if it was not there, and
+/// it is shown with them in a group of its own, that only reports. One with a
+/// single file inside is a copy like any other while its whole group is of
+/// the same bytes.
+fn grouped_apart(
+    units: &[Unit],
+    l1: &[KeyedUnit],
+    l2: &[Option<VersionKey>],
+    l3: &[Option<FormatKey>],
+    db: &SystemDb,
+    opts: &GroupOpts,
+) -> Vec<RawGroup> {
+    let without = |out: &HashSet<usize>| {
+        let (l1, l2): (Vec<_>, Vec<_>) = (l1.iter().enumerate())
+            .filter(|(_, k)| !out.contains(&k.unit))
+            .map(|(n, k)| (k.clone(), l2.get(n).cloned().flatten()))
+            .unzip();
+        let l3: Vec<_> = (l3.iter().enumerate())
+            .map(|(n, k)| k.clone().filter(|_| !out.contains(&n)))
+            .collect();
+        build_groups(units, &l1, &l2, &l3, opts)
+    };
+    let all = build_groups(units, l1, l2, l3, opts);
+    let mut apart: HashSet<usize> = (units.iter().enumerate())
+        .filter(|(_, u)| u.in_library && is_packed_set(u))
+        .map(|(n, _)| n)
+        .collect();
+    let one_file = |u: &Unit| {
+        let looked_into = db.get(&u.system).is_some_and(|s| s.packed);
+        u.in_library && u.kind == UnitKind::Zip && looked_into
+    };
+    if apart.is_empty() && !units.iter().any(one_file) {
+        return all;
+    }
+    let mut groups = without(&apart);
+    let unsure: Vec<usize> = (groups.iter())
+        .flat_map(|g| {
+            let same = g.action == GroupAction::Act
+                && g.links.iter().all(|l| l.relation == super::Relation::Exact);
+            let zips = g.members.iter().map(|(u, _)| *u);
+            zips.filter(move |u| one_file(&units[*u]) && (!same || units[*u].holds_children))
+        })
+        .collect();
+    if !unsure.is_empty() {
+        apart.extend(unsure);
+        groups = without(&apart);
+    }
+    for mut g in all {
+        let (packed, others): (Vec<usize>, Vec<usize>) =
+            (g.members.iter().map(|(u, _)| *u)).partition(|u| apart.contains(u));
+        if packed.is_empty() {
+            continue;
+        }
+        if !others.is_empty() {
+            if g.action == GroupAction::Act {
+                g.action = GroupAction::ReportOnly {
+                    why: ReportWhy::NotComparable,
+                };
+            }
+            g.keeper_only = Some(others);
+        }
+        g.keys.push(APART.into());
+        groups.push(g);
+    }
+    groups.sort_by(|a, b| (&a.system, a.members[0].0).cmp(&(&b.system, b.members[0].0)));
+    groups
+}
+
 /// Raw groups for `opts`, with their stable ids.
 fn raw_groups(
     units: &[Unit],
@@ -1821,13 +1930,14 @@ fn raw_groups(
     dats: &dyn DatLookup,
     opts: &DedupeOptions,
 ) -> Vec<(u64, RawGroup)> {
-    build_groups(units, l1, l2, l3, &GroupOpts::for_options(db, dats, opts))
+    let group = GroupOpts::for_options(db, dats, opts);
+    let wanted = |g: &RawGroup| {
+        let systems = opts.systems.as_ref();
+        systems.is_none_or(|list| list.contains(&g.system))
+    };
+    grouped_apart(units, l1, l2, l3, db, &group)
         .into_iter()
-        .filter(|g| {
-            opts.systems
-                .as_ref()
-                .is_none_or(|list| list.contains(&g.system))
-        })
+        .filter(wanted)
         .map(|g| (group_id(&g.system, &g.keys), g))
         .collect()
 }
