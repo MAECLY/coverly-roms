@@ -947,7 +947,9 @@ impl<'a, 'e> Run<'a, 'e> {
         }
         // What is noted as whole has to be found there after a pull, also in
         // a folder that is new. The names in a new folder go with it, and
-        // nobody looks at them again.
+        // nobody looks at them again. A test on plain folders cannot tell
+        // whether this was done: `devices_images.rs`, that pulls out a disk
+        // image, is what fails without it.
         self.card.save_names(&open.holders())?;
         self.card.save_names(&open.temp_dirs())?;
         (self.journal.ready(item, ready.clone())).map_err(journal_full)?;
