@@ -97,7 +97,8 @@ coverly device pick DEVICE_ID --search zelda --keep-theirs     # where it has an
 coverly device sync DEVICE_ID                                 # read it and list what a copy would write; nothing is copied
 coverly device sync DEVICE_ID --apply --yes-this-card          # copy it, with its covers: only new files, nothing there is changed or deleted
 coverly device missing DEVICE_ID --take updates,dlc          # choose the updates and DLC that its games lack
-coverly device rules DEVICE_ID --skip dlc                    # what goes with every game; with --game, with one
+coverly device rules DEVICE_ID --skip dlc                    # what goes with every game; with --system or --game, with those
+coverly device rules DEVICE_ID --system ps2 --games no        # the PS2 games do not go, but for the ones chosen one by one
 coverly undo --list
 coverly undo                                  # undo the last job
 ```
@@ -191,6 +192,10 @@ already chosen; `--game ID` for some.
 `--games all|chosen` (the whole library, or what you choose), `--take`,
 `--skip` and `--inherit` (go back to what the device says) with `updates`,
 `updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` or `extras:manuals`.
+`--system ID` says it for the games of one system: with `--games no` they do not
+go, not even by a collection, unless you choose them one by one; `--games
+inherit` takes that back. The game wins over its system, and the system over the
+device.
 `pick`, `missing` and `rules` only change Coverly's list. What you say of mods,
 cheats and extras is kept, but they are not copied yet.
 

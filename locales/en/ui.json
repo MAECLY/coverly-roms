@@ -4217,6 +4217,7 @@
         "complete": "Will be added: {what}",
         "decide": "To be decided",
         "refused": "Not taken",
+        "systemNo": "Nothing: its system does not go",
         "instead": "Instead, {title}",
         "lacking": "Nothing. Missing: {what}",
         "nothing": "Nothing",
@@ -4232,6 +4233,7 @@
         "instead": "Another copy or version of this game goes, or is already on {name}: {title}.",
         "otherThere": "You want to take it, but another copy or version of this game is already on {name}: {title}. For now it is not copied.",
         "refused": "You said not to take it.",
+        "systemNo": "It does not go: you said that the games of {system} do not go.",
         "broken": "You want to take it, but the copy in the library seems incomplete. It will not be copied yet.",
         "maybe": "It has not been compared yet, so it may already be on {name}. For now it counts as if it were not.",
         "alone": "It is an update or a DLC without its game: it only goes if you choose it by itself.",
@@ -4277,6 +4279,8 @@
       "stoppedOne": "1 game will no longer go to {name}. Nothing was deleted.",
       "freed": "{n} games are no longer listed under “You removed it” and do not go to {name}.",
       "freedOne": "1 game is no longer listed under “You removed it” and does not go to {name}.",
+      "refusedToo": "{n} games did not go because of their system. Now they will not go if their system does either.",
+      "refusedTooOne": "1 game did not go because of its system. Now it will not go if its system does either.",
       "foot": "Chosen games",
       "stays": {
         "line": "Stays in the library: {what}. {why}",
@@ -4342,6 +4346,7 @@
       "chosen": "{chosen} of {total}",
       "whichUpdates": "Which updates",
       "take": {
+        "mixed": "By system",
         "latest": "The newest",
         "all": "All"
       },
@@ -4384,6 +4389,7 @@
       "overOne": "Use the answer for all on that one too",
       "next": "Use it for the other games of {name} too",
       "nextSays": "From now on, on {name}: {what}.",
+      "nextBut": "It does not change on the systems with their own choice.",
       "nextOthers": "{n} games that go already and have no answer of their own change too.",
       "nextOthersOne": "1 game that goes already and has no answer of its own changes too.",
       "nextOthersNone": "None of the games that go already changes.",
@@ -4431,7 +4437,8 @@
       },
       "from": {
         "device": "chosen here",
-        "normal": "Coverly's normal"
+        "normal": "Coverly's normal",
+        "over": "as on {name}"
       },
       "back": "Back to the normal",
       "backOf": "{part}: back to the normal",
@@ -4464,6 +4471,25 @@
         "title": "Collections {name} follows",
         "hint": "The games in these collections are chosen by themselves, and so are the ones you add later. If one leaves the collection it is no longer chosen, but it is not deleted from {name}.",
         "nothing": "You have no collections yet."
+      },
+      "later": "Not copied yet",
+      "ownOf": "{who} with their own choice",
+      "ownGames": "{n} games",
+      "ownGamesOne": "1 game",
+      "ownSystems": "{n} systems",
+      "ownSystemsOne": "1 system",
+      "matrix": {
+        "title": "What goes with the games of each system",
+        "system": "System",
+        "go": "Go",
+        "toCopy": "To copy",
+        "name": "{part} on {system}: {value}, {from}",
+        "goes": "{system} games: they go, as on {name}.",
+        "goesChosen": "{system} games: the ones you choose go, as on {name}.",
+        "goesNot": "{system} games: they do not go, chosen here.",
+        "butPicked": "Only the ones you choose one by one will go.",
+        "stays": "{part} on {system}: they stay in the library. {why}",
+        "hint": "With a box, what you chose for that system. The rest is as on {name}."
       }
     },
     "copy": {
@@ -4726,7 +4752,8 @@
         "refused": "No. You said it does not go.",
         "no": "It does not go.",
         "off": "It does not go: you took its system off {name}.",
-        "unsure": "Not known yet: a collection of {name} depends on disks that were not looked at or are not connected."
+        "unsure": "Not known yet: a collection of {name} depends on disks that were not looked at or are not connected.",
+        "system-no": "No, as on {system}."
       },
       "will": {
         "copy": "Not copied yet.",
@@ -4738,7 +4765,8 @@
       "count": "{chosen} of {total}, {from}",
       "from": {
         "game": "chosen here",
-        "device": "as on {name}"
+        "device": "as on {name}",
+        "system": "as on {system}"
       },
       "partOn": "{part} on {name}",
       "has": "{item}: already on {name}",

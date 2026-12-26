@@ -175,6 +175,21 @@ describe('the panel of what goes with each game', () => {
     expect(devices().rows!.space.games).toBe(0);
   });
 
+  it('for the next ones it says which systems do not change', async () => {
+    await open();
+    for (const { system_id } of (await b.deviceAnswers('dev-1')).systems)
+      await b.setDeviceSystemRule('dev-1', system_id, 'dlc', 'no');
+    await takeOnly(6);
+    await panel();
+    await user.click(forAll('DLC'));
+    // Now they go, as the device says: nothing to use for the next ones.
+    expect(screen.queryByText(/^Desde ahora/)).toBeNull();
+    await user.click(forAll('DLC'));
+    expect(
+      screen.getByText(/No cambia en los sistemas con su propia elección\./),
+    ).toBeVisible();
+  });
+
   it('for the next ones it says what will change, and starts off', async () => {
     await open();
     await takeOnly(6);

@@ -7,8 +7,8 @@ use std::fmt::Write as _;
 use clap::Args;
 use coverly_core::cache::Cache;
 use coverly_core::devices::choice::{
-    is_in_library, load_rules, pick_games, resolve, set_item, set_rule, take_all, ChoicePart, From,
-    GameAnswer, Goes, Picked, Take,
+    is_in_library, load_rules, pick_games, resolve, set_item, set_rule, set_system_goes,
+    set_system_rule, take_all, ChoicePart, From, GameAnswer, Goes, Picked, Take,
 };
 use coverly_core::devices::follow::{follow, followed_collections, Followed, FollowedCollection};
 use coverly_core::devices::parts::{game_parts, Item};
@@ -103,10 +103,16 @@ pub struct MissingArgs {
 pub struct RulesArgs {
     /// The device id (see `coverly device list`).
     id: String,
-    /// Which games go: all of the library, or the ones that are chosen.
-    #[arg(long, value_name = "all|chosen", value_parser = ["all", "chosen"],
-          conflicts_with = "game")]
+    /// Which games go: all of the library, or the ones that are chosen. With
+    /// `--system`: `no`, so that only the ones that are chosen one by one do,
+    /// or `inherit`.
+    #[arg(long, value_name = "all|chosen|no|inherit",
+          value_parser = ["all", "chosen", "no", "inherit"], conflicts_with = "game")]
     games: Option<String>,
+    /// Of the games of this system only, by its id (`snes`, `ps2`…). A game
+    /// with an answer of its own keeps it.
+    #[arg(long, value_name = "SYSTEM", conflicts_with = "game")]
+    system: Option<String>,
     /// Of this game of the library only, by its id.
     #[arg(long, value_name = "GAME")]
     game: Option<String>,
@@ -296,13 +302,17 @@ fn stays_text<'a>(stays: impl IntoIterator<Item = (&'a &'static str, &'a Tally)>
     out
 }
 
-fn known_system(system: Option<&str>) -> Result<(), Failure> {
-    match system.filter(|s| SystemDb::builtin().get(s).is_none()) {
-        Some(system) => Err(Failure::usage(format!(
+/// The id of a system as the library has it: it may be written in capitals.
+fn known_system(system: Option<&str>) -> Result<Option<String>, Failure> {
+    let Some(system) = system else {
+        return Ok(None);
+    };
+    match SystemDb::builtin().get(system) {
+        Some(known) => Ok(Some(known.id.clone())),
+        None => Err(Failure::usage(format!(
             "unknown system {}; see `coverly systems`",
             one_line(system)
         ))),
-        None => Ok(()),
     }
 }
 
@@ -331,10 +341,10 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
     };
     let mut alone = 0;
     let picked = if args.games.is_empty() {
-        known_system(args.system.as_deref())?;
+        let system = known_system(args.system.as_deref())?;
         let (offline, base) = locations(db, &target.id)?;
         let query = RowsQuery {
-            system: args.system.clone(),
+            system,
             text: args.search.clone().unwrap_or_default(),
             ..base
         };
@@ -358,7 +368,7 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
     .map_err(failure)?;
     let name = one_line(&target.nickname);
     let mut out = match (picked.games, args.no) {
-        (0, true) if picked.freed > 0 => String::new(),
+        (0, true) if picked.freed + picked.refused > 0 => String::new(),
         (0, true) => "None of them was chosen, so nothing changed.\n".to_string(),
         (0, false) => "No game of the library matches, so nothing changed.\n".to_string(),
         (n, false) => format!("{} chosen for {name}.\n", games_text(n)),
@@ -369,6 +379,14 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
             out,
             "{} you removed there: no longer listed as such, and not taken.",
             games_text(picked.freed)
+        );
+    }
+    if picked.refused > 0 {
+        let _ = writeln!(
+            out,
+            "{} did not go because of their system: now they will not go if their system does \
+             either.",
+            games_text(picked.refused)
         );
     }
     say_kept(&mut out, &picked);
@@ -397,12 +415,12 @@ fn decide(
         false => Decision::KeepTheirs,
     };
     known_games(db, &args.games)?;
-    known_system(args.system.as_deref())?;
+    let system = known_system(args.system.as_deref())?;
     // Compared again, if the library changed.
     rows_now(db, cache, &target.id, &RowsQuery::default())?;
     let (offline, base) = locations(db, &target.id)?;
     let query = RowsQuery {
-        system: args.system.clone(),
+        system,
         text: args.search.clone().unwrap_or_default(),
         todo: Some(Todo::ToDecide),
         ..base.clone()
@@ -777,6 +795,16 @@ pub fn rules(db: &mut LibraryDb, cache: &Cache, args: &RulesArgs) -> Result<(), 
     if let Some(game) = &args.game {
         known_games(db, std::slice::from_ref(game))?;
     }
+    let said_system = known_system(args.system.as_deref())?;
+    match (args.games.as_deref(), &said_system) {
+        (Some("all" | "chosen"), Some(_)) => {
+            return Err(Failure::usage("with --system, --games is no or inherit"));
+        }
+        (Some("no" | "inherit"), None) => {
+            return Err(Failure::usage("--games no and inherit need --system"));
+        }
+        _ => {}
+    }
     // Everything is understood before anything changes.
     let mut changes: Vec<(ChoicePart, Option<Take>)> = Vec::new();
     for text in &args.take {
@@ -802,19 +830,35 @@ pub fn rules(db: &mut LibraryDb, cache: &Cache, args: &RulesArgs) -> Result<(), 
             return Err(Failure::usage(format!("{} is said twice", p.key())));
         }
     }
-    if let Some(games) = &args.games {
-        take_all(db, &target.id, games == "all").map_err(failure)?;
+    match (&args.games, &said_system) {
+        (Some(games), Some(system)) => {
+            set_system_goes(db, &target.id, system, games != "no").map_err(failure)?;
+        }
+        (Some(games), None) => take_all(db, &target.id, games == "all").map_err(failure)?,
+        _ => {}
     }
     let game = args.game.as_deref();
     for (part, take) in &changes {
-        set_rule(db, &target.id, game, part, *take).map_err(failure)?;
+        match &said_system {
+            Some(system) => set_system_rule(db, &target.id, system, part, *take),
+            None => set_rule(db, &target.id, game, part, *take),
+        }
+        .map_err(failure)?;
         // A single item is part of what is forgotten.
         if let (Some(game), None) = (game, take) {
             forget_items(db, &target.id, game, part)?;
         }
     }
     let changed = args.games.is_some() || !changes.is_empty();
-    show_rules(db, cache, args, &target.id, changed, &changes)
+    show_rules(
+        db,
+        cache,
+        args,
+        said_system.as_deref(),
+        &target.id,
+        changed,
+        &changes,
+    )
 }
 
 fn forget_items(
@@ -837,6 +881,7 @@ fn show_rules(
     db: &mut LibraryDb,
     cache: &Cache,
     args: &RulesArgs,
+    of_system: Option<&str>,
     id: &str,
     changed: bool,
     changes: &[(ChoicePart, Option<Take>)],
@@ -851,8 +896,8 @@ fn show_rules(
     let (system, game) = match (&row, &args.game) {
         (Some(r), Some(game)) => (&*r.system_id, &**game),
         (None, Some(game)) => ("", &**game),
-        // No system and no game are named "": what the device says.
-        _ => ("", ""),
+        // No system and no game are named "": what is over them says.
+        _ => (of_system.unwrap_or_default(), ""),
     };
     let mut parts = vec![
         ChoicePart::Updates,
@@ -862,7 +907,7 @@ fn show_rules(
         ChoicePart::Cheats,
         ChoicePart::Art,
     ];
-    parts.extend(rules.extras(game));
+    parts.extend(rules.extras(system, game));
     let said: Vec<_> = (parts.into_iter())
         .map(|p| {
             let r = resolve(&rules, system, game, &p);
@@ -884,7 +929,12 @@ fn show_rules(
         return print_json(&json!({
             "device": id,
             "game": args.game,
-            "goes": row.as_ref().map(|r| r.goes),
+            "system": of_system,
+            "goes": match of_system {
+                Some(system) => json!(!rules.system_says_no(system)),
+                None => json!(row.as_ref().map(|r| r.goes)),
+            },
+            "systems": rules.systems(),
             "all_games": rules.take_all,
             "collections": followed,
             "parts": parts,
@@ -903,11 +953,24 @@ fn show_rules(
             let goes = match by {
                 Some(c) => format!("goes, by the collection {}", name_of(c)),
                 None if r.goes.is_yes() => "goes".into(),
+                None if r.goes == Goes::SystemNo => {
+                    "does not go, because its system does not go".into()
+                }
                 None => "does not go".into(),
             };
             let _ = writeln!(out, "{title} {goes}.\n");
         }
         None if args.game.is_some() => {}
+        None if of_system.is_some() => {
+            let _ = match rules.system_says_no(system) {
+                true => writeln!(
+                    out,
+                    "The games of {system} do not go, but for the ones that are chosen one by \
+                     one.\n"
+                ),
+                false => writeln!(out, "The games of {system} go as the device says.\n"),
+            };
+        }
         None => {
             let which = match rules.take_all {
                 true => "Every game of the library goes",
@@ -921,6 +984,14 @@ fn show_rules(
                 "{which}. {} with an answer of their own.",
                 games_text(rules.exceptions().len())
             );
+            let own: Vec<&str> = rules.systems().into_iter().collect();
+            if !own.is_empty() {
+                let of = match own.len() {
+                    1 => "1 system with an answer of its own".into(),
+                    n => format!("{n} systems with an answer of their own"),
+                };
+                let _ = writeln!(out, "{of}: {}.", own.join(", "));
+            }
             for c in followed.collections() {
                 let _ = writeln!(out, "Follows {} ({}).", name_of(c), games_text(c.games));
             }

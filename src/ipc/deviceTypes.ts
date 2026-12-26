@@ -253,6 +253,7 @@ export const DEVICE_GOES = [
   'everything',
   'with-its-game',
   'refused',
+  'system-no',
   'no',
 ] as const;
 export type DeviceGoes = (typeof DEVICE_GOES)[number];
@@ -466,8 +467,8 @@ export interface DeviceSpace {
   free: number | null;
   total: number | null;
   short_by: number;
-  /** The systems that take the most. */
-  heaviest: [string, number][];
+  /** What each system takes, the largest first. */
+  systems: [string, number][];
   /** Everything that goes was compared and has a size. */
   sure: boolean;
   /** The chosen games that wait for a decision: not in the figure. */
@@ -567,6 +568,8 @@ export interface DeviceChoice {
   off: number;
   /** What the device says of updates, DLC and covers. */
   normal: [string, DeviceResolved][];
+  /** What the systems of these games say of the same, where they do. */
+  systems: [string, [string, DeviceTake][]][];
   art_place: DeviceArtPlace | null;
 }
 
@@ -592,10 +595,31 @@ export interface DeviceSystemEmulator {
   games: number;
 }
 
+/** One part of a system. */
+export interface DeviceSystemPart extends DeviceResolved {
+  part: string;
+  /** How many of its games have something of it. */
+  games: number;
+  /** Nothing of it fits the device, and why, as `DeviceItem.fit.kind`. */
+  why: string | null;
+}
+
+/** What a system answers of its games. */
+export interface DeviceSystemAnswers {
+  system_id: string;
+  games: number;
+  /** false: only the ones that are chosen one by one go. */
+  goes: boolean;
+  parts: DeviceSystemPart[];
+  /** What it answers by itself, also of what is not in `parts`. */
+  own: [string, DeviceTake][];
+}
+
 /** «Qué se lleva»: what the device says, and who says another thing. */
 export interface DeviceAnswers {
   take_all: boolean;
   parts: [string, DeviceResolved][];
+  systems: DeviceSystemAnswers[];
   own: DeviceOwnAnswer[];
   emulators: DeviceSystemEmulator[];
 }
@@ -613,6 +637,9 @@ export interface GameOnDevice {
   collection: string | null;
   /** Something of it was answered apart. */
   own: boolean;
+  system_id: string;
+  /** Its system has an answer of its own: it goes back to that one. */
+  system_says: boolean;
   /** An update or a DLC without its game. */
   alone: boolean;
   parts: [string, DeviceResolved][];
@@ -648,6 +675,9 @@ export interface PickedGames {
   /** Of a «no», the others: they are no longer the ones that were removed
    * there. */
   freed: number;
+  /** Of a «no», the ones that did not go because of their system: now they do
+   * not when it goes either. */
+  refused: number;
   /** They go, with the answer they had of their own. */
   kept_own: number;
   /** What will happen to the ones that were taken now. */

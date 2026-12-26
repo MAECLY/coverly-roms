@@ -244,10 +244,13 @@ export function partText(t: TFunction, part: string): string {
   return t(`devices.goes.part.${part}`);
 }
 
+/** The parts that a copy brings, in the order of the matrix. */
+export const MATRIX_PARTS = ['updates', 'dlc', 'art', 'demo'] as const;
+
 /** What a game says apart from its device: «No se lleva. DLC: no». */
 export function ownText(
   t: TFunction,
-  own: DeviceOwnAnswer,
+  own: Pick<DeviceOwnAnswer, 'refused' | 'parts' | 'items'>,
   locale: string,
 ): string {
   const say = (key: string, vars = {}) => t(`devices.goes.${key}`, vars);
@@ -286,8 +289,12 @@ export function takenText(
         say('takenNothing', games - to_copy - to_update - waiting),
         t('devices.choice.notYet'),
       ]
-    : games + taken.freed > 0
-      ? [say('stopped', games), say('freed', taken.freed)]
+    : games + taken.freed + taken.refused > 0
+      ? [
+          say('stopped', games),
+          say('freed', taken.freed),
+          say('refusedToo', taken.refused),
+        ]
       : [t('devices.choice.stoppedNone')];
   return [...said, say('keptOwn', taken.kept_own)].filter(Boolean).join(' ');
 }
@@ -319,6 +326,7 @@ export function willText(t: TFunction, row: DeviceRow, locale: string): string {
   if (row.will === 'decide') return say('decide');
   if (row.will === 'held') return say('held');
   if (row.goes === 'refused') return say('refused');
+  if (row.goes === 'system-no') return say('systemNo');
   if (row.instead !== null)
     return say(row.held_since === null ? 'instead' : 'heldOther', {
       title: row.instead,

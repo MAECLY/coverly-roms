@@ -37,7 +37,7 @@ const draft = (patch: Partial<DeviceDraft>): DeviceDraft => ({
 describe('what the mock stores of a draft', () => {
   it('a game with its own answer keeps what the panel showed', () => {
     for (const next of [false, true]) {
-      const rules = noRules();
+      const rules = noRules(() => 'gba');
       setItem(rules, 'a', 'D/1', false, ITEMS);
       const kept = applyDraft(
         rules,
@@ -57,7 +57,7 @@ describe('what the mock stores of a draft', () => {
   });
 
   it('a «no» for a part wins, and the same as the part is no answer', () => {
-    const rules = noRules();
+    const rules = noRules(() => 'gba');
     setItem(rules, 'a', 'D/1', false, ITEMS);
     setItem(rules, 'a', 'D/1', true, ITEMS);
     expect(isOwn(rules, 'a')).toBe(false);
@@ -69,7 +69,7 @@ describe('what the mock stores of a draft', () => {
   });
 
   it('what the panel did not show keeps its answer', () => {
-    const rules = noRules();
+    const rules = noRules(() => 'gba');
     setPart(rules, 'a', 'art', 'no', ITEMS);
     setItem(rules, 'a', 'D/lost', false, ITEMS);
     setItem(rules, 'a', 'D/1', false, ITEMS);

@@ -284,6 +284,17 @@ export interface Backend {
     part: string,
     take: DeviceTake | null,
   ): Promise<void>;
+  /** One part of every game of a system; `take` null: as the device says. */
+  setDeviceSystemRule(
+    id: string,
+    system: string,
+    part: string,
+    take: DeviceTake | null,
+  ): Promise<void>;
+  /** Whether the games of a system go. */
+  setDeviceSystemGoes(id: string, system: string, goes: boolean): Promise<void>;
+  /** The system goes as its device says; its games keep their answers. */
+  forgetDeviceSystem(id: string, system: string): Promise<void>;
   /** Without `take`, as its part says. `item`: its path in the game. */
   setDeviceItem(
     id: string,

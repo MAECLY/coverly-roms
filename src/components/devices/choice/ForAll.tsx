@@ -10,6 +10,7 @@ import {
   ASKED_PARTS,
   lineState,
   pressLine,
+  updatesSaid,
   type AskedPart,
   type Panel,
 } from '@/lib/choicePanel';
@@ -28,7 +29,8 @@ export function ForAll({
   const locale = useContext(LocaleContext);
   const say = (key: string, vars = {}) => t(`devices.panel.${key}`, vars);
   const n = (v: number) => new Intl.NumberFormat(locale).format(v);
-  const { choice, all } = panel;
+  const { choice } = panel;
+  const updates = updatesSaid(panel);
   const place = choice.art_place;
 
   const line = (part: AskedPart) => {
@@ -68,14 +70,19 @@ export function ForAll({
         />
         <span className="choice-all__part">{name}</span>
         <span className="choice-all__take">
-          {older && all.updates !== 'no' ? (
+          {older && updates !== 'no' ? (
             <NativeSelect
               size="sm"
               className="w-[8.5rem]"
               aria-label={say('whichUpdates')}
-              value={all.updates}
+              value={updates}
               onChange={(e) => set(e.target.value as DeviceTake)}
             >
+              {updates === 'mixed' && (
+                <option value="mixed" disabled>
+                  {say('take.mixed')}
+                </option>
+              )}
               <option value="latest">{say('take.latest')}</option>
               <option value="all">{say('take.all')}</option>
             </NativeSelect>

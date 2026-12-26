@@ -303,4 +303,119 @@ describe('what goes on a device', () => {
     await user.click(button('Volver a Mi Anbernic'));
     expect(await screen.findByRole('grid')).toBeVisible();
   });
+
+  describe('by system', () => {
+    const cell = (name: string | RegExp) =>
+      screen.findByRole('checkbox', { name });
+
+    it('a cell says where its value comes from, and goes back', async () => {
+      await open('chosen');
+      const dlc = await cell(
+        'DLC en Game Boy Advance: sí, como en Mi Anbernic',
+      );
+      await user.click(dlc);
+      await waitFor(() =>
+        expect(dlc).toHaveAccessibleName(
+          'DLC en Game Boy Advance: no, elegido aquí',
+        ),
+      );
+      expect(dlc).not.toBeChecked();
+      // The keys stay on the cell when the way back goes.
+      await user.click(button('Volver a lo de Mi Anbernic'));
+      await waitFor(() =>
+        expect(dlc).toHaveAccessibleName(
+          'DLC en Game Boy Advance: sí, como en Mi Anbernic',
+        ),
+      );
+      expect(dlc).toHaveFocus();
+      expect(
+        screen.queryByRole('button', { name: 'Volver a lo de Mi Anbernic' }),
+      ).toBeNull();
+    });
+
+    it('a system follows the device until it says something', async () => {
+      await open('chosen');
+      await user.click(await cell(/^DLC en Super Nintendo/));
+      await user.click(await tick('DLC'));
+      expect(
+        await cell('DLC en Game Boy Advance: no, como en Mi Anbernic'),
+      ).not.toBeChecked();
+      await user.click(await tick('DLC'));
+      expect(
+        await cell('DLC en Game Boy Advance: sí, como en Mi Anbernic'),
+      ).toBeChecked();
+      expect(
+        await cell('DLC en Super Nintendo: no, elegido aquí'),
+      ).not.toBeChecked();
+    });
+
+    it('a system that does not go takes no space', async () => {
+      await open('two');
+      await user.click(
+        screen.getByRole('radio', { name: 'Toda la biblioteca' }),
+      );
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Llevar toda la biblioteca',
+        }),
+      );
+      const row = await screen.findByRole('row', { name: /^Game Boy Advance/ });
+      await waitFor(() => expect(row).toHaveTextContent(/[MG]B/));
+      await user.click(
+        await cell('Juegos de Game Boy Advance: van, como en Mi Anbernic.'),
+      );
+      await waitFor(() => expect(row).not.toHaveTextContent(/[MG]B/));
+      expect(
+        screen.getByText(/no van, elegido aquí. Solo irán los que elijas/),
+      ).toBeVisible();
+      expect(
+        screen.getByText('1 sistema con su propia elección'),
+      ).toBeVisible();
+      await user.click(button('Verlo'));
+      const own = within(screen.getByRole('list', { name: /propia elección/ }));
+      expect(own.getByText('No se lleva')).toBeVisible();
+      await user.click(
+        own.getByRole('button', { name: /^Game Boy Advance: volver/ }),
+      );
+      await waitFor(() => expect(row).toHaveTextContent(/[MG]B/));
+    });
+
+    it('with only what I choose, a system does not say that all go', async () => {
+      await open('chosen');
+      expect(
+        await cell(
+          'Juegos de Game Boy Advance: van los que elijas, como en Mi Anbernic.',
+        ),
+      ).toBeChecked();
+    });
+
+    it('one stop for Tab, and the arrows go through the cells', async () => {
+      await open('chosen');
+      const grid = screen.getByRole('grid');
+      expect(grid.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+      act(() => within(grid).getAllByRole('checkbox')[0]!.focus());
+      await user.keyboard('{ArrowRight}');
+      expect(await tick('DLC')).toHaveFocus();
+      await user.keyboard('{ArrowDown}');
+      const at = document.activeElement!.getAttribute('aria-label');
+      expect(at).toMatch(/^DLC en/);
+      await user.keyboard('{Home}');
+      expect(document.activeElement).toHaveAccessibleName(/^Juegos de/);
+      expect(grid.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+    });
+
+    it('two answers in a row are both kept', async () => {
+      await open('chosen');
+      const dlc = await cell(/^DLC en Game Boy Advance/);
+      await user.dblClick(dlc);
+      await waitFor(async () =>
+        expect(
+          (await b.deviceAnswers('dev-1')).systems.flatMap((s) => s.own),
+        ).toEqual([]),
+      );
+      expect(dlc).toHaveAccessibleName(
+        'DLC en Game Boy Advance: sí, como en Mi Anbernic',
+      );
+    });
+  });
 });

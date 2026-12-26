@@ -3,10 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use rusqlite::{params, Transaction, TransactionBehavior};
+use rusqlite::{params, Row, Transaction, TransactionBehavior};
 use serde::Serialize;
 
-use super::choice::{load_rules, resolve, ChoicePart, Resolved, Take};
+use super::choice::{load_rules, resolve, ChoicePart, Resolved, Rules, Take};
 use super::parts::{game_parts, Fit};
 use super::space::Space;
 use super::view::{matching, whole, RowsQuery};
@@ -38,10 +38,44 @@ pub struct SystemEmulator {
     pub games: usize,
 }
 
+/// One part of a system.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SystemPart {
+    pub part: ChoicePart,
+    #[serde(flatten)]
+    pub says: Resolved,
+    /// How many of its games have something of it.
+    pub games: usize,
+    /// Nothing of it fits the device, and why, as [`Fit::key`].
+    pub why: Option<&'static str>,
+}
+
+/// What a system answers of its games.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SystemAnswers {
+    pub system_id: String,
+    /// The ones of the library.
+    pub games: usize,
+    /// `false`: only the ones that are chosen one by one go.
+    pub goes: bool,
+    pub parts: Vec<SystemPart>,
+    /// What it answers by itself, also of the parts that are not in `parts`.
+    pub own: Vec<(ChoicePart, Take)>,
+}
+
+/// The parts that a system is asked about: the ones that are copied.
+const OF_SYSTEM: [ChoicePart; 4] = [
+    ChoicePart::Updates,
+    ChoicePart::Dlc,
+    ChoicePart::Art,
+    ChoicePart::Demo,
+];
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Answers {
     pub take_all: bool,
     pub parts: Vec<(ChoicePart, Resolved)>,
+    pub systems: Vec<SystemAnswers>,
     pub own: Vec<OwnAnswer>,
     pub emulators: Vec<SystemEmulator>,
 }
@@ -74,7 +108,7 @@ pub fn answers(db: &LibraryDb, device_id: &str) -> Result<Answers, DeviceError> 
     let _snapshot = db.conn().unchecked_transaction()?;
     let rules = load_rules(db, device_id)?;
     let mut parts = asked();
-    let more = (rules.extras("").into_iter()).filter(|p| !parts.contains(p));
+    let more = (rules.extras("", "").into_iter()).filter(|p| !parts.contains(p));
     let more: Vec<ChoicePart> = more.collect();
     parts.extend(more);
 
@@ -98,10 +132,22 @@ pub fn answers(db: &LibraryDb, device_id: &str) -> Result<Answers, DeviceError> 
     own.sort_by_cached_key(|o| (o.title.to_lowercase(), o.id.clone()));
 
     let mut waiting: HashMap<String, BTreeSet<String>> = HashMap::new();
+    let mut has: HashMap<(String, ChoicePart), Has> = HashMap::new();
     let mut system_of = (db.conn()).prepare_cached("SELECT system_id FROM games WHERE id = ?1")?;
     for (id, of) in game_parts(db, &device, None)? {
+        let system: String = system_of.query_row([&id], |r| r.get(0))?;
+        for part in [ChoicePart::Updates, ChoicePart::Dlc] {
+            let fits: Vec<Fit> = (of.items.iter())
+                .filter(|i| i.part == part)
+                .map(|i| i.fit)
+                .collect();
+            let Some(first) = fits.first() else { continue };
+            let has = has.entry((system.clone(), part)).or_default();
+            has.games += 1;
+            has.fits |= fits.contains(&Fit::Goes);
+            has.why.get_or_insert(first.key());
+        }
         if of.items.iter().any(|i| i.fit == Fit::NoEmulator) {
-            let system: String = system_of.query_row([&id], |r| r.get(0))?;
             waiting.entry(system).or_default().insert(id);
         }
     }
@@ -110,12 +156,12 @@ pub fn answers(db: &LibraryDb, device_id: &str) -> Result<Answers, DeviceError> 
         .filter(|s| s.accepted == Some(false))
         .map(|s| s.system_id.as_str())
         .collect();
-    let mut systems: BTreeMap<&str, Option<String>> =
+    let mut told: BTreeMap<&str, Option<String>> =
         waiting.keys().map(|s| (s.as_str(), None)).collect();
     for s in patches.iter().filter(|s| s.emulator.is_some()) {
-        systems.insert(&s.system_id, s.emulator.clone());
+        told.insert(&s.system_id, s.emulator.clone());
     }
-    let emulators = (systems.into_iter())
+    let emulators = (told.into_iter())
         .filter(|(id, _)| !off.contains(id))
         .map(|(id, said)| SystemEmulator {
             system_id: id.into(),
@@ -129,7 +175,9 @@ pub fn answers(db: &LibraryDb, device_id: &str) -> Result<Answers, DeviceError> 
         // One that no known emulator runs cannot be told.
         .filter(|s| !s.may_be.is_empty())
         .collect();
+    let systems = systems(db, &rules, &off, &has)?;
     Ok(Answers {
+        systems,
         take_all: rules.take_all,
         // No system and no game are named "": what the device says.
         parts: (parts.into_iter())
@@ -141,6 +189,63 @@ pub fn answers(db: &LibraryDb, device_id: &str) -> Result<Answers, DeviceError> 
         own,
         emulators,
     })
+}
+
+/// What the games of a system have of a part.
+#[derive(Default)]
+struct Has {
+    games: usize,
+    fits: bool,
+    /// Why the first one that was seen stays, if it does.
+    why: Option<&'static str>,
+}
+
+/// The systems of the library, and the ones that the user said something of.
+fn systems(
+    db: &LibraryDb,
+    rules: &Rules,
+    off: &HashSet<&str>,
+    has: &HashMap<(String, ChoicePart), Has>,
+) -> Result<Vec<SystemAnswers>, DeviceError> {
+    // The games, and the demos that go with them.
+    let mut count: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut query = (db.conn()).prepare_cached(
+        "SELECT system_id, SUM(kind IN ('base', 'folder')), SUM(demo_of IS NOT NULL)
+         FROM games WHERE missing_since IS NULL GROUP BY system_id",
+    )?;
+    let n = |r: &Row<'_>, i: usize| r.get::<_, u32>(i).map(|n| n as usize);
+    let mut rows = query.query([])?;
+    while let Some(r) = rows.next()? {
+        count.insert(r.get(0)?, (n(r, 1)?, n(r, 2)?));
+    }
+    for s in rules.systems() {
+        count.entry(s.to_string()).or_default();
+    }
+    let all = (count.into_iter()).filter(|(s, _)| !off.contains(s.as_str()));
+    Ok(all
+        .map(|(system, (games, demos))| {
+            let parts = OF_SYSTEM.map(|part| {
+                let of = has.get(&(system.clone(), part.clone()));
+                SystemPart {
+                    says: resolve(rules, &system, "", &part),
+                    games: match part {
+                        ChoicePart::Art => games,
+                        ChoicePart::Demo => demos,
+                        _ => of.map_or(0, |h| h.games),
+                    },
+                    why: of.filter(|h| !h.fits).and_then(|h| h.why),
+                    part,
+                }
+            });
+            SystemAnswers {
+                games,
+                goes: !rules.system_says_no(&system),
+                parts: parts.into(),
+                own: rules.parts_of_system(&system),
+                system_id: system,
+            }
+        })
+        .collect())
 }
 
 /// Everything that was answered of `game` alone is as the device says. A

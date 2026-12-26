@@ -22,6 +22,8 @@ import { ASKED_PARTS, type AskedPart } from '@/lib/choicePanel';
 import { collectionName, itemName, partText } from '@/lib/deviceChoice';
 import { formatDecimalSize } from '@/lib/format';
 
+import { useMyLibraryStore } from '@/stores/myLibraryStore';
+
 import '@/components/devices/devices.css';
 
 type Act = (what: (b: Backend) => Promise<unknown>) => void;
@@ -100,8 +102,9 @@ function OnDevice({
   const title = useRef<HTMLHeadingElement>(null);
   const locale = useContext(LocaleContext);
   const { device_id, nickname: name, goes } = on;
+  const system = useSystemName(on.system_id);
   const say = (key: string, vars = {}) =>
-    t(`devices.sheet.${key}`, { name, ...vars });
+    t(`devices.sheet.${key}`, { name, system, ...vars });
   const wanted =
     goes === 'picked' || goes === 'collection' || goes === 'everything';
   const held = on.will === 'held';
@@ -210,12 +213,15 @@ function OnDevice({
             act((b) => b.forgetDeviceAnswers(device_id, gameId));
           }}
         >
-          {t('devices.goes.asDevice', { name })}
+          {t('devices.goes.asDevice', { name: on.system_says ? system : name })}
         </Button>
       )}
     </section>
   );
 }
+
+const useSystemName = (id: string) =>
+  useMyLibraryStore((s) => s.systemNames[id] ?? id);
 
 const goesNow = (i: DeviceChoiceItem) =>
   i.fit.kind === 'goes' && i.on_device === false;
@@ -243,8 +249,9 @@ function Part({
 }): JSX.Element | null {
   const t = useT();
   const { device_id: device, nickname: name } = on;
+  const system = useSystemName(on.system_id);
   const say = (key: string, vars = {}) =>
-    t(`devices.sheet.${key}`, { name, ...vars });
+    t(`devices.sheet.${key}`, { name, system, ...vars });
   const says = on.parts.find(([p]) => p === part)?.[1];
   const mine = on.items.filter((i) => i.part === part);
   if (!says) return null;
@@ -277,7 +284,9 @@ function Part({
         i.take !==
         (says.take === 'all' || (says.take === 'latest' && i.newest)),
     );
-  const from = say(apart ? 'from.game' : 'from.device');
+  const from = say(
+    `from.${apart ? 'game' : says.from === 'system' ? 'system' : 'device'}`,
+  );
   const count = say('count', {
     chosen: may.filter((i) => i.take).length,
     total: may.length,

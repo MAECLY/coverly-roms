@@ -928,6 +928,21 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [ ] **Sin encargar, por decidir por Miguel:** la biblioteca no enseña los juegos comprimidos (`.zip`, `.7z`) de los sistemas de disco (PS1, PSP, PS2, Dreamcast). Por eso tampoco se pueden llevar a un dispositivo.
 - [x] **C1b: «Expulsar» también en la pantalla del dispositivo.** Hecho en C1b-1: en su menú.
 
+- [x] **B3-1: qué se lleva, por sistema** (V21, V22, §11.5). Hecho: la tabla con el dispositivo y sus sistemas, «PS2 no», el panel, la ficha del juego y `device rules --system`.
+- [ ] **B3-2: plantillas** (V26) y `coverly device template`.
+- [ ] **B3-3: mods sueltos que van junto al juego.** Los trucos y los extras quedan fuera: no hay un sitio seguro en la tarjeta que Coverly conozca ([plan](docs/superpowers/plans/2026-12-26-devices-b3.md) §1).
+
+### Límites conocidos de la tanda B3-1
+
+- La tabla no tiene columnas de mods, trucos ni extras mientras no se copien. Lo que se diga de ellos por sistema solo se puede decir y ver con `device rules --system`; en la pantalla cuenta como elección propia del sistema.
+- El resumen de la tabla de juegos («Con cada juego van…») dice lo normal del dispositivo, no lo que diga cada sistema.
+- Un sistema que no va sigue enseñando sus otras respuestas: valen para los juegos suyos que se eligen uno a uno.
+- Lo que un sistema ya dice igual que el dispositivo no se guarda. Si el dispositivo cambia después, el sistema cambia con él.
+- Con el dispositivo en «todas las actualizaciones», desmarcar y volver a marcar las de un sistema deja «la última» como elección propia. «Volver a lo de…» lo arregla.
+- «Usarlo también para los demás» no llega a un sistema con su propia elección. El panel lo dice solo de los sistemas de los juegos que enseña.
+- Si una regla cambia en otra parte (por ejemplo, en la línea de comandos) con el panel abierto, las líneas que nadie tocó siguen la regla nueva y no las marcas que se ven.
+- Una elección propia de un sistema sobre algo que su emulador ya no usa sigue diciendo «sí», aunque no se copia.
+
 ### Límites conocidos de la tanda B2a
 
 - Mods, trucos y extras: `device rules` guarda lo que se diga, pero no cuentan en el espacio y nada los usa todavía (B3).

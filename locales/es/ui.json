@@ -4217,6 +4217,7 @@
         "complete": "Se añadirá: {what}",
         "decide": "Por decidir",
         "refused": "No se lleva",
+        "systemNo": "Nada: su sistema no se lleva",
         "instead": "En su lugar, {title}",
         "lacking": "Nada. Le falta: {what}",
         "nothing": "Nada",
@@ -4232,6 +4233,7 @@
         "instead": "De este juego va, o ya está en {name}, otra copia u otra versión: {title}.",
         "otherThere": "Quieres llevarlo, pero en {name} ya hay otra copia u otra versión de este juego: {title}. Por ahora no se copia.",
         "refused": "Dijiste que no se lleve.",
+        "systemNo": "No se lleva: dijiste que los juegos de {system} no van.",
         "broken": "Quieres llevarlo, pero la copia de la biblioteca parece incompleta. Todavía no se copiará.",
         "maybe": "Todavía no se ha comparado, así que puede que ya esté en {name}. Por ahora cuenta como si no estuviera.",
         "alone": "Es una actualización o un DLC sin su juego: solo va si lo eliges uno a uno.",
@@ -4277,6 +4279,8 @@
       "stoppedOne": "1 juego ya no se llevará a {name}. No se ha borrado nada.",
       "freed": "{n} juegos ya no salen en «Lo quitaste» y no se llevan a {name}.",
       "freedOne": "1 juego ya no sale en «Lo quitaste» y no se lleva a {name}.",
+      "refusedToo": "{n} juegos no iban por su sistema. Ahora tampoco irán si su sistema vuelve a ir.",
+      "refusedTooOne": "1 juego no iba por su sistema. Ahora tampoco irá si su sistema vuelve a ir.",
       "foot": "Juegos elegidos",
       "stays": {
         "line": "Se queda en la biblioteca: {what}. {why}",
@@ -4342,6 +4346,7 @@
       "chosen": "{chosen} de {total}",
       "whichUpdates": "Qué actualizaciones",
       "take": {
+        "mixed": "Por sistema",
         "latest": "La última",
         "all": "Todas"
       },
@@ -4384,6 +4389,7 @@
       "overOne": "Aplicar lo de todos también a ese",
       "next": "Usarlo también para los demás juegos de {name}",
       "nextSays": "Desde ahora, en {name}: {what}.",
+      "nextBut": "No cambia en los sistemas con su propia elección.",
       "nextOthers": "También cambian {n} juegos que ya van y no tienen su propia elección.",
       "nextOthersOne": "También cambia 1 juego que ya va y no tiene su propia elección.",
       "nextOthersNone": "De los juegos que ya van no cambia ninguno.",
@@ -4431,7 +4437,8 @@
       },
       "from": {
         "device": "elegido aquí",
-        "normal": "lo normal en Coverly"
+        "normal": "lo normal en Coverly",
+        "over": "como en {name}"
       },
       "back": "Volver a lo normal",
       "backOf": "{part}: volver a lo normal",
@@ -4464,6 +4471,25 @@
         "title": "Colecciones que sigue {name}",
         "hint": "Los juegos de estas colecciones se eligen solos, también los que añadas después. Si uno sale de la colección deja de estar elegido, pero no se borra de {name}.",
         "nothing": "Todavía no tienes colecciones."
+      },
+      "later": "Todavía no se copian",
+      "ownOf": "{who} con su propia elección",
+      "ownGames": "{n} juegos",
+      "ownGamesOne": "1 juego",
+      "ownSystems": "{n} sistemas",
+      "ownSystemsOne": "1 sistema",
+      "matrix": {
+        "title": "Qué va con los juegos de cada sistema",
+        "system": "Sistema",
+        "go": "Van",
+        "toCopy": "Por copiar",
+        "name": "{part} en {system}: {value}, {from}",
+        "goes": "Juegos de {system}: van, como en {name}.",
+        "goesChosen": "Juegos de {system}: van los que elijas, como en {name}.",
+        "goesNot": "Juegos de {system}: no van, elegido aquí.",
+        "butPicked": "Solo irán los que elijas uno a uno.",
+        "stays": "{part} en {system}: se quedan en la biblioteca. {why}",
+        "hint": "Con casilla, lo que elegiste para ese sistema. Lo demás es como en {name}."
       }
     },
     "copy": {
@@ -4726,7 +4752,8 @@
         "refused": "No. Dijiste que no se lleve.",
         "no": "No se lleva.",
         "off": "No se lleva: quitaste su sistema de {name}.",
-        "unsure": "Todavía no se sabe: una colección de {name} depende de discos que no se han mirado o no están conectados."
+        "unsure": "Todavía no se sabe: una colección de {name} depende de discos que no se han mirado o no están conectados.",
+        "system-no": "No, como en {system}."
       },
       "will": {
         "copy": "Todavía no se ha copiado.",
@@ -4738,7 +4765,8 @@
       "count": "{chosen} de {total}, {from}",
       "from": {
         "game": "elegido aquí",
-        "device": "como en {name}"
+        "device": "como en {name}",
+        "system": "como en {system}"
       },
       "partOn": "{part} en {name}",
       "has": "{item}: ya está en {name}",

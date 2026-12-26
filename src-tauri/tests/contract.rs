@@ -4633,7 +4633,9 @@ fn storage_views_match_the_shared_sample() {
 /// Devices (devices spec §13): a card per state, a question per reason, a
 /// row per state and proof.
 fn device_samples() -> Value {
-    use coverly_core::devices::answers::{Answers, OwnAnswer, SystemEmulator};
+    use coverly_core::devices::answers::{
+        Answers, OwnAnswer, SystemAnswers, SystemEmulator, SystemPart,
+    };
     use coverly_core::devices::card_file::CardState;
     use coverly_core::devices::choice::{ChoicePart, From, Goes, Picked, Resolved, Take};
     use coverly_core::devices::compare::Proof;
@@ -4838,6 +4840,7 @@ fn device_samples() -> Value {
         Goes::Everything,
         Goes::WithItsGame,
         Goes::Refused,
+        Goes::SystemNo,
         Goes::No,
     ];
     let will = [
@@ -4975,7 +4978,7 @@ fn device_samples() -> Value {
                 free: Some(40_000_000),
                 total: Some(64_000_000_000),
                 short_by: 10_000_000,
-                heaviest: vec![("gba".into(), 6_000_000)],
+                systems: vec![("gba".into(), 6_000_000)],
                 sure: true,
                 waiting: 2,
             },
@@ -5003,6 +5006,7 @@ fn device_samples() -> Value {
         "device_picked": Picked {
             games: 38,
             freed: 2,
+            refused: 1,
             kept_own: 3,
             to_copy: 30,
             to_update: 2,
@@ -5035,6 +5039,8 @@ fn device_samples() -> Value {
                 )],
                 items: vec![],
                 gone: vec!["DLC/Extra.nsp".into()],
+                system_id: "switch".into(),
+                system_says: true,
                 unsure: false,
                 instead: Some("A (Rev 1)".into()),
                 held_since: Some(1_760_000_000),
@@ -5050,6 +5056,21 @@ fn device_samples() -> Value {
                     from: From::Normal,
                 },
             )],
+            systems: vec![SystemAnswers {
+                system_id: "switch".into(),
+                games: 12,
+                goes: false,
+                parts: vec![SystemPart {
+                    part: ChoicePart::Updates,
+                    says: Resolved {
+                        take: Take::No,
+                        from: From::System,
+                    },
+                    games: 3,
+                    why: Some("no-emulator"),
+                }],
+                own: vec![(ChoicePart::Updates, Take::No)],
+            }],
             own: vec![OwnAnswer {
                 id: "g1".into(),
                 title: "A".into(),
@@ -5075,7 +5096,7 @@ fn device_samples() -> Value {
                 free: None,
                 total: None,
                 short_by: 0,
-                heaviest: vec![],
+                systems: vec![],
                 sure: false,
                 waiting: 0,
             },
@@ -5108,6 +5129,7 @@ fn device_samples() -> Value {
                 sure_newest: true,
             }],
             off: 1,
+            systems: vec![("gba".into(), vec![(ChoicePart::Dlc, Take::No)])],
             normal: [From::Normal, From::Device, From::System, From::Game]
                 .into_iter()
                 .map(|from| (ChoicePart::Dlc, Resolved { take: Take::No, from }))

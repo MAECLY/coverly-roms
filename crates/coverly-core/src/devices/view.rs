@@ -793,24 +793,24 @@ fn decide(
         .filter(|r| r.device.is_some())
         .filter_map(|r| Some(r.library.as_ref()?.id.clone()))
         .collect();
-    let goes = |id: &str| match library.get(id) {
-        Some(side) => rules.goes(id, side.kind, there.contains(id)),
+    let goes = |system: &str, id: &str| match library.get(id) {
+        Some(side) => rules.goes(system, id, side.kind, there.contains(id)),
         None => Goes::No,
     };
     for r in rows.iter_mut().filter(|r| !off.contains(&r.system_id)) {
         let Some(lib) = &r.library else { continue };
-        r.goes = goes(&lib.id);
+        r.goes = goes(&r.system_id, &lib.id);
         if r.goes == Goes::Collection {
             r.collection = rules.collection_of(&lib.id).map(str::to_string);
         }
         if let Some(full) = demos.get(&lib.id).filter(|_| r.goes == Goes::No) {
             let demo = resolve(rules, &r.system_id, full, &ChoicePart::Demo);
-            if demo.take != Take::No && goes(full).is_yes() {
+            if demo.take != Take::No && goes(&r.system_id, full).is_yes() {
                 r.goes = Goes::WithItsGame;
             }
         }
         // Of one that was refused nothing is wanted.
-        let Some(parts) = parts.get(&lib.id).filter(|_| r.goes != Goes::Refused) else {
+        let Some(parts) = parts.get(&lib.id).filter(|_| !r.goes.is_said_no()) else {
             continue;
         };
         let (system, id) = (&*r.system_id, &*lib.id);
@@ -837,7 +837,7 @@ fn decide(
     let held = held_of(db.conn(), &device.id)?;
     for r in rows.iter_mut().filter(|r| r.device.is_none()) {
         // One that is not to go anyway is nobody's question.
-        let id = (r.library.as_ref()).filter(|_| r.goes != Goes::Refused);
+        let id = (r.library.as_ref()).filter(|_| !r.goes.is_said_no());
         r.held_since = id.and_then(|l| held.get(&l.id).copied());
     }
     let now: HashMap<&str, Now> = (rows.iter())

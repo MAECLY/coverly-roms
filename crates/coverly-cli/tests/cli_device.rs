@@ -865,10 +865,10 @@ fn json_has_a_pinned_shape() {
         "art_place",
         "free",
         "games",
-        "heaviest",
         "need",
         "short_by",
         "sure",
+        "systems",
         "total",
         "waiting",
     ];
@@ -917,6 +917,8 @@ fn json_has_a_pinned_shape() {
         "goes",
         "items",
         "parts",
+        "system",
+        "systems",
         "with_own_answer",
     ];
     assert_eq!(keys(&v), all);
@@ -1675,4 +1677,79 @@ fn an_undo_that_stopped_is_only_undone() {
     c.writes(&undo).assert().success();
     let names = |card| others(&c, card).into_keys().collect::<Vec<_>>();
     assert_eq!(names("Uno 1"), before.into_keys().collect::<Vec<_>>());
+}
+
+#[test]
+fn a_system_is_said_in_any_case() {
+    let c = Cards::new();
+    let id = c.choice();
+    c.json(&["rules", &id, "--games", "all"]);
+    let v = c.json(&["rules", &id, "--system", "SWITCH", "--games", "no"]);
+    assert_eq!(
+        (&v["system"], &v["goes"]),
+        (&"switch".into(), &false.into())
+    );
+    assert_eq!(v["systems"], serde_json::json!(["switch"]));
+    assert_eq!(c.will(&id, "Aurora"), "system-no nothing");
+    // A «no» of its games is kept for when the system goes, and is told.
+    let no = ["pick", &id, "--system", "Switch", "--no"];
+    (c.device(&no).assert().success()).stdout(
+        contains("will not go if their system does").and(contains("nothing changed").not()),
+    );
+    assert_eq!(c.will(&id, "Aurora"), "refused nothing");
+    (c.device(&no).assert().success()).stdout(contains("nothing changed"));
+}
+
+#[test]
+fn rules_of_a_system() {
+    let c = Cards::new();
+    let id = c.choice();
+    let of = |v: &serde_json::Value, part: &str| {
+        let parts = v["parts"].as_array().unwrap();
+        let p = parts.iter().find(|p| p["part"] == part).unwrap();
+        format!(
+            "{} {}",
+            p["take"].as_str().unwrap(),
+            p["from"].as_str().unwrap()
+        )
+    };
+    c.json(&["rules", &id, "--games", "all"]);
+    let v = c.json(&["rules", &id, "--system", "switch", "--skip", "dlc"]);
+    assert_eq!((&v["system"], &v["goes"]), (&"switch".into(), &true.into()));
+    assert_eq!(of(&v, "dlc"), "no system");
+    assert_eq!(of(&v, "updates"), "latest normal");
+    let aurora = c.game(&id, "Aurora");
+    let v = c.json(&["rules", &id, "--game", &aurora]);
+    assert_eq!(of(&v, "dlc"), "no system");
+    // Its games do not go, but for one that is chosen.
+    assert_eq!(c.will(&id, "Aurora"), "everything copy");
+    (c.device(&["rules", &id, "--system", "switch", "--games", "no"])
+        .assert()
+        .success())
+    .stdout(contains("do not go").and(contains("the system")));
+    assert_eq!(c.will(&id, "Aurora"), "system-no nothing");
+    (c.device(&["rules", &id, "--game", &aurora])
+        .assert()
+        .success())
+    .stdout(contains("its system does not go"));
+    let v = c.json(&["rules", &id]);
+    assert_eq!(v["systems"], serde_json::json!(["switch"]));
+    (c.device(&["rules", &id]).assert().success())
+        .stdout(contains("1 system with an answer of its own: switch"));
+    let v = c.json(&["rules", &id, "--system", "switch", "--games", "inherit"]);
+    assert_eq!(v["goes"], true);
+    let v = c.json(&["rules", &id, "--system", "switch", "--inherit", "dlc"]);
+    assert_eq!(of(&v, "dlc"), "all normal");
+    assert_eq!(
+        c.json(&["rules", &id])["systems"],
+        serde_json::json!([] as [&str; 0])
+    );
+    for bad in [
+        &["rules", &id, "--system", "nope", "--skip", "dlc"][..],
+        &["rules", &id, "--system", "switch", "--games", "all"],
+        &["rules", &id, "--system", "switch", "--game", &aurora],
+        &["rules", &id, "--games", "no"],
+    ] {
+        c.device(bad).assert().code(2);
+    }
 }

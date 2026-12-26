@@ -30,13 +30,20 @@ export interface MockRules {
   /** The whole library goes. */
   all: boolean;
   device: Map<string, DeviceTake>;
+  systems: Map<string, Map<string, DeviceTake>>;
+  /** The systems whose games do not go. */
+  off: Set<string>;
   games: Map<string, OfGame>;
+  systemOf(game: string): string;
 }
 
-export const noRules = (): MockRules => ({
+export const noRules = (systemOf: MockRules['systemOf']): MockRules => ({
   all: false,
   device: new Map(),
+  systems: new Map(),
+  off: new Set(),
   games: new Map(),
+  systemOf,
 });
 
 export function resolve(
@@ -47,6 +54,18 @@ export function resolve(
   const own = game === null ? undefined : rules.games.get(game);
   const said = own?.parts.get(part);
   if (said !== undefined) return { take: said, from: 'game' };
+  return resolveSystem(rules, game && rules.systemOf(game), part);
+}
+
+/** What a system says; without one, the device. */
+export function resolveSystem(
+  rules: MockRules,
+  system: string | null,
+  part: string,
+): DeviceResolved {
+  const own = system === null ? undefined : rules.systems.get(system);
+  const said = own?.get(part);
+  if (said !== undefined) return { take: said, from: 'system' };
   const device = rules.device.get(part);
   if (device !== undefined) return { take: device, from: 'device' };
   return { take: NORMAL[part] ?? 'no', from: 'normal' };
@@ -75,7 +94,9 @@ export function setPart(
   items: readonly DeviceItem[] = [],
 ): void {
   const inherited =
-    game === null ? (NORMAL[part] ?? 'no') : resolve(rules, null, part).take;
+    game === null
+      ? (NORMAL[part] ?? 'no')
+      : resolveSystem(rules, rules.systemOf(game), part).take;
   const keep = take !== null && take !== inherited;
   if (game === null) {
     if (keep) rules.device.set(part, take);
@@ -91,6 +112,21 @@ export function setPart(
         own.items.delete(i.rel);
   rules.games.set(game, own);
   tidy(rules, game);
+}
+
+/** What the device says already is no answer of the system. */
+export function setSystemPart(
+  rules: MockRules,
+  system: string,
+  part: string,
+  take: DeviceTake | null,
+): void {
+  const own = rules.systems.get(system) ?? new Map<string, DeviceTake>();
+  if (take !== null && take !== resolve(rules, null, part).take)
+    own.set(part, take);
+  else own.delete(part);
+  if (own.size > 0) rules.systems.set(system, own);
+  else rules.systems.delete(system);
 }
 
 export function setItem(
@@ -208,6 +244,9 @@ export function wouldChange(
 export const cloneRules = (r: MockRules): MockRules => ({
   all: r.all,
   device: new Map(r.device),
+  systems: new Map([...r.systems].map(([id, own]) => [id, new Map(own)])),
+  off: new Set(r.off),
+  systemOf: r.systemOf,
   games: new Map(
     [...r.games].map(([id, own]) => [
       id,
@@ -245,6 +284,11 @@ export function choiceOf(
     }),
     off,
     normal: ASKED.map((p) => [p, resolve(rules, null, p)]),
+    systems: [...new Set(rows.map((r) => r.system_id))].sort().flatMap((s) => {
+      const says = [...(rules.systems.get(s) ?? [])];
+      const asked = says.filter(([p]) => ASKED.includes(p));
+      return asked.length > 0 ? [[s, asked] as [string, typeof asked]] : [];
+    }),
     art_place,
   };
 }
