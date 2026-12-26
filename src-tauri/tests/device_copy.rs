@@ -934,3 +934,21 @@ fn a_copy_that_stops_at_its_covers_says_how_many_are_left() {
     assert_eq!((on.pictures_left, on.paused), (0, None));
     assert_eq!(f.device().job, None);
 }
+
+/// The cover makes a folder at the root of a card that was empty: it is not
+/// asked about again, and what was copied is looked at.
+#[test]
+fn the_first_cover_of_an_empty_card_does_not_make_it_another() {
+    let mut f = Fx::empty();
+    let library = f.base.join("Library");
+    put(&library, "gba/Game 0.gba", &noise(5_000), T);
+    put(&library, "gba/.media/Game 0.png", &PNG, T);
+    fs::create_dir_all(f.card().join("ROMS")).unwrap();
+    f.begin("muos", false);
+    let plan = f.plan();
+    assert_eq!(f.apply(&plan, true).unwrap(), CopyAnswer::Started);
+    let end = f.end().end.unwrap();
+    assert_eq!((end.done.len(), end.pictures), (1, 1));
+    assert!(f.card().join("MUOS").is_dir());
+    assert_eq!(f.device().state, devices::DeviceState::Connected);
+}
