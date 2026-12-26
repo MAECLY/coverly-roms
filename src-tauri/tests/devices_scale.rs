@@ -305,6 +305,7 @@ fn copying(
         resolver: fake,
         roots: &roots,
         base: &RowsQuery::default(),
+        art: None,
         cancel: &AtomicBool::new(false),
     };
     let plan = timed("the plan of a copy", Duration::from_secs(30), || {

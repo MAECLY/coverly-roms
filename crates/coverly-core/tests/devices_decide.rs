@@ -67,6 +67,7 @@ fn plan(p: &Pair, d: &Device) -> DevicePlan {
         resolver: &p.f.fake,
         roots: &roots,
         base: &all(),
+        art: None,
         cancel: &p.cancel,
     };
     plan_sync(&p.f.db, d, &p.path("console"), &q).unwrap()

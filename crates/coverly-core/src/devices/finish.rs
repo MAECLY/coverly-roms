@@ -107,6 +107,7 @@ fn read_again(
     env: &FinishEnv,
 ) -> Result<(), DeviceError> {
     let paths: Vec<&str> = (job.games.iter())
+        .filter(|g| !g.is_picture())
         .filter_map(|g| g.open.as_ref())
         .flat_map(|o| &o.files)
         .map(|f| f.to.as_str())
@@ -154,7 +155,12 @@ fn look_at_pieces(
 ) -> Result<SecondLook, DeviceError> {
     let files: Vec<(&OpenFile, &ReadyFile)> = (job.games.iter())
         .filter(|g| g.state == GameState::Done)
-        .flat_map(|g| g.files())
+        // A picture is compared with what was written, and not with the
+        // library's: that one is another file.
+        .flat_map(|g| {
+            g.files()
+                .filter(|(f, _)| !g.is_picture() || f.size <= PIECE)
+        })
         .collect();
     let Some(watch) = StorageWatch::of(env.read.resolver, card) else {
         return Ok(SecondLook::None);

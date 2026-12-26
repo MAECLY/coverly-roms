@@ -1,0 +1,72 @@
+import { Image } from 'lucide-react';
+import { useContext, useId, type JSX } from 'react';
+
+import { LocaleContext } from '@/i18n/core';
+import { useT } from '@/i18n/useT';
+import type { PictureTally } from '@/ipc/types';
+import { counted } from '@/lib/storage';
+import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
+
+import { CheckLine } from '../CheckLine';
+import { picturesText } from './copyText';
+
+/** What happens with the covers of the games: how many go, which ones stay
+ * out and why, and the ones that go only if the user says so. */
+export function CopyCovers({
+  art,
+  alone,
+}: {
+  art: PictureTally;
+  /** No game goes: how many covers do is said above. */
+  alone: boolean;
+}): JSX.Element | null {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const id = useId();
+  const all = useDeviceCopyStore((s) => s.allCovers);
+  const say = (key: string, vars = {}) => t(`devices.copy.covers.${key}`, vars);
+  const count = (key: 'taken' | 'without' | 'offered') =>
+    art[key] > 0
+      ? counted(t, `devices.copy.covers.${key}`, art[key], locale)
+      : null;
+  const go = art.covers + art.others;
+  const asks = art.offered > 0 || all;
+  if (go + art.taken + art.without === 0 && !asks && art.none === null)
+    return null;
+  return (
+    <section aria-labelledby={id} className="copy-covers">
+      <Image aria-hidden size={18} />
+      <div>
+        <h3 id={id}>{say('title')}</h3>
+        {art.none ? (
+          <p>{say(`none.${art.none}`)}</p>
+        ) : (
+          <>
+            {go > 0 && !alone && (
+              <p>
+                <strong>
+                  {say(go === 1 ? 'goOne' : 'go', {
+                    what: picturesText(t, art, locale),
+                  })}
+                </strong>
+              </p>
+            )}
+            {(['taken', 'without'] as const).map(
+              (k) => count(k) && <p key={k}>{count(k)}</p>,
+            )}
+            {asks && (
+              <CheckLine
+                label={say('missing')}
+                hint={count('offered')}
+                checked={all}
+                onChange={(on) =>
+                  void useDeviceCopyStore.getState().setAllCovers(on)
+                }
+              />
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

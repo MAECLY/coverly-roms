@@ -71,7 +71,7 @@ card_file.rs     the gate, update_card_file, delete_card_file, look_at_card_file
 
 ## What goes on it
 
-Choosing changes Coverly's database only. Nothing copies games to a device yet.
+Choosing changes Coverly's database only.
 
 ```text
 choice.rs   which games go, and which of their parts: the rules and who said each one
@@ -118,6 +118,19 @@ leave.rs   who may be written on: ask_to_write → accept → one job, on one he
 - **Another version that is there** waits (`Will::Decide`). «Have both» is stored as `device_picks.beside` and only offered when no name of the game is on the card.
 - **Who may be written on** (`leave.rs`). Two cards of one factory can have the same id and the same games, so only the card's own file proves a card, and only after a first copy that was asked about. Everything else is asked before each job, and the yes is good for that disk while it stays.
 
+## The pictures that go
+
+`pictures.rs`, called by `plan_sync` with an `ArtQuery`.
+
+- **None is asked for on the network.** The original chosen in Coverly if it is kept, else the picture that `resolve_art` finds beside the library's game.
+- **Where:** `fit_art(profile, card)`, at each plan. No place of the device is stored. ES-DE and RetroArch without their folder on the card keep them in the console's memory (`NoPictures::Memory`), «Anbernic con Android» does not say where (`Unknown`), and Batocera and Knulli show only what their list of games names (`List`). In the three, no picture goes and the preview says why.
+- **A place that is taken stays taken**, in any image format, whatever is there. `PictureTally` counts them.
+- **Which games:** the ones that the user chose, also when the game is on the card already. Those that were there from the first day, and those whose cover was removed on the console, are only `offered`: `ArtQuery.of_all` (the tick of the preview, `--missing-covers`) takes them.
+- **Every picture the console shows goes**, not only the cover (`EVERY_KIND`).
+- **A picture is an item of its own** (`ItemOf::Picture`), right after its game, made for the console (format and box of the slot) before its first byte is written. The same runner writes it, so it is whole or is not there.
+- **It never decides about its game.** One that cannot be read is told and the game stays copied. Its game did not get there: it is not copied. Counts, progress, `is_its_card` and `device_held` look at games only, unless the job has only pictures.
+- **Undoing** takes the game first and its pictures after, and only if the game went. A picture is proved against the sum in the journal, not against the library, which never had those bytes. One that changed on the console stays.
+
 ## How it is copied
 
 ```text
@@ -135,6 +148,8 @@ finish.rs   read again what the job touched, look at some pieces, update the car
 - **The held disk is asked before each file** (`WriteLeave::watch`). A card that left, or another one at the same path, ends the job without writing there.
 - **A pause is not a failure.** `Paused` says why: the card left, it gives errors, it is full or locked, the computer is full, a disk of the library left, or the user stopped it. A game with a problem of its own is told and the others go on (`CopyWhy`).
 - **Continuing** checks first that the card has what the job left: with five files or more, 80 % of them; with fewer, the user is asked. What is not there any more is told and not copied again. The last game done before the stop is read whole.
+- **The path of the card is not part of who it is.** Every path of a device journal is relative to the card, so a copy goes on, or is undone, where the system connects it now (`Writer::resume_device`).
+- **What is being undone is not copied again:** `resume_copy` refuses with `DeviceError::WasUndoing`, and the undo is finished or closed.
 - **Undoing** looks for each game in the library by its id, wherever it is now (renamed, moved, extracted). A game stays whole if one of its files changed on the card, if a program has one open, or if the library has no file with those bytes. All of that is looked at before its first file is deleted. A disk of the library that is away makes its games wait. If the card refuses to delete a file after others went, the game is told as left in part. In any case the job is over, unless it was stopped, and it can be undone again from the history.
 - **A later job keeps what is its own.** An undo leaves alone the places that a job after it wrote or was about to name, also when the device was forgotten and added again in between.
 - **A game that is left out leaves nothing.** Whatever the card refused, its files with final names are proved and deleted, and the temporary ones too, before the job forgets it. If that fails the job stops there.
@@ -148,7 +163,7 @@ finish.rs   read again what the job touched, look at some pieces, update the car
 
 ## The folders a frontend reads
 
-`profiles/frontends.rs` holds the folder names each frontend lists, with their source, and `profiles/` uses them for art and for organising. The «Dispositivos» screens write no art: the offer to move covers belongs to a folder opened as a library ([guide](../guide/layouts-and-systems.md#the-folder-each-frontend-reads)). A device keeps the profile it was added with, so one added as `batocera` does not become `knulli` by itself.
+`profiles/frontends.rs` holds the folder names each frontend lists, with their source, and `profiles/` uses them for art and for organising. The «Dispositivos» screens move no art: the offer to move covers belongs to a folder opened as a library ([guide](../guide/layouts-and-systems.md#the-folder-each-frontend-reads)). A device keeps the profile it was added with, so one added as `batocera` does not become `knulli` by itself.
 
 ## What is never listed
 

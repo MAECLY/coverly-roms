@@ -290,23 +290,87 @@ fn with_nothing_of_it_there_the_proof_of_the_card_is_not_enough() {
     assert_eq!(resume_as(&mut c, &job, true).unwrap().done.len(), 3);
 }
 
+/// The system gives the card another folder: with a disk of the same name, or
+/// on another computer.
+fn moved(c: &Copying, from: &str, to: &str) {
+    let (from, to) = (c.p.path(from), c.p.path(to));
+    std::fs::rename(&from, &to).unwrap();
+    c.p.f.fake.unmount(&from);
+    c.p.f.fake.mount(&to, "uuid:console");
+}
+
 #[test]
-fn another_path_changes_nothing() {
+fn it_goes_on_at_another_path() {
+    let there = stock();
+    let mut whole = Copying::new(&borrowed(&small(3)), &borrowed(&there));
+    whole.copy();
+    let want = bytes(&whole);
+    for step in STEPS {
+        let mut c = Copying::new(&borrowed(&small(3)), &borrowed(&there));
+        if !c.cut(step, 1) {
+            continue;
+        }
+        moved(&c, "console", "elsewhere");
+        let done = resume(&mut c);
+        assert_eq!((done.done.len(), done.paused), (3, None), "{step:?}");
+        assert!(!c.card().exists(), "{step:?}");
+        moved(&c, "elsewhere", "console");
+        assert_eq!(bytes(&c), want, "{step:?}");
+        assert!(c.job().complete);
+    }
+}
+
+#[test]
+fn cut_there_and_back_again() {
+    let there = stock();
+    let mut c = Copying::new(&borrowed(&small(4)), &borrowed(&there));
+    assert!(c.cut(Step::Ready, 1));
+    let job = c.job_id();
+    moved(&c, "console", "elsewhere");
+    set_copy_cut(Some((Step::Part, 1)));
+    resume_as(&mut c, &job, true).unwrap_err();
+    set_copy_cut(None);
+    moved(&c, "elsewhere", "console");
+    assert_eq!(resume(&mut c).done.len(), 4);
+    let files = files_of(&c.card());
+    assert!(!files.keys().any(|n| n.contains(".coverly-")), "{files:?}");
+}
+
+/// Another card with the same games of its own, where the first one was not.
+#[test]
+fn another_card_at_another_path() {
+    let there = stock();
+    let mut c = Copying::new(&borrowed(&small(8)), &borrowed(&there));
+    let twin = c.p.path("twin");
+    copy_tree(&c.card(), &twin);
+    assert!(c.cut(Step::Opened, 7));
+    let away = c.p.path("away");
+    std::fs::rename(c.card(), &away).unwrap();
+    c.p.f.fake.unmount(&c.card());
+    c.p.f.fake.mount(&twin, "uuid:console");
+    let before = (tree(&twin), tree(&away), c.job());
+    let job = c.job_id();
+    for yes in [false, true] {
+        let refused = resume_as(&mut c, &job, yes);
+        assert!(refused.is_err(), "{yes} {refused:?}");
+        assert!((tree(&twin), tree(&away), c.job()) == before);
+    }
+}
+
+/// The card and an exact copy of it, at the same time.
+#[test]
+fn both_paths_connected() {
     let there = stock();
     let mut c = Copying::new(&borrowed(&small(3)), &borrowed(&there));
-    assert!(c.cut(Step::Ready, 1));
-    let (card, there) = (c.card(), c.p.path("elsewhere"));
-    std::fs::rename(&card, &there).unwrap();
-    c.p.f.fake.unmount(&card);
-    c.p.f.fake.mount(&there, "uuid:console");
-    let before = (tree(&there), c.job());
+    assert!(c.cut(Step::Opened, 2));
+    let twin = c.p.path("twin");
+    copy_tree(&c.card(), &twin);
+    c.p.f.fake.mount(&twin, "uuid:console");
+    let before = (tree(&c.card()), tree(&twin));
     let job = c.job_id();
-    let refused = resume_as(&mut c, &job, true);
-    assert!(
-        matches!(refused, Err(DeviceError::OtherPath)),
-        "{refused:?}"
-    );
-    assert!((tree(&there), c.job()) == before);
+    let refused = resume_as(&mut c, &job, false);
+    assert!(refused.is_err(), "{refused:?}");
+    assert!((tree(&c.card()), tree(&twin)) == before);
 }
 
 #[test]

@@ -9,7 +9,9 @@ use clap::Args;
 use coverly_core::cache::Cache;
 use coverly_core::devices::gather::Again;
 use coverly_core::devices::identity::{resolve_storage, StorageMatch};
-use coverly_core::devices::plan::{plan_sync, DevicePlan, LeftOut, PlanQuery, PlannedGame, Warn};
+use coverly_core::devices::plan::{
+    plan_sync, ArtQuery, DevicePlan, LeftOut, NoPictures, PlanQuery, PlannedGame, Warn,
+};
 use coverly_core::devices::DeviceError;
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
@@ -20,7 +22,9 @@ use crate::device::{
     answer, ask, device, failure, locations, print_json, read_through, storage, Reading,
 };
 use crate::device_choice::games_text;
-use crate::device_copy::{connected, copy, resume, Writing};
+use crate::device_copy::{connected, copy, pictures_text, resume, Writing};
+use crate::library::library_failure;
+use crate::library_collection::layout_of;
 use crate::settings::load_cli_settings;
 use crate::table::{human_bytes, one_line};
 use crate::{print_stdout, table, Failure};
@@ -53,6 +57,10 @@ pub struct SyncArgs {
     /// `coverly undo --list`).
     #[arg(long, value_name = "JOB", requires = "apply")]
     resume: Option<String>,
+    /// Also the covers that lack the games that were on the device before
+    /// Coverly, or whose cover was removed there.
+    #[arg(long, conflicts_with = "resume")]
+    missing_covers: bool,
     /// Copy also if it is a lot.
     #[arg(long, requires = "apply")]
     large: bool,
@@ -108,17 +116,24 @@ pub fn sync(db: &mut LibraryDb, dir: &Path, cache: &Cache, args: &SyncArgs) -> R
     };
     let roots = connected(db)?;
     let (_, base) = locations(db, &target.id)?;
+    let library = db.library().map_err(library_failure)?;
+    let layout = layout_of(&library.ok_or_else(|| Failure::usage("there is no library yet"))?);
     let query = PlanQuery {
         systems: &SystemDb::builtin(),
         resolver: &r,
         roots: &roots,
         base: &base,
+        art: Some(ArtQuery {
+            library_dir: dir,
+            layout: &layout,
+            of_all: args.missing_covers,
+        }),
         cancel: &AtomicBool::new(false),
     };
     // As it was just read.
     let target = device(db, &args.id)?;
     let plan = plan_sync(db, &target, &card, &query).map_err(failure)?;
-    if args.apply && !plan.games.is_empty() {
+    if args.apply && !plan.is_empty() {
         let done = copy(
             db,
             &target,
@@ -127,7 +142,7 @@ pub fn sync(db: &mut LibraryDb, dir: &Path, cache: &Cache, args: &SyncArgs) -> R
             &writing(answers, &data_dir(args)?),
         );
         if !args.json {
-            print_stdout(&left_out(&plan))?;
+            print_stdout(&(pictures(&plan) + &left_out(&plan)))?;
         }
         return done;
     }
@@ -135,6 +150,8 @@ pub fn sync(db: &mut LibraryDb, dir: &Path, cache: &Cache, args: &SyncArgs) -> R
         return print_json(&json!({
             "device": target.id,
             "games": plan.games,
+            "pictures": plan.pictures,
+            "art": plan.art,
             "left": plan.left,
             "never": plan.never,
             "space": plan.space,
@@ -146,8 +163,11 @@ pub fn sync(db: &mut LibraryDb, dir: &Path, cache: &Cache, args: &SyncArgs) -> R
 
 fn text(name: &str, plan: &DevicePlan) -> String {
     let mut out = String::new();
-    if plan.games.is_empty() {
+    if plan.is_empty() {
         let _ = writeln!(out, "Nothing would be copied to {name}.");
+    } else if plan.games.is_empty() {
+        let _ = writeln!(out, "No games would be copied to {name}, only pictures.");
+        out.push_str(&space(plan));
     } else {
         let mut lines = vec![["SYSTEM", "GAME", "WOULD WRITE", "SIZE"]
             .map(String::from)
@@ -177,8 +197,57 @@ fn text(name: &str, plan: &DevicePlan) -> String {
         }
         out.push_str(&space(plan));
     }
+    out.push_str(&pictures(plan));
     out.push_str(&left_out(plan));
     out.push_str("\nNothing was written on the device; use --apply to copy.\n");
+    out
+}
+
+/// What happens with the pictures of the games.
+fn pictures(plan: &DevicePlan) -> String {
+    let art = &plan.art;
+    let why = match art.none {
+        Some(NoPictures::Memory) => {
+            Some("the device keeps them in its own memory, not on the card")
+        }
+        Some(NoPictures::Unknown) => Some("where the device looks for them is not known"),
+        Some(NoPictures::List) => Some(
+            "the device shows only the ones in its list of games, and Coverly does not write it",
+        ),
+        None => None,
+    };
+    if let Some(why) = why {
+        return format!("\nThe pictures of the games are not copied: {why}.\n");
+    }
+    let mut out = String::new();
+    if art.covers + art.others > 0 {
+        let _ = writeln!(
+            out,
+            "\nPictures: {}.",
+            pictures_text(art.covers, art.others)
+        );
+    }
+    if art.taken > 0 {
+        let _ = writeln!(
+            out,
+            "{} with a cover there already: it stays as it is.",
+            games_text(art.taken)
+        );
+    }
+    if art.without > 0 {
+        let _ = writeln!(
+            out,
+            "{} without a cover in the library.",
+            games_text(art.without)
+        );
+    }
+    if art.offered > 0 {
+        let _ = writeln!(
+            out,
+            "{} there already without a cover; to copy them too, use --missing-covers.",
+            games_text(art.offered)
+        );
+    }
     out
 }
 
@@ -245,19 +314,23 @@ fn notes(g: &PlannedGame) -> String {
 fn space(plan: &DevicePlan) -> String {
     let s = &plan.space;
     let about = if s.sure { "" } else { "about " };
-    let takes = format!("They take {about}{}", human_bytes(s.adds));
-    let covers = "The covers are not in the list yet.";
+    let takes = match (s.adds, s.art) {
+        (adds, 0) => format!("They take {about}{}", human_bytes(adds)),
+        (0, art) => format!("They take about {}", human_bytes(art)),
+        (adds, art) => format!(
+            "They take {about}{}, and about {} of pictures",
+            human_bytes(adds),
+            human_bytes(art)
+        ),
+    };
     match s.free {
-        None => format!("{takes}; its free space is not known. {covers}\n"),
+        None => format!("{takes}; its free space is not known.\n"),
         Some(free) if s.short_by > 0 => format!(
-            "{takes} and do not fit: {} free, {} short. {covers}\n",
+            "{takes} and do not fit: {} free, {} short.\n",
             human_bytes(free),
             human_bytes(s.short_by)
         ),
-        Some(free) => format!(
-            "{takes} of the {} that are free. {covers}\n",
-            human_bytes(free)
-        ),
+        Some(free) => format!("{takes} of the {} that are free.\n", human_bytes(free)),
     }
 }
 

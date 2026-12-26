@@ -344,9 +344,9 @@ pub enum IpcError {
     /// What a copy was going to copy cannot be read: it is undone or closed.
     #[error("the list of that copy cannot be read")]
     DeviceListLost,
-    /// The card of a job is at another place now.
-    #[error("the card is at another place")]
-    DeviceOtherPlace,
+    /// To go on with a copy whose undo stopped would copy it again.
+    #[error("that copy was being undone")]
+    DeviceWasUndoing,
     /// A program has the card open; `by` is its name, when it is known.
     #[error("a program is using the card")]
     DeviceInUse { by: Option<String> },

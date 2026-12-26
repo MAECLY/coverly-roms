@@ -2,7 +2,7 @@
 //! same card, that looks as the job left it, from what its journal says and
 //! what the card really has.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::copy::{
@@ -52,7 +52,7 @@ impl Left {
 pub fn looks_as_left(card: &Path, job: &DeviceJob) -> Left {
     let is_there = |rel: &str, size: u64| real_file(card, rel).is_ok_and(|(_, m)| m.len() == size);
     let mut left = Left::default();
-    for g in &job.games {
+    for g in job.counted() {
         if !matches!(g.state, GameState::Ready | GameState::Done) {
             continue;
         }
@@ -84,7 +84,8 @@ pub fn storage_of(db: &LibraryDb, tag: &DeviceTag) -> Result<(Device, String), D
     same.ok_or(DeviceError::NotConnected)
 }
 
-/// The card of `leave` is the one of `job`, at the same path. With
+/// The card of `leave` is the one of `job`, wherever it is now: which card it
+/// is has been proven or said, and never comes from its path. With
 /// `only_what_matches` the user knows that most of it is not there.
 pub(super) fn is_its_card(
     db: &LibraryDb,
@@ -108,9 +109,6 @@ pub(super) fn is_its_card(
         if !leave.said_yes() {
             return Err(DeviceError::AskAgain);
         }
-    }
-    if leave.path() != job.root {
-        return Err(DeviceError::OtherPath);
     }
     let left = looks_as_left(leave.path(), job);
     match left.says() {
@@ -145,6 +143,10 @@ pub fn resume_copy(
     if read.is_list_lost() {
         return Err(DeviceError::ListLost);
     }
+    // It would copy again what the user is taking out.
+    if read.is_undoing() {
+        return Err(DeviceError::WasUndoing { job: job.into() });
+    }
     is_its_card(db, &leave, &read, false)?;
     may_begin(&leave, env)?;
     if leave.storage() == read.tag.storage {
@@ -168,6 +170,10 @@ pub fn resume_copy(
     };
     let last = (read.games.iter()).rposition(|g| g.state == GameState::Done);
     let last = last.map(|n| read.games[n].item);
+    // And the last game, when only its pictures came after it.
+    let last_game = (read.games.iter().rev())
+        .find(|g| g.state == GameState::Done && !g.is_picture())
+        .map(|g| g.item);
     let begun_at: HashMap<usize, &JobGame> = read.games.iter().map(|g| (g.item, g)).collect();
     for (item, planned) in read.planned.iter().enumerate() {
         let begun = begun_at.get(&item).copied();
@@ -183,20 +189,33 @@ pub fn resume_copy(
             Some((GameState::Undone, _)) => {}
             Some((GameState::Dropped(why), _)) => {
                 let why = CopyWhy::parse(why).unwrap_or(CopyWhy::Unreadable);
-                report.failed.push((planned.game.clone(), why));
+                let of = (planned.game.clone(), why);
+                match planned.of.is_game() {
+                    true => report.failed.push(of),
+                    false => report.pictures_failed.push(of),
+                }
             }
             Some((GameState::Done, g)) => {
                 // The last one may be only what the card promised to keep.
-                let now = match is_now(&card, job, g, Some(item) == last, env) {
+                let whole = [last, last_game].contains(&Some(item));
+                let now = match is_now(&card, job, g, whole, env) {
                     Ok(now) => now,
                     Err(Stop::Pause(why)) => {
                         report.paused = Some(why);
-                        report.left = left_of(&read);
+                        (report.left, report.pictures_left) = left_of(&read);
                         return Ok(report);
                     }
                     Err(_) => Now::Changed,
                 };
+                let is_game = planned.of.is_game();
                 match now {
+                    Now::Same if !is_game => report.pictures.push(planned.game.clone()),
+                    Now::Gone if !is_game => {}
+                    Now::Changed if !is_game => {
+                        unchecked(db, leave.storage(), g)?;
+                        let of = (planned.game.clone(), CopyWhy::ReadBack);
+                        report.pictures_failed.push(of);
+                    }
                     Now::Same => report.done.push(planned.game.clone()),
                     Now::Gone => report.gone.push(planned.game.clone()),
                     Now::Changed => {
@@ -215,11 +234,19 @@ pub fn resume_copy(
     run.go(&todo)
 }
 
-/// The games that are not on the card yet.
-fn left_of(job: &DeviceJob) -> usize {
+/// The games that are not on the card yet, and the pictures.
+pub fn left_of(job: &DeviceJob) -> (usize, usize) {
     use GameState::{Open, Ready, Undoing};
-    let ended = (job.games.iter()).filter(|g| !matches!(g.state, Open | Ready | Undoing));
-    job.planned.len() - ended.count().min(job.planned.len())
+    let ended: HashSet<usize> = (job.games.iter())
+        .filter(|g| !matches!(g.state, Open | Ready | Undoing))
+        .map(|g| g.item)
+        .collect();
+    let left = |games: bool| {
+        (job.planned.iter().enumerate())
+            .filter(|(n, g)| g.of.is_game() == games && !ended.contains(n))
+            .count()
+    };
+    (left(true), left(false))
 }
 
 /// Looks at the files of a game by their final names; `whole`: at all their

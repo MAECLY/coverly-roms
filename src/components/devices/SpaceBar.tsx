@@ -120,7 +120,7 @@ export function SpaceBar({
                 {say('short', { short: size(space.short_by) })}
               </strong>
             )}
-            {space.games === 0 && space.waiting === 0 && (
+            {space.games === 0 && space.waiting === 0 && adds === 0 && (
               <span>{say(chosen === 0 ? 'none' : 'nothing')}</span>
             )}
             {!parts && adds > 0 && (

@@ -662,6 +662,11 @@ Copying to the wrong folder is worse than not copying. The [layouts dossier](../
   5. A device with Batocera's profile keeps it, and is not asked about: no released version has devices. Changing it by the mark of the card would undo, at every read, the choice of somebody who corrected it. Its window has «Usa» to change it.
   6. The root of the art can change later, when ES-DE or RetroArch runs for the first time or the user sets another folder. So the old places are every root a version could have used, each with the current name and with Coverly's id. What is in any of them counts as had, and the offer includes it.
   7. The offer belongs to a folder opened as a library. The «Dispositivos» screens write nothing but the card's own file until C1a.
+- **Settled in C1b,** 2026-12-26 ([plan](../plans/2026-12-26-devices-c1b.md), §2):
+  1. The art root is looked for on the card at each plan (`fit_art`). No `art` or `gamelists` place is stored, and one in the console's memory is for the cable (F).
+  2. ES-DE gets no list entries: it finds pictures by the name of the file. Only Batocera and Knulli need them, and until Miguel says whether Coverly may add lines to that list, no picture goes to them.
+  3. A picture is an item of its own. If it fails, or changed on the console, its game is not affected.
+  4. Games that were on the card from the first day, and covers removed on the console, get one only if the user says so.
 - **On Miguel's Android consoles** ES-DE's own folder, **if he uses ES-DE,** is likely in the internal memory, so the cover arrives with the cable (tanda F), not with the card. Which program opens his games on each one is asked in §16.2.
 - The text about the internal memory is shown only for profiles whose art place is known (ES-DE, RetroArch). For any other, the text is that of V19.
 
@@ -849,7 +854,9 @@ A kept file that the manifest does not name is found at the next start and liste
 - The library no longer has the same bytes: the copy stays, with «Es la única copia».
 - The game list is edited entry by entry, taking out only the entries Coverly added. The whole file is never restored over one that changed. What could not be edited is reported.
 
-**The card returns at another path** (`/Volumes/SD 1`, another drive letter; C1b, and until then Coverly says that it cannot continue there and changes nothing). After `resolve_storage` answers, `rebase_device_job` (**new**) moves the group to the new path:
+**The card returns at another path** (`/Volumes/SD 1`, another drive letter). **Settled in C1b:** the paths of a copy's journal are relative to the card, so nothing is rewritten: once the card is recognised, the copy goes on or is undone there. A copy whose undo stopped is not copied again: the undo is finished or closed.
+
+When the card is a **source** (C2, D1), after `resolve_storage` answers, `rebase_device_job` (**new**) moves the group to the new path:
 
 1. It writes a small record beside the journals: storage, old path, new path.
 2. It rewrites each journal of the group, whether the card is its root or its source, and its plan, tag and disks. Each file is replaced in one step, and doing it twice changes nothing.
@@ -1716,7 +1723,7 @@ Each step ends with its tests green, and each tanda with its measured figures, i
 
 1. Art and game lists, entry by entry, rendered from the device's `art` and `gamelists` places (V18).
 2. Archives: extracted while copying, and looked at for licences inside (V35).
-3. Continue and undo at another path (`rebase_device_job`).
+3. Continue and undo at another path (§8.2).
 4. Failures injected at each step of the three.
 
 *Each is done when* every promise of §16.1 about what it copies has its test, Miguel has passed its part of the list of §16.2, and the profiles he tried say so (V52). muOS and Knulli can be merged «sin probar en una consola», with that text. Nothing here removes or replaces a file of the user's.

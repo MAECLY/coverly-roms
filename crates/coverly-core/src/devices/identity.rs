@@ -7,6 +7,8 @@ use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -243,12 +245,39 @@ struct Answer {
     yes: bool,
     /// The sample there was then: a read stores another one.
     sample: Vec<SampleFile>,
-    signature: u64,
+    /// Shared by the copies of the answers: a job renews it for all.
+    signature: Arc<AtomicU64>,
     /// The user was asked again, before writing.
     confirmed: bool,
 }
 
+impl Answer {
+    fn is_as_it_was(&self) -> bool {
+        self.signature.load(Ordering::Relaxed) == signature(&self.place, &self.sample)
+    }
+}
+
+/// The answers about a card that held when a job began on it. What Coverly
+/// itself writes or deletes there does not make it another card.
+#[derive(Debug, Default)]
+pub(super) struct Held(Vec<Answer>);
+
+impl Held {
+    /// Only while the card has been the same disk since then.
+    pub fn renew(self) {
+        for a in self.0 {
+            (a.signature).store(signature(&a.place, &a.sample), Ordering::Relaxed);
+        }
+    }
+}
+
 impl Answers {
+    /// The answers about the folder at `place` that hold now.
+    pub(super) fn holding(&self, place: &Path) -> Held {
+        let at = self.0.iter().filter(|a| a.place == place);
+        Held(at.filter(|a| a.is_as_it_was()).cloned().collect())
+    }
+
     /// The folder at `place` is `storage`.
     pub fn say(&mut self, r: &dyn VolumeResolver, place: &Path, storage: &DeviceStorage) {
         self.put(r, place, storage, true);
@@ -290,7 +319,7 @@ impl Answers {
             storage: storage.id.clone(),
             yes,
             sample: storage.sample.clone(),
-            signature: signature(place, &storage.sample),
+            signature: Arc::new(signature(place, &storage.sample).into()),
             confirmed: false,
         });
     }
@@ -324,7 +353,7 @@ impl Answers {
         })?;
         let same_number = (a.serial.zip(r.serial(place))).is_none_or(|(then, now)| then == now);
         let holds = same_number
-            && a.signature == signature(place, &a.sample)
+            && a.is_as_it_was()
             && (a.sample == storage.sample || {
                 let found = (storage.sample.iter()).filter(|f| is_there(place, f));
                 found.count() * 100 >= storage.sample.len() * PERCENT

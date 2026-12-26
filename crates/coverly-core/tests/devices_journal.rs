@@ -44,6 +44,7 @@ fn tag(storage: &str) -> DeviceTag {
 
 fn planned(n: usize) -> PlannedGame {
     PlannedGame {
+        of: Default::default(),
         game: format!("game-{n}"),
         title: format!("Game {n}"),
         system: "snes".into(),
@@ -63,6 +64,7 @@ fn planned(n: usize) -> PlannedGame {
 fn open(j: &DeviceJournal, n: usize) -> OpenGame {
     let g = planned(n);
     OpenGame {
+        of: Default::default(),
         game: g.game,
         title: g.title,
         system: g.system,

@@ -34,11 +34,12 @@ import { useDeviceCopyStore, type JobAsk } from '@/stores/deviceCopyStore';
 import { useDevicesStore } from '@/stores/devicesStore';
 
 import { SpaceBar } from '../SpaceBar';
+import { CopyCovers } from './CopyCovers';
 import { CopyEnd, CopyRefusal, JobWaits } from './CopyEnd';
 import { CopyList } from './CopyList';
 import { CopyProgress } from './CopyProgress';
 import { CopyQuestion } from './CopyQuestion';
-import { copyText } from './copyText';
+import { copyText, picturesText } from './copyText';
 
 const store = () => useDeviceCopyStore.getState();
 
@@ -193,11 +194,12 @@ function Preview({
   const changed = useDeviceCopyStore((s) => s.changed);
   const said = useDeviceCopyStore((s) => s.saidYes);
   const busy = useDeviceCopyStore((s) => s.busy);
-  const { games, space } = plan.plan;
+  const { games, space, art } = plan.plan;
   const name = device.nickname;
   const say = (key: string, vars = {}) => t(`devices.copy.${key}`, vars);
   const size = (n: number) => formatDecimalSize(n, locale);
-  const none = games.length === 0;
+  const pictures = art.covers + art.others;
+  const none = games.length + pictures === 0;
   return (
     <>
       {changed && (
@@ -225,17 +227,21 @@ function Preview({
         <p>
           {none
             ? say('sumNone')
-            : counted(t, 'devices.copy.sum', games.length, locale, {
-                size: size(space.adds),
-              })}{' '}
+            : games.length === 0
+              ? say('sumOnly', { what: picturesText(t, art, locale) })
+              : counted(t, 'devices.copy.sum', games.length, locale, {
+                  size: size(space.adds),
+                })}{' '}
           {!none &&
             space.free !== null &&
             space.short_by === 0 &&
-            say('left', { size: size(Math.max(0, space.free - space.adds)) })}
+            say('left', {
+              size: size(Math.max(0, space.free - space.adds - space.art)),
+            })}
         </p>
         {!none && <p>{say('safe')}</p>}
-        {!none && <p className="device-note">{say('covers')}</p>}
       </div>
+      <CopyCovers art={art} alone={games.length === 0} />
       <CopyList plan={plan} />
     </>
   );
@@ -273,7 +279,8 @@ export function CopyPanelFoot({
         </Button>
       </div>
     );
-  const { games, space } = plan.plan;
+  const { games, space, art } = plan.plan;
+  const none = games.length + art.covers + art.others === 0;
   const short = space.short_by > 0;
   const unsaid = plan.question !== null && !said;
   const size = formatDecimalSize(space.adds, locale);
@@ -281,13 +288,13 @@ export function CopyPanelFoot({
     <div className="device-foot choice-foot">
       <SpaceBar space={space} device={device} chosen={1} />
       <div className="choice-foot__buttons">
-        {unsaid && games.length > 0 && !short && (
+        {unsaid && !none && !short && (
           <span id="copy-first" className="device-note self-center">
             {say('ask.first')}
           </span>
         )}
         <Button onClick={closeOnce}>{say('cancel')}</Button>
-        {short || games.length === 0 ? (
+        {short || none ? (
           <Button
             onClick={(e) => {
               if (e.detail > 1) return;
@@ -306,7 +313,9 @@ export function CopyPanelFoot({
               plan.large ? setLarge(true) : void store().apply(false)
             }
           >
-            {counted(t, 'devices.copy.copy', games.length, locale)}
+            {games.length > 0
+              ? counted(t, 'devices.copy.copy', games.length, locale)
+              : say('copyPics', { what: picturesText(t, art, locale) })}
           </Button>
         )}
       </div>

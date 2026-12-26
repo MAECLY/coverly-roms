@@ -43,6 +43,8 @@ interface DeviceCopyState {
   changed: ListChange | null;
   /** It was said that the card is the one. */
   saidYes: boolean;
+  /** Also the covers that lack the games that were there before. */
+  allCovers: boolean;
   /** Something is being asked of the backend. */
   busy: boolean;
   ask: JobAsk | null;
@@ -52,9 +54,13 @@ interface DeviceCopyState {
   stopping: boolean;
   /** The device whose card can be taken out now. */
   ejected: string | null;
+  /** The one that is being ejected now, and the one that could not be. */
+  ejecting: string | null;
+  ejectFailed: string | null;
   connect(): Promise<() => void>;
   /** What `id` would get now; or the copy that runs or waits. */
-  open(id: string): Promise<void>;
+  open(id: string, allCovers?: boolean): Promise<void>;
+  setAllCovers(on: boolean): Promise<void>;
   /** The panel, with what there is to show. */
   show(id: string): void;
   close(): void;
@@ -82,12 +88,15 @@ const INITIAL = {
   plan: null as DeviceCopyPlan | null,
   changed: null as ListChange | null,
   saidYes: false,
+  allCovers: false,
   busy: false,
   ask: null as JobAsk | null,
   error: null as BackendError | null,
   view: null as DeviceCopyView | null,
   stopping: false,
   ejected: null as string | null,
+  ejecting: null as string | null,
+  ejectFailed: null as string | null,
 };
 const NO_LIST = { plan: null, changed: null, saidYes: false, ask: null };
 
@@ -119,7 +128,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     then: (got: T) => void,
   ): Promise<boolean> {
     const mine = (seq += 1);
-    set({ busy: true, error: null });
+    set({ busy: true, error: null, ejectFailed: null });
     try {
       const got = await what(await getBackend());
       if (mine !== seq) {
@@ -138,7 +147,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
 
   const list = (id: string) =>
     run(
-      (b) => b.planDeviceSync(id),
+      (b) => b.planDeviceSync(id, get().allCovers),
       (plan) => set({ ...NO_LIST, plan }),
     );
 
@@ -211,15 +220,20 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
         unwatch();
       };
     },
-    async open(id) {
+    async open(id, allCovers = false) {
       const { view } = get();
-      set({ ...NO_LIST, id, error: null, ejected: null });
+      set({ ...NO_LIST, id, allCovers, error: null, ejected: null });
       if (view && view.state !== 'ended') return;
       // How the last one ended was seen: this is a new list.
       set({ view: null });
       const devices = useDevicesStore.getState().view?.devices;
       if (devices?.find((d) => d.id === id)?.job) return;
       await list(id);
+    },
+    async setAllCovers(on) {
+      const { id } = get();
+      set({ allCovers: on });
+      if (id !== null) await list(id);
     },
     show: (id) => set({ id, error: null }),
     close() {
@@ -273,10 +287,13 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       );
     },
     async eject(id) {
-      await run(
+      if (get().busy) return;
+      set({ ejecting: id, ejected: null });
+      const done = await run(
         (b) => b.ejectDevice(id),
         () => set({ ejected: id }),
       );
+      set({ ejecting: null, ejectFailed: done ? null : id });
     },
     async setFolder(system, folder) {
       const { id } = get();

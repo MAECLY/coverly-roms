@@ -29,7 +29,7 @@ async function card(scenario: MockCopyScenario) {
     (await b.jobHistory()).find((h) => h.job === MOCK_COPY_JOB)!;
   const copy = async () => {
     const end = new Promise<DeviceCopyEnd>((done) => (ended = done));
-    const plan = await b.planDeviceSync('dev-1');
+    const plan = await b.planDeviceSync('dev-1', false);
     await b.applyDeviceSync('dev-1', plan.token, true, false);
     return end;
   };
@@ -55,6 +55,15 @@ it('a card that proves itself is asked once', async () => {
   const { question, end } = await undo();
   expect(question).toMatchObject({ undo: 12, sure: true });
   expect(end.done).toHaveLength(12);
+});
+
+it('a copy that stops at its covers says how many are left', async () => {
+  const { device } = await card('copy-paused-covers');
+  expect((await device()).job).toMatchObject({
+    done: 12,
+    of: 12,
+    pictures_left: 3,
+  });
 });
 
 it('an undo that stops is told as an undo', async () => {

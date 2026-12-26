@@ -15,13 +15,11 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use copying::{
     at_each, borrowed, card_moves_at, each_kind, files_of, folder_game, library_moves_at, once_at,
     small, Copying,
 };
-use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{
     copy_games, set_copy_cut, Act, CopyEnv, CopyReport, CopyWhy, Paused, Step,
 };
@@ -29,7 +27,6 @@ use coverly_core::devices::journal::{GameState, JobGame};
 use coverly_core::devices::lease::StorageLease;
 use coverly_core::devices::DeviceError;
 use coverly_core::library::LibraryDb;
-use coverly_core::volumes::{DiskSpace, MountedVolume, VolumeIdentity, VolumeResolver};
 use coverly_core::write::set_journal_fault;
 use devices_fx::{copy_tree, noise, put, tree, T};
 
@@ -447,28 +444,7 @@ fn another_card_at_the_same_path_gets_nothing() {
 /// fails then if `fails`.
 fn filled(step: Step, n: usize, fails: bool) -> (Copying, CopyReport) {
     let mut c = Copying::new(&borrowed(&small(4)), &[]);
-    let (plan, leave) = (c.plan(), c.leave());
-    let full = Arc::new(AtomicBool::new(false));
-    let now = full.clone();
-    let w = once_at(step, n, move |_| {
-        now.store(true, Ordering::Relaxed);
-        match fails {
-            true => Act::Fail(ErrorKind::StorageFull.into()),
-            false => Act::Go,
-        }
-    });
-    let report = c.with(|db, env| {
-        let resolver = &Filling {
-            of: env.write.resolver,
-            full,
-        };
-        let write = WriteEnv {
-            resolver,
-            ..env.write
-        };
-        copy_games(db, leave, &plan, &CopyEnv { write, ..*env }).unwrap()
-    });
-    drop(w);
+    let report = c.copy_until_full(step, n, fails);
     (c, report)
 }
 
@@ -712,30 +688,6 @@ fn a_device_forgotten_meanwhile_does_not_stop_it() {
     let report = c.copy();
     assert_eq!((report.done.len(), report.paused), (3, None));
     assert_eq!(c.count("SELECT count(*) FROM device_left"), 0);
-}
-
-/// A card that has no more room from some moment.
-struct Filling<'a> {
-    of: &'a dyn VolumeResolver,
-    full: Arc<AtomicBool>,
-}
-
-impl VolumeResolver for Filling<'_> {
-    fn mounted(&self) -> Vec<MountedVolume> {
-        self.of.mounted()
-    }
-
-    fn identity(&self, path: &Path) -> Option<VolumeIdentity> {
-        self.of.identity(path)
-    }
-
-    fn space(&self, path: &Path) -> Option<DiskSpace> {
-        let free = match self.full.load(Ordering::Relaxed) {
-            true => 1000,
-            false => 1 << 30,
-        };
-        self.of.space(path).map(|s| DiskSpace { free, ..s })
-    }
 }
 
 /// A game that is left out leaves nothing, wherever the card refused it: not

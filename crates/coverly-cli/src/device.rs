@@ -692,11 +692,7 @@ pub(crate) fn ask(db: &LibraryDb, e: DeviceError) -> Failure {
         return failure(e);
     };
     let devices = db.devices().unwrap_or_default();
-    let mut out = format!(
-        "it is not certain which card is at {}: {}.",
-        one_line(&q.path.display().to_string()),
-        why(&q)
-    );
+    let mut out = uncertain(&q);
     for d in devices.iter().filter(|d| is_option(d, &q)) {
         let _ = write!(
             out,
@@ -709,7 +705,16 @@ pub(crate) fn ask(db: &LibraryDb, e: DeviceError) -> Failure {
     fail(out)
 }
 
-fn is_option(d: &Device, q: &Question) -> bool {
+/// What is not known of the card that is there.
+pub(crate) fn uncertain(q: &Question) -> String {
+    format!(
+        "it is not certain which card is at {}: {}.",
+        one_line(&q.path.display().to_string()),
+        why(q)
+    )
+}
+
+pub(crate) fn is_option(d: &Device, q: &Question) -> bool {
     d.storages.iter().any(|s| q.options.contains(&s.id))
 }
 
@@ -736,10 +741,23 @@ pub(crate) fn answer(
     same_as: Option<&str>,
     not_same: bool,
 ) -> Result<Answers, Failure> {
+    match try_answer(db, target, same_as, not_same)? {
+        (answers, None) => Ok(answers),
+        (_, Some(q)) => Err(ask(db, DeviceError::NeedsAnswer(q))),
+    }
+}
+
+/// [`answer`], or the question that `same_as` does not answer.
+pub(crate) fn try_answer(
+    db: &LibraryDb,
+    target: &DeviceStorage,
+    same_as: Option<&str>,
+    not_same: bool,
+) -> Result<(Answers, Option<Question>), Failure> {
     let r = OsVolumeResolver;
     let mut answers = Answers::default();
     if same_as.is_none() && !not_same {
-        return Ok(answers);
+        return Ok((answers, None));
     }
     // One question for each card it may be.
     for _ in 0..32 {
@@ -752,14 +770,14 @@ pub(crate) fn answer(
             Some(id) => {
                 let said = device(db, id)?;
                 if !is_option(&said, &q) {
-                    return Err(ask(db, DeviceError::NeedsAnswer(q)));
+                    return Ok((answers, Some(q)));
                 }
                 answers.say(&r, &q.path, storage(&said)?);
             }
             None => answers.deny(&r, &q.path, target),
         }
     }
-    Ok(answers)
+    Ok((answers, None))
 }
 
 /// How a device is read.

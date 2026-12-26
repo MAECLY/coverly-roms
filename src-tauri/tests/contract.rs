@@ -4751,6 +4751,8 @@ fn device_samples() -> Value {
                     done: 7,
                     of: 12,
                     undoing: false,
+                    pictures: false,
+                    pictures_left: 0,
                 }),
                 not_kept: vec!["Copper Fields".into()],
                 unread_files: vec!["Roms/GBA/A.gba".into()],
@@ -5145,7 +5147,7 @@ fn device_samples() -> Value {
             IpcError::DeviceReadOnly,
             IpcError::DeviceJobWaiting,
             IpcError::DeviceListLost,
-            IpcError::DeviceOtherPlace,
+            IpcError::DeviceWasUndoing,
             IpcError::DeviceInUse { by: Some("Finder".into()) },
             IpcError::DeviceNotEjected,
             IpcError::DeviceDiskStays { why: "library".into() },
@@ -5157,6 +5159,7 @@ fn device_samples() -> Value {
             games: 7,
             of: 12,
             undoing: false,
+            pictures: false,
             not_kept: false,
         },
         "device_copy": device_copy_samples(),
@@ -5168,7 +5171,8 @@ fn device_copy_samples() -> Value {
     use coverly_core::devices::copy::{CopyWhy, Paused};
     use coverly_core::devices::leave::CardFace;
     use coverly_core::devices::plan::{
-        DevicePlan, LeftGame, LeftOut, NeverTally, PlannedFile, PlannedGame, Warn,
+        DevicePlan, LeftGame, LeftOut, NeverTally, NoPictures, PictureTally, PlannedFile,
+        PlannedGame, Warn,
     };
     use coverly_core::devices::space::Space;
     use coverly_roms_lib::device_copy::{
@@ -5184,6 +5188,8 @@ fn device_copy_samples() -> Value {
             games: vec!["Aurora Tales".into()],
         },
         undo: None,
+        pictures: 0,
+        only_covers: true,
         sure: false,
     };
     let file = |text: &str| text.to_string();
@@ -5222,6 +5228,7 @@ fn device_copy_samples() -> Value {
         plan: DevicePlan {
             storage: "s1".into(),
             games: vec![PlannedGame {
+                of: Default::default(),
                 game: "g1".into(),
                 title: "Copper Fields".into(),
                 system: "snes".into(),
@@ -5239,6 +5246,15 @@ fn device_copy_samples() -> Value {
                     Warn::NotOnAndroid { ext: "zso".into() },
                 ],
             }],
+            pictures: Vec::new(),
+            art: PictureTally {
+                covers: 1,
+                others: 2,
+                taken: 3,
+                without: 4,
+                offered: 5,
+                none: Some(NoPictures::Memory),
+            },
             left: (left.into_iter())
                 .map(|why| LeftGame {
                     game: "g2".into(),
@@ -5287,7 +5303,7 @@ fn device_copy_samples() -> Value {
             CopyAnswer::Expired { plan: Box::new(plan.clone()) },
             CopyAnswer::Ask {
                 token: "2".into(),
-                question: CopyQuestion { undo: Some(7), sure: true, ..question },
+                question: CopyQuestion { undo: Some(7), pictures: 5, sure: true, ..question },
             },
             CopyAnswer::NotDoneHere { there: 1, of: 6 },
         ],
@@ -5308,6 +5324,13 @@ fn device_copy_samples() -> Value {
                     left: 4,
                     paused: Some(Paused::Library { root_id: "r1".into() }),
                     library: Some("Disco".into()),
+                    pictures: 9,
+                    pictures_failed: vec![NotCopied {
+                        title: "Copper Fields".into(),
+                        why: CopyWhy::Unreadable,
+                    }],
+                    pictures_left: 2,
+                    pictures_kept: vec!["Ember Harbor".into()],
                     ..CopyEnd::default()
                 }),
                 ..view.clone()

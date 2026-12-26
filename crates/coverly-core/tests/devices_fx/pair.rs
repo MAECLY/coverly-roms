@@ -31,6 +31,9 @@ pub struct Pair {
     pub systems: SystemDb,
     pub cancel: AtomicBool,
     pub offline: HashSet<String>,
+    /// The frontend of the cards that are added, and the folder of its games.
+    pub profile: String,
+    pub roms: String,
 }
 
 impl Pair {
@@ -47,6 +50,8 @@ impl Pair {
             systems: SystemDb::builtin(),
             cancel: AtomicBool::new(false),
             offline: HashSet::new(),
+            profile: "batocera".into(),
+            roms: "roms".into(),
         }
     }
 
@@ -61,17 +66,17 @@ impl Pair {
     /// The card `name`, with what its folder has, as a device.
     pub fn add(&mut self, name: &str) -> Device {
         let path = self.path(name);
-        std::fs::create_dir_all(path.join("roms")).unwrap();
+        std::fs::create_dir_all(path.join(&self.roms)).unwrap();
         self.f.fake.mount(&path, &format!("uuid:{name}"));
         let new = NewDevice {
             place: check_place(&self.f.db, &self.f.fake, &ForbiddenDirs::default(), &path).unwrap(),
             nickname: name.into(),
             icon: String::new(),
-            profile_id: "batocera".into(),
+            profile_id: self.profile.clone(),
             places: vec![Place {
                 role: PlaceRole::Roms,
                 emulator: String::new(),
-                rel_path: "roms".into(),
+                rel_path: self.roms.clone(),
                 by_user: false,
             }],
             systems: Vec::new(),

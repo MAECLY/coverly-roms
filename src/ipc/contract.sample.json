@@ -6841,7 +6841,7 @@
       "code": "device-list-lost"
     },
     {
-      "code": "device-other-place"
+      "code": "device-was-undoing"
     },
     {
       "code": "device-in-use",
@@ -7572,6 +7572,8 @@
           "done": 7,
           "job": "20261225-101500-000000000",
           "of": 12,
+          "pictures": false,
+          "pictures_left": 0,
           "undoing": false
         },
         "last_read_at": 1700000000,
@@ -7961,6 +7963,14 @@
         "plan": {
           "large": false,
           "plan": {
+            "art": {
+              "covers": 1,
+              "none": "memory",
+              "offered": 5,
+              "others": 2,
+              "taken": 3,
+              "without": 4
+            },
             "games": [
               {
                 "files": [
@@ -8155,6 +8165,8 @@
               "total": 64000000000
             },
             "nickname": "RG Rotate",
+            "only_covers": true,
+            "pictures": 0,
             "sure": false,
             "undo": null
           },
@@ -8172,6 +8184,8 @@
             "total": 64000000000
           },
           "nickname": "RG Rotate",
+          "only_covers": true,
+          "pictures": 5,
           "sure": true,
           "undo": 7
         },
@@ -8210,6 +8224,14 @@
     "plan": {
       "large": false,
       "plan": {
+        "art": {
+          "covers": 1,
+          "none": "memory",
+          "offered": 5,
+          "others": 2,
+          "taken": 3,
+          "without": 4
+        },
         "games": [
           {
             "files": [
@@ -8404,6 +8426,8 @@
           "total": 64000000000
         },
         "nickname": "RG Rotate",
+        "only_covers": true,
+        "pictures": 0,
         "sure": false,
         "undo": null
       },
@@ -8457,11 +8481,22 @@
           "not_kept_games": [],
           "of": 12,
           "only_copy": [],
+          "only_covers": false,
+          "only_pictures": false,
           "partly": [],
           "paused": {
             "kind": "library",
             "root_id": "r1"
           },
+          "pictures": 9,
+          "pictures_failed": [
+            {
+              "title": "Copper Fields",
+              "why": "unreadable"
+            }
+          ],
+          "pictures_kept": ["Ember Harbor"],
+          "pictures_left": 2,
           "waiting": []
         },
         "error": null,
@@ -8508,6 +8543,7 @@
     "nickname": "RG Rotate",
     "not_kept": false,
     "of": 12,
+    "pictures": false,
     "undoing": false
   }
 }

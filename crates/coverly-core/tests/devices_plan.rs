@@ -46,6 +46,7 @@ fn plan_of(p: &Pair, d: &Device, connected: bool) -> DevicePlan {
         resolver: &p.f.fake,
         roots: &roots,
         base: &all(),
+        art: None,
         cancel: &p.cancel,
     };
     let device = p.f.db.device(&d.id).unwrap();

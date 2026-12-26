@@ -11,7 +11,7 @@ export function CheckLine({
   onChange,
 }: {
   label: string;
-  hint: string;
+  hint?: string | null;
   checked: boolean;
   disabled?: boolean;
   onChange(checked: boolean): void;
@@ -23,13 +23,15 @@ export function CheckLine({
         id={id}
         checked={checked}
         disabled={disabled}
-        aria-describedby={`${id}-hint`}
+        aria-describedby={hint ? `${id}-hint` : undefined}
         onCheckedChange={(v) => onChange(v === true)}
       />
       <label htmlFor={id}>{label}</label>
-      <p id={`${id}-hint`} className="device-note">
-        {hint}
-      </p>
+      {hint && (
+        <p id={`${id}-hint`} className="device-note">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }

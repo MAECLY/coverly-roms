@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
-use super::plan::PlannedGame;
+use super::plan::{ItemOf, PlannedGame};
 use super::DeviceError;
 use crate::library::LibraryDb;
 use crate::write::{
@@ -62,6 +62,8 @@ impl DeviceTag {
 /// folder, and are checked each time one is used.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenGame {
+    #[serde(default, skip_serializing_if = "ItemOf::is_game")]
+    pub of: ItemOf,
     pub game: String,
     pub title: String,
     pub system: String,
@@ -84,6 +86,7 @@ pub struct OpenFile {
     pub to: String,
     /// Where it is until all of the game are whole.
     pub temp: String,
+    /// On the card. A picture is written again, so its own is another.
     pub size: u64,
     /// Of the file of the library.
     pub mtime_ns: i64,
@@ -149,6 +152,10 @@ impl JobGame {
         let files = self.open.iter().flat_map(|g| &g.files);
         files.zip(self.ready.iter().flatten())
     }
+
+    pub fn is_picture(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| !o.of.is_game())
+    }
 }
 
 /// A copy to a device that is not undone.
@@ -174,11 +181,27 @@ impl DeviceJob {
         self.planned.is_empty()
     }
 
+    /// It copied only pictures, of games that were there.
+    pub fn is_of_pictures(&self) -> bool {
+        match self.is_list_lost() {
+            true => !self.games.is_empty() && self.games.iter().all(JobGame::is_picture),
+            false => !self.planned.iter().any(|g| g.of.is_game()),
+        }
+    }
+
+    /// What it is counted by: its games, or its pictures if it has no game. A
+    /// cover that is not there any more says nothing of the card or the game.
+    pub fn counted(&self) -> impl Iterator<Item = &JobGame> + Clone {
+        let pictures = self.is_of_pictures();
+        (self.games.iter()).filter(move |g| g.is_picture() == pictures)
+    }
+
     /// How many games it was of, as far as it is known.
     pub fn count(&self) -> usize {
+        let pictures = self.is_of_pictures();
         match self.is_list_lost() {
-            true => self.games.len(),
-            false => self.planned.len(),
+            true => self.counted().count(),
+            false => (self.planned.iter().filter(|g| g.of.is_game() != pictures)).count(),
         }
     }
 
@@ -192,7 +215,7 @@ impl DeviceJob {
     /// how many there were.
     pub fn undone(&self) -> (usize, usize) {
         let left = |g: &&JobGame| g.ready.is_some() && !matches!(g.state, GameState::Dropped(_));
-        let left = self.games.iter().filter(left);
+        let left = self.counted().filter(left);
         let undone = left.clone().filter(|g| g.state == GameState::Undone);
         (undone.count(), left.count())
     }
@@ -350,10 +373,10 @@ impl DeviceJournal {
         Ok(DeviceJournal { writer })
     }
 
-    /// Goes on with `job`, on the same folder.
+    /// Goes on with `job`, on its card, that is at `root` now.
     pub fn resume(root: &Path, data_dir: &Path, job: &str) -> Result<DeviceJournal, WriteError> {
         device_lines(data_dir, job)?;
-        let writer = Writer::resume(root, data_dir, job)?;
+        let writer = Writer::resume_device(root, data_dir, job)?;
         Ok(DeviceJournal { writer })
     }
 

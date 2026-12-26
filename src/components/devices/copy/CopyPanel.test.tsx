@@ -105,7 +105,7 @@ describe('the list of a copy', () => {
     const p = await panel();
     expect(p).toHaveTextContent(/Se copiarán 12 juegos, .+ Quedarán .+ libres/);
     expect(p).toHaveTextContent('No se quitará ni se cambiará nada');
-    expect(p).toHaveTextContent('Las carátulas llegarán más adelante');
+    expect(p).not.toHaveTextContent('llegarán en otra versión');
     expect(p).toHaveTextContent('Nadie ha probado todavía Coverly');
     expect(p).toHaveTextContent('a Roms/SNES');
   });
@@ -149,7 +149,7 @@ describe('the list of a copy', () => {
   it('closed before the list arrives, the card is let go twice', async () => {
     await open();
     const close = vi.spyOn(b, 'closeDeviceSync');
-    const plan = await b.planDeviceSync('dev-1');
+    const plan = await b.planDeviceSync('dev-1', false);
     let arrive = () => {};
     b.planDeviceSync = () => new Promise((done) => (arrive = () => done(plan)));
     await press('Ver y copiar');
@@ -246,8 +246,8 @@ describe('the list of a copy', () => {
   it('one that does not fit goes to what goes', async () => {
     await open();
     const plan = b.planDeviceSync.bind(b);
-    b.planDeviceSync = async (id) => {
-      const p = await plan(id);
+    b.planDeviceSync = async (id, all) => {
+      const p = await plan(id, all);
       const space = { ...p.plan.space, short_by: 3e9 };
       return { ...p, plan: { ...p.plan, space } };
     };
@@ -307,7 +307,9 @@ describe('a copy that runs', () => {
 describe('how a copy ends', () => {
   it('the end is said aloud', async () => {
     await copy();
-    await said('12 juegos copiados. Ya puedes expulsar la tarjeta.');
+    await said(
+      '12 juegos copiados. Carátulas copiadas: 10. Ya puedes expulsar la tarjeta.',
+    );
     await press('Ver detalles');
     expect(
       within(screen.getByRole('list', { name: 'Copiados' })).getAllByRole(
@@ -445,7 +447,7 @@ describe('how a copy ends', () => {
     expect(
       await screen.findByText('Ya puedes sacar la tarjeta.'),
     ).toBeVisible();
-    await said(/^12 juegos copiados\.$/);
+    await said(/^12 juegos copiados\. Carátulas copiadas: 10\.$/);
     const { view } = useDevicesStore.getState();
     const back = view!.devices.map((d) => ({
       ...d,
@@ -487,7 +489,7 @@ describe('how a copy ends', () => {
     expect(
       (await button('Sí, quitarlos')).closest('[role=group]'),
     ).toHaveTextContent(
-      /^¿Quitar de Mi Anbernic los 12 juegos que se copiaron\?Sí, quitarlos/,
+      /^¿Quitar de Mi Anbernic 12 juegos y 10 carátulas\?Sí, quitarlos/,
     );
     await press('Sí, quitarlos');
     await said('Deshecho en 9 de 12 juegos.');
@@ -541,7 +543,7 @@ describe('how a copy ends', () => {
       'Vas a deshacer una copia en esta tarjeta de 64 GB.',
     );
     expect(ask).toHaveTextContent(
-      '¿Es Mi Anbernic? ¿Quitar de Mi Anbernic los 7 juegos que se copiaron?',
+      '¿Es Mi Anbernic? ¿Quitar de Mi Anbernic 7 juegos y 7 carátulas?',
     );
     let stopped = false;
     const listen = useDeviceCopyStore.subscribe(({ view }) => {
@@ -582,6 +584,17 @@ describe('a copy that was left halfway', () => {
       token: '1',
       only_what_matches: false,
     });
+    await said('12 juegos copiados.');
+  });
+
+  it('at its covers, it says how many are left', async () => {
+    await open('copy-paused-covers');
+    expect(
+      await screen.findByText(/Una copia se quedó a medias: faltan 3 imágenes/),
+    ).toBeVisible();
+    expect(screen.queryByText(/12 de 12/)).toBeNull();
+    await press('Continuar');
+    await press('Sí, es esta');
     await said('12 juegos copiados.');
   });
 
@@ -630,5 +643,131 @@ describe('a copy that was left halfway', () => {
     b.closeDeviceJob = () => Promise.reject(new BackendError('job-running'));
     await press('Darlo por terminado');
     expect(await screen.findByRole('alert')).toBeVisible();
+  });
+});
+
+describe('the covers of a copy', () => {
+  const covers = () => screen.findByRole('region', { name: 'Carátulas' });
+
+  it('says how many go, and why the others do not', async () => {
+    await list();
+    const c = await covers();
+    expect(c).toHaveTextContent('También irán 10 carátulas.');
+    expect(c).toHaveTextContent(
+      '1 juego ya tiene carátula en la tarjeta. Se queda como está.',
+    );
+    expect(c).toHaveTextContent('1 juego no tiene carátula en tu biblioteca.');
+  });
+
+  it('the ones that lack go only if it is said', async () => {
+    await list();
+    const plan = vi.spyOn(b, 'planDeviceSync');
+    const tick = await screen.findByRole('checkbox', {
+      name: 'Copiar también las carátulas que faltan',
+    });
+    expect(tick).not.toBeChecked();
+    expect(tick).toHaveAccessibleDescription(
+      '5 juegos que ya estaban en la tarjeta no tienen carátula.',
+    );
+    await user.click(tick);
+    expect(plan).toHaveBeenLastCalledWith('dev-1', true);
+    await waitFor(async () =>
+      expect(await covers()).toHaveTextContent('También irán 15 carátulas.'),
+    );
+    await user.click(screen.getByRole('checkbox', { name: /que faltan/ }));
+    expect(plan).toHaveBeenLastCalledWith('dev-1', false);
+  });
+
+  it('a console that gets none says so', async () => {
+    await list('copy-no-covers');
+    const c = await covers();
+    expect(c).toHaveTextContent(
+      'Las carátulas de esta consola llegarán en otra versión.',
+    );
+    expect(within(c).queryByRole('checkbox')).toBeNull();
+    await press('Sí, es esta');
+    await press('Copiar 12 juegos');
+    await said(/^12 juegos copiados\. Ya puedes/);
+  });
+
+  it('the ones that lack can be copied alone, from the menu', async () => {
+    await open('copy-only-covers');
+    await press('Acciones de Mi Anbernic');
+    await user.click(
+      await screen.findByRole('menuitem', {
+        name: 'Copiar carátulas que faltan',
+      }),
+    );
+    expect(await panel()).toHaveTextContent(
+      'No hay juegos que copiar, solo 5 carátulas.',
+    );
+    await press('Sí, es esta');
+    await press('Copiar 5 carátulas');
+    await said(/^Carátulas copiadas: 5\. Ya puedes/);
+    await press('Deshacer');
+    await button('Sí, quitarlas');
+    expect(await panel()).toHaveTextContent(
+      '¿Quitar de Mi Anbernic 5 carátulas?',
+    );
+    await press('Sí, quitarlas');
+    await said('Carátulas quitadas: 5.');
+  });
+
+  it('one that fails is told apart from its game', async () => {
+    await copy('copy-covers-failed');
+    await said(/^12 juegos copiados\. Carátulas copiadas: 8\./);
+    const bad = await screen.findByRole('list', {
+      name: 'Carátulas sin copiar',
+    });
+    expect(bad).toHaveTextContent('No se pudo leer en la biblioteca');
+    expect(bad).toHaveTextContent('Ya hay otra en la tarjeta.');
+    await press('Deshacer');
+    await press('Sí, quitarlos');
+    expect(await screen.findByText(/^1 se queda sin su juego/)).toBeVisible();
+  });
+});
+
+describe('ejecting from the menu', () => {
+  const eject = async () => {
+    await press('Acciones de Mi Anbernic');
+    await user.click(
+      await screen.findByRole('menuitem', { name: 'Expulsar tarjeta' }),
+    );
+  };
+
+  it('says that it can be taken out', async () => {
+    await open();
+    await eject();
+    expect(
+      await screen.findByText('Ya puedes sacar la tarjeta.'),
+    ).toBeVisible();
+    await press('Acciones de Mi Anbernic');
+    expect(
+      await screen.findByRole('menuitem', { name: 'Expulsar tarjeta' }),
+    ).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('says who is using it', async () => {
+    await open('copy-in-use');
+    await eject();
+    expect(await screen.findByText(/^Finder está usando/)).toBeVisible();
+  });
+
+  it('says what else is on its disk', async () => {
+    await open();
+    b.ejectDevice = () =>
+      Promise.reject(new BackendError('device-disk-stays', 'library'));
+    await eject();
+    expect(
+      await screen.findByText(/^No se expulsa: en ese mismo disco/),
+    ).toBeVisible();
+  });
+
+  it('not while it copies', async () => {
+    await copy('copy-slow');
+    await press('Acciones de Mi Anbernic');
+    expect(
+      await screen.findByRole('menuitem', { name: 'Expulsar tarjeta' }),
+    ).toHaveAttribute('aria-disabled', 'true');
   });
 });

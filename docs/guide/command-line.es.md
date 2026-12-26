@@ -97,7 +97,7 @@ coverly device pick ID --system gba                           # elige qué va en
 coverly device pick ID --collection "Para el tren"             # sigue una colección: van sus juegos, también los que entren después
 coverly device pick ID --search zelda --keep-theirs            # si tiene otra versión, se queda esa; con --both, las dos
 coverly device sync ID                                        # lo lee y enseña qué escribiría una copia; no se copia nada
-coverly device sync ID --apply --yes-this-card                # lo copia: solo archivos nuevos, sin cambiar ni borrar nada de allí
+coverly device sync ID --apply --yes-this-card                # lo copia, con sus carátulas: solo archivos nuevos, sin cambiar ni borrar nada de allí
 coverly device missing ID --take updates,dlc                  # elige las actualizaciones y los DLC que les faltan a sus juegos
 coverly device rules ID --skip dlc                            # qué va con cada juego; con --game, con uno
 coverly undo --list
@@ -175,12 +175,21 @@ ID`/`--not-same`, `--accept-missing` y `--json`.
 archivo de la tarjeta. Si la tarjeta no demuestra cuál es, no se escribe nada:
 la orden la enseña y termina, y `--yes-this-card` dice que es esa, solo para esa
 orden. `--large` permite una copia muy grande. Una copia que se paró sigue con
-`--apply --resume ID_TRABAJO`, y se deshace con `coverly undo --job ID_TRABAJO
+`--apply --resume ID_TRABAJO`, también si el sistema conecta la tarjeta con otro
+nombre, y se deshace con `coverly undo --job ID_TRABAJO
 --yes-this-card`: un juego que cambió en la tarjeta, o que la biblioteca ya no
-tiene, se queda. Si la tarjeta no parece la de esa copia, `--only-what-matches`
+tiene, se queda. Si Coverly no puede saber qué tarjeta es, como con menos de
+tres archivos conocidos, las dos órdenes necesitan también `--same-as
+ID_DISPOSITIVO`. Si la tarjeta no parece la de esa copia, `--only-what-matches`
 deshace solo lo que haya de ella. `coverly undo` a secas nunca elige una copia a
 un dispositivo. Termina con 1 si algo no se copió, y con 3 si el dispositivo no
 está.
+Las carátulas van con los juegos, donde la consola las busca, y también las
+demás imágenes que ella muestra y tu biblioteca tiene. Una que ya está en la
+tarjeta se queda, y no se descarga ninguna. `--missing-covers` copia también las
+de los juegos que ya estaban allí, o cuya carátula quitaste en la consola. En
+Batocera y Knulli todavía no van, y Coverly lo dice con las consolas que las
+guardan en su memoria.
 **`device missing`:** sin `--take` solo los muestra, también lo que ya
 está elegido; `--game ID` para algunos.
 **`device rules`:** sin opciones enseña qué va y quién lo dijo;
@@ -188,7 +197,7 @@ está elegido; `--game ID` para algunos.
 e `--inherit` (vuelve a lo que diga el dispositivo) con `updates`,
 `updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` o `extras:manuals`.
 `pick`, `missing` y `rules` solo cambian la lista de Coverly. Lo que digas de
-portadas, mods, trucos y extras se guarda, pero todavía no se copian.
+mods, trucos y extras se guarda, pero todavía no se copian.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep RUTA` (esta copia se queda; repetible),

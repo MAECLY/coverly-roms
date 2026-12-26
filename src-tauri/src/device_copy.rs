@@ -12,17 +12,18 @@ use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{copy_games, CopyEnv, CopyProgress, CopyReport, CopyWhy, Paused};
 use coverly_core::devices::detect::device_profiles;
 use coverly_core::devices::finish::{finish_job, look_again, look_waits, FinishEnv, SecondLook};
-use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameState};
+use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameState, JobGame};
 use coverly_core::devices::leave::{ask_to_write, Asked, CardFace, WriteLeave, WriteProof};
-use coverly_core::devices::plan::{plan_sync, DevicePlan, PlanQuery};
+use coverly_core::devices::plan::{plan_sync, ArtQuery, DevicePlan, PlanQuery};
 use coverly_core::devices::read::ReadEnv;
-use coverly_core::devices::resume::{looks_as_left, resume_copy, storage_of, LeftSays};
+use coverly_core::devices::resume::{left_of, looks_as_left, resume_copy, storage_of, LeftSays};
 use coverly_core::devices::store::{DevicePatch, SystemPatch};
 use coverly_core::devices::undo::{close_job, undo_copy, DeviceUndo};
 use coverly_core::devices::{Device, DeviceError, DeviceStorage};
 use coverly_core::library::roots::is_within;
 use coverly_core::library::LibraryDb;
 use coverly_core::organize::large_transfer_threshold;
+use coverly_core::profiles::Media;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::eject::{eject, EjectError};
 use coverly_core::volumes::physical::{disks_of, is_apart, system_root, Disks, Shared};
@@ -46,6 +47,10 @@ pub struct DeviceJobCard {
     pub done: usize,
     pub of: usize,
     pub undoing: bool,
+    /// It is of pictures alone, and they are what is counted.
+    pub pictures: bool,
+    /// Pictures yet to be copied, when no game is.
+    pub pictures_left: usize,
 }
 
 /// «Is it this card?», with what is on it now.
@@ -55,6 +60,10 @@ pub struct CopyQuestion {
     pub face: CardFace,
     /// How many games an undo would take out; `None`: it is not one.
     pub undo: Option<usize>,
+    /// And how many pictures.
+    pub pictures: usize,
+    /// All of them are covers.
+    pub only_covers: bool,
     /// The card says by itself which one it is.
     pub sure: bool,
 }
@@ -161,6 +170,17 @@ pub struct CopyEnd {
     pub not_kept: bool,
     /// What the card has of the job, then.
     pub not_kept_games: Vec<String>,
+    /// How many pictures were copied, or taken out. The lists above are of
+    /// games alone.
+    pub pictures: usize,
+    pub pictures_failed: Vec<NotCopied>,
+    pub pictures_left: usize,
+    /// Of games that were taken out: the picture is another one by now.
+    pub pictures_kept: Vec<String>,
+    /// It was of pictures alone, and `of` is of them.
+    pub only_pictures: bool,
+    /// All its pictures are covers.
+    pub only_covers: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -187,6 +207,14 @@ struct Question {
     asked: Asked,
 }
 
+/// The list on screen.
+struct List {
+    token: String,
+    device: String,
+    stamp: String,
+    all_covers: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Of {
     Device(String),
@@ -196,8 +224,7 @@ enum Of {
 #[derive(Default)]
 struct Slot {
     question: Option<Question>,
-    /// The list on screen: its token, its device and its stamp.
-    list: Option<(String, String, String)>,
+    list: Option<List>,
     view: Option<DeviceCopyView>,
     cancel: Arc<AtomicBool>,
 }
@@ -282,11 +309,18 @@ impl AppState {
         // closed.
         let read = device_job(data_dir, &job).ok();
         let (undoing, done, of) = read.as_ref().map_or((false, 0, 0), how_far);
+        let pictures = read.as_ref().is_some_and(|j| j.is_of_pictures());
+        let pictures_left = match read.as_ref().map(left_of) {
+            Some((0, left)) if !pictures && !undoing => left,
+            _ => 0,
+        };
         Ok(Some(DeviceJobCard {
+            pictures,
             job,
             done,
             of,
             undoing,
+            pictures_left,
         }))
     }
 
@@ -305,9 +339,11 @@ impl AppState {
         slot.cancel.store(true, Ordering::Relaxed);
     }
 
-    /// What `id` would get now. The card is held while it has to be asked
+    /// What `id` would get now; `all_covers`: also the covers that lack the
+    /// games that were there before, or whose cover was removed. The card is held
+    /// while it has to be asked
     /// which one it is.
-    pub fn plan_device_sync(&self, id: &str) -> Result<CopyPlan, IpcError> {
+    pub fn plan_device_sync(&self, id: &str, all_covers: bool) -> Result<CopyPlan, IpcError> {
         if self.devices.copying.is_running() {
             return Err(IpcError::JobRunning);
         }
@@ -331,7 +367,7 @@ impl AppState {
             return Err(IpcError::BadRequest("the device was never read".into()));
         }
         let asked = self.ask(&db, &stored.id)?;
-        let plan = self.plan_of(&db, &device, &asked)?;
+        let plan = self.plan_of(&db, &device, &asked, all_covers)?;
         let tried = (device_profiles().iter())
             .any(|p| p.profile.id == device.profile_id && p.tried.is_some());
         let token = self.devices.copying.token();
@@ -342,6 +378,8 @@ impl AppState {
                 nickname: device.nickname.clone(),
                 face: asked.face().clone(),
                 undo: None,
+                pictures: 0,
+                only_covers: true,
                 sure: false,
             }),
             large: plan.space.adds >= large_transfer_threshold(),
@@ -349,7 +387,12 @@ impl AppState {
             plan,
         };
         let mut slot = self.devices.copying.lock();
-        slot.list = Some((token.clone(), id.to_string(), shown.plan.stamp.clone()));
+        slot.list = Some(List {
+            token: token.clone(),
+            device: id.to_string(),
+            stamp: shown.plan.stamp.clone(),
+            all_covers,
+        });
         // One that proves itself is held from the button on.
         slot.question = (!proven).then(|| Question {
             token,
@@ -373,13 +416,22 @@ impl AppState {
         db: &LibraryDb,
         device: &Device,
         asked: &Asked,
+        all_covers: bool,
     ) -> Result<DevicePlan, IpcError> {
+        let library = db.library()?;
+        let library = library.ok_or_else(|| IpcError::BadRequest("no library".into()))?;
+        let layout = self.library_layout(&library)?;
         let (_, base) = self.query_for_device(db, &device.id)?;
         let query = PlanQuery {
             systems: &SystemDb::builtin(),
             resolver: &*self.resolver(),
             roots: &self.connected_roots(db)?,
             base: &base,
+            art: Some(ArtQuery {
+                library_dir: self.library_dir(),
+                layout: &layout,
+                of_all: all_covers,
+            }),
             cancel: &AtomicBool::new(false),
         };
         Ok(plan_sync(db, device, asked.path(), &query)?)
@@ -412,7 +464,8 @@ impl AppState {
         let id = storage_of(db, tag).ok().map(|(device, _)| device.id);
         let (undoing, games, of) = match &read {
             Some(j) if j.is_undoing() => how_far(j),
-            _ => (false, job.entries, read.map_or(0, |j| j.planned.len())),
+            Some(j) => (false, job.entries, count(j)),
+            None => (false, job.entries, 0),
         };
         let inner = self.devices.lock();
         let bad = id.as_ref().and_then(|id| inner.not_kept.get(id));
@@ -423,6 +476,7 @@ impl AppState {
             games,
             of,
             undoing,
+            pictures: read.is_some_and(|j| j.is_of_pictures()),
         })
     }
 
@@ -626,13 +680,37 @@ fn how_far(job: &DeviceJob) -> (bool, usize, usize) {
         let (undone, of) = job.undone();
         return (true, undone, of);
     }
-    let done = (job.games.iter()).filter(|g| g.state == GameState::Done);
-    (false, done.count(), job.planned.len())
+    let done = job.counted().filter(|g| g.state == GameState::Done);
+    (false, done.count(), count(job))
+}
+
+/// How many of its games, or of its pictures, an undo has yet to take out.
+fn there(job: &DeviceJob, pictures: bool) -> usize {
+    let over = |g: &JobGame| matches!(g.state, GameState::Undone | GameState::Dropped(_));
+    (job.games.iter())
+        .filter(|g| g.ready.is_some() && g.is_picture() == pictures && !over(g))
+        .count()
+}
+
+fn only_covers(job: &DeviceJob) -> bool {
+    let mut of = job
+        .games
+        .iter()
+        .filter_map(|g| g.open.as_ref()?.of.picture());
+    of.all(|p| p.media == Media::Cover)
+}
+
+/// 0: its list cannot be read.
+fn count(job: &DeviceJob) -> usize {
+    match job.is_list_lost() {
+        true => 0,
+        false => job.count(),
+    }
 }
 
 /// The titles of what a job has on the card, also only in part.
 fn copied(job: &DeviceJob) -> Vec<String> {
-    (job.games.iter())
+    job.counted()
         .filter(|g| matches!(g.state, GameState::Done | GameState::Undoing))
         .filter_map(|g| g.open.as_ref().map(|o| o.title.clone()))
         .collect()
@@ -655,11 +733,12 @@ pub fn apply_device_sync<H: StateHost + Clone>(
         let mut slot = state.devices.copying.lock();
         (slot.list.take(), slot.question.take())
     };
+    let all_covers = list.as_ref().is_some_and(|l| l.all_covers);
     let expired = || {
-        let plan = Box::new(state.plan_device_sync(id)?);
+        let plan = Box::new(state.plan_device_sync(id, all_covers)?);
         Ok(CopyAnswer::Expired { plan })
     };
-    let Some((_, _, stamp)) = list.filter(|(t, d, _)| t == token && d == id) else {
+    let Some(list) = list.filter(|l| l.token == token && l.device == id) else {
         return expired();
     };
     let (mut db, _) = state.require_library_db()?;
@@ -673,12 +752,12 @@ pub fn apply_device_sync<H: StateHost + Clone>(
         Some(q) => q.asked,
         None => state.ask(&db, &stored.id)?,
     };
-    let plan = state.plan_of(&db, &device, &asked)?;
-    if plan.stamp != stamp {
+    let plan = state.plan_of(&db, &device, &asked, all_covers)?;
+    if plan.stamp != list.stamp {
         drop(asked);
         return expired();
     }
-    if plan.games.is_empty() || plan.space.short_by > 0 {
+    if plan.is_empty() || plan.space.short_by > 0 {
         return Err(IpcError::BadRequest("that list cannot be copied".into()));
     }
     if plan.space.adds >= large_transfer_threshold() && !large {
@@ -686,7 +765,8 @@ pub fn apply_device_sync<H: StateHost + Clone>(
             "a copy so large is asked twice".into(),
         ));
     }
-    let running = begin(host, &device, CopyKind::Copy, plan.games.len())?;
+    let games = plan.items().chunk_by(|a, b| a.game == b.game).count();
+    let running = begin(host, &device, CopyKind::Copy, games)?;
     let leave = state.accept(&mut db, asked, &stored, said_yes);
     let leave = leave.inspect_err(|_| forget_view(state))?;
     run(running, device, leave, Job::Copy(Box::new(plan)), events);
@@ -717,6 +797,9 @@ pub fn go_on<H: StateHost + Clone>(
     if goes == JobGoes::On && job.is_list_lost() {
         return Err(IpcError::DeviceListLost);
     }
+    if goes == JobGoes::On && job.is_undoing() {
+        return Err(IpcError::DeviceWasUndoing);
+    }
     let (mut db, _) = state.require_library_db()?;
     let (device, storage_id) = storage_of(&db, &job.tag)?;
     let stored = db.device_storage(&storage_id)?;
@@ -743,7 +826,9 @@ pub fn go_on<H: StateHost + Clone>(
         let question = CopyQuestion {
             nickname: device.nickname.clone(),
             face: asked.face().clone(),
-            undo: (goes == JobGoes::Back).then_some(to_undo),
+            undo: (goes == JobGoes::Back).then(|| there(&job, false)),
+            pictures: there(&job, true),
+            only_covers: only_covers(&job),
             sure,
         };
         state.devices.copying.lock().question = Some(Question {
@@ -948,21 +1033,28 @@ fn finish(
     let mut end = CopyEnd {
         job: job.job.clone(),
         of: job.count(),
+        only_pictures: job.is_of_pictures(),
+        only_covers: only_covers(&job),
         ..CopyEnd::default()
+    };
+    let not_copied = |failed: &[(String, CopyWhy)]| {
+        let one = |(id, why): &(String, CopyWhy)| NotCopied {
+            title: title(id),
+            why: *why,
+        };
+        failed.iter().map(one).collect::<Vec<_>>()
     };
     match &done {
         Done::Copy(r) => {
+            (end.pictures, end.pictures_left) = (r.pictures.len(), r.pictures_left);
+            end.pictures_failed = not_copied(&r.pictures_failed);
             log::info!("copy {}: {} games, {} left", r.job, r.done.len(), r.left);
             (end.done, end.gone) = (named(&r.done), named(&r.gone));
-            end.failed = (r.failed.iter())
-                .map(|(id, why)| NotCopied {
-                    title: title(id),
-                    why: *why,
-                })
-                .collect();
+            end.failed = not_copied(&r.failed);
             (end.left, end.paused) = (r.left, r.paused.clone());
         }
         Done::Undo(u) => {
+            (end.pictures, end.pictures_kept) = (u.pictures.len(), named(&u.pictures_kept));
             log::info!("copy {} undone: {} games", u.job, u.undone.len());
             (end.done, end.gone) = (named(&u.undone), named(&u.gone));
             let (undone, whole) = job.undone();

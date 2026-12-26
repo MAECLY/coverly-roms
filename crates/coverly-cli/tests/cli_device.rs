@@ -874,7 +874,9 @@ fn json_has_a_pinned_shape() {
     ];
     assert_eq!(keys(&done["space"]), space);
     let plan = c.json(&["sync", &id]);
-    let all = ["device", "games", "left", "never", "space", "written"];
+    let all = [
+        "art", "device", "games", "left", "never", "pictures", "space", "written",
+    ];
     assert_eq!(keys(&plan), all);
     let game = [
         "files",
@@ -1279,6 +1281,115 @@ fn resume_and_undo_ask_again() {
         .stdout(contains("device").and(contains("undone")));
 }
 
+/// A card with so few games is asked in every command, so an undo needs a way
+/// to answer.
+#[test]
+fn a_card_with_one_game_can_be_undone() {
+    let c = Cards::new();
+    c.card("Uno", 1);
+    let id = c.add("Uno", &[]);
+    let a = c.game(&id, "A");
+    c.json(&["compare", &id, "--same-as", &id]);
+    c.json(&["pick", &id, "--game", &a]);
+    let before = others(&c, "Uno").into_keys().collect::<Vec<_>>();
+    let same = ["--same-as", &id];
+    c.applied(&id, &[&same[..], &["--yes-this-card"]].concat());
+    let copied = tree(&c.path("Uno"));
+    let job = c.last_job();
+    let undo = |more: &[&str]| c.writes(&[&["undo", "--job", &job], more].concat());
+    // Which card it is, and that it may be written on, are two questions.
+    (undo(&["--yes-this-card"]).assert().code(1)).stderr(
+        contains(format!("if it is Uno, use --same-as {id}")).and(contains("--not-same").not()),
+    );
+    (undo(&same).assert().code(1)).stderr(contains("--yes-this-card"));
+    undo(&["--same-as", "nope", "--yes-this-card"])
+        .assert()
+        .code(2);
+    assert_eq!(tree(&c.path("Uno")), copied);
+    (undo(&["--same-as", &id, "--yes-this-card"])
+        .assert()
+        .success())
+    .stdout(contains("1 game removed from Uno"));
+    assert_eq!(others(&c, "Uno").into_keys().collect::<Vec<_>>(), before);
+}
+
+/// The answer is wrong: what is there now is another card.
+#[test]
+fn a_wrong_answer_undoes_nothing_on_another_card() {
+    let c = Cards::new();
+    c.card("Uno", 1);
+    let id = c.add("Uno", &[]);
+    let a = c.game(&id, "A");
+    c.json(&["compare", &id, "--same-as", &id]);
+    c.json(&["pick", &id, "--game", &a]);
+    let yes = ["--same-as", &id, "--yes-this-card"];
+    c.applied(&id, &yes);
+    let job = c.last_job();
+    let right = c.base.join("Right");
+    std::fs::rename(c.path("Uno"), &right).unwrap();
+    let undo = [&["undo", "--job", &job][..], &yes].concat();
+    let only = [&undo[..], &["--only-what-matches"]].concat();
+    // Its game has the name of the one that was copied, and is another.
+    c.card("Uno", 1);
+    c.put("Uno", "roms/gba/A.gba", 501);
+    let before = tree(&c.path("Uno"));
+    for undo in [&undo, &only] {
+        (c.writes(undo).assert().code(1)).stderr(contains("it may be another card"));
+        assert_eq!(tree(&c.path("Uno")), before);
+    }
+    // The right one can still be undone.
+    c.unplug("Uno");
+    std::fs::rename(&right, c.path("Uno")).unwrap();
+    (c.writes(&undo).assert().success()).stdout(contains("1 game removed from Uno"));
+}
+
+/// The same, with nothing of the copy there.
+#[test]
+fn a_wrong_answer_on_a_card_without_the_copy_changes_nothing() {
+    let c = Cards::new();
+    c.card("Uno", 1);
+    let id = c.add("Uno", &[]);
+    c.json(&["compare", &id, "--same-as", &id]);
+    c.json(&["pick", &id, "--system", "gba"]);
+    let yes = ["--same-as", &id, "--yes-this-card"];
+    c.applied(&id, &yes);
+    let job = c.last_job();
+    let right = c.base.join("Right");
+    std::fs::rename(c.path("Uno"), &right).unwrap();
+    c.card("Uno", 1);
+    let before = tree(&c.path("Uno"));
+    let undo = [&["undo", "--job", &job][..], &yes].concat();
+    let only = [&undo[..], &["--only-what-matches"]].concat();
+    for undo in [&undo, &only] {
+        (c.writes(undo).assert().code(1)).stderr(contains("it may be another card"));
+        assert_eq!(tree(&c.path("Uno")), before);
+    }
+    // It was not closed: the right one can still be undone.
+    c.unplug("Uno");
+    std::fs::rename(&right, c.path("Uno")).unwrap();
+    (c.writes(&undo).assert().success()).stdout(contains("2 games removed from Uno"));
+}
+
+/// The id of another device is not an answer to whose copy it was.
+#[test]
+fn same_as_is_only_for_the_copy_of_that_device() {
+    let c = Cards::new();
+    let id = c.two_chosen();
+    c.applied(&id, &["--yes-this-card"]);
+    let job = c.last_job();
+    c.card("Dos", 9);
+    let other = c.add("Dos", &[]);
+    let before = (tree(&c.path("Uno")), tree(&c.path("Dos")));
+    let undo = |more: &[&str]| c.writes(&[&["undo"], more].concat());
+    let wrong = ["--job", &job, "--same-as", &other, "--yes-this-card"];
+    (undo(&wrong).assert().code(2)).stderr(contains("Uno").and(contains(&*id)));
+    (undo(&["--job", "nope", "--same-as", &id]).assert().code(2))
+        .stderr(contains("--same-as is only for a copy to a device"));
+    // Without the job, there is none that it could be of.
+    undo(&["--same-as", &id]).assert().code(2);
+    assert_eq!((tree(&c.path("Uno")), tree(&c.path("Dos"))), before);
+}
+
 #[test]
 fn the_other_program_is_working() {
     let c = Cards::new();
@@ -1433,4 +1544,100 @@ fn a_decision_is_said_of_one_or_of_all() {
     ] {
         c.device(args).assert().code(2);
     }
+}
+
+/// The smallest picture there is.
+const PNG: [u8; 70] = [
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+    0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 16, 80, 48, 248, 15, 0, 2,
+    4, 1, 96, 141, 188, 187, 113, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+impl Cards {
+    /// `Uno`, an Onion card with `A` on it, and `B` chosen: the library has a
+    /// cover of both.
+    fn with_covers(&self) -> String {
+        self.put("Uno", "Roms/GBA/A.gba", 500);
+        for i in 0..6 {
+            self.put("Uno", &format!("Roms/GBA/Game {i:02}.gba"), 700 + i);
+        }
+        std::fs::create_dir_all(self.path("Uno").join(".tmp_update")).unwrap();
+        for name in ["A", "B"] {
+            put(
+                &self.path("Library"),
+                &format!("gba/.media/{name}.png"),
+                &PNG,
+                T,
+            );
+        }
+        self.run(&["library", "scan"]).assert().success();
+        let id = self.add("Uno", &["--profile", "onion"]);
+        self.json(&["compare", &id]);
+        self.json(&["pick", &id, "--search", "B"]);
+        id
+    }
+}
+
+#[test]
+fn the_covers_go_with_the_games() {
+    let c = Cards::new();
+    let id = c.with_covers();
+    let before = tree(&c.path("Uno"));
+    (c.device(&["sync", &id]).assert().success()).stdout(
+        contains("Pictures: 1 cover.")
+            .and(contains("1 game there already without a cover"))
+            .and(contains("--missing-covers")),
+    );
+    assert_eq!(tree(&c.path("Uno")), before);
+    (c.apply(&id, &["--yes-this-card"]).assert().success())
+        .stdout(contains("Copied 1 game and 1 picture to Uno"));
+    let cover = |name: &str| c.path("Uno").join(format!("Roms/GBA/Imgs/{name}.png"));
+    assert!(cover("B").is_file() && !cover("A").exists());
+    let undo = ["undo", "--job", &c.last_job(), "--yes-this-card"];
+    (c.writes(&undo).assert().success()).stdout(contains("1 game and 1 picture removed"));
+    assert!(!cover("B").exists());
+}
+
+#[test]
+fn the_covers_that_lack_are_asked_for() {
+    let c = Cards::new();
+    let id = c.with_covers();
+    c.json(&["pick", &id, "--search", "B", "--no"]);
+    (c.device(&["sync", &id, "--missing-covers"])
+        .assert()
+        .success())
+    .stdout(contains("only pictures").and(contains("Pictures: 1 cover.")));
+    let done = c.applied(&id, &["--yes-this-card", "--missing-covers"]);
+    assert_eq!(
+        (&done["done"], &done["pictures"]),
+        (&serde_json::json!([]), &1.into())
+    );
+    assert!(c.path("Uno").join("Roms/GBA/Imgs/A.png").is_file());
+}
+
+/// The undo began to delete the first game and was killed; the card has
+/// another name now.
+#[test]
+fn an_undo_that_stopped_is_only_undone() {
+    let c = Cards::new();
+    c.put("Library", "gba/C.gba", 48 << 20);
+    c.run(&["library", "scan"]).assert().success();
+    let id = c.two_chosen();
+    let before = others(&c, "Uno");
+    let job = c.killed(&id);
+    let journal = c.base.join(format!("app/data/jobs/{job}.jsonl"));
+    let mut lines = std::fs::read_to_string(&journal).unwrap();
+    let done = (lines.lines().find(|l| l.contains("\"game-done\""))).unwrap();
+    let undoing = done.replace("\"game-done\"", "\"game-undoing\"");
+    lines.truncate(lines.rfind('\n').unwrap() + 1);
+    std::fs::write(&journal, format!("{lines}{undoing}\n")).unwrap();
+    std::fs::rename(c.path("Uno"), c.path("Uno 1")).unwrap();
+    let there = tree(&c.path("Uno 1"));
+    let on = ["--resume", &job, "--yes-this-card"];
+    (c.apply(&id, &on).assert().code(1)).stderr(contains(format!("coverly undo --job {job}")));
+    assert_eq!(tree(&c.path("Uno 1")), there);
+    let undo = ["undo", "--job", &job, "--yes-this-card"];
+    c.writes(&undo).assert().success();
+    let names = |card| others(&c, card).into_keys().collect::<Vec<_>>();
+    assert_eq!(names("Uno 1"), before.into_keys().collect::<Vec<_>>());
 }

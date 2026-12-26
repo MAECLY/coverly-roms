@@ -264,3 +264,32 @@ fn a_job_that_stopped_is_read_too() {
     assert!(finish(&mut c, &job).read);
     assert_eq!(c.plan().games.len(), 2);
 }
+
+/// The first cover of muOS makes a folder at the root of a card that nothing
+/// but the user's answer tells: it is the same card, as Coverly left it.
+#[test]
+fn a_new_folder_at_the_root_does_not_undo_the_answer() {
+    let own = [
+        ("gba/A.gba", noise(900)),
+        ("gba/.media/A.png", copying::png(60, 60)),
+    ];
+    let mut c = Copying::of("muos", "ROMS", &own, &[]);
+    assert_eq!(c.copy().pictures.len(), 1);
+    assert!(c.card().join("MUOS").is_dir());
+    let job = c.job();
+    assert_eq!(finish(&mut c, &job).look, SecondLook::Good);
+    let leave = c.leave();
+    c.with(|db, env| undo_copy(db, leave, &job.job, false, env))
+        .unwrap();
+    assert!(!c.card().join("MUOS").exists());
+    finish(&mut c, &job);
+}
+
+/// What the user changes there by hand is asked about, as before.
+#[test]
+fn a_folder_of_the_user_still_asks() {
+    let own = [("gba/A.gba", noise(900))];
+    let mut c = Copying::of("muos", "ROMS", &own, &[]);
+    std::fs::create_dir(c.card().join("Mine")).unwrap();
+    assert!(c.try_leave().is_err());
+}

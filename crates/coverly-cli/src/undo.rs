@@ -44,6 +44,10 @@ pub struct UndoArgs {
     /// one, and may be written on (only for this command).
     #[arg(long, requires = "job")]
     yes_this_card: bool,
+    /// With --job of a copy to a device: the card that is connected is of
+    /// this device, when Coverly cannot tell (only for this command).
+    #[arg(long, value_name = "DEVICE_ID", requires = "job")]
+    same_as: Option<String>,
     /// With --job of a copy to a device: undo what is there of it, although
     /// most of it is not.
     #[arg(long, requires = "job")]
@@ -73,6 +77,12 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
                 return Err(fail(WriteError::NothingToUndo));
             }
             return undo_copy_to_device(args, &dirs.data, job);
+        }
+        if args.same_as.is_some() {
+            return Err(Failure::usage(format!(
+                "--same-as is only for a copy to a device, and {} is not one (see --list)",
+                table::one_line(job)
+            )));
         }
     }
     let trash = process_trash();
@@ -158,7 +168,8 @@ fn undo_copy_to_device(args: &UndoArgs, data: &Path, job: &str) -> Result<(), Fa
         yes: args.yes_this_card,
         json: false,
     };
-    crate::device_copy::undo(&mut db, job, args.only_what_matches, &writing)
+    let same_as = args.same_as.as_deref();
+    crate::device_copy::undo(&mut db, job, args.only_what_matches, same_as, writing)
 }
 
 fn kind_name(kind: JobKind) -> &'static str {

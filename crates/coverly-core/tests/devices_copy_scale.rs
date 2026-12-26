@@ -21,7 +21,7 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use copying::{at_each, borrowed, small, Copying};
+use copying::{at_each, borrowed, png, small, Copying};
 use coverly_core::dedupe::source::NoDats;
 use coverly_core::devices::copy::{Act, Step};
 use coverly_core::devices::finish::{finish_job, FinishEnv};
@@ -91,6 +91,27 @@ fn twelve_thousand_small_games() {
     println!("continuing with 11,900 done, before the first copy: {before:.2?}");
     assert_eq!(report.done.len(), N);
     assert!(before < Duration::from_secs(5));
+}
+
+/// Each game with a cover of the size that the sources give.
+#[test]
+#[ignore = "figures"]
+fn twelve_thousand_covers() {
+    const N: usize = 12_000;
+    let cover = png(400, 560);
+    let mut own = small(N);
+    own.extend((0..N).map(|i| (format!("snes/.media/Game {i:03}.png"), cover.clone())));
+    let console = ("anbernic-stock", "roms");
+    let mut c = Copying::of(console.0, console.1, &borrowed(&own), &borrowed(&stock()));
+    let (plan, took) = timed("the plan, with 12,000 covers", || c.plan());
+    assert_eq!((plan.games.len(), plan.pictures.len()), (N, N));
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    // 500 games and their covers.
+    let (cut, took) = timed("copying 500 games with their cover", || {
+        c.cut(Step::Stored, 999)
+    });
+    assert!(cut);
+    println!("  {:.1} ms each file", took.as_secs_f64());
 }
 
 #[test]
