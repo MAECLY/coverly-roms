@@ -940,10 +940,10 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - No se miran los `.rar`, ni los comprimidos de los demás sistemas de disco (3DO, PC Engine CD, PC-FX, Neo Geo CD, CD-i, CD32, CDTV, Jaguar CD, FM Towns, GameCube, Wii).
 - Varios discos son un juego solo si tienen el mismo título y cada uno su número. Con pistas que no se llaman como su `.cue`, solo si hay un único disco.
 - Las actualizaciones y los DLC comprimidos de estos sistemas siguen sin salir bajo su juego.
-- Duplicados: un disco con sus pistas en un comprimido y el mismo suelto se enseñan juntos cuando coincide su serial, pero no se aparta ninguno, porque no se comparan sus bytes. Con un solo archivo dentro sí se comparan.
+- Duplicados: un disco con sus pistas en un comprimido y el mismo suelto se enseñan juntos cuando coincide su serial, sin comparar sus bytes. El comprimido no se aparta ni cuenta para los demás: si hay varias copias sueltas, se eligen entre ellas como si no estuviera, y él sale en un grupo aparte. Con un solo archivo dentro sí se comparan, mientras todas las copias del grupo sean iguales byte a byte; con otro formato en el grupo, también va aparte.
 - Integridad: solo se comprueba un `.zip` con un único archivo dentro, de hasta 4 GB. Un `.7z`, o un disco con sus pistas, se conoce solo por el nombre. RetroAchievements no calcula el hash de un disco comprimido y lo dice.
 - El espacio que hará falta en un dispositivo sale como aproximado mientras no se sepa lo que ocupa el juego fuera de su comprimido.
-- La línea de comandos vuelve a listar los comprimidos cada vez, menos en `dedupe`. Listar 5000 tarda medio segundo en un disco interno.
+- Un comprimido que no cambió no se vuelve a abrir en los análisis de la app ni en `coverly dedupe`. Organizar y los demás comandos los listan cada vez. Listar 5000 tarda medio segundo en un disco interno.
 
 ### Límites conocidos de la tanda B3-1
 
