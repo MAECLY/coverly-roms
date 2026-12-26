@@ -42,6 +42,7 @@ This directory holds the documentation of the **Coverly ROMs** project: research
 
 ### User guides (English and Spanish)
 
+- [Download and first start](./guide/install.md) ([es](./guide/install.es.md)) — which file, how to check it, the first-open warnings, updates
 - [Features](./guide/features.md) ([es](./guide/features.es.md)) — every feature in detail, and how a fill job runs
 - [Layouts, systems and art sources](./guide/layouts-and-systems.md) ([es](./guide/layouts-and-systems.es.md)) — the 8 layouts and all 133 systems with their folder aliases
 - [Integrations, privacy and safety](./guide/integrations.md) ([es](./guide/integrations.es.md))

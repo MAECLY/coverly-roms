@@ -75,7 +75,7 @@ tested on real handhelds yet.
 Because the downloads carry no Apple or Microsoft certificate yet. The first
 time, on macOS clear the quarantine flag or click **Open Anyway**; on Windows,
 choose **More info**, then **Run anyway**. Only do it for files from this
-project's releases. The steps are under [Download](../../README.md#download).
+project's releases. The steps are in [Download and first start](install.md).
 
 ### Does it send data anywhere?
 

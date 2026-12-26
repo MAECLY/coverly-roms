@@ -230,8 +230,8 @@ The landing page follows on its own, two ways:
   `view-source:` shows the new version. If the run failed, fix the secret and
   use **Actions → Landing redeploy → Run workflow**.
 
-Last, try the first-open steps on a fresh download, as the landing, the README
-and the notes describe them: on macOS, `xattr -rd com.apple.quarantine
+Last, try the first-open steps on a fresh download, as the landing, the
+[install guide](docs/guide/install.md) and the notes describe them: on macOS, `xattr -rd com.apple.quarantine
 "/Applications/Coverly ROMs.app"` lets the app open (and Open Anyway works
 without it); on Windows, SmartScreen's **More info → Run anyway**; on Linux,
 the AppImage after `chmod +x` and `sudo apt install ./<file>.deb`.
