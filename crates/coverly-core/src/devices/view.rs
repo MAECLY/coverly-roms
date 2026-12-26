@@ -20,7 +20,7 @@ use super::follow::Followed;
 use super::gather::is_learned;
 use super::held::held_of;
 use super::listing::is_below;
-use super::mods::{ticked, Mods};
+use super::mods::Mods;
 use super::parts::{game_parts, going_with, missing, stays, GameParts, Item};
 use super::space::{device_space_needed, going, one_of_each, Now, Space, Versions, Wanted};
 use super::whole::extension;
@@ -688,7 +688,7 @@ pub(super) fn matching(
             .filter(|_| !offline.contains(id))
             .cloned()
     };
-    let mods = Mods::of(db, device, ticked(&rules), connected)?;
+    let mods = Mods::of(db, device, rules.with_mods(), connected)?;
     let away = mods.away.clone();
     mods.join(&mut parts);
     let whole_read: HashSet<String> = (kept.iter())

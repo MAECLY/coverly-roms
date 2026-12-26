@@ -13,6 +13,7 @@ use std::path::Path;
 
 use copying::{borrowed, bytes, files_of, Copying};
 use coverly_core::addons::testing::{bps, ips, ppf};
+use coverly_core::devices::answers::{answers, forget_answers};
 use coverly_core::devices::choice::{pick_games, set_item, set_rule, take_all};
 use coverly_core::devices::choice::{ChoicePart, GameAnswer, Goes, Take};
 use coverly_core::devices::draft::{on_device, GameOn};
@@ -305,7 +306,7 @@ fn a_location_that_is_away_offers_none() {
     let on = sheet(&c);
     assert!(on.mods_away && on.items.is_empty());
     // It is still ticked, and is not said to be gone.
-    assert!(on.own && on.gone.is_empty());
+    assert!(on.gone.is_empty());
     assert!(!rows(&c).space.sure);
 }
 
@@ -315,6 +316,11 @@ fn a_tick_stays_when_all_is_answered() {
     tick(&mut c, ES, true);
     let (device, game) = (c.d.id.clone(), id(&c));
     template::apply(&c.p.f.db, &device, "full", true).unwrap();
+    assert!(mods(&c)[1].1);
+    // It is no answer apart from the device's, that would go back to it.
+    assert!(!sheet(&c).own);
+    assert!(answers(&c.p.f.db, &device).unwrap().own.is_empty());
+    forget_answers(&c.p.f.db, &device, &game).unwrap();
     assert!(mods(&c)[1].1);
     let answer = GameAnswer {
         parts: vec![(ChoicePart::Dlc, Take::No)],

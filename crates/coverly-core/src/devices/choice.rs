@@ -327,17 +327,32 @@ impl Rules {
     }
 
     /// The games with an answer of their own: on a part, on an item, or a
-    /// «no». Being chosen is none.
+    /// «no». Being chosen is none, and a mod that is ticked neither: the
+    /// device says nothing of it.
     pub fn exceptions(&self) -> BTreeSet<&str> {
         let refused = (self.picks.iter()).filter(|(_, p)| !p.take).map(|(g, _)| g);
-        (self.games.keys().chain(self.items.keys()).chain(refused))
+        let items = (self.items.keys()).filter(|g| self.answered_items(g).next().is_some());
+        (self.games.keys().chain(items).chain(refused))
             .map(String::as_str)
             .collect()
     }
 
+    /// The games with a mod that is ticked.
+    pub(super) fn with_mods(&self) -> Vec<&str> {
+        let ticked = |g: &str| self.items_of(g).any(|(rel, take)| take && is_mod(rel));
+        (self.items.keys().map(String::as_str))
+            .filter(|g| ticked(g))
+            .collect()
+    }
+
+    /// The updates and DLC that were answered by themselves.
+    pub(super) fn answered_items(&self, game: &str) -> impl Iterator<Item = &str> {
+        (self.items_of(game).map(|(item, _)| item)).filter(|item| !is_mod(item))
+    }
+
     pub fn is_exception(&self, game: &str) -> bool {
         self.games.contains_key(game)
-            || self.items.contains_key(game)
+            || self.answered_items(game).next().is_some()
             || self.picks.get(game).is_some_and(|p| !p.take)
     }
 
@@ -374,7 +389,7 @@ impl Rules {
     /// `part` of the game was answered apart, whole or by items. A mod that is
     /// ticked says nothing of the rest.
     pub(super) fn has_own(&self, game: &str, parts: &[ChoicePart]) -> bool {
-        self.items_of(game).any(|(item, _)| !is_mod(item))
+        self.answered_items(game).next().is_some()
             || (self.games.get(game)).is_some_and(|own| parts.iter().any(|p| own.contains_key(p)))
     }
 }
@@ -618,7 +633,7 @@ pub(super) fn pick_with(
             continue;
         }
         if answer.over_own {
-            for (item, _) in rules.items_of(game).filter(|(item, _)| !is_mod(item)) {
+            for item in rules.answered_items(game) {
                 forget_item(tx, rules, device, game, item)?;
             }
         }

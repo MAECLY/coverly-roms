@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use rusqlite::{params, OptionalExtension};
 
-use super::choice::{ChoicePart, Rules};
+use super::choice::ChoicePart;
 use super::listing::join;
 use super::parts::{Fit, GameParts, Item, Target};
 use super::whole::extension;
@@ -381,13 +381,6 @@ impl Mods {
                 .extend(items);
         }
     }
-}
-
-/// The games with a mod that is ticked.
-pub(super) fn ticked(rules: &Rules) -> Vec<&str> {
-    (rules.exceptions().into_iter())
-        .filter(|id| rules.items_of(id).any(|(rel, take)| take && is_mod(rel)))
-        .collect()
 }
 
 fn items(
