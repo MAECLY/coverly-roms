@@ -2,7 +2,7 @@
  * The library database of the mock backend (library spec §7.2): one
  * library with roots in every state, imports recorded through the mock
  * organise, and a corrupt database to restore. `?mockLibrary=none |
- * two-roots | two-locations | fresh | all-offline | corrupt` picks the
+ * two-roots | two-locations | fresh | all-offline | corrupt | newer` picks the
  * scenario (default `two-roots`); `all-offline` disconnects the main root
  * too, so nothing can take an import; `two-locations` has TinyExt
  * connected (a fill spans both, library A.2 D53); `fresh` is a library
@@ -44,6 +44,7 @@ export type MockLibraryScenario =
   | 'fresh'
   | 'all-offline'
   | 'corrupt'
+  | 'newer'
   // «Almacenamiento» (`mockStorage.ts`): two connected locations.
   | 'one-disk-two-locations'
   | 'unmeasured'
@@ -59,6 +60,7 @@ export const MOCK_LIBRARY_SCENARIOS: readonly MockLibraryScenario[] = [
   'fresh',
   'all-offline',
   'corrupt',
+  'newer',
   'one-disk-two-locations',
   'unmeasured',
   'twelve-thousand',
@@ -243,7 +245,7 @@ export function createMockLibraryDb(
 ): MockLibraryApi {
   const now = host.now;
   const day = 86_400;
-  let corrupt = scenario === 'corrupt';
+  let corrupt = scenario === 'corrupt' || scenario === 'newer';
   let library: LibraryHome['library'] = null;
   let roots: LibraryRoot[] = [];
   const rows: Row[] = [];
@@ -398,7 +400,7 @@ export function createMockLibraryDb(
     if (corrupt) {
       const [newest] = backups;
       throw new BackendError(
-        'library-corrupt',
+        scenario === 'newer' ? 'library-newer' : 'library-corrupt',
         undefined,
         undefined,
         newest

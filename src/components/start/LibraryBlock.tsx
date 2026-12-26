@@ -21,7 +21,12 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { errorKey, type BackendError } from '@/ipc/errors';
 import type { LibraryRoot } from '@/ipc/types';
-import { formatDate, formatRelative, formatSize } from '@/lib/format';
+import {
+  formatDate,
+  formatDateTime,
+  formatRelative,
+  formatSize,
+} from '@/lib/format';
 import { onboardingSkipped, setOnboardingSkipped } from '@/lib/onboarding';
 import { collectionsOf } from '@/lib/removeLocation';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
@@ -385,7 +390,8 @@ function ChangeError({ error }: { error: BackendError | null }) {
 function Unreadable({ error }: { error: BackendError | null }) {
   const t = useT();
   const locale = useContext(LocaleContext);
-  const backup = error?.code === 'library-corrupt' ? error.backup : undefined;
+  const backup = error?.backup;
+  const newer = error?.code === 'library-newer';
   const text =
     error?.code === 'library-corrupt'
       ? backup
@@ -393,9 +399,13 @@ function Unreadable({ error }: { error: BackendError | null }) {
             date: formatDate(backup.created_at, locale),
           })
         : t('start.library.corruptNoBackup')
-      : t(errorKey(error?.code ?? 'io'), {
-          detail: error?.detail ?? '',
-        });
+      : newer && backup
+        ? t('start.library.newerWithBackup', {
+            date: formatDateTime(backup.created_at, locale),
+          })
+        : t(errorKey(error?.code ?? 'io'), {
+            detail: error?.detail ?? '',
+          });
   return (
     <div role="alert" className="flex items-start gap-3">
       <TriangleAlert
@@ -406,7 +416,7 @@ function Unreadable({ error }: { error: BackendError | null }) {
         <p className="m-0 max-w-[70ch] text-dense text-cr-text">{text}</p>
         {backup && (
           <Button
-            variant="primary"
+            variant={newer ? 'secondary' : 'primary'}
             onClick={() =>
               void useMyLibraryStore.getState().restore(backup.name)
             }

@@ -62,6 +62,7 @@
       "restore": "Restore copy",
       "resume": "Continue import",
       "corruptNoBackup": "The library database can't be read. Nothing was deleted.",
+      "newerWithBackup": "A newer Coverly opened this library, and the one you have can't read it. Update the app, or go back to the copy from {date}: what you did in the library after that will not be there. Your games are not touched, and the current library is kept aside.",
       "openRoot": "Open {name}"
     },
     "create": {
@@ -711,7 +712,7 @@
     "extras-newer": "extras.json comes from a newer version of Coverly; here it is view-only.",
     "extras-refused": "This change to the extras could not be made.",
     "library-corrupt": "The library database can't be read. Nothing was deleted; you can restore the copy from {date}.",
-    "library-newer": "This library was made by a newer Coverly. Update the app to open it.",
+    "library-newer": "A newer Coverly opened this library, and the one you have can't read it. Update the app to open it.",
     "library-busy": "Another Coverly process is using the library. Try again in a few seconds.",
     "library-exists": "You already have a library.",
     "root-invalid": "That folder can't be part of the library.",
