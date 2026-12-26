@@ -27,6 +27,7 @@ mod device;
 mod device_choice;
 mod device_copy;
 mod device_sync;
+mod device_template;
 mod fill;
 mod integrations;
 mod keys;

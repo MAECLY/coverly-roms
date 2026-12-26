@@ -16,6 +16,7 @@ import {
 import { FollowDialog } from '@/components/devices/FollowDialog';
 import { Matrix } from '@/components/devices/Matrix';
 import { SpaceBar } from '@/components/devices/SpaceBar';
+import { TemplateMenu } from '@/components/devices/TemplateMenu';
 import { Alert } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -83,10 +84,9 @@ export function WhatGoes({
     const at = gone.current;
     gone.current = null;
     if (document.activeElement !== document.body) return;
-    const backs =
-      heading.current?.parentElement?.querySelectorAll<HTMLElement>(
-        '.goes__own button',
-      );
+    const backs = heading.current
+      ?.closest('.goes')
+      ?.querySelectorAll<HTMLElement>('.goes__own button');
     (backs?.[Math.min(at, backs.length - 1)] ?? heading.current)?.focus();
   }, [ownList]);
 
@@ -109,9 +109,12 @@ export function WhatGoes({
 
   return (
     <section aria-labelledby={`${id}-title`} className="goes">
-      <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
-        {say('title')}
-      </h2>
+      <div className="goes__head">
+        <h2 id={`${id}-title`} ref={heading} tabIndex={-1}>
+          {say('title')}
+        </h2>
+        <TemplateMenu name={name} />
+      </div>
       {error && (
         <Alert variant="danger">
           {t(errorKey(error.code), { detail: error.detail ?? '' })}

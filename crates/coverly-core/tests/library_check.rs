@@ -507,6 +507,24 @@ fn a_zipped_game_is_judged_by_what_it_holds() {
     );
 }
 
+/// No catalogue has the sum of a compressed disc: it is not a bad one.
+#[test]
+fn a_compressed_disc_in_a_zip_is_known_by_its_name() {
+    let mut f = fx(1);
+    let rel = "PSP/A (USA).zip";
+    put(
+        &f.roots[0],
+        rel,
+        &zip_of(&[("A (USA).cso", b"a compressed disc")]),
+    );
+    scan(&mut f, 0, &[("psp", rel)]);
+    let cache = Cache::in_memory().unwrap();
+    let s = check(&mut f, &cache, opts());
+    assert_eq!((s.good, s.bad), (0, 0));
+    let (_, reason) = verdict(&f, rel);
+    assert_eq!(reason, IntegrityReason::NameOnly);
+}
+
 #[test]
 fn a_zipped_headered_game_matches_the_headerless_dat() {
     let mut f = fx(1);

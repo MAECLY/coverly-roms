@@ -185,6 +185,34 @@ fn folders_can_be_pointed_at() {
 }
 
 #[test]
+fn the_system_of_a_folder_and_of_a_filter_in_any_case() {
+    let c = Cards::new();
+    for n in 1..=5 {
+        c.put("RG", &format!("roms/Games/G{n}.gba"), 500 + n);
+    }
+    let path = c.path("RG");
+    let path = path.to_str().unwrap();
+    let folder = |system: &str| format!("{system}=Games");
+    let add = |system: &str| {
+        let folder = folder(system);
+        c.device(&["add", path, "--profile", "batocera", "--folder", &folder])
+    };
+    add("nope").assert().code(2);
+    (add(" GBA").assert().success()).stdout(contains("5 games of 1 systems"));
+    let id = c.json(&["list"])["devices"][0]["id"].clone();
+    let id = id.as_str().unwrap();
+    // The same system, and not a second row of it.
+    c.device(&["set", id, "--folder", &folder("Gba")])
+        .assert()
+        .success();
+    let rows = |system: &str| c.json(&["compare", id, "--system", system])["rows"].clone();
+    // Five on the card, and the two that only the library has.
+    assert_eq!(rows("GBA").as_array().unwrap().len(), 7);
+    assert_eq!(rows("GBA"), rows("gba"));
+    (c.device(&["compare", id, "--system", "nope"]).assert()).code(2);
+}
+
+#[test]
 fn a_twin_card_names_its_options() {
     let c = Cards::new();
     c.card("Uno", 5);
@@ -756,6 +784,62 @@ fn rules_show_where_each_answer_comes_from() {
     assert_eq!(c.will(&id, "Bravo"), "refused nothing");
     c.json(&["rules", &id, "--games", "chosen"]);
     assert_eq!(c.will(&id, "Aurora"), "no nothing");
+}
+
+#[test]
+fn a_template_is_copied_at_once_and_says_so() {
+    let c = Cards::new();
+    let id = c.choice();
+    let template = |args: &[&str]| {
+        let mut all = vec!["template"];
+        all.extend(args);
+        c.device(&all)
+    };
+    (template(&["list"]).assert().success()).stdout(
+        contains("minimal")
+            .and(contains("small-card"))
+            .and(contains("full")),
+    );
+    let aurora = c.game(&id, "Aurora");
+    let will = c.will(&id, "Aurora");
+    c.json(&["rules", &id, "--game", &aurora, "--skip", "dlc"]);
+    (template(&["apply", &id, "small-card"]).assert().success()).stdout(
+        contains("Uno says now what small-card does:")
+            .and(contains("DLC: no, before all"))
+            .and(contains("Kept: the answers of"))
+            .and(contains("The games you chose are the same.").and(contains("emos").not())),
+    );
+    assert_eq!(c.will(&id, "Aurora"), will);
+    (template(&["apply", &id, "SMALL card"]).assert().success())
+        .stdout(contains("Uno already says what small-card does"));
+    // Kept, copied by its name in any case, and forgotten.
+    (template(&["save", &id, "Para el tren"]).assert().success())
+        .stdout(contains("DLC: no").and(contains("Updates: the latest")));
+    (template(&["save", &id, "para el TREN"]).assert().code(2)).stderr(contains("taken"));
+    (template(&["apply", &id, "Completo"]).assert().success())
+        .stdout(contains("are the same. Demos go now with their game."));
+    (template(&["apply", &id, "minimal"]).assert().success()).stdout(contains(
+        "are the same. Demos no longer go with their game.",
+    ));
+    c.json(&["template", "apply", &id, "small-card"]);
+    let full = c.json(&["template", "apply", &id, "full", "--drop-exceptions"]);
+    assert_eq!(
+        (&full["exceptions_dropped"], &full["template"]["id"]),
+        (&true.into(), &"full".into())
+    );
+    assert_eq!(
+        full["changes"][0].to_string(),
+        r#"{"after":"all","before":"no","part":"dlc"}"#
+    );
+    let v = c.json(&["rules", &id]);
+    assert_eq!(v["with_own_answer"], 0);
+    let back = c.json(&["template", "apply", &id, "para el tren"]);
+    assert_eq!(back["template"]["name"], "Para el tren");
+    let list = &c.json(&["template", "list"])["templates"];
+    assert_eq!(list.as_array().unwrap().len(), 4);
+    template(&["delete", "full"]).assert().code(2);
+    (template(&["delete", "Para el tren"]).assert().success()).stdout(contains("No device"));
+    (template(&["apply", &id, "Para el tren"]).assert().code(2)).stderr(contains("no template"));
 }
 
 #[test]

@@ -780,6 +780,7 @@
     "device-needs-answer": "Antes hay que saber qué tarjeta es.",
     "device-incomplete": "No pudimos leer toda la tarjeta. No hemos cambiado nada.",
     "device-changed": "La tarjeta cambió mientras la leíamos. Vuelve a intentarlo.",
+    "device-template-exists": "Ya hay una plantilla con ese nombre",
     "device-choice-changed": "Los juegos de este filtro han cambiado. No se eligió ninguno: míralos y elígelos otra vez.",
     "device-is-library": "Esta carpeta es de tu biblioteca.",
     "device-not-allowed": "Esta carpeta no puede ser un dispositivo.",
@@ -4471,6 +4472,39 @@
         "title": "Colecciones que sigue {name}",
         "hint": "Los juegos de estas colecciones se eligen solos, también los que añadas después. Si uno sale de la colección deja de estar elegido, pero no se borra de {name}.",
         "nothing": "Todavía no tienes colecciones."
+      },
+      "template": {
+        "open": "Plantilla",
+        "minimal": {
+          "name": "Mínimo",
+          "hint": "Solo los juegos: sin actualizaciones, DLC, carátulas ni demos."
+        },
+        "small-card": {
+          "name": "Poca tarjeta",
+          "hint": "Los juegos con su última actualización y todas las imágenes que muestra la consola, no solo la carátula. Sin DLC ni demos."
+        },
+        "full": {
+          "name": "Completo",
+          "hint": "Los juegos con su última actualización, sus DLC, sus demos y todas las imágenes que muestra la consola."
+        },
+        "title": "Plantilla «{title}»",
+        "ownHint": "La guardaste tú.",
+        "changes": "Qué cambia en {name}",
+        "change": "antes {before}, ahora {after}",
+        "same": "{name} ya dice lo mismo que esta plantilla.",
+        "drop": "Quitar también las excepciones",
+        "kept": "Con su propia elección: {who}. Se queda como está.",
+        "dropped": "Con su propia elección: {who}. Esa elección se quita.",
+        "safe": "Los juegos que elegiste son los mismos y no se borra nada de {name}. Los mods, los trucos y los extras siguen como estaban.",
+        "apply": "Aplicar",
+        "save": "Guardar como plantilla…",
+        "saveTitle": "Guardar como plantilla",
+        "demosGo": "Las demos irán con su juego.",
+        "demosStop": "Las demos dejarán de ir con su juego.",
+        "saveHint": "Guarda lo que {name} dice ahora de las actualizaciones, los DLC, las carátulas y las demos, para usarlo en otro dispositivo. No guarda qué juegos van.",
+        "delete": "Eliminar plantilla",
+        "deleteTitle": "¿Eliminar «{title}»?",
+        "deleteHint": "Los dispositivos donde la usaste se quedan como están."
       },
       "later": "Todavía no se copian",
       "ownOf": "{who} con su propia elección",

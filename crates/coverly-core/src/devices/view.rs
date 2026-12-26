@@ -26,6 +26,7 @@ use super::whole::extension;
 use super::{is_left_out, Device, DeviceError};
 use crate::library::snapshot::{FileRole, GameKind};
 use crate::library::LibraryDb;
+use crate::systems::SystemDb;
 use crate::write::{name_key, safe_file_name};
 
 /// What a row of the table is (spec V13): the first that applies.
@@ -918,8 +919,12 @@ fn decide(
         .find(|p| p.id == device.profile_id);
     let images = profile.as_ref().map_or(0, |p| p.slots.len());
     let mut going = going(db.conn(), rules, parts, &wanted)?;
+    let systems = SystemDb::builtin();
     for g in &mut going {
-        if profile.as_ref().is_some_and(|p| g.is_taken_out(p)) {
+        if profile
+            .as_ref()
+            .is_some_and(|p| g.is_taken_out(p, &systems))
+        {
             let listed = library.get(&g.game).and_then(|s| s.content.packed());
             g.take_out(listed.map(|(_, size)| size));
         }

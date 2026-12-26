@@ -925,12 +925,26 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **C1b: las carátulas van con los juegos** (V18). Hecho en C1b-1, donde la consola las busca por su nombre.
 - [ ] **C1b-3: Batocera y Knulli.** Solo enseñan la carátula que diga su lista de juegos, que es un archivo del usuario. Falta que Miguel diga si Coverly puede añadir líneas en él.
 - [x] **C1b-2: extraer al copiar los archivos comprimidos que la consola no abre.** Hecho, con un solo juego dentro, como en Organizar.
-- [ ] **Sin encargar, por decidir por Miguel:** la biblioteca no enseña los juegos comprimidos (`.zip`, `.7z`) de los sistemas de disco (PS1, PSP, PS2, Dreamcast). Por eso tampoco se pueden llevar a un dispositivo.
+- [x] **La biblioteca enseña los juegos comprimidos (`.zip`, `.7z`) de PS1, PSP, PS2, Dreamcast, Saturn y Sega CD.** Lo aprobó Miguel el 2026-12-26. Solo si dentro hay un juego; los límites están abajo.
+- [ ] Llevar a un dispositivo un disco con sus pistas (`.cue` y `.bin`, `.gdi`) que está en un comprimido. Hoy se queda, con «no es un solo juego»: solo se extrae el que tiene un único archivo dentro.
+- [ ] Decir en la app, y no solo con `coverly audit`, qué comprimidos no se enseñan y por qué. La pantalla de la biblioteca solo da el número de avisos cuando está vacía.
 - [x] **C1b: «Expulsar» también en la pantalla del dispositivo.** Hecho en C1b-1: en su menú.
 
 - [x] **B3-1: qué se lleva, por sistema** (V21, V22, §11.5). Hecho: la tabla con el dispositivo y sus sistemas, «PS2 no», el panel, la ficha del juego y `device rules --system`.
-- [ ] **B3-2: plantillas** (V26) y `coverly device template`.
+- [x] **B3-2: plantillas** (V26) y `coverly device template`. Hecho: «Plantilla» en «Qué se lleva», con las tres de Coverly y las que guarde el usuario.
+- [ ] **Llevar solo la carátula.** Hoy las imágenes de un juego van todas o ninguna, también con «Poca tarjeta», que lo dice. Hace falta una tercera respuesta en `device_rules`, en el espacio, en el plan y en las pantallas.
 - [ ] **B3-3: mods sueltos que van junto al juego.** Los trucos y los extras quedan fuera: no hay un sitio seguro en la tarjeta que Coverly conozca ([plan](docs/superpowers/plans/2026-12-26-devices-b3.md) §1).
+
+### Límites conocidos de los juegos de disco comprimidos
+
+- Se decide por los nombres y los tamaños de lo que hay dentro, sin extraer nada. Un juego de otro sistema con un nombre y un formato válidos (un `.iso` de PS2 en la carpeta de PSP) sale como juego, igual que si estuviera suelto.
+- No se miran los `.rar`, ni los comprimidos de los demás sistemas de disco (3DO, PC Engine CD, PC-FX, Neo Geo CD, CD-i, CD32, CDTV, Jaguar CD, FM Towns, GameCube, Wii).
+- Varios discos son un juego solo si tienen el mismo título y cada uno su número. Con pistas que no se llaman como su `.cue`, solo si hay un único disco.
+- Las actualizaciones y los DLC comprimidos de estos sistemas siguen sin salir bajo su juego.
+- Duplicados: un disco con sus pistas en un comprimido y el mismo suelto se enseñan juntos cuando coincide su serial, sin comparar sus bytes. El comprimido no se aparta ni cuenta para los demás: si hay varias copias sueltas, se eligen entre ellas como si no estuviera, y él sale en un grupo aparte. Con un solo archivo dentro sí se comparan, mientras todas las copias del grupo sean iguales byte a byte; con otro formato en el grupo, también va aparte.
+- Integridad: solo se comprueba un `.zip` con un único archivo dentro, de hasta 4 GB. Un `.7z`, o un disco con sus pistas, se conoce solo por el nombre. RetroAchievements no calcula el hash de un disco comprimido y lo dice.
+- El espacio que hará falta en un dispositivo sale como aproximado mientras no se sepa lo que ocupa el juego fuera de su comprimido.
+- Un comprimido que no cambió no se vuelve a abrir en los análisis de la app ni en `coverly dedupe`. Organizar y los demás comandos los listan cada vez. Listar 5000 tarda medio segundo en un disco interno.
 
 ### Límites conocidos de la tanda B3-1
 
@@ -942,6 +956,14 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - «Usarlo también para los demás» no llega a un sistema con su propia elección. El panel lo dice solo de los sistemas de los juegos que enseña.
 - Si una regla cambia en otra parte (por ejemplo, en la línea de comandos) con el panel abierto, las líneas que nadie tocó siguen la regla nueva y no las marcas que se ven.
 - Una elección propia de un sistema sobre algo que su emulador ya no usa sigue diciendo «sí», aunque no se copia.
+
+### Límites conocidos de la tanda B3-2
+
+- Una plantilla solo dice las cuatro partes que se copian: actualizaciones, DLC, imágenes y demos. Los mods, los trucos, los extras y lo que diga un sistema no se guardan en ella.
+- Aplicar una plantilla no se deshace con un botón: se vuelve atrás con otra, o parte por parte.
+- «Quitar también las excepciones» quita también las de los juegos que ya no están en la biblioteca, que no se cuentan en la ventana.
+- Una plantilla guardada no se puede cambiar ni renombrar: se elimina y se guarda otra vez.
+- Las plantillas no van en la exportación de la biblioteca, igual que los dispositivos.
 
 ### Límites conocidos de la tanda B2a
 

@@ -44,6 +44,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     games do not go, or go without their DLC. A table shows the device and its
     systems, and where each value comes from. `coverly device rules --system`
     does the same.
+  - **Start from a template.** «Minimal», «Small card», «Full», or one you save
+    from a device. You see what changes before you apply it. The games you
+    chose are the same; demos go, or stop going, with their game if the
+    template says so. What systems and games say apart stays unless you ask to
+    remove it too. `coverly device template` does the same.
   - **From the library too.** «Take to…» in the menu of a game and with
     several selected, also with the disks away, and a block in the sheet of
     each game that says whether it goes on each device, and why.
@@ -83,6 +88,12 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - **Formats a frontend does not show.** When you organize for ES-DE, Batocera
   or Knulli, Coverly says which games will not appear in its list because of
   their format, like a `.cia` in ES-DE. They still go.
+- **Compressed disc games.** The library now lists the `.zip` and `.7z` of PS1,
+  PSP, PS2, Dreamcast, Saturn and Sega CD that hold one game: a disc, a disc
+  with its tracks, or all the discs of one title. Coverly looks at the list of
+  files inside and extracts nothing. Those with several games, with a password,
+  damaged or with no game of that system are not listed, and `coverly audit`
+  says why.
 
 ### Changed
 
@@ -94,6 +105,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Fixed
 
+- Checking the library no longer compares a compressed disc, like a `.cso`, in a
+  `.zip` with the catalogue, which never has its sum: it is known by its name.
 - Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
   for the systems where they do not list it, like Neo Geo CD.
 - Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as

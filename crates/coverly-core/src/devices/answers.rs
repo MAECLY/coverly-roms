@@ -63,8 +63,9 @@ pub struct SystemAnswers {
     pub own: Vec<(ChoicePart, Take)>,
 }
 
-/// The parts that a system is asked about: the ones that are copied.
-const OF_SYSTEM: [ChoicePart; 4] = [
+/// The parts that a system is asked about, and that a template says: the ones
+/// that are copied.
+pub(super) const OF_SYSTEM: [ChoicePart; 4] = [
     ChoicePart::Updates,
     ChoicePart::Dlc,
     ChoicePart::Art,

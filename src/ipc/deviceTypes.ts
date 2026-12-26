@@ -624,6 +624,27 @@ export interface DeviceAnswers {
   emulators: DeviceSystemEmulator[];
 }
 
+/** A few answers with a name, and what they would change of a device. */
+export interface DeviceTemplate {
+  id: string;
+  /** Of Coverly's, in English: the app has its own names. */
+  name: string;
+  built_in: boolean;
+  parts: [string, DeviceTake][];
+  changes: { part: string; before: DeviceTake; after: DeviceTake }[];
+}
+
+/** Who answers by itself of the parts of a template. */
+export interface DeviceTemplateExceptions {
+  systems: string[];
+  games: number;
+}
+
+export interface DeviceTemplates {
+  templates: DeviceTemplate[];
+  exceptions: DeviceTemplateExceptions;
+}
+
 /** A game of the library on one device, for its sheet. */
 export interface GameOnDevice {
   device_id: string;

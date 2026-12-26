@@ -50,6 +50,15 @@ pages saved as `.zip` and damaged or multi-game archives stay where they are.
 Nothing is clobbered, copies across drives are verified, and an interrupted job
 can be resumed or undone.
 
+**Compressed disc games.** In the library, a `.zip` or `.7z` in the folder of
+PS1, PSP, PS2, Dreamcast, Saturn or Sega CD is listed when it holds one game: a
+disc image, a `.cue` or `.gdi` with its tracks, or all the discs of one title.
+It stays compressed, and its size is the one of the archive. Archives with
+several games, with a password, damaged or with nothing of that system are not
+listed; `coverly audit` says why. When you copy one to a device, Coverly
+extracts it if there is a single file inside; a disc with its tracks stays, and
+the plan says so.
+
 **133 systems, from cartridges to current consoles.** From the Atari 2600 to
 the PlayStation 5, each under the folder names the layouts use. Disc images and
 archives are identified from what is inside them. GameCube, Wii, Wii U, 3DS,
