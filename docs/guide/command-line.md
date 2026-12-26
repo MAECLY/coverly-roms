@@ -150,7 +150,7 @@ it, Coverly may not know if its updates and DLC can go.
 **`device pick`:** `--game ID` (repeatable), or `--system` and `--search`
 (together, the games that fit both); `--no` to stop taking them,
 `--updates latest|all|none`, `--dlc all|none`, `--art yes|no`,
-`--item PATH=yes|no` for one update or DLC of one game, `--json`. It says how
+`--item PATH=yes|no` for one update, DLC or mod of one game, `--json`. It says how
 many games will be copied, how many wait for a decision because the device has
 another version or format, and which updates and DLC stay in the library, and
 why. An update without its game is only chosen with `--game`.
@@ -192,7 +192,11 @@ already chosen; `--game ID` for some.
 **`device rules`:** without options it shows what goes and who said it;
 `--games all|chosen` (the whole library, or what you choose), `--take`,
 `--skip` and `--inherit` (go back to what the device says) with `updates`,
-`updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` or `extras:manuals`.
+`updates=all`, `dlc`, `demo`, `cheats`, `art` or `extras:manuals`.
+`--game ID` also lists the mods of a game that go beside it (translation patches
+and MSU-1 music). None goes until you say it with `device pick ID --game GAME
+--item "Mods/FILE=yes"`, and only one patch of a game does: the emulator applies
+it by itself, so the original no longer starts there.
 `--system ID` says it for the games of one system: with `--games no` they do not
 go, not even by a collection, unless you choose them one by one; `--games
 inherit` takes that back. The game wins over its system, and the system over the
@@ -205,7 +209,7 @@ out the DLC and the demos, and takes every picture the console shows, not only
 the cover. `save ID NAME` keeps what a device says now, and `delete NAME`
 forgets one of yours. The games you chose are the same; if the answer on demos
 changes, they go, or stop going, with their game.
-`pick`, `missing`, `rules` and `template` only change Coverly's list. What you say of mods,
+`pick`, `missing`, `rules` and `template` only change Coverly's list. What you say of
 cheats and extras is kept, but they are not copied yet.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
