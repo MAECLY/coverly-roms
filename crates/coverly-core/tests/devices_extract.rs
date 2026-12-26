@@ -124,6 +124,15 @@ fn what_the_console_opens_goes_as_it_is() {
     assert_eq!(p.games[0].files[0].entry, None);
 }
 
+/// Knulli does not show a `.7z` of Model 2, and its emulator needs the set.
+#[test]
+fn an_arcade_set_never_is() {
+    let set = sevenz_copy(&[("rom.bin", &noise(3000))]);
+    let c = Copying::of("knulli", "roms", &[("model2/daytona.7z", set)], &[]);
+    let ext = "7z".to_string();
+    assert_eq!(why(&c), LeftOut::Hidden { ext });
+}
+
 /// What macOS and Windows leave in an archive says nothing.
 #[test]
 fn what_a_system_leaves_does_not_count() {
