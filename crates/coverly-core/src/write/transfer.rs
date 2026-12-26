@@ -408,11 +408,22 @@ pub(crate) fn put_asides_back(job: &str, paths: &[PathBuf]) -> Vec<PathBuf> {
 /// Gives `aside` its name `path` again, or, when another file has it by now, a
 /// free one beside it. Returns the one it has.
 fn name_again(aside: &Path, path: &Path, taken: &[PathBuf]) -> io::Result<PathBuf> {
+    // On a FAT of Linux a new name has nothing in it until the file is saved,
+    // and this one may be the only copy of what is in it.
+    let save = |to: &Path| {
+        if cfg!(target_os = "linux") {
+            for path in to.parent().into_iter().chain([to]) {
+                let _ = File::open(path).and_then(|f| f.sync_all());
+            }
+        }
+    };
     let Err(e) = rename_noclobber(aside, path) else {
+        save(path);
         return Ok(path.to_path_buf());
     };
     if let Some(to) = beside(path, taken) {
         if rename_noclobber(aside, &to).is_ok() {
+            save(&to);
             return Ok(to);
         }
     }

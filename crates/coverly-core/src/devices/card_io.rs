@@ -165,6 +165,17 @@ pub(super) fn sync_names(dir: &Path) -> io::Result<()> {
     }
 }
 
+/// Saves where a file or folder that was just renamed begins, and its size.
+/// On a FAT of Linux its new name says neither until the file itself is saved:
+/// a card pulled out before that has it empty. To be called after
+/// [`sync_names`], so that the old name is not there with the same bytes.
+pub(super) fn sync_renamed(path: &Path) -> io::Result<()> {
+    match cfg!(target_os = "linux") {
+        true => sync_names(path),
+        false => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

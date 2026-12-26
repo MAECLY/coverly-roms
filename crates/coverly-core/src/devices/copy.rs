@@ -14,7 +14,7 @@ use rusqlite::{params, TransactionBehavior};
 use serde::Serialize;
 
 use super::card_file::{forget_in_card_file, WriteEnv};
-use super::card_io::{create_new, pour, read_back, sync_names, Broke};
+use super::card_io::{create_new, pour, read_back, sync_names, sync_renamed, Broke};
 use super::card_store::CardFileError;
 use super::journal::{
     paused_job, DeviceJournal, DeviceTag, JobGame, OpenFile, OpenFolder, OpenGame, ReadyFile,
@@ -411,6 +411,40 @@ impl Card<'_> {
         for dir in dirs {
             let path = real_dir(&self.root, dir).map_err(|e| self.no_way(e))?;
             sync_names(&path).map_err(|e| self.broke(e))?;
+        }
+        Ok(())
+    }
+
+    /// The same for what was given its final name.
+    fn save_renamed(&self, rels: &[&str]) -> Result<(), Stop> {
+        for rel in rels {
+            let path = self.path(rel).map_err(|e| self.no_way(e))?;
+            sync_renamed(&path).map_err(|e| self.broke(e))?;
+        }
+        Ok(())
+    }
+
+    /// Saves that the files and folders `rels` are not there any more: a card
+    /// that is pulled out later does not have them again, whole or in part.
+    pub fn save_gone<'r>(&self, rels: impl Iterator<Item = &'r str>) -> Result<(), Stop> {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        for rel in rels {
+            // The folder it was in may be gone too.
+            let mut dir = rel;
+            let path = loop {
+                dir = dir.rsplit_once('/').map_or("", |(dir, _)| dir);
+                match real_dir(&self.root, dir) {
+                    Ok(path) => break path,
+                    Err(NoWay::Io(e)) if e.kind() == ErrorKind::NotFound && !dir.is_empty() => {}
+                    Err(e) => return Err(self.no_way(e)),
+                }
+            };
+            if !dirs.contains(&path) {
+                dirs.push(path);
+            }
+        }
+        for dir in dirs {
+            sync_names(&dir).map_err(|e| self.broke(e))?;
         }
         Ok(())
     }
@@ -964,6 +998,11 @@ impl<'a, 'e> Run<'a, 'e> {
         dirs.sort();
         dirs.dedup();
         card.save_names(&dirs)?;
+        let renamed: Vec<&str> = match &open.folder {
+            Some(folder) => vec![&folder.to],
+            None => open.files.iter().map(|f| &*f.to).collect(),
+        };
+        card.save_renamed(&renamed)?;
         card.at(Step::NamesFlushed, &card.root)?;
         card.there()?;
         self.journal.done(item).map_err(journal_full)?;

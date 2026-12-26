@@ -131,6 +131,7 @@ finish.rs   read again what the job touched, look at some pieces, update the car
 
 - **It only adds.** Files get their final name with a rename that fails if the name is taken, also when the plan said it was free. The only files it deletes are its own temporary ones and, when undoing, files that a job left and that are still the same, byte for byte.
 - **A game is whole or is not there.** All its files are written with temporary names, flushed and read back from the card before any gets its name, and the sheet of a disc is the last. A folder game gets the name of its folder at once.
+- **A new name is saved with its file.** After the rename the folder is flushed, and on Linux the file too: on its FAT a renamed entry says neither where the file begins nor its size until the file itself is flushed. Undoing flushes the folders it deleted from.
 - **The held disk is asked before each file** (`WriteLeave::watch`). A card that left, or another one at the same path, ends the job without writing there.
 - **A pause is not a failure.** `Paused` says why: the card left, it gives errors, it is full or locked, the computer is full, a disk of the library left, or the user stopped it. A game with a problem of its own is told and the others go on (`CopyWhy`).
 - **Continuing** checks first that the card has what the job left: with five files or more, 80 % of them; with fewer, the user is asked. What is not there any more is told and not copied again. The last game done before the stop is read whole.

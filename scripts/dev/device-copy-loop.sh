@@ -122,7 +122,11 @@ mkdir "$work/tmp" "$work/images"
 export TMPDIR="$work/tmp" COVERLY_IMAGES_DIR="$work/images" COVERLY_IMAGES_RUN="$$"
 COVERLY_IMAGES_TOOL="$(realpath "$0")"
 export COVERLY_IMAGES_TOOL
-"$program" --ignored --nocapture --test-threads=1 "$@"
+if ! RUST_BACKTRACE=1 "$program" --ignored --nocapture --test-threads=1 "$@"; then
+  echo "device-copy-loop: what the kernel said of the disks:" >&2
+  dmesg | grep -iE "fat|dm-|loop|I/O error|buffer" | tail -60 >&2 || true
+  exit 1
+fi
 
 # Every disk was let go.
 if left="$(dmsetup ls | grep -F "coverly-$$-")"; then
