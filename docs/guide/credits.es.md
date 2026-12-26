@@ -14,7 +14,7 @@ Coverly se apoya en el trabajo de estos proyectos. Aquí tienes qué usa de cada
   > Portadas y capturas: libretro-thumbnails. Capturas vía MobyGames, Fandom y aportaciones de voluntarios. El arte pertenece a los desarrolladores y editores de cada juego.
 
 - [SteamGridDB](https://www.steamgriddb.com/). Crédito de cortesía. Portadas verticales hechas por la comunidad, con tu propia clave de API. Licencia: Términos de SteamGridDB (sin verificar).
-- [ScreenScraper](https://www.screenscraper.fr/). Medios e identificación por hash en Organizar, con tu cuenta. Licencia: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- [ScreenScraper](https://www.screenscraper.fr/). Imágenes, datos e identificación por hash, con tu cuenta. Gracias a su equipo por dar acceso a Coverly y a la comunidad que mantiene su base de datos desde hace años. Licencia: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
   > Datos y medios de ScreenScraper (screenscraper.fr), CC BY-NC-SA 4.0.
 
