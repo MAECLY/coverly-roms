@@ -217,11 +217,11 @@ export interface LineState {
 }
 
 export function lineState(panel: Panel, part: AskedPart): LineState {
-  const wanted =
-    panel.all[part] === 'no' ? takeWhenOn(panel.choice, part) : panel.all[part];
   let [chosen, total, games, bytes] = [0, 0, 0, 0];
   for (const g of panel.choice.games) {
     if (panel.left.has(g.id)) continue;
+    const says = allOf(panel, g)[part];
+    const wanted = says === 'no' ? takeWhenOn(panel.choice, part) : says;
     const ticks = ticksOf(panel, g);
     const before = total;
     const count = (ticked: boolean, size: number) => {
@@ -241,6 +241,23 @@ export function lineState(panel: Panel, part: AskedPart): LineState {
   }
   const state = chosen === 0 ? 'none' : chosen < total ? 'some' : 'all';
   return { state, chosen, total, games, bytes };
+}
+
+/** Which updates the games of the panel take, by the answer for all or by the
+ * one of their system. Only the ones with an old update can tell. */
+export function updatesSaid(panel: Panel): DeviceTake | 'mixed' {
+  const can = panel.choice.games.filter(
+    (g) =>
+      !panel.left.has(g.id) &&
+      g.items.some((i) => i.part === 'updates' && !i.newest),
+  );
+  // The ones with their own answer are said apart.
+  const follow = can.filter((g) => !panel.own.has(g.id));
+  const says = new Set(
+    (follow.length > 0 ? follow : can).map((g) => allOf(panel, g).updates),
+  );
+  if (says.size > 1) return 'mixed';
+  return [...says][0] ?? panel.all.updates;
 }
 
 /** The answer for all on one part, over the ones that had their own. */

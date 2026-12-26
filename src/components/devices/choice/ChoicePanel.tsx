@@ -60,6 +60,9 @@ export function ChoicePanel({
   const next = nextChanges(panel);
   // What they lack is of each one, and says nothing of the next ones.
   const mayFollow = panel.kind !== 'lacking' && next.length > 0;
+  const bySystem = panel.choice.systems.some(([, says]) =>
+    says.some(([part]) => next.some(([p]) => p === part)),
+  );
   const heading = count(
     `title.${panel.kind}`,
     panel.kind === 'take' ? taken.length : panel.choice.games.length,
@@ -113,6 +116,7 @@ export function ChoicePanel({
                 next.map(([part, take]) => say(`nextWhat.${part}-${take}`)),
               ),
             }),
+            ...(bySystem ? [say('nextBut')] : []),
             others === null
               ? say('nextOthersMaybe')
               : others === 0

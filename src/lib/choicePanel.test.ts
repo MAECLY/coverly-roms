@@ -4,6 +4,7 @@ import type {
   DeviceChoice,
   DeviceChoiceGame,
   DeviceChoiceItem,
+  DeviceTake,
 } from '@/ipc/types';
 
 import {
@@ -20,6 +21,7 @@ import {
   takenGames,
   ticksOf,
   toDraft,
+  updatesSaid,
   type Panel,
 } from './choicePanel';
 
@@ -113,6 +115,41 @@ describe('a system with its own answer', () => {
     expect(nextChanges(p)).toEqual([]);
     expect(toDraft(p)).toMatchObject({ all: [['dlc', 'all']], own: [] });
     expect(on(pressLine(p, 'dlc'), 'p')).toEqual(['Updates/p']);
+  });
+
+  it('the_updates_say_what_the_ticks_say', () => {
+    const two = [item('Updates/2'), item('Updates/1', { newest: false })];
+    const G = game('g', two);
+    const Q = game('q', two, { system_id: 'ps2' });
+    const of = (
+      games: DeviceChoiceGame[],
+      device: DeviceTake,
+      system: DeviceTake,
+    ) => {
+      const c = choice(games, [['ps2', [['updates', system]]]]);
+      const normal = c.normal.map(([p, says]) =>
+        p === 'updates'
+          ? ([p, { ...says, take: device }] as (typeof c.normal)[number])
+          : ([p, says] as (typeof c.normal)[number]),
+      );
+      return startPanel({ ...c, normal }, 'take');
+    };
+    const line = (p: Panel) => {
+      const { chosen, total } = lineState(p, 'updates');
+      return [updatesSaid(p), chosen, total];
+    };
+    expect(line(of([Q], 'latest', 'all'))).toEqual(['all', 2, 2]);
+    expect(line(of([Q], 'all', 'latest'))).toEqual(['latest', 1, 1]);
+    expect(line(of([Q], 'latest', 'no'))).toEqual(['no', 0, 1]);
+    // Of systems with different answers, none of them is said for all.
+    const both = of([G, Q], 'latest', 'all');
+    expect(line(both)).toEqual(['mixed', 3, 3]);
+    expect(line(applyToAll(both, 'updates', 'latest'))).toEqual([
+      'latest',
+      2,
+      2,
+    ]);
+    expect(line(setGames(both, ['g'], false))).toEqual(['all', 2, 2]);
   });
 
   it('one_of_its_games_says_only_what_changed', () => {
