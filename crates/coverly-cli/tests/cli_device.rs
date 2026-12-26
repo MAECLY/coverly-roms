@@ -1332,8 +1332,7 @@ fn a_wrong_answer_undoes_nothing_on_another_card() {
     c.put("Uno", "roms/gba/A.gba", 501);
     let before = tree(&c.path("Uno"));
     for undo in [&undo, &only] {
-        (c.writes(undo).assert().success())
-            .stdout(contains("0 games removed").and(contains("kept A")));
+        (c.writes(undo).assert().code(1)).stderr(contains("it may be another card"));
         assert_eq!(tree(&c.path("Uno")), before);
     }
     // The right one can still be undone.
@@ -1353,13 +1352,20 @@ fn a_wrong_answer_on_a_card_without_the_copy_changes_nothing() {
     let yes = ["--same-as", &id, "--yes-this-card"];
     c.applied(&id, &yes);
     let job = c.last_job();
-    c.unplug("Uno");
+    let right = c.base.join("Right");
+    std::fs::rename(c.path("Uno"), &right).unwrap();
     c.card("Uno", 1);
     let before = tree(&c.path("Uno"));
     let undo = [&["undo", "--job", &job][..], &yes].concat();
-    (c.writes(&undo).assert().success())
-        .stdout(contains("0 games removed").and(contains("A was not there any more")));
-    assert_eq!(tree(&c.path("Uno")), before);
+    let only = [&undo[..], &["--only-what-matches"]].concat();
+    for undo in [&undo, &only] {
+        (c.writes(undo).assert().code(1)).stderr(contains("it may be another card"));
+        assert_eq!(tree(&c.path("Uno")), before);
+    }
+    // It was not closed: the right one can still be undone.
+    c.unplug("Uno");
+    std::fs::rename(&right, c.path("Uno")).unwrap();
+    (c.writes(&undo).assert().success()).stdout(contains("2 games removed from Uno"));
 }
 
 /// The id of another device is not an answer to whose copy it was.

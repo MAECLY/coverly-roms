@@ -250,7 +250,25 @@ pub(crate) fn undo(
     })?;
     w.answers = answer_undo(db, &device, &id, same_as)?;
     let w = &w;
-    let leave = leave(db, &device, &id, w, |a| is_of(&read, &id, a, only))?;
+    let mut other = false;
+    let leave = leave(db, &device, &id, w, |a| {
+        let left = looks_as_left(a.path(), &read);
+        // The answer is all that says that it is this card, and nothing on it
+        // agrees: the undo would find nothing, and the job would be over.
+        other = same_as.is_some() && left.of > 0 && left.there == 0;
+        match other {
+            true => Err(DeviceError::NotTheSame),
+            false => is_of(&read, &id, a, only),
+        }
+    });
+    if other {
+        return Err(fail(format!(
+            "nothing of that copy is on this card: it may be another card. Nothing was changed, \
+             and the copy can still be undone on the card of {}",
+            one_line(&device.nickname)
+        )));
+    }
+    let leave = leave?;
     let undone = with_env(db, w, |db, env| undo_copy(db, leave, job, only, env))?;
     let look = finish(db, &id, &read, undone.paused.as_ref(), w);
     let name = one_line(&device.nickname);
