@@ -214,7 +214,7 @@ impl Undoing<'_, '_> {
         let Some(ready) = g.ready.as_deref() else {
             card.delete_temps(open)?;
             card.delete_empty(&open.dirs)?;
-            card.save_gone(open.files.iter().map(|f| &*f.temp))?;
+            card.save_gone(open.names())?;
             return Ok(Fate::Undone);
         };
         card.asides_back(self.job, open);
@@ -256,7 +256,7 @@ impl Undoing<'_, '_> {
         card.delete_temps(open)?;
         card.delete_empty(&open.inner_dirs())?;
         card.delete_empty(&open.dirs)?;
-        card.save_gone(open.files.iter().flat_map(|f| [&*f.to, &*f.temp]))?;
+        card.save_gone(open.names())?;
         card.there()?;
         Ok(match there.is_empty() && g.state == GameState::Done {
             true => Fate::Gone,

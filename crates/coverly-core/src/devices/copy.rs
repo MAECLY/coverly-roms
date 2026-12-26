@@ -426,6 +426,7 @@ impl Card<'_> {
 
     /// Saves that the files and folders `rels` are not there any more: a card
     /// that is pulled out later does not have them again, whole or in part.
+    /// To be called before the journal forgets their names.
     pub fn save_gone<'r>(&self, rels: impl Iterator<Item = &'r str>) -> Result<(), Stop> {
         let mut dirs: Vec<PathBuf> = Vec::new();
         for rel in rels {
@@ -475,6 +476,11 @@ impl OpenGame {
     /// The same by their final names.
     pub(super) fn inner_dirs(&self) -> Vec<String> {
         self.folders(|folder| &folder.to, |f| &f.to)
+    }
+
+    /// The names that its files have, or had while they were written.
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.files.iter().flat_map(|f| [&*f.to, &*f.temp])
     }
 
     /// The folders that have the names of the game, temporary or final, and
@@ -779,6 +785,7 @@ impl<'a, 'e> Run<'a, 'e> {
                 // the job goes on.
                 self.card.delete_temps(&open)?;
                 self.card.delete_empty(&open.dirs)?;
+                self.card.save_gone(open.names())?;
                 return Err(match stop {
                     Stop::Pause(Paused::Full) if self.has_room(&open).is_ok() => {
                         Stop::Drop(CopyWhy::FolderFull)
@@ -1004,6 +1011,7 @@ impl<'a, 'e> Run<'a, 'e> {
             }
             card.delete_temps(open)?;
             card.delete_empty(&open.dirs)?;
+            card.save_gone(open.names())?;
             return Err(Stop::Drop(CopyWhy::NameTaken));
         }
         card.save_names(&open.holders())?;

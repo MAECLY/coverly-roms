@@ -255,6 +255,7 @@ impl Run<'_, '_> {
         let Some(ready) = begun.ready.as_deref() else {
             self.card.delete_temps(open)?;
             self.card.delete_empty(&open.dirs)?;
+            self.card.save_gone(open.names())?;
             return Ok(false);
         };
         self.card.asides_back(self.journal.job(), open);
@@ -308,6 +309,7 @@ impl Run<'_, '_> {
         }
         self.card.delete_temps(open)?;
         self.card.delete_empty(&open.inner_dirs())?;
-        self.card.delete_empty(&open.dirs)
+        self.card.delete_empty(&open.dirs)?;
+        self.card.save_gone(open.names())
     }
 }
