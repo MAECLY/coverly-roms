@@ -281,6 +281,11 @@ pub struct LibretroSource<'a> {
     live_root: Mutex<Option<Remembered<Vec<String>>>>,
     /// A folder and the root both failed: nothing else is asked in this run.
     server_down: AtomicBool,
+    /// The first look at the server ([`ArtSource::prepare`]) was refused or
+    /// did not get through: the same answer for the rest of the run.
+    unreachable: Mutex<Option<NetError>>,
+    /// Server folders with a listing with names read in this run.
+    named: Mutex<HashSet<String>>,
     indexes: Mutex<IndexMap>,
 }
 
@@ -300,6 +305,8 @@ impl<'a> LibretroSource<'a> {
             root: Mutex::default(),
             live_root: Mutex::default(),
             server_down: AtomicBool::new(false),
+            unreachable: Mutex::default(),
+            named: Mutex::default(),
             indexes: Mutex::default(),
         }
     }
@@ -365,6 +372,9 @@ impl<'a> LibretroSource<'a> {
     /// the run; a good answer is asked for again when `again`, because the
     /// server can go down after it.
     fn live_root(&self, again: bool) -> Result<Arc<Vec<String>>, SourceError> {
+        if let Some(e) = lock(&self.unreachable).clone() {
+            return Err(e.into());
+        }
         let mut live = lock(&self.live_root);
         if let Some(r) = live.as_ref().filter(|r| r.is_err() || !again) {
             return r.clone().map_err(SourceError::from);
@@ -432,9 +442,15 @@ impl<'a> LibretroSource<'a> {
         if self.server_down.load(Ordering::Relaxed) {
             return Err(down());
         }
+        if let Some(e) = lock(&self.unreachable).clone() {
+            return Err(e.into());
+        }
         let url = format!("{}/{}/{dir}/", self.cfg.base, encode_segment(server));
         let answer = match self.ask(NS_INDEX, key, &url, parse_apache_files, kept) {
-            Ok(Answer::Names(names)) => return Ok(names),
+            Ok(Answer::Names(names)) => {
+                lock(&self.named).insert(server.to_string());
+                return Ok(names);
+            }
             Err(e) if !matches!(e, SourceError::Net(NetError::Status { .. })) => return Err(e),
             other => other,
         };
@@ -447,14 +463,70 @@ impl<'a> LibretroSource<'a> {
         let listed = root?.iter().any(|s| s == server);
         match answer? {
             _ if !listed => Err(unlisted(server)),
-            Answer::NotFound if kept.is_none() => {
+            Answer::NotFound if kept.is_none() && self.has_other_names(server, dir)? => {
                 self.cache.put_json(NS_MISSING, key, &true, None)?;
                 Ok(Vec::new())
             }
-            // The server keeps no empty folder, and one that had names does
-            // not vanish while its system stays: it is not well yet.
+            // The server keeps no empty folder, one that had names does not
+            // vanish while its system stays, and a system has at least one
+            // folder with names: it is not well yet.
             _ => Err(down()),
         }
+    }
+
+    /// Whether another folder of `server` gives names now: only then is the
+    /// one that is not there really missing, and not a server coming back.
+    fn has_other_names(&self, server: &str, dir: &str) -> Result<bool, SourceError> {
+        if lock(&self.named).contains(server) {
+            return Ok(true);
+        }
+        for other in Media::LEGACY.into_iter().filter_map(named_dir) {
+            if other == dir {
+                continue;
+            }
+            let key = format!("{server}/{other}");
+            let kept = self.kept(NS_INDEX, &key)?;
+            let url = format!("{}/{}/{other}/", self.cfg.base, encode_segment(server));
+            match self.ask(NS_INDEX, &key, &url, parse_apache_files, kept.as_ref()) {
+                Ok(Answer::Names(_)) => {
+                    lock(&self.named).insert(server.to_string());
+                    return Ok(true);
+                }
+                Err(SourceError::Net(e)) if e.pauses() => return Err(e.into()),
+                _ => {}
+            }
+        }
+        Ok(false)
+    }
+
+    /// The server folder of `system` according to the kept root.
+    fn kept_folder(&self, system: &System) -> Option<(String, bool)> {
+        let wanted = system.libretro.as_deref()?.to_lowercase();
+        let root = self.kept_root().ok()??;
+        let folder = root.value.iter().find(|s| s.to_lowercase() == wanted)?;
+        Some((folder.clone(), self.fresh(root.fetched_at)))
+    }
+
+    /// Whether the listing of `system` and `media` is here, and whether it
+    /// can be used without asking the server.
+    fn kept_listing(&self, system: &System, media: Media) -> (bool, bool) {
+        let Some((folder, fresh_root)) = self.kept_folder(system) else {
+            return (false, false);
+        };
+        let key = format!("{folder}/{}", named_dir(media).unwrap_or_default());
+        let at = match self.kept(NS_INDEX, &key) {
+            Ok(Some(k)) => Some(k.fetched_at),
+            _ => self
+                .cache
+                .get_json::<bool>(NS_MISSING, &key)
+                .ok()
+                .flatten()
+                .map(|m| m.fetched_at),
+        };
+        (
+            at.is_some(),
+            fresh_root && at.is_some_and(|t| self.fresh(t)),
+        )
     }
 
     /// The server folder for `system`, matched case-insensitively against the live root.
@@ -649,6 +721,37 @@ fn key_display(file: &str) -> String {
 impl ArtSource for LibretroSource<'_> {
     fn id(&self) -> &str {
         SOURCE_ID
+    }
+
+    fn offers(&self, system: &System, media: Media) -> bool {
+        system.libretro.is_some() && named_dir(media).is_some()
+    }
+
+    /// Reads the root first, unless every listing needed is here and
+    /// fresh: an outage is known after one request, before any game.
+    fn prepare(&self, units: &[(&System, Media)]) -> Result<(), SourceError> {
+        let listings: Vec<(bool, bool)> = units
+            .iter()
+            .map(|(system, media)| self.kept_listing(system, *media))
+            .collect();
+        if listings.iter().all(|(_, fresh)| *fresh) {
+            return Ok(());
+        }
+        let Err(e) = self.live_root(false) else {
+            return Ok(());
+        };
+        match &e {
+            SourceError::NotResponding { .. } => self.server_down.store(true, Ordering::Relaxed),
+            SourceError::Net(n) if n.pauses() => {
+                *lock(&self.unreachable) = Some(n.clone());
+            }
+            _ => {}
+        }
+        // Old lists still answer for their systems.
+        if listings.iter().any(|(here, _)| *here) {
+            return Ok(());
+        }
+        Err(e)
     }
 
     fn candidates(&self, q: &ArtQuery) -> Result<Vec<Candidate>, SourceError> {

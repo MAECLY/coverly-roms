@@ -276,6 +276,10 @@ impl ArtSource for GametdbSource<'_> {
         true
     }
 
+    fn offers(&self, system: &System, media: Media) -> bool {
+        has_images(&system.id, media)
+    }
+
     fn id(&self) -> &str {
         ID
     }
