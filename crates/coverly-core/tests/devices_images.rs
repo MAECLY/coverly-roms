@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use copying::{at_each, each_kind, once_at, Copying, File};
+use copying::{at_each, each_kind, once_at, png, Copying, File};
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyReport, CopyWhy, Paused, Step};
 use coverly_core::devices::leave::ask_to_write;
 use coverly_core::devices::plan::LeftOut;
@@ -281,6 +281,76 @@ fn a_pull_in_the_middle_then_continue() {
             card.disk.put(&at);
             assert_eq!(card.undo().paused, None, "{what}");
             assert_eq!(card.tree(), before, "{what}");
+        }
+    }
+}
+
+/// A card of a console that shows a picture beside its game.
+fn with_covers(name: &str, kind: &str) -> Card {
+    let (disk, stock) = (Disk::new(&format!("{name}-{kind}"), kind, 64), stock());
+    let own = [
+        ("gba/A.gba", noise(3000)),
+        ("gba/B.gba", noise(4000)),
+        ("gba/.media/A.png", png(250, 450)),
+        ("gba/.media/B.png", png(60, 60)),
+    ];
+    let console = ("anbernic-stock", "roms");
+    let c = Copying::of_on(console, &own, &borrowed(&stock), |at| {
+        fs::create_dir_all(at).unwrap();
+        disk.put(at);
+    });
+    flush(&c.card());
+    Card { disk, c }
+}
+
+/// Two games and their two pictures, killed and pulled out at each step of
+/// each of the four.
+#[test]
+#[ignore = "needs disk images"]
+fn pictures_are_whole_or_not_there() {
+    for kind in KINDS {
+        let mut card = with_covers("covers", kind);
+        let (at, before) = (card.at(), card.tree());
+        let report = card.c.copy();
+        assert_eq!((report.done.len(), report.pictures.len()), (2, 2));
+        let whole = card.tree();
+        let covers = whole.keys().filter(|n| n.ends_with(".png")).count();
+        assert_eq!(covers, 2, "{:?}", whole.keys());
+        assert_eq!(card.undo().pictures.len(), 2);
+        assert_eq!(card.tree(), before, "{kind}");
+        for n in 0..4 {
+            for step in [Step::Part, Step::Ready, Step::Named, Step::Stored] {
+                let what = format!("{kind} {step:?} {n}");
+                assert!(card.c.cut(step, n), "{what}");
+                let report = card.resume();
+                let got = (report.done.len(), report.pictures.len(), report.left);
+                assert_eq!(got, (2, 2, 0), "{what} {report:?}");
+                assert_eq!(card.tree(), whole, "{what}");
+                card.undo();
+                assert_eq!(card.tree(), before, "{what}");
+
+                let disk = card.disk.clone();
+                let w = once_at(step, n, move |_| {
+                    disk.pull();
+                    Act::Go
+                });
+                let report = card.c.copy();
+                drop(w);
+                if card.disk.put.get() {
+                    panic!("{what}: it was not pulled");
+                }
+                assert!(is_empty(&at), "{what}");
+                card.disk.put(&at);
+                if report.paused.is_some() {
+                    assert_eq!(report.paused, Some(Paused::Card), "{what}");
+                    let report = card.resume();
+                    assert_eq!(report.left, 0, "{what} {report:?}");
+                    assert_eq!(report.pictures_failed, vec![], "{what}");
+                }
+                assert_eq!(card.tree(), whole, "{what} pulled");
+                card.undo();
+                assert_eq!(card.tree(), before, "{what} pulled");
+            }
         }
     }
 }

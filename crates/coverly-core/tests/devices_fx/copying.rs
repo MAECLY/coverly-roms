@@ -47,9 +47,20 @@ impl Copying {
     /// The same, of a console with the frontend `profile`, whose games are in
     /// `roms`.
     pub fn of(profile: &str, roms: &str, own: &[File], there: &[File]) -> Copying {
+        Copying::of_on((profile, roms), own, there, |_| {})
+    }
+
+    /// Both: a console with a frontend, on what `mount` puts there.
+    pub fn of_on(
+        (profile, roms): (&str, &str),
+        own: &[File],
+        there: &[File],
+        mount: impl FnOnce(&Path),
+    ) -> Copying {
         let files: Vec<(&str, &[u8])> = own.iter().map(|(r, b)| (*r, &**b)).collect();
         let mut p = Pair::new(&files);
         (p.profile, p.roms) = (profile.into(), roms.into());
+        mount(&p.path("console"));
         Copying::with_pair(p, there)
     }
 
