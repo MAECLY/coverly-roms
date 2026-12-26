@@ -14,13 +14,21 @@ mod pair;
 
 use copying::{bytes, files_of, once_at, png, Copying, File};
 use coverly_core::archive::testing::{sevenz_copy, zip_crafted, zip_with, ZipMethod, ZipSpec};
+use coverly_core::dedupe::source::NoDats;
+use coverly_core::devices::compare::Proof;
 use coverly_core::devices::copy::{Act, CopyReport, CopyWhy, Step};
-use coverly_core::devices::gather::Again;
+use coverly_core::devices::finish::{finish_job, look_again, FinishEnv, SecondLook};
+use coverly_core::devices::gather::{gather_evidence, Again, Passed};
+use coverly_core::devices::pairs::{check_game, pair_games};
 use coverly_core::devices::plan::{DevicePlan, LeftOut, Warn};
+use coverly_core::devices::read::ReadEnv;
 use coverly_core::devices::resume::resume_copy;
 use coverly_core::devices::undo::{undo_copy, DeviceUndo};
-use coverly_core::devices::view::Status;
+use coverly_core::devices::view::{DeviceRow, Status, Will};
+use coverly_core::library::LibraryDb;
 use coverly_core::organize::target::set_fat32_override;
+use std::time::Duration;
+
 use devices_fx::{noise, put, zip_of, T};
 
 const DISK: &str = "ROMs/pc88/Game (USA).d88";
@@ -288,6 +296,253 @@ fn cut_while_extracting() {
         undo(&mut c);
         assert_eq!(bytes(&c), before, "{step:?}");
     }
+}
+
+/// Runs `f` as at the end of a copy.
+fn with_env<R>(c: &mut Copying, f: impl FnOnce(&mut LibraryDb, &FinishEnv) -> R) -> R {
+    let (roots, data, library_dir) = (c.roots(), c.data(), c.p.path("db"));
+    let env = FinishEnv {
+        read: ReadEnv {
+            resolver: &c.p.f.fake,
+            systems: &c.p.systems,
+            answers: &c.p.answers,
+            cancel: &c.p.cancel,
+        },
+        forbidden: &c.forbidden,
+        dats: &NoDats,
+        seed: 1,
+        library_dir: &library_dir,
+        data_dir: &data,
+        roots: &roots,
+    };
+    f(&mut c.p.f.db, &env)
+}
+
+/// Copies `own` to a card that is known by itself, with 40 games of its own,
+/// and ends the job as the app does.
+fn copied(profile: &str, roms: &str, own: &[File]) -> Copying {
+    let stock: Vec<(String, Vec<u8>)> = (0..40)
+        .map(|i| (format!("{roms}/gba/Stock {i:02}.gba"), noise(300 + i)))
+        .collect();
+    let mut c = Copying::of(profile, roms, own, &copying::borrowed(&stock));
+    c.leave();
+    c.give_card_file();
+    c.copy();
+    let (job, storage) = (c.job(), c.storage());
+    let end = with_env(&mut c, |db, env| finish_job(db, &storage, &job, env)).unwrap();
+    assert!(end.read);
+    c
+}
+
+fn row(c: &Copying, title: &str) -> DeviceRow {
+    (c.p.rows(&c.d).rows.into_iter())
+        .find(|r| r.library.as_ref().is_some_and(|l| l.title == title))
+        .unwrap()
+}
+
+/// What the table does when the card is read.
+fn read(c: &mut Copying, again: Again) {
+    let d = c.d.clone();
+    c.p.read(&d);
+    c.p.gather(&d, again);
+    c.p.twins(&d);
+}
+
+fn check_fully(c: &mut Copying, title: &str) {
+    let id = row(c, title).device.unwrap().id;
+    with_env(c, |db, env| {
+        check_game(db, &id, &env.read, &NoDats, &mut |_, _| {}).unwrap()
+    });
+}
+
+/// What is known of a file that was copied as it is comes from reading it,
+/// and never from the copy (a1 of the review of PR 106).
+#[test]
+fn an_ordinary_copy_that_changed_is_not_the_same() {
+    let own = [("snes/A.sfc", noise(300_000))];
+    let mut c = copied("batocera", "roms", &own);
+    assert_eq!(row(&c, "A").proof, Some(Proof::Prefix));
+    check_fully(&mut c, "A");
+    assert_eq!(row(&c, "A").proof, Some(Proof::Full));
+    copying::spoil(&c.card().join("roms/snes/A.sfc"));
+    read(&mut c, Again::All);
+    assert_eq!(row(&c, "A").status, Status::Unsure);
+}
+
+fn extracted() -> Copying {
+    let own = [("pc88/G.zip", zipped(&[("x.d88", &noise(300_000))]))];
+    let c = copied("esde", "ROMs", &own);
+    settled(&c);
+    c
+}
+
+/// It is there in another format, and nothing is asked.
+fn settled(c: &Copying) {
+    let r = row(c, "G");
+    assert_eq!((r.status, r.will), (Status::OtherFormat, Will::Nothing));
+}
+
+#[test]
+fn everything_read_again_says_the_same_of_an_extracted_game() {
+    let mut c = extracted();
+    read(&mut c, Again::All);
+    settled(&c);
+    copying::spoil(&c.card().join("ROMs/pc88/G.d88"));
+    read(&mut c, Again::All);
+    assert_eq!(row(&c, "G").status, Status::Unsure);
+}
+
+/// A piece that the card did not keep: nothing that was known of the job
+/// counts (a3).
+#[test]
+fn a_bad_look_forgets_what_was_known() {
+    let crc = format!("{:08X}", crc32fast::hash(&noise(300_000)));
+    for (profile, roms, rel, body, there) in [
+        (
+            "batocera",
+            "roms",
+            "snes/G.sfc",
+            noise(300_000),
+            "roms/snes/G.sfc",
+        ),
+        (
+            "esde",
+            "ROMs",
+            "pc88/G.zip",
+            zipped(&[("x.d88", &noise(300_000))]),
+            "ROMs/pc88/G.d88",
+        ),
+    ] {
+        let mut c = copied(profile, roms, &[(rel, body)]);
+        // The library's was checked whole.
+        let sql = "UPDATE files SET crc32 = ?1 WHERE rel_path LIKE '%.sfc'";
+        c.p.f.db.conn().execute(sql, [&crc]).unwrap();
+        copying::spoil(&c.card().join(there));
+        let storage = c.storage();
+        let look = with_env(&mut c, |db, env| look_again(db, &storage, env)).unwrap();
+        assert_eq!(look, Some(SecondLook::Bad));
+        read(&mut c, Again::Changed);
+        assert_eq!(row(&c, "G").status, Status::Unsure, "{rel}");
+    }
+}
+
+/// The files that each connection reads again find the change (a4).
+#[test]
+fn a_new_connection_finds_the_change() {
+    let mut c = extracted();
+    copying::spoil(&c.card().join("ROMs/pc88/G.d88"));
+    let d = c.d.clone();
+    c.p.read(&d);
+    let storage = c.storage();
+    let saw = (2..40).any(|seed| {
+        let got = with_env(&mut c, |db, env| {
+            let mut passed = Passed::default();
+            gather_evidence(
+                db,
+                &storage,
+                Again::Changed,
+                seed,
+                &env.read,
+                &mut passed,
+                &mut |_, _| {},
+            )
+        });
+        got.unwrap().read > 40
+    });
+    assert!(saw);
+    pair_games(&mut c.p.f.db, &d.id, &NoDats).unwrap();
+    assert_eq!(row(&c, "G").status, Status::Unsure);
+    c.p.twins(&d);
+    assert_eq!(row(&c, "G").status, Status::Unsure);
+}
+
+fn finish(c: &mut Copying) {
+    let (job, storage) = (c.job(), c.storage());
+    with_env(c, |db, env| finish_job(db, &storage, &job, env)).unwrap();
+}
+
+/// The end of an undo that leaves it there says nothing of the copy again.
+#[test]
+fn a_game_that_an_undo_keeps_is_not_the_one_copied() {
+    let mut c = extracted();
+    copying::spoil(&c.card().join("ROMs/pc88/G.d88"));
+    let (job, leave) = (c.job_id(), c.leave());
+    let u = c
+        .with(|db, env| undo_copy(db, leave, &job, false, env))
+        .unwrap();
+    assert_eq!((u.undone.len(), u.changed.len()), (0, 1));
+    finish(&mut c);
+    assert_ne!(row(&c, "G").status, Status::OtherFormat);
+
+    // It was found by a read, before a job ends again.
+    let mut c = extracted();
+    copying::spoil(&c.card().join("ROMs/pc88/G.d88"));
+    read(&mut c, Again::All);
+    finish(&mut c);
+    assert_ne!(row(&c, "G").status, Status::OtherFormat);
+}
+
+/// Ending a job twice, as when it is continued, keeps what is known, with the
+/// date of the copy.
+#[test]
+fn the_date_is_the_one_of_the_copy() {
+    let mut c = extracted();
+    let began: i64 = (c.p.f.db.conn())
+        .query_row("SELECT strftime('%s', ?1) + 0", [c.job().created_at], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    finish(&mut c);
+    settled(&c);
+    let json: String = (c.p.f.db.conn())
+        .query_row(
+            "SELECT evidence_json FROM device_files WHERE rel_path LIKE '%G.d88'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        json.contains(&format!("\"read_at\":{began}")),
+        "{began} {json}"
+    );
+}
+
+/// Nothing ended the job: the table reads what it left.
+#[test]
+fn a_copy_without_an_end_asks_nothing() {
+    let own = [("pc88/G.zip", zipped(&[("x.d88", &noise(300_000))]))];
+    let mut c = Copying::of("esde", "ROMs", &own, &[]);
+    c.copy();
+    read(&mut c, Again::Changed);
+    settled(&c);
+}
+
+/// The dates of the card move an hour, in another season (b1).
+#[test]
+fn a_clock_that_moves_asks_nothing() {
+    let own = [
+        ("pc88/G.zip", zipped(&[("x.d88", &noise(30_000))])),
+        ("pc88/H.zip", zipped(&[("x.d88", &noise(31_000))])),
+    ];
+    let mut c = copied("esde", "ROMs", &own);
+    let ids = ["G", "H"].map(|t| row(&c, t).library.unwrap().id);
+    let device = c.d.id.clone();
+    pair::pick_games(&mut c.p.f.db, &device, &ids, true, &Default::default()).unwrap();
+    for (rel, _) in files_of(&c.card().join("ROMs")) {
+        let path = c.card().join("ROMs").join(rel);
+        let date = path.metadata().unwrap().modified().unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(date + Duration::from_secs(3600)).unwrap();
+    }
+    read(&mut c, Again::Changed);
+    settled(&c);
+    let p = c.plan();
+    assert_eq!(
+        (p.games.len(), p.left.len(), p.space.waiting),
+        (0, 0, 0),
+        "{p:?}"
+    );
 }
 
 /// The library has the archive, and the card what was in it.

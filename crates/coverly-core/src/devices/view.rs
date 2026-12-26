@@ -334,11 +334,11 @@ impl Side {
 
 /// A row of `device_games`.
 pub(super) struct Kept {
-    side: Side,
+    pub side: Side,
     /// What it says was said of the games as they are now.
     holds: bool,
-    game_id: Option<String>,
-    relation: Option<String>,
+    pub game_id: Option<String>,
+    pub relation: Option<String>,
     proof: Option<String>,
     whole: Option<String>,
     odd_sheet: bool,
@@ -930,14 +930,15 @@ fn decide(
     Ok(space)
 }
 
-/// The games of the library that a device has as Coverly left them.
-fn left_there(conn: &Connection, device: &str) -> Result<HashSet<String>, DeviceError> {
+/// The games of the library that Coverly left on a device, and that are still
+/// there with their size. What was read of them says if they are the same.
+pub(super) fn left_there(conn: &Connection, device: &str) -> Result<HashSet<String>, DeviceError> {
     let mut query = conn.prepare_cached(
         "SELECT l.game_id FROM device_left l
          JOIN device_storages s ON s.id = l.storage_id
          JOIN device_games g ON g.storage_id = l.storage_id AND g.missing_since IS NULL
          JOIN device_files f ON f.device_game_id = g.id AND f.rel_path = l.rel_path
-           AND f.size = l.size AND f.mtime_ns = l.mtime_ns
+           AND f.size = l.size
          WHERE s.device_id = ?1 AND l.part = 'rom' AND l.verified = 1
            AND l.game_id IS NOT NULL",
     )?;

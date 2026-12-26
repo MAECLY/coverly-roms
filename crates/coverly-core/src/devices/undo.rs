@@ -172,6 +172,9 @@ pub fn undo_copy(
             // Something else has a name of it, or is in its way.
             Err(Stop::Drop(_)) => Fate::Changed,
         };
+        if matches!(fate, Fate::Changed) {
+            undoing.uncheck(db, g)?;
+        }
         let list = match fate {
             _ if g.is_picture() && gone => &mut out.pictures,
             _ if g.is_picture() => &mut out.pictures_kept,
@@ -453,6 +456,18 @@ impl Undoing<'_, '_> {
             |r| r.get(0),
         );
         by.is_ok_and(|by| by != self.job) || self.later.contains(&rel.to_lowercase())
+    }
+
+    /// What was read of a game now is not what the job left.
+    fn uncheck(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
+        for (f, _) in g.files() {
+            db.conn().execute(
+                "UPDATE device_left SET verified = 0
+                 WHERE storage_id = ?1 AND rel_path = ?2 AND job = ?3",
+                params![self.storage, f.to, self.job],
+            )?;
+        }
+        Ok(())
     }
 
     /// The rows of a game that is not there any more. Without them it was not

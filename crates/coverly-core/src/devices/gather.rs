@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, TransactionBehavior};
 
 use super::dates::{is_doubtful, unchanged};
 use super::evidence::{cheap_evidence, Evidence, FileEvidence};
@@ -271,34 +271,12 @@ impl Pass<'_> {
 
     fn learn(&mut self, t: &Todo, mut found: FileEvidence) -> Result<(), DeviceError> {
         found.items.extend(t.memory.iter().cloned());
-        found.items.extend(self.left_whole(t, found.at)?);
         self.learned
             .push((t.rows.clone(), found, (t.size, t.mtime_ns)));
         if self.learned.len() >= BATCH || self.since.elapsed() >= EVERY {
             self.flush()?;
         }
         Ok(())
-    }
-
-    /// The checksum of a file that Coverly left on the card, that it read back
-    /// whole. Without it nothing says that a game taken out of an archive is
-    /// the one that the archive lists.
-    fn left_whole(&self, t: &Todo, read_at: i64) -> Result<Option<Evidence>, DeviceError> {
-        let Some(Row::Card { rel_path, .. }) = t.rows.first() else {
-            return Ok(None);
-        };
-        let size = i64::try_from(t.size).unwrap_or(i64::MAX);
-        let crc32: Option<String> = (self.db.conn())
-            .prepare_cached(
-                "SELECT crc32 FROM device_left WHERE storage_id = ?1 AND rel_path = ?2
-                   AND size = ?3 AND mtime_ns = ?4 AND verified = 1",
-            )?
-            .query_row(params![self.storage_id, rel_path, size, t.mtime_ns], |r| {
-                r.get(0)
-            })
-            .optional()?;
-        let crc32 = crc32.and_then(|c| u32::from_str_radix(&c, 16).ok());
-        Ok(crc32.map(|crc32| Evidence::Full { crc32, read_at }))
     }
 
     /// Writes what was learned, if the card is still the one it is of.

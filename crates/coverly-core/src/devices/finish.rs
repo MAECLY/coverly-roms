@@ -8,15 +8,16 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 
 use super::card_file::{update_card_file, How, WriteEnv};
 use super::card_io::{read_piece, Broke};
 use super::card_store::CardFileError;
+use super::evidence::{Evidence, FileEvidence};
 use super::gather::{gather_evidence, Again, Passed};
 use super::journal::{device_job, DeviceJob, GameState, OpenFile, ReadyFile};
-use super::kept::{store_read, Stored};
+use super::kept::{evidence_json, store_read, Stored};
 use super::pairs::pair_games;
 use super::read::{connected, read_touched, unix_now, ReadEnv};
 use super::watch::StorageWatch;
@@ -106,23 +107,13 @@ fn read_again(
     job: &DeviceJob,
     env: &FinishEnv,
 ) -> Result<(), DeviceError> {
-    let paths: Vec<&str> = (job.games.iter())
-        .filter(|g| !g.is_picture())
-        .filter_map(|g| g.open.as_ref())
-        .flat_map(|o| &o.files)
-        .map(|f| f.to.as_str())
-        .collect();
+    let paths = paths_of(job);
     if paths.is_empty() {
         return Ok(());
     }
+    let taken_out = taken_out(db, storage, job)?;
     // Whatever was known of a file with one of those names is of another.
-    for path in &paths {
-        db.conn().execute(
-            "UPDATE device_files SET evidence_json = NULL WHERE rel_path = ?2
-               AND device_game_id IN (SELECT id FROM device_games WHERE storage_id = ?1)",
-            params![storage, path],
-        )?;
-    }
+    forget(db, storage, &paths)?;
     let read = read_touched(db, storage, &paths, &env.read)?;
     // What is missing was removed by the user while the copy ran, or by the
     // undo, that has forgotten it.
@@ -139,7 +130,100 @@ fn read_again(
         &mut Passed::default(),
         &mut |_, _| {},
     )?;
+    for path in taken_out {
+        say_whole(db, storage, job, path)?;
+    }
     pair_games(db, &device, env.dats)?;
+    Ok(())
+}
+
+fn paths_of(job: &DeviceJob) -> Vec<&str> {
+    (job.games.iter())
+        .filter(|g| !g.is_picture())
+        .filter_map(|g| g.open.as_ref())
+        .flat_map(|o| &o.files)
+        .map(|f| f.to.as_str())
+        .collect()
+}
+
+/// Drops what is known of those files of a storage.
+fn forget(db: &LibraryDb, storage: &str, paths: &[&str]) -> Result<(), DeviceError> {
+    for path in paths {
+        db.conn().execute(
+            "UPDATE device_files SET evidence_json = NULL WHERE rel_path = ?2
+               AND device_game_id IN (SELECT id FROM device_games WHERE storage_id = ?1)",
+            params![storage, path],
+        )?;
+    }
+    Ok(())
+}
+
+/// The games that `job` took out of an archive, and that nothing was read of
+/// after it without what the copy knew: a later read counts more.
+fn taken_out<'a>(
+    db: &LibraryDb,
+    storage: &str,
+    job: &'a DeviceJob,
+) -> Result<Vec<&'a str>, DeviceError> {
+    let mut out = Vec::new();
+    let done = (job.games.iter()).filter(|g| g.state == GameState::Done);
+    for (f, _) in done.flat_map(|g| g.files()) {
+        if f.entry.is_none() {
+            continue;
+        }
+        let known: Option<Option<String>> = (db.conn())
+            .query_row(
+                "SELECT f.evidence_json FROM device_files f
+                   JOIN device_games g ON g.id = f.device_game_id
+                 WHERE g.storage_id = ?1 AND g.missing_since IS NULL AND f.rel_path = ?2",
+                params![storage, f.to],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let is_whole = |json: Option<String>| {
+            json.and_then(|j| serde_json::from_str::<FileEvidence>(&j).ok())
+                .is_some_and(|e| e.items.iter().any(|e| matches!(e, Evidence::Full { .. })))
+        };
+        if known.is_none_or(is_whole) {
+            out.push(f.to.as_str());
+        }
+    }
+    Ok(out)
+}
+
+/// Adds to what is known of a file the checksum that `job` read back from
+/// the card, with the date of the job. Without it nothing says that a game
+/// taken out of an archive is the one that the archive lists.
+fn say_whole(
+    db: &LibraryDb,
+    storage: &str,
+    job: &DeviceJob,
+    path: &str,
+) -> Result<(), DeviceError> {
+    let found: Option<(i64, String, String, Option<i64>)> = (db.conn())
+        .query_row(
+            "SELECT f.id, f.evidence_json, l.crc32, CAST(strftime('%s', ?4) AS INTEGER)
+             FROM device_left l
+               JOIN device_games g ON g.storage_id = l.storage_id AND g.missing_since IS NULL
+               JOIN device_files f ON f.device_game_id = g.id AND f.rel_path = l.rel_path
+                 AND f.size = l.size AND f.mtime_ns = l.mtime_ns
+             WHERE l.storage_id = ?1 AND l.rel_path = ?2 AND l.job = ?3 AND l.verified = 1
+               AND f.evidence_json IS NOT NULL",
+            params![storage, path, job.job, job.created_at],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let Some((id, known, crc32, Some(read_at))) = found else {
+        return Ok(());
+    };
+    let known = serde_json::from_str::<FileEvidence>(&known).ok();
+    if let (Some(mut known), Ok(crc32)) = (known, u32::from_str_radix(&crc32, 16)) {
+        known.items.push(Evidence::Full { crc32, read_at });
+        db.conn().execute(
+            "UPDATE device_files SET evidence_json = ?2 WHERE id = ?1",
+            params![id, evidence_json(&Some(known))?],
+        )?;
+    }
     Ok(())
 }
 
@@ -186,6 +270,7 @@ fn look_at_pieces(
             "UPDATE device_left SET verified = 0 WHERE storage_id = ?1 AND job = ?2",
             params![storage, job.job],
         )?;
+        forget(db, storage, &paths_of(job))?;
     }
     Ok(look)
 }
