@@ -62,7 +62,7 @@
       "restore": "Restaurar copia",
       "resume": "Continuar importación",
       "corruptNoBackup": "No se puede leer la base de datos de la biblioteca. No se ha borrado nada.",
-      "newerWithBackup": "Una versión más nueva de Coverly abrió esta biblioteca, y esta no puede leerla. Actualiza la app, o vuelve a la copia del {date}: no estará lo que hiciste en la biblioteca después. Tus juegos no se tocan y la biblioteca actual se guarda aparte.",
+      "newerWithBackup": "Una versión más nueva de Coverly abrió esta biblioteca, y la que tienes instalada no puede leerla. Actualiza la app, o vuelve a la copia del {date}: no estará lo que hiciste en la biblioteca después. Tus juegos no se tocan y la biblioteca actual se guarda aparte.",
       "openRoot": "Abrir {name}"
     },
     "create": {
@@ -712,7 +712,7 @@
     "extras-newer": "extras.json es de una versión más nueva de Coverly; aquí solo se puede ver.",
     "extras-refused": "No se ha podido hacer este cambio en los extras.",
     "library-corrupt": "No se puede leer la base de datos de la biblioteca. No se ha borrado nada; puedes restaurar la copia del {date}.",
-    "library-newer": "Una versión más nueva de Coverly abrió esta biblioteca, y esta no puede leerla. Actualiza la app para abrirla.",
+    "library-newer": "Una versión más nueva de Coverly abrió esta biblioteca, y la que tienes instalada no puede leerla. Actualiza la app para abrirla.",
     "library-busy": "La biblioteca está ocupada por otro proceso de Coverly. Inténtalo en unos segundos.",
     "library-exists": "Ya tienes una biblioteca.",
     "root-invalid": "Esa carpeta no puede ser parte de la biblioteca.",
