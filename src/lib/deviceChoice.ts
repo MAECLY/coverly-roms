@@ -121,7 +121,7 @@ export function canDo(
 const list = (locale: string, parts: string[]) =>
   new Intl.ListFormat(locale).format(parts);
 
-/** «1 actualización y 2 DLC». */
+/** «1 actualización, 2 DLC y 1 mod». */
 export const tallyText = (
   t: TFunction,
   of: DeviceTally,
@@ -129,15 +129,24 @@ export const tallyText = (
 ): string =>
   list(
     locale,
-    (['updates', 'dlc'] as const)
+    (['updates', 'dlc', 'mods'] as const)
       .filter((p) => of[p] > 0)
       .map((p) => counted(t, `devices.choice.lacks.${p}`, of[p], locale)),
   );
 
 const lacks = (t: TFunction, row: DeviceRow, locale: string): string => {
-  const updates = row.missing.filter((m) => m.part === 'updates').length;
-  return tallyText(t, { updates, dlc: row.missing.length - updates }, locale);
+  const of = noTally();
+  // One that stays as it was gets only the mods that were ticked.
+  const only = row.goes === 'as-is' && row.will === 'complete';
+  for (const { part } of row.missing)
+    if (!only || part === 'mods') of[tallied(part)] += 1;
+  return tallyText(t, of, locale);
 };
+
+const noTally = (): DeviceTally => ({ updates: 0, dlc: 0, mods: 0 });
+
+const tallied = (part: string): keyof DeviceTally =>
+  part === 'updates' || part === 'mods' ? part : 'dlc';
 
 /** What goes with some games, and what stays in the library. */
 export type Bringing = Pick<DeviceRows, 'brings' | 'stays' | 'all_updates'>;
@@ -145,17 +154,18 @@ export type Bringing = Pick<DeviceRows, 'brings' | 'stays' | 'all_updates'>;
 function add(to: Bringing, r: DeviceRow, times: 1 | -1): void {
   to.brings.updates += times * r.brings.updates;
   to.brings.dlc += times * r.brings.dlc;
+  to.brings.mods += times * r.brings.mods;
   if (r.all_updates) to.all_updates += times;
   for (const { part, fit } of r.stays) {
     if (fit.kind === 'goes') continue;
-    const of = (to.stays[fit.kind] ??= { updates: 0, dlc: 0 });
-    of[part === 'updates' ? 'updates' : 'dlc'] += times;
+    const of = (to.stays[fit.kind] ??= noTally());
+    of[tallied(part)] += times;
   }
 }
 
 export function bringOf(rows: readonly DeviceRow[]): Bringing {
   const out: Bringing = {
-    brings: { updates: 0, dlc: 0 },
+    brings: noTally(),
     stays: {},
     all_updates: 0,
   };
@@ -184,7 +194,7 @@ export function bringNotes(
   locale: string,
 ): string[] {
   const notes = Object.entries(stays)
-    .filter(([, n]) => n.updates + n.dlc > 0)
+    .filter(([, n]) => n.updates + n.dlc + n.mods > 0)
     .map(([why, n]) =>
       t('devices.choice.stays.line', {
         what: tallyText(t, n, locale),
@@ -204,8 +214,8 @@ export function staysOf(games: readonly DeviceChoiceGame[]): {
   const stays: DeviceStays = {};
   for (const { part, fit } of games.flatMap((g) => g.stays)) {
     if (fit.kind === 'goes') continue;
-    const of = (stays[fit.kind] ??= { updates: 0, dlc: 0 });
-    of[part === 'updates' ? 'updates' : 'dlc'] += 1;
+    const of = (stays[fit.kind] ??= noTally());
+    of[tallied(part)] += 1;
   }
   const several = (g: DeviceChoiceGame) =>
     g.items.filter((i) => i.part === 'updates').length > 1;
@@ -215,7 +225,8 @@ export function staysOf(games: readonly DeviceChoiceGame[]): {
   };
 }
 
-/** «Actualización 1.3» or «DLC: Extra Stages», of a file. */
+/** «Actualización 1.3», «DLC: Extra Stages» or «Mod: Spanish.ips», of a
+ * file. */
 export function itemName(
   t: TFunction,
   { part, rel, version, newest }: Omit<DeviceItem, 'fit' | 'on_device'>,
@@ -223,6 +234,8 @@ export function itemName(
   const say = (key: string, vars: Record<string, string>) =>
     t(`devices.panel.item.${key}`, vars);
   const file = rel.split('/').at(-1)!;
+  // Two patches may differ only in their extension.
+  if (part === 'mods') return say('mod', { name: file });
   // Without its extension, and without what only identifies the file.
   const bare = file
     .replace(/\.[a-z0-9]{2,4}$/i, '')

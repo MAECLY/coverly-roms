@@ -340,6 +340,7 @@ function makeRows(
           ? {
               updates: everyUpdate ? 3 : alone || i % 5 === 0 ? 1 : 0,
               dlc: i % 12 === 0 ? 2 : 0,
+              mods: 0,
             }
           : tally(missing),
       all_updates: everyUpdate,
@@ -407,6 +408,9 @@ const WANTED: readonly DeviceRow['goes'][] = [
 
 function willOf(r: DeviceRow): DeviceRow['will'] {
   if (r.held_since !== null) return 'held';
+  // One that stays as it was gets only the mods that were ticked.
+  if (r.goes === 'as-is' && r.status === 'same' && r.brings.mods > 0)
+    return 'complete';
   if (!WANTED.includes(r.goes) || !r.library) return 'nothing';
   if (r.instead !== null && r.goes === 'picked') return 'decide';
   if (r.status === 'only-library' || !r.device) return 'copy';
@@ -459,9 +463,30 @@ function lacking(i: number): DeviceItem[] {
   ];
 }
 
+const MOD = 280_000;
+
+/** The Mods folder of a game of a console with cartridges. */
+function mockMods(r: DeviceRow): DeviceItem[] {
+  if (!['snes', 'gba'].includes(r.system_id)) return [];
+  const mod = (name: string, kind: DeviceItem['fit']['kind']): DeviceItem => ({
+    part: 'mods',
+    rel: `Mods/${name}`,
+    bytes: MOD,
+    version: null,
+    newest: false,
+    fit: { kind },
+    on_device: false,
+  });
+  return [
+    mod('Hard Mode.ips', 'goes'),
+    mod('Spanish Translation (v1.1).bps', 'goes'),
+    mod('Widescreen (Europe).bps', 'other-rom'),
+  ];
+}
+
 function tally(items: DeviceItem[]): DeviceTally {
-  const updates = items.filter((m) => m.part === 'updates').length;
-  return { updates, dlc: items.length - updates };
+  const of = (part: string) => items.filter((m) => m.part === part).length;
+  return { updates: of('updates'), dlc: of('dlc'), mods: of('mods') };
 }
 
 /** What the emulator of the device installs by itself. */
@@ -482,13 +507,14 @@ function staying(): DeviceItem[] {
 /** What goes with some rows, and what stays in the library. */
 function sums(rows: DeviceRow[]) {
   const stays: DeviceStays = {};
-  const brings: DeviceTally = { updates: 0, dlc: 0 };
+  const brings: DeviceTally = { updates: 0, dlc: 0, mods: 0 };
   for (const r of rows) {
     brings.updates += r.brings.updates;
     brings.dlc += r.brings.dlc;
+    brings.mods += r.brings.mods;
     for (const m of r.stays) {
       if (m.fit.kind === 'goes') continue;
-      const t = (stays[m.fit.kind] ??= { updates: 0, dlc: 0 });
+      const t = (stays[m.fit.kind] ??= { updates: 0, dlc: 0, mods: 0 });
       t[m.part === 'updates' ? 'updates' : 'dlc'] += 1;
     }
   }
@@ -505,7 +531,6 @@ const PARTS = [
   'dlc',
   'art',
   'demo',
-  'mods',
   'cheats',
   ...[
     'soundtrack',
@@ -560,6 +585,10 @@ export function createMockDevices(
   };
   const mayBring = (id: string) => (r: DeviceRow) =>
     brought.get(`${id}|${r.library?.id}`) ?? [];
+  /** The mods of a game that are ticked for a device. */
+  const ticked = new Map<string, string>();
+  const modsOf = (r: DeviceRow): DeviceItem[] =>
+    r.library && !r.alone ? mockMods(r) : [];
   /** The collections each device follows. */
   const follows = new Map<string, string[]>();
   if (scenario === 'followed')
@@ -825,6 +854,8 @@ export function createMockDevices(
       const rules = rulesOf(id);
       const game = r.library.id;
       const wanted = mayBring(id)(r).filter((i) => itemGoes(rules, game, i));
+      const mod = ticked.get(`${id}|${game}`);
+      wanted.push(...modsOf(r).filter((i) => i.rel === mod));
       now.brings = tally(wanted);
       if (r.device) now.missing = wanted;
       now.all_updates = r.all_updates && now.brings.updates > 1;
@@ -1013,10 +1044,17 @@ export function createMockDevices(
       system_says: rules.systems.has(r.system_id) || rules.off.has(r.system_id),
       alone: false,
       parts: ASKED.map((p) => [p, resolve(rules, id, p)]),
-      items: [...items, ...r.stays].map((i) => ({
-        ...i,
-        take: itemGoes(rules, id, i),
-      })),
+      items: [
+        ...[...items, ...r.stays].map((i) => ({
+          ...i,
+          take: itemGoes(rules, id, i),
+        })),
+        ...modsOf(r).map((i) => ({
+          ...i,
+          take: ticked.get(`${d.id}|${id}`) === i.rel,
+        })),
+      ],
+      mods_away: false,
       gone: said.filter((rel) => !here.has(rel)),
       unsure:
         r.goes === 'no' &&
@@ -1053,8 +1091,11 @@ export function createMockDevices(
         r.will === 'copy'
           ? r.library!.bytes +
             r.brings.updates * 30 * MB +
-            r.brings.dlc * 120 * MB
-          : r.missing.reduce((n, m) => n + m.bytes, 0);
+            r.brings.dlc * 120 * MB +
+            r.brings.mods * MOD
+          : r.missing
+              .filter((m) => r.goes !== 'as-is' || m.part === 'mods')
+              .reduce((n, m) => n + m.bytes, 0);
       of.set(r.system_id, (of.get(r.system_id) ?? 0) + bytes);
     }
     const adds = [...of.values()].reduce((a, b) => a + b, 0);
@@ -1675,7 +1716,12 @@ export function createMockDevices(
     async setDeviceItem(id, game, item, value) {
       await host.tick();
       const mine = gameOf(id, game);
-      setItem(rulesOf(id), mine, item, value, bringOf(id, mine));
+      // Only one of the patches of a game goes.
+      if (!item.startsWith('Mods/'))
+        setItem(rulesOf(id), mine, item, value, bringOf(id, mine));
+      else if (value) ticked.set(`${id}|${mine}`, item);
+      else if (ticked.get(`${id}|${mine}`) === item)
+        ticked.delete(`${id}|${mine}`);
       settleAll(id);
     },
     async gameOnDevices(game) {
