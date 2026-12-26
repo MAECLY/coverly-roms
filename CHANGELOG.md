@@ -8,10 +8,18 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-26
+
+One small fix, to what Coverly shows about a new version.
+
+**When you update from 0.6.2 or earlier** you may still see the signs, such as
+`**`, one last time: the version you have draws these notes. From 0.6.3 on they
+show as they should.
+
 ### Fixed
 
-- What's new in a version, in Settings → About and in the update window, shows
-  its titles, lists and bold text instead of the signs they are written with.
+- What's new in a version, in Settings, shows its titles, lists and bold text
+  instead of the signs they are written with.
 
 ## [0.6.2] - 2026-12-25
 

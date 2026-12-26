@@ -47,7 +47,7 @@
 </p>
 
 > [!NOTE]
-> **Early days, said plainly.** v0.6.2 is the current release. Coverly ROMs has
+> **Early days, said plainly.** v0.6.3 is the current release. Coverly ROMs has
 > not been tested on real handhelds yet. The builds are not signed with an
 > Apple or Microsoft certificate yet, so the first launch shows a warning (see
 > [Download](#download)). If you try it on a handheld, an
