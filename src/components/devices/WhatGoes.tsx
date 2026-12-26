@@ -14,6 +14,7 @@ import {
 } from 'react';
 
 import { FollowDialog } from '@/components/devices/FollowDialog';
+import { Matrix } from '@/components/devices/Matrix';
 import { SpaceBar } from '@/components/devices/SpaceBar';
 import { Alert } from '@/components/ui/alert';
 import {
@@ -39,10 +40,15 @@ import type {
   DeviceOwnAnswer,
   DeviceResolved,
   DeviceSpace,
+  DeviceSystemAnswers,
   DeviceSystemEmulator,
-  DeviceTake,
 } from '@/ipc/types';
-import { collectionName, ownText, partText } from '@/lib/deviceChoice';
+import {
+  collectionName,
+  MATRIX_PARTS,
+  ownText,
+  partText,
+} from '@/lib/deviceChoice';
 import { counted } from '@/lib/storage';
 import { useDeviceAnswersStore } from '@/stores/deviceAnswersStore';
 import type { OpenRows } from '@/stores/devicesStore';
@@ -70,18 +76,18 @@ export function WhatGoes({
   const name = device.nickname;
   /** Which of the own answers was taken away, by its place. */
   const gone = useRef<number | null>(null);
-  const ownList = answers?.own;
+  const ownList = answers;
   // Its button goes when it is stored: the keys pass to the next one.
   useEffect(() => {
     if (gone.current === null || !ownList) return;
-    const at = Math.min(gone.current, ownList.length - 1);
+    const at = gone.current;
     gone.current = null;
     if (document.activeElement !== document.body) return;
     const backs =
       heading.current?.parentElement?.querySelectorAll<HTMLElement>(
         '.goes__own button',
       );
-    (backs?.[at] ?? heading.current)?.focus();
+    (backs?.[Math.min(at, backs.length - 1)] ?? heading.current)?.focus();
   }, [ownList]);
 
   useEffect(() => {
@@ -91,18 +97,15 @@ export function WhatGoes({
   }, [device.id, store]);
 
   const followed = rows?.followed ?? [];
+  const saidBySystem = (answers?.systems ?? []).filter(
+    (s) => !s.goes || s.own.length > 0,
+  );
   const isExtra = (part: string) => part.startsWith('extras:');
-  const place = rows?.space.art_place ?? 'card';
-  const line = ([part, says]: [string, DeviceResolved]) =>
-    part === 'art' && place !== 'card' ? (
-      <Dash key={part} name={partText(t, part)}>
-        {t(
-          `devices.choice.covers.${place === 'internal' ? 'internal' : 'unknown'}`,
-        )}
-      </Dash>
-    ) : (
-      <PartLine key={part} part={part} says={says} />
-    );
+  const inMatrix = (part: string) =>
+    (MATRIX_PARTS as readonly string[]).includes(part);
+  const line = ([part, says]: [string, DeviceResolved]) => (
+    <PartLine key={part} part={part} says={says} />
+  );
 
   return (
     <section aria-labelledby={`${id}-title`} className="goes">
@@ -159,8 +162,16 @@ export function WhatGoes({
 
           <div role="group" aria-labelledby={`${id}-each`}>
             <h3 id={`${id}-each`}>{say('each')}</h3>
+            <Matrix device={device} answers={answers} rows={rows} />
+          </div>
+
+          <div role="group" aria-labelledby={`${id}-later`}>
+            <h3 id={`${id}-later`}>{say('later')}</h3>
+            <p className="device-note">{say('notYet')}</p>
             <div className="goes__lines">
-              {answers.parts.filter(([p]) => !isExtra(p)).map(line)}
+              {answers.parts
+                .filter(([p]) => !isExtra(p) && !inMatrix(p))
+                .map(line)}
               <div className="goes__line">
                 <Button
                   variant="ghost"
@@ -180,7 +191,6 @@ export function WhatGoes({
               {extras && answers.parts.filter(([p]) => isExtra(p)).map(line)}
               <Dash name={say('saves')}>{say('savesLater')}</Dash>
             </div>
-            <p className="device-note">{say('notYet')}</p>
           </div>
 
           {answers.emulators.length > 0 && (
@@ -194,9 +204,10 @@ export function WhatGoes({
             </div>
           )}
 
-          {answers.own.length > 0 && (
+          {(answers.own.length > 0 || saidBySystem.length > 0) && (
             <OwnAnswers
               own={answers.own}
+              systems={saidBySystem}
               name={name}
               onForget={(at) => {
                 gone.current = at;
@@ -249,34 +260,16 @@ function PartLine({
   const on = says.take !== 'no';
   const label = (value: string) =>
     say('name', { part: name, value: say(`take.${value}`), from });
-  const value = part === 'updates' && says.take === 'all' ? 'every' : says.take;
   return (
     <div className="goes__line" data-own={own || undefined}>
       <Checkbox
         ref={tick}
-        aria-label={label(value)}
+        aria-label={label(says.take)}
         checked={on}
-        onCheckedChange={() =>
-          void answer(part, on ? 'no' : part === 'updates' ? 'latest' : 'all')
-        }
+        onCheckedChange={() => void answer(part, on ? 'no' : 'all')}
       />
       <span className="goes__part">{name}</span>
-      <span className="goes__value">
-        {part === 'updates' && on ? (
-          <NativeSelect
-            size="sm"
-            className="w-[8.5rem]"
-            aria-label={t('devices.panel.whichUpdates')}
-            value={says.take}
-            onChange={(e) => void answer(part, e.target.value as DeviceTake)}
-          >
-            <option value="latest">{t('devices.panel.take.latest')}</option>
-            <option value="all">{t('devices.panel.take.all')}</option>
-          </NativeSelect>
-        ) : (
-          say(`take.${value}`)
-        )}
-      </span>
+      <span className="goes__value">{say(`take.${says.take}`)}</span>
       <span className="goes__from">{from}</span>
       {own && (
         <Button
@@ -359,18 +352,47 @@ function EmulatorLine({
 
 function OwnAnswers({
   own,
+  systems,
   name,
   onForget,
 }: {
   own: readonly DeviceOwnAnswer[];
+  systems: readonly DeviceSystemAnswers[];
   name: string;
   onForget(at: number): void;
 }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
   const [shown, setShown] = useState(0);
-  const title = counted(t, 'devices.panel.own', own.length, locale);
-  const left = own.length - shown;
+  const names = useMyLibraryStore((l) => l.systemNames);
+  const { forget, forgetSystem } = useDeviceAnswersStore.getState();
+  // The systems first: each one is for many games.
+  const all = [
+    ...systems.map((s) => ({
+      key: `system:${s.system_id}`,
+      title: names[s.system_id] ?? s.system_id,
+      text: ownText(t, { refused: !s.goes, parts: s.own, items: 0 }, locale),
+      back: () => forgetSystem(s.system_id),
+    })),
+    ...own.map((o) => ({
+      key: o.id,
+      title: o.title,
+      text: ownText(t, o, locale),
+      back: () => forget(o.id),
+    })),
+  ];
+  const title =
+    systems.length === 0
+      ? counted(t, 'devices.panel.own', own.length, locale)
+      : t('devices.goes.ownOf', {
+          who: new Intl.ListFormat(locale).format([
+            ...(own.length > 0
+              ? [counted(t, 'devices.goes.ownGames', own.length, locale)]
+              : []),
+            counted(t, 'devices.goes.ownSystems', systems.length, locale),
+          ]),
+        });
+  const left = all.length - shown;
   return (
     <div>
       <p className="choice-panel__own">
@@ -383,15 +405,15 @@ function OwnAnswers({
         >
           {shown > 0
             ? t('devices.goes.hide')
-            : counted(t, 'devices.panel.see', own.length, locale)}
+            : counted(t, 'devices.panel.see', all.length, locale)}
         </Button>
       </p>
       {shown > 0 && (
         <ul aria-label={title} className="goes__own">
-          {own.slice(0, shown).map((o, at) => (
-            <li key={o.id}>
+          {all.slice(0, shown).map((o, at) => (
+            <li key={o.key}>
               <span className="truncate">{o.title}</span>
-              <span className="goes__why">{ownText(t, o, locale)}</span>
+              <span className="goes__why">{o.text}</span>
               <Button
                 variant="link"
                 size="sm"
@@ -401,7 +423,7 @@ function OwnAnswers({
                 })}
                 onClick={() => {
                   onForget(at);
-                  void useDeviceAnswersStore.getState().forget(o.id);
+                  void o.back();
                 }}
               >
                 {t('devices.goes.asDevice', { name })}

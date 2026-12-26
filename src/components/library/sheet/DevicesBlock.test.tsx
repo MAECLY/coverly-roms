@@ -288,4 +288,32 @@ describe('the devices of a game, in its sheet', () => {
     );
     expect(await on.findByText('0 de 2, elegido aquí')).toBeVisible();
   });
+
+  it('it says what its system says, and goes back to it', async () => {
+    start('chosen');
+    const id = await find((r) => r.will === 'copy' && r.brings.dlc > 1);
+    const system = (await b.gameOnDevices(id))[0]!.system_id;
+    await b.setDeviceSystemRule('dev-1', system, 'dlc', 'no');
+    show(id);
+    const on = await block();
+    expect(on.getByText(`0 de 2, como en ${system}`)).toBeVisible();
+    await user.click(on.getAllByRole('checkbox', { name: /^DLC:/ })[0]!);
+    expect(await on.findByText('1 de 2, elegido aquí')).toBeVisible();
+    await user.click(
+      on.getByRole('button', { name: `Volver a lo de ${system}` }),
+    );
+    expect(await on.findByText(`0 de 2, como en ${system}`)).toBeVisible();
+  });
+
+  it('a game of a system that does not go can still be taken', async () => {
+    start('chosen');
+    const id = await find((r) => r.goes === 'no' && r.will === 'nothing');
+    const system = (await b.gameOnDevices(id))[0]!.system_id;
+    await b.setDeviceSystemGoes('dev-1', system, false);
+    show(id);
+    const on = await block();
+    expect(on.getByText(`No, como en ${system}.`)).toBeVisible();
+    await user.click(on.getByRole('button', { name: 'Llevarlo' }));
+    expect(await on.findByText('Sí, lo elegiste.')).toBeVisible();
+  });
 });

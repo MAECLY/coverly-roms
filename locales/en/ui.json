@@ -4431,7 +4431,8 @@
       },
       "from": {
         "device": "chosen here",
-        "normal": "Coverly's normal"
+        "normal": "Coverly's normal",
+        "over": "as on {name}"
       },
       "back": "Back to the normal",
       "backOf": "{part}: back to the normal",
@@ -4464,6 +4465,24 @@
         "title": "Collections {name} follows",
         "hint": "The games in these collections are chosen by themselves, and so are the ones you add later. If one leaves the collection it is no longer chosen, but it is not deleted from {name}.",
         "nothing": "You have no collections yet."
+      },
+      "later": "Not copied yet",
+      "ownOf": "{who} with their own choice",
+      "ownGames": "{n} games",
+      "ownGamesOne": "1 game",
+      "ownSystems": "{n} systems",
+      "ownSystemsOne": "1 system",
+      "matrix": {
+        "title": "What goes with the games of each system",
+        "system": "System",
+        "go": "Go",
+        "toCopy": "To copy",
+        "name": "{part} on {system}: {value}, {from}",
+        "goes": "{system} games: they go, as on {name}.",
+        "goesNot": "{system} games: they do not go, chosen here.",
+        "butPicked": "Only the ones you choose one by one will go.",
+        "stays": "{part} on {system}: they stay in the library. {why}",
+        "hint": "With a box, what you chose for that system. The rest is as on {name}."
       }
     },
     "copy": {
@@ -4726,7 +4745,8 @@
         "refused": "No. You said it does not go.",
         "no": "It does not go.",
         "off": "It does not go: you took its system off {name}.",
-        "unsure": "Not known yet: a collection of {name} depends on disks that were not looked at or are not connected."
+        "unsure": "Not known yet: a collection of {name} depends on disks that were not looked at or are not connected.",
+        "system-no": "No, as on {system}."
       },
       "will": {
         "copy": "Not copied yet.",
@@ -4738,7 +4758,8 @@
       "count": "{chosen} of {total}, {from}",
       "from": {
         "game": "chosen here",
-        "device": "as on {name}"
+        "device": "as on {name}",
+        "system": "as on {system}"
       },
       "partOn": "{part} on {name}",
       "has": "{item}: already on {name}",

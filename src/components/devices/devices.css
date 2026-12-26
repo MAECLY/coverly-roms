@@ -570,6 +570,102 @@
 .goes-foot .device-space {
   flex: 1;
 }
+/* What goes with the games of each system. */
+.matrix {
+  margin: 0.375rem 0 0.625rem;
+}
+.matrix table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.matrix th {
+  padding: 0 0.5rem;
+  font-weight: 400;
+  text-align: left;
+}
+.matrix thead th {
+  height: 32px;
+  color: var(--cr-text-secondary);
+}
+.matrix thead th:first-child {
+  width: 26%;
+}
+.matrix tbody tr {
+  height: 36px;
+  border-top: 1px solid var(--cr-border);
+}
+.matrix tbody th {
+  overflow: hidden;
+}
+.matrix tbody th > span {
+  display: block;
+}
+.matrix tr[data-device] th {
+  font-weight: 600;
+}
+.matrix td {
+  padding: 0;
+}
+.matrix .is-end {
+  padding-right: 0.5rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.matrix__cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 35px;
+  padding: 0 0.5rem;
+  color: var(--cr-text-secondary);
+  white-space: nowrap;
+}
+.matrix__cell[data-own],
+.matrix tr[data-device] .matrix__cell {
+  color: var(--cr-text);
+}
+.matrix__cell[data-own] {
+  font-weight: 600;
+}
+.matrix__cell[data-at] {
+  background: var(--cr-surface-raised);
+}
+/* The reason is shown from the whole cell. */
+.matrix__dash::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+/* What comes from the device has no box until it is pointed at. */
+.matrix
+  tr:not([data-device])
+  .matrix__cell:not([data-own], :hover, :focus-within)
+  > [role='checkbox'] {
+  opacity: 0;
+}
+.matrix__dash {
+  width: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: default;
+}
+.matrix__at {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-height: 44px;
+  padding: 0.25rem 0.5rem;
+  border-top: 1px solid var(--cr-border-strong);
+  border-bottom: 1px solid var(--cr-border);
+  background: var(--cr-bg);
+}
 /* A game's devices, in its sheet: one block each. */
 .on-device {
   display: grid;

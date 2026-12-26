@@ -244,10 +244,13 @@ export function partText(t: TFunction, part: string): string {
   return t(`devices.goes.part.${part}`);
 }
 
+/** The parts that a copy brings, in the order of the matrix. */
+export const MATRIX_PARTS = ['updates', 'dlc', 'art', 'demo'] as const;
+
 /** What a game says apart from its device: «No se lleva. DLC: no». */
 export function ownText(
   t: TFunction,
-  own: DeviceOwnAnswer,
+  own: Pick<DeviceOwnAnswer, 'refused' | 'parts' | 'items'>,
   locale: string,
 ): string {
   const say = (key: string, vars = {}) => t(`devices.goes.${key}`, vars);

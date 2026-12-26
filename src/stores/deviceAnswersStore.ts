@@ -10,6 +10,7 @@ import type {
   DeviceAnswers,
   DeviceCard,
   DeviceSpace,
+  DeviceSystemAnswers,
   DeviceTake,
 } from '@/ipc/types';
 
@@ -28,6 +29,15 @@ interface DeviceAnswersState {
   close(): void;
   /** null: as it was before anybody said anything. */
   say(part: string, take: DeviceTake | null): Promise<boolean>;
+  /** The same, of every game of a system. null: as the device says. */
+  sayOf(
+    system: string,
+    part: string,
+    take: DeviceTake | null,
+  ): Promise<boolean>;
+  /** Whether the games of a system go. */
+  sayGoes(system: string, goes: boolean): Promise<boolean>;
+  forgetSystem(system: string): Promise<boolean>;
   /** The game goes as the device says. */
   forget(game: string): Promise<boolean>;
   askWhole(): Promise<void>;
@@ -101,6 +111,19 @@ export const useDeviceAnswersStore = create<DeviceAnswersState>()((
     return done;
   }
 
+  /** Drawn at once, so that a second click says the opposite. */
+  function draw(
+    system: string,
+    how: (s: DeviceSystemAnswers) => DeviceSystemAnswers,
+  ) {
+    const { answers } = get();
+    if (!answers) return;
+    const systems = answers.systems.map((s) =>
+      s.system_id === system ? how(s) : s,
+    );
+    set({ answers: { ...answers, systems } });
+  }
+
   return {
     ...INITIAL,
     async open(id) {
@@ -131,6 +154,26 @@ export const useDeviceAnswersStore = create<DeviceAnswersState>()((
         });
       return run((b, id) => b.setDeviceRule(id, null, part, take));
     },
+    sayOf(system, part, take) {
+      const says = get().answers?.parts.find(([p]) => p === part)?.[1];
+      if (says)
+        draw(system, (s) => ({
+          ...s,
+          parts: s.parts.map((p) =>
+            p.part !== part
+              ? p
+              : take === null || take === says.take
+                ? { ...p, ...says }
+                : { ...p, take, from: 'system' },
+          ),
+        }));
+      return run((b, id) => b.setDeviceSystemRule(id, system, part, take));
+    },
+    sayGoes(system, goes) {
+      draw(system, (s) => ({ ...s, goes }));
+      return run((b, id) => b.setDeviceSystemGoes(id, system, goes));
+    },
+    forgetSystem: (system) => run((b, id) => b.forgetDeviceSystem(id, system)),
     forget: (game) => run((b, id) => b.forgetDeviceAnswers(id, game)),
     async askWhole() {
       const { id } = get();
