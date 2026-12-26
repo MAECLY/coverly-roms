@@ -129,6 +129,10 @@ describe('the templates of what goes', () => {
     expect(await within(seen).findByRole('alert')).toHaveTextContent(
       'Ya hay una plantilla con ese nombre',
     );
+    // The window says it, and the panel behind does not.
+    expect(
+      screen.getAllByText('Ya hay una plantilla con ese nombre'),
+    ).toHaveLength(1);
     await user.clear(name);
     await user.type(name, 'Para el tren{Enter}');
     await closed();

@@ -41,6 +41,13 @@ import { useDeviceAnswersStore } from '@/stores/deviceAnswersStore';
 const nameOf = (t: TFunction, of: DeviceTemplate) =>
   of.built_in ? t(`devices.goes.template.${of.id}.name`) : of.name;
 
+/** The window says what went wrong: the panel behind does not repeat it. */
+function takeError(): BackendError | null {
+  const { error } = useDeviceAnswersStore.getState();
+  useDeviceAnswersStore.setState({ error: null });
+  return error;
+}
+
 export function TemplateMenu({ name }: { name: string }): JSX.Element {
   const t = useT();
   const say = (key: string) => t(`devices.goes.template.${key}`);
@@ -129,7 +136,7 @@ function ApplyDialog({
   async function run(what: Promise<boolean>) {
     setError(null);
     if (await what) onClose();
-    else setError(useDeviceAnswersStore.getState().error);
+    else setError(takeError());
   }
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
@@ -250,7 +257,7 @@ function SaveDialog({
     setError(null);
     if (await useDeviceAnswersStore.getState().saveTemplate(text.trim()))
       onClose();
-    else setError(useDeviceAnswersStore.getState().error);
+    else setError(takeError());
   }
   return (
     <Dialog open onOpenChange={(open) => !open && !saving && onClose()}>
@@ -260,6 +267,7 @@ function SaveDialog({
           <DialogDescription>{say('saveHint', { name })}</DialogDescription>
         </DialogHeader>
         <form
+          className="contents"
           onSubmit={(e) => {
             e.preventDefault();
             if (text.trim() !== '' && !saving) void save();
