@@ -67,6 +67,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Fixed
 
+- What's new in a version, in Settings → About, shows its titles, lists and bold
+  text instead of the signs they are written with.
 - Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
   for the systems where they do not list it, like Neo Geo CD.
 - Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
