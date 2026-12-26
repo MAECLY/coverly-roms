@@ -8,6 +8,10 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-26
+
+Integrations that could not be turned on, now can: ScreenScraper and IGDB.
+
 ### Added
 
 - **ScreenScraper works.** The published versions now carry the credential that
