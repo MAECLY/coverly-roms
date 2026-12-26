@@ -34,8 +34,14 @@ pub struct Copying {
 impl Copying {
     /// A library with `own`, and a card with `there` that wants all of it.
     pub fn new(own: &[File], there: &[File]) -> Copying {
+        Copying::on(own, there, |_| {})
+    }
+
+    /// With what `mount` puts at the folder of the card, before it is used.
+    pub fn on(own: &[File], there: &[File], mount: impl FnOnce(&Path)) -> Copying {
         let files: Vec<(&str, &[u8])> = own.iter().map(|(r, b)| (*r, &**b)).collect();
         let mut p = Pair::new(&files);
+        mount(&p.path("console"));
         for (rel, body) in there {
             put(&p.path("console"), rel, body, T);
         }

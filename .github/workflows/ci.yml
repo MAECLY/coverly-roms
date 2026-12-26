@@ -136,8 +136,23 @@ jobs:
         run: scripts/dev/card-file-dmg.sh
 
       # Copies to a device on FAT32 and exFAT images that are pulled out and
-      # give errors. A runner that lacks something fails and says what.
+      # give errors. A runner that lacks something fails and says what. Only
+      # the script needs root. The checksums of the file of 4 GB are slow
+      # without optimizing them.
+      - name: Build the tests of device copies on disk images
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          cargo test --config 'profile.test.package."*".opt-level=3' \
+            -p coverly-core --features test-util --test devices_images \
+            --no-run --message-format=json |
+            jq -r 'select(.executable != null and .target.name == "devices_images").executable' \
+            >"$RUNNER_TEMP/devices-images"
+          test -s "$RUNNER_TEMP/devices-images"
+
       - name: Device copies on disk images
         if: runner.os == 'Linux'
         timeout-minutes: 15
-        run: sudo CI=true scripts/dev/device-copy-loop.sh check
+        run: >
+          sudo CI=true RUNNER_TEMP="$RUNNER_TEMP" scripts/dev/device-copy-loop.sh
+          "$(cat "$RUNNER_TEMP/devices-images")"
