@@ -238,8 +238,21 @@ pub(crate) fn comparable(keeper: &UnitRef, extra: &UnitRef, relation: Relation) 
             let both = rom(keeper.kind) && rom(extra.kind);
             (both || one_is_zipped(keeper, extra)) && !title(keeper) && !title(extra)
         }
+        // One of the library would be offered and then refused. Organizing
+        // says it of an archive that arrives, and it stays where it is.
+        _ if [keeper, extra]
+            .iter()
+            .any(|u| u.in_library && is_packed_disc(u)) =>
+        {
+            false
+        }
         _ => one_data_track(extra).is_some() && first_track(keeper).is_some(),
     }
+}
+
+/// A disc in an archive, which is not read sector by sector.
+fn is_packed_disc(u: &UnitRef) -> bool {
+    u.kind != UnitKind::Chd && by_extension(&ext_of(&u.primary)).is_some()
 }
 
 /// One is a disc image, and the other an archive with one inside.
@@ -598,6 +611,9 @@ impl Look<'_> {
     /// What the keeper's format has no room for (the video and sound of a
     /// Mode 2 disc, in an ISO) is not in it.
     fn same_disc(&self, keeper: &UnitRef, extra: &UnitRef) -> io::Result<bool> {
+        if is_packed_disc(keeper) || is_packed_disc(extra) {
+            return Ok(false);
+        }
         let (Some(a), Some(b)) = (first_track(keeper), one_data_track(extra)) else {
             return Ok(false);
         };
@@ -675,8 +691,6 @@ fn first_track(u: &UnitRef) -> Option<PathBuf> {
         }
         "ccd" => Some(u.primary.with_extension("img")),
         "chd" | "m3u" | "mds" | "mdf" | "nrg" | "cdi" => None,
-        // A disc in an archive is not read sector by sector.
-        ext if by_extension(ext).is_some() => None,
         _ => (u.files.len() == 1).then(|| u.primary.clone()),
     }
 }

@@ -2761,6 +2761,27 @@ mod duplicates {
         assert_eq!(item.transfer, coverly_core::organize::Transfer::AsIs);
     }
 
+    /// Its bytes are not compared with the ones in the archive of the
+    /// library, so it is not taken for a copy that is not needed.
+    #[test]
+    fn a_loose_disc_is_not_set_aside_for_an_archive_of_the_library() {
+        let (_tmp, pile, card) = pile_and_card();
+        let track = dt::psx_track(true, "cdrom:\\SLUS_008.62;1");
+        let sheet = cue(&["Tetris.bin"]);
+        write7z(
+            &card.join("ROMS/PS/Next Tetris.7z"),
+            &[("Tetris.cue", &sheet), ("Tetris.bin", &track)],
+        );
+        put(&pile.join("Tetris.cue"), &sheet);
+        put(&pile.join("Tetris.bin"), &track);
+        let world = World::new();
+        let plan = plan(&world, &pile, into(&card, OrganizeDedupeMode::SetAside));
+
+        let item = by_name(&plan, "Tetris.cue");
+        assert_eq!(item.action, OrganizeAction::Auto);
+        assert_eq!(plan.counts.set_aside, 0);
+    }
+
     #[test]
     fn pile_pair_headered_and_headerless_is_one_group() {
         let (_tmp, pile, card) = pile_and_card();
