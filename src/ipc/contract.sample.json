@@ -7560,6 +7560,7 @@
           "done": 7,
           "job": "20261225-101500-000000000",
           "of": 12,
+          "pictures": false,
           "undoing": false
         },
         "last_read_at": 1700000000,
@@ -8151,6 +8152,7 @@
               "total": 64000000000
             },
             "nickname": "RG Rotate",
+            "pictures": false,
             "sure": false,
             "undo": null
           },
@@ -8168,6 +8170,7 @@
             "total": 64000000000
           },
           "nickname": "RG Rotate",
+          "pictures": false,
           "sure": true,
           "undo": 7
         },
@@ -8408,6 +8411,7 @@
           "total": 64000000000
         },
         "nickname": "RG Rotate",
+        "pictures": false,
         "sure": false,
         "undo": null
       },
@@ -8461,11 +8465,21 @@
           "not_kept_games": [],
           "of": 12,
           "only_copy": [],
+          "only_pictures": false,
           "partly": [],
           "paused": {
             "kind": "library",
             "root_id": "r1"
           },
+          "pictures": 9,
+          "pictures_failed": [
+            {
+              "title": "Copper Fields",
+              "why": "unreadable"
+            }
+          ],
+          "pictures_kept": ["Ember Harbor"],
+          "pictures_left": 2,
           "waiting": []
         },
         "error": null,
@@ -8512,6 +8526,7 @@
     "nickname": "RG Rotate",
     "not_kept": false,
     "of": 12,
+    "pictures": false,
     "undoing": false
   }
 }

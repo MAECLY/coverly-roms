@@ -2780,10 +2780,23 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
     Ok(out)
 }
 
+/// The pictures are not games, but in a job of pictures alone.
 fn games_done(entries: &[Line]) -> usize {
     let mut done = HashSet::new();
+    let mut pictures = HashSet::new();
+    let mut begun = HashSet::new();
     for line in entries {
         match line {
+            Line::Entry {
+                op: Op::GameOpen(game),
+                item,
+                ..
+            } => {
+                begun.insert(*item);
+                if !game.of.is_game() {
+                    pictures.insert(*item);
+                }
+            }
             Line::Entry {
                 op: Op::GameDone,
                 item,
@@ -2801,7 +2814,8 @@ fn games_done(entries: &[Line]) -> usize {
             _ => {}
         }
     }
-    done.len()
+    let alone = pictures.len() == begun.len();
+    (done.iter().filter(|n| alone || !pictures.contains(n))).count()
 }
 
 /// What a journal of a copy to a device says.

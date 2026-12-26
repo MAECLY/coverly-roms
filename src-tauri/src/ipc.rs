@@ -594,8 +594,12 @@ pub async fn set_device_item(
 /// What a device would get now, and what does not go and why. Nothing is
 /// written.
 #[tauri::command]
-pub async fn plan_device_sync(app: AppHandle, id: String) -> Result<CopyPlan, IpcError> {
-    blocking(move || app.state::<AppState>().plan_device_sync(&id)).await
+pub async fn plan_device_sync(
+    app: AppHandle,
+    id: String,
+    all_covers: bool,
+) -> Result<CopyPlan, IpcError> {
+    blocking(move || app.state::<AppState>().plan_device_sync(&id, all_covers)).await
 }
 
 /// Copies the plan `token` of a device, telling `device-copy`. `said_yes`:

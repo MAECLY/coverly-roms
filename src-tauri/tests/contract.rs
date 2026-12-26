@@ -4747,6 +4747,7 @@ fn device_samples() -> Value {
                     done: 7,
                     of: 12,
                     undoing: false,
+                    pictures: false,
                 }),
                 not_kept: vec!["Copper Fields".into()],
                 unread_files: vec!["Roms/GBA/A.gba".into()],
@@ -5153,6 +5154,7 @@ fn device_samples() -> Value {
             games: 7,
             of: 12,
             undoing: false,
+            pictures: false,
             not_kept: false,
         },
         "device_copy": device_copy_samples(),
@@ -5181,6 +5183,7 @@ fn device_copy_samples() -> Value {
             games: vec!["Aurora Tales".into()],
         },
         undo: None,
+        pictures: false,
         sure: false,
     };
     let file = |text: &str| text.to_string();
@@ -5315,6 +5318,13 @@ fn device_copy_samples() -> Value {
                     left: 4,
                     paused: Some(Paused::Library { root_id: "r1".into() }),
                     library: Some("Disco".into()),
+                    pictures: 9,
+                    pictures_failed: vec![NotCopied {
+                        title: "Copper Fields".into(),
+                        why: CopyWhy::Unreadable,
+                    }],
+                    pictures_left: 2,
+                    pictures_kept: vec!["Ember Harbor".into()],
                     ..CopyEnd::default()
                 }),
                 ..view.clone()

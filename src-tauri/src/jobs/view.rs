@@ -544,6 +544,8 @@ pub struct DeviceHistoryView {
     pub of: usize,
     /// It is an undo of a copy that stopped before its end.
     pub undoing: bool,
+    /// It is of pictures alone, and they are what is counted.
+    pub pictures: bool,
     /// The card did not keep what was written on it.
     pub not_kept: bool,
 }

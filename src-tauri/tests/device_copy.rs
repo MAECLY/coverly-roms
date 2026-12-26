@@ -31,6 +31,13 @@ use coverly_roms_lib::state::AppState;
 use devices_fx::{noise, put, tree, T};
 use tempfile::TempDir;
 
+/// The smallest picture there is.
+const PNG: [u8; 70] = [
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+    0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 16, 80, 48, 248, 15, 0, 2,
+    4, 1, 96, 141, 188, 187, 113, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
 type Hook = Box<dyn Fn(&DeviceCopyView) + Send>;
 
 #[derive(Default)]
@@ -62,6 +69,7 @@ struct Fx {
     st: Arc<AppState>,
     rec: Arc<Recorder>,
     events: Arc<dyn DeviceEvents>,
+    profile: String,
     id: String,
 }
 
@@ -87,55 +95,88 @@ impl Fx {
 
     /// The same, with `stock` games on the card.
     fn with_stock(games: usize, own_file: bool, stock: usize) -> Fx {
-        let tmp = TempDir::new().unwrap();
-        let base = tmp.path().canonicalize().unwrap();
-        let resolver = Arc::new(FakeResolver::new([(base.as_path(), "uuid:HOME")]));
+        let mut f = Fx::empty();
         for i in 0..games {
             let name = format!("snes/Game {i:03}.sfc");
-            put(&base.join("Library"), &name, &noise(200_000 + i), T);
+            put(&f.base.join("Library"), &name, &noise(200_000 + i), T);
         }
         for i in 0..stock {
             let name = format!("roms/gba/Stock {i:02}.gba");
-            put(&base.join("Card"), &name, &noise(700 + i), T);
+            put(&f.card(), &name, &noise(700 + i), T);
         }
-        put(&base.join("Card"), "system/batocera.conf", b"", T);
+        put(&f.card(), "system/batocera.conf", b"", T);
+        f.begin("batocera", own_file);
+        f
+    }
+
+    /// Three games with a cover each: the first one is on the card, without
+    /// it, and the others are chosen.
+    fn with_covers() -> Fx {
+        let mut f = Fx::empty();
+        for i in 0..3 {
+            let library = f.base.join("Library");
+            put(&library, &format!("gba/Game {i}.gba"), &noise(5_000 + i), T);
+            put(&library, &format!("gba/.media/Game {i}.png"), &PNG, T);
+        }
+        put(&f.card(), "Roms/GBA/Game 0.gba", &noise(5_000), T);
+        for i in 0..20 {
+            let name = format!("Roms/GBA/Stock {i:02}.gba");
+            put(&f.card(), &name, &noise(700 + i), T);
+        }
+        fs::create_dir_all(f.card().join(".tmp_update")).unwrap();
+        f.begin("onion", true);
+        f
+    }
+
+    /// Two disks, with nothing on them yet.
+    fn empty() -> Fx {
+        let tmp = TempDir::new().unwrap();
+        let base = tmp.path().canonicalize().unwrap();
+        let resolver = Arc::new(FakeResolver::new([(base.as_path(), "uuid:HOME")]));
         for disk in ["Library", "Card"] {
+            fs::create_dir_all(base.join(disk)).unwrap();
             let id = format!("uuid:{disk}");
             resolver.mount(&base.join(disk), &id);
             resolver.set_space(&id, 64_000_000_000, 32_000_000_000);
         }
         let st = app(&base, &resolver);
-        let library = base.join("Library").display().to_string();
-        st.create_library("Mi biblioteca", "coverly-library", &[library])
-            .unwrap();
-        st.open_my_library(&mut |_| {}).unwrap();
         let rec = Arc::new(Recorder::default());
         let events: Arc<dyn DeviceEvents> = rec.clone();
-        let mut f = Fx {
+        Fx {
             _tmp: tmp,
             base,
             resolver,
             st,
             rec,
             events,
+            profile: String::new(),
             id: String::new(),
-        };
-        f.id = f.add(own_file);
-        f.choose();
-        f
+        }
+    }
+
+    fn begin(&mut self, profile: &str, own_file: bool) {
+        let library = self.base.join("Library").display().to_string();
+        (self
+            .st
+            .create_library("Mi biblioteca", "coverly-library", &[library]))
+        .unwrap();
+        self.st.open_my_library(&mut |_| {}).unwrap();
+        self.profile = profile.into();
+        self.id = self.add(own_file);
+        self.choose();
     }
 
     fn add(&self, own_file: bool) -> String {
         let path = self.card().display().to_string();
         let seen = self
             .st
-            .probe_device(&path, Some("batocera".into()), vec![], vec![])
+            .probe_device(&path, Some(self.profile.clone()), vec![], vec![])
             .unwrap();
         let new = AddDevice {
             path,
             nickname: "Mi consola".into(),
             icon: "handheld".into(),
-            profile_id: "batocera".into(),
+            profile_id: self.profile.clone(),
             places: seen.places,
             systems: vec![],
             is_copy: false,
@@ -153,7 +194,8 @@ impl Fx {
         let rows = self.rows();
         let game =
             |r: &coverly_core::devices::view::DeviceRow| Some(r.library.as_ref()?.id.clone());
-        let games = rows.iter().filter_map(game).collect();
+        let lacks = |r: &&coverly_core::devices::view::DeviceRow| r.device.is_none();
+        let games = rows.iter().filter(lacks).filter_map(game).collect();
         let request = PickGames {
             games,
             take: true,
@@ -194,7 +236,7 @@ impl Fx {
     }
 
     fn plan(&self) -> CopyPlan {
-        self.st.plan_device_sync(&self.id).unwrap()
+        self.st.plan_device_sync(&self.id, false).unwrap()
     }
 
     fn apply(&self, plan: &CopyPlan, yes: bool) -> Result<CopyAnswer, IpcError> {
@@ -388,7 +430,7 @@ fn quitting_in_the_middle_leaves_a_job_to_continue() {
     let waits = f.device().job.expect("a job that waits");
     assert_eq!((waits.done, waits.of), (end.done.len(), 6));
     assert_eq!(
-        f.st.plan_device_sync(&f.id),
+        f.st.plan_device_sync(&f.id, false),
         Err(IpcError::DeviceJobWaiting)
     );
     let refused = f.st.forget_device(&f.id, false).unwrap_err();
@@ -415,7 +457,7 @@ fn a_reading_waits_for_the_copy() {
             seen.push(st.forget_device(&id, true).unwrap_err());
             let eject = st.eject_with(&id, &|_| None, &|_| panic!("it copies"));
             seen.push(eject.unwrap_err());
-            seen.push(st.plan_device_sync(&id).unwrap_err());
+            seen.push(st.plan_device_sync(&id, false).unwrap_err());
         }
     });
     let from = f.rec.reads.lock().unwrap().len();
@@ -818,4 +860,51 @@ fn the_last_undo_of_the_library_skips_it() {
     let refused = f.st.undo_last_job(open.generation).unwrap_err();
     assert_eq!(refused, IpcError::NothingToUndo);
     assert_eq!(names(&f.card()), after);
+}
+
+/// The covers of the games that go; the one that lacks, only if it is asked
+/// for.
+#[test]
+fn the_covers_are_told_apart_from_the_games() {
+    let f = Fx::with_covers();
+    let before = names(&f.card());
+    let plan = f.plan();
+    let art = &plan.plan.art;
+    assert_eq!((plan.plan.games.len(), art.covers, art.offered), (2, 2, 1));
+    let end = f.copy();
+    assert_eq!((end.done.len(), end.of, end.pictures), (2, 2, 2));
+    assert!(!end.only_pictures && end.pictures_failed.is_empty());
+    let history = f.st.job_history().unwrap().remove(0);
+    let device = history.device.unwrap();
+    assert_eq!((history.entries, device.games, device.of), (2, 2, 2));
+    let undone = f.go_with_yes(JobGoes::Back, &end.job);
+    assert_eq!((undone.done.len(), undone.pictures), (2, 2));
+    assert_eq!(names(&f.card()), before);
+}
+
+#[test]
+fn a_copy_of_covers_alone_is_counted_by_them() {
+    let f = Fx::with_covers();
+    f.copy();
+    assert!(f.plan().plan.is_empty());
+    let plan = f.st.plan_device_sync(&f.id, true).unwrap();
+    assert_eq!((plan.plan.games.len(), plan.plan.art.covers), (0, 1));
+    assert_eq!(f.apply(&plan, true).unwrap(), CopyAnswer::Started);
+    let end = f.end().end.unwrap();
+    assert_eq!((end.done.len(), end.of, end.pictures), (0, 1, 1));
+    assert!(end.only_pictures);
+    let cover = f.card().join("Roms/GBA/Imgs/Game 0.png");
+    assert!(cover.is_file());
+    let device = f.st.job_history().unwrap().remove(0).device.unwrap();
+    assert!(device.pictures && device.games == 1);
+    let request = JobRequest {
+        job: end.job.clone(),
+        ..JobRequest::default()
+    };
+    let CopyAnswer::Ask { question, .. } = f.go(JobGoes::Back, &request).unwrap() else {
+        panic!("an undo is asked");
+    };
+    assert!(question.pictures && question.undo == Some(1));
+    f.go_with_yes(JobGoes::Back, &end.job);
+    assert!(!cover.exists() && f.card().join("Roms/GBA/Game 0.gba").is_file());
 }
