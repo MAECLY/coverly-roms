@@ -980,6 +980,8 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Un juego de varios discos sin lista `.m3u` recibe la carátula solo con el nombre del último disco.
 - Una carátula que no cabe en una carpeta llena, o cuyo nombre no vale en la tarjeta, no va y no se dice aparte.
 - Con uno o dos archivos copiados, decir que sí a otra tarjeta con el mismo identificador basta para seguir en ella. Solo se añade, como siempre.
+- Una carátula `.jpg` que se añade a la tarjeta con una copia parada no impide que llegue la nuestra, `.png`: quedan las dos.
+- Si un programa tiene abierta una carátula, la línea de comandos dice que ya es otra, y no que está abierta.
 - `undo --same-as` se para si no hay nada de la copia en esa tarjeta. En la ventana no se ha comprobado un caso igual.
 
 ### Límites conocidos de la tanda B1b
