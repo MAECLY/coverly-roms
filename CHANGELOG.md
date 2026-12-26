@@ -8,6 +8,19 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Wikidata and x360db are on by default. Whoever turned them off keeps them
+  off. Wikidata gets the game IDs of Switch and PlayStation games, and GitHub the
+  title ID of Xbox 360 games; never file names or paths.
+
+### Fixed
+
+- IGDB can be turned on from its own card in Integrations, right after its keys.
+  Its switch was only in Sources.
+- The RetroAchievements card says that it asks for the Web API Key, not for the
+  password.
+
 ## [0.6.3] - 2026-12-26
 
 Two small fixes: a way back when a newer Coverly opened your library, and a

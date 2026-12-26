@@ -454,7 +454,7 @@
   },
   "about": {
     "license": "Licence: AGPL-3.0-only. Coverly ROMs is free software; its name and logo are trademarks (see Trademarks).",
-    "noTelemetry": "No telemetry: Coverly ROMs only contacts the art and data sources you enable (including the Switch catalogue and its online fallback) and, unless you turn it off, the update server.",
+    "noTelemetry": "No telemetry: Coverly ROMs only contacts the art and data sources that are on (including the Switch catalogue and its online fallback) and, unless you turn it off, the update server.",
     "updates": "Update channel: {channel}.",
     "link": {
       "repo": "Source code",
@@ -771,7 +771,7 @@
     "bad-variant": "That variant does not exist",
     "library-not-empty": "Your library already has games. Export a copy first; import only goes into a new or empty library.",
     "no-ra-account": "The RetroAchievements account is missing",
-    "bad-key": "The service doesn't accept that user or key.",
+    "bad-key": "RetroAchievements doesn't accept that user or key. The key is the “Web API Key” from its site (Settings → Keys), not your password.",
     "offline": "The service could not be reached. Check your connection and try again.",
     "rate-limited": "The service asked to slow down. Try again in a few minutes.",
     "busy": "A check is already running.",
@@ -2442,7 +2442,7 @@
       "connectedAs": "Connected as {name}",
       "showBadges": "Show achievement icons",
       "enable": "Turn on achievements",
-      "keyLabel": "Web key",
+      "keyLabel": "Web API Key (not your password)",
       "saveAndTest": "Save and test",
       "testKey": "Test key"
     },
