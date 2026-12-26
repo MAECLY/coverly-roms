@@ -454,6 +454,23 @@ impl LibraryDb {
         out.into_iter().map(|(_, _, b)| b).collect()
     }
 
+    /// The newest backup this build can open: a library that a newer
+    /// Coverly brought to its own version was copied right before that.
+    /// The backups are only read.
+    pub fn newest_usable_backup(library_dir: &Path) -> Option<BackupInfo> {
+        let folder = library_dir.join(BACKUPS_DIR);
+        Self::backups(library_dir).into_iter().find(|b| {
+            let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+            let Ok(conn) = Connection::open_with_flags(folder.join(&b.name), flags) else {
+                return false;
+            };
+            let version = conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0));
+            let check = conn.query_row("PRAGMA quick_check", [], |r| r.get::<_, String>(0));
+            matches!(version, Ok(v) if (1..=SCHEMA_VERSION).contains(&v))
+                && check.is_ok_and(|c| c == "ok")
+        })
+    }
+
     /// Puts the backup `name` in place of the database. The current file
     /// (and its `-wal`/`-shm`) is first renamed
     /// `library.sqlite3.replaced-<unix secs>`, never deleted. The caller

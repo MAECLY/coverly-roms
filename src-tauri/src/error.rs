@@ -145,8 +145,9 @@ pub enum IpcError {
     /// spec D2). `backup` is the newest copy «Restaurar copia» offers.
     #[error("the library database cannot be read")]
     LibraryCorrupt { backup: Option<BackupRef> },
+    /// `backup` is the newest copy this version can open.
     #[error("the library database was written by a newer Coverly")]
-    LibraryNewer,
+    LibraryNewer { backup: Option<BackupRef> },
     #[error("the library database is busy")]
     LibraryBusy,
     #[error("a library already exists")]
@@ -333,7 +334,7 @@ impl From<coverly_core::library::export::ExportError> for IpcError {
         use coverly_core::library::export::ExportError as E;
         match e {
             E::NotEmpty => IpcError::LibraryNotEmpty,
-            E::Newer { .. } => IpcError::LibraryNewer,
+            E::Newer { .. } => IpcError::LibraryNewer { backup: None },
             E::Format(why) => IpcError::ImportFormat(why),
             E::WindowsName(path) => IpcError::ImportFormat(format!("windows-name:{path}")),
             E::Expired => IpcError::ImportExpired,
@@ -403,7 +404,7 @@ impl From<coverly_core::library::collections::CollectionError> for IpcError {
     }
 }
 
-/// A library backup named by `library-corrupt`.
+/// A library backup named by `library-corrupt` and `library-newer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BackupRef {
     pub name: String,
@@ -411,17 +412,23 @@ pub struct BackupRef {
     pub created_at: i64,
 }
 
+impl From<coverly_core::library::BackupInfo> for BackupRef {
+    fn from(b: coverly_core::library::BackupInfo) -> Self {
+        BackupRef {
+            name: b.name,
+            created_at: b.created_at,
+        }
+    }
+}
+
 impl From<coverly_core::library::LibraryDbError> for IpcError {
     fn from(e: coverly_core::library::LibraryDbError) -> Self {
         use coverly_core::library::LibraryDbError as L;
         match e {
             L::Corrupt { newest_backup } => IpcError::LibraryCorrupt {
-                backup: newest_backup.map(|b| BackupRef {
-                    name: b.name,
-                    created_at: b.created_at,
-                }),
+                backup: newest_backup.map(Into::into),
             },
-            L::Newer { .. } => IpcError::LibraryNewer,
+            L::Newer { .. } => IpcError::LibraryNewer { backup: None },
             L::Busy => IpcError::LibraryBusy,
             L::Exists => IpcError::LibraryExists,
             L::BadName => IpcError::BadRequest("the library name is empty or too long".into()),

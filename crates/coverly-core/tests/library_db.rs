@@ -139,6 +139,53 @@ fn corrupt_file_names_the_newest_backup() {
 }
 
 #[test]
+fn a_newer_library_goes_back_to_the_newest_backup_this_build_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = LibraryDb::open(dir.path()).unwrap();
+    db.set_meta("mark", "before").unwrap();
+    let old = db.backup_at(1_766_000_000).unwrap();
+    db.set_meta("mark", "after").unwrap();
+    db.conn()
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+    db.backup_at(1_766_000_100).unwrap();
+    drop(db);
+    fs::write(
+        dir.path()
+            .join("backups")
+            .join("library-20270101-000000.sqlite3"),
+        b"garbage",
+    )
+    .unwrap();
+    let newer = fs::read(LibraryDb::path_in(dir.path())).unwrap();
+    let files = listing(&dir.path().join("backups"));
+
+    let found = LibraryDb::newest_usable_backup(dir.path()).unwrap();
+    assert_eq!(found.name, old.name);
+    assert_eq!(listing(&dir.path().join("backups")), files, "only read");
+
+    let db = LibraryDb::restore(dir.path(), &found.name).unwrap();
+    assert_eq!(db.meta("mark").unwrap().as_deref(), Some("before"));
+    let aside = listing(dir.path())
+        .into_iter()
+        .find(|n| n.starts_with("library.sqlite3.replaced-"))
+        .expect("the newer library is kept");
+    assert_eq!(fs::read(dir.path().join(aside)).unwrap(), newer);
+}
+
+#[test]
+fn no_backup_this_build_opens_is_none() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(LibraryDb::newest_usable_backup(dir.path()).is_none());
+    let db = LibraryDb::open(dir.path()).unwrap();
+    db.conn()
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+    db.backup_at(1_766_000_000).unwrap();
+    assert!(LibraryDb::newest_usable_backup(dir.path()).is_none());
+}
+
+#[test]
 fn migration_takes_a_backup_first() {
     let dir = tempfile::tempdir().unwrap();
     {

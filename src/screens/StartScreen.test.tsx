@@ -337,7 +337,7 @@ describe('Start screen', () => {
   });
 
   describe('my library', () => {
-    function useLibrary(library: 'none' | 'two-roots' | 'corrupt') {
+    function useLibrary(library: 'none' | 'two-roots' | 'corrupt' | 'newer') {
       backend = createMockBackend({ delayMs: 0, now: FIXTURE_NOW, library });
       setBackend(backend);
     }
@@ -460,6 +460,25 @@ describe('Start screen', () => {
       expect(
         screen.getByRole('button', { name: 'Open folder…' }),
       ).toBeEnabled();
+    });
+
+    it('a library of a newer Coverly offers to go back to its copy', async () => {
+      useLibrary('newer');
+      renderApp('es');
+      const block = await screen.findByRole('region', {
+        name: 'Mi biblioteca',
+      });
+      expect(
+        await within(block).findByText(
+          /Actualiza la app, o vuelve a la copia del .*\d{1,2}:\d{2}/,
+        ),
+      ).toBeInTheDocument();
+      await userEvent.click(
+        within(block).getByRole('button', { name: 'Restaurar copia' }),
+      );
+      expect(
+        await within(block).findByRole('button', { name: 'Abrir biblioteca' }),
+      ).toBeInTheDocument();
     });
 
     it('invites to create a library and uses the suggestion', async () => {

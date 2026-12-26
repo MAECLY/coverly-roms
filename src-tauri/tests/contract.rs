@@ -3404,7 +3404,11 @@ fn library_samples() -> Value {
                 created_at: 1_766_052_900,
             }) },
             IpcError::LibraryCorrupt { backup: None },
-            IpcError::LibraryNewer,
+            IpcError::LibraryNewer { backup: Some(BackupRef {
+                name: "library-20261218-101500.sqlite3".into(),
+                created_at: 1_766_052_900,
+            }) },
+            IpcError::LibraryNewer { backup: None },
             IpcError::LibraryBusy,
             IpcError::LibraryExists,
             IpcError::RootInvalid { why: "nested".into() },
