@@ -925,7 +925,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **C1b: las carátulas van con los juegos** (V18). Hecho en C1b-1, donde la consola las busca por su nombre.
 - [ ] **C1b-3: Batocera y Knulli.** Solo enseñan la carátula que diga su lista de juegos, que es un archivo del usuario. Falta que Miguel diga si Coverly puede añadir líneas en él.
 - [x] **C1b-2: extraer al copiar los archivos comprimidos que la consola no abre.** Hecho, con un solo juego dentro, como en Organizar.
-- [ ] **Por decidir por Miguel:** los juegos de PS1, PSP y otros sistemas de disco en `.zip` o `.7z` no salen en la biblioteca, así que tampoco se pueden llevar. Habría que enseñarlos primero en la biblioteca, y extraer también un disco con su `.cue`.
+- [ ] **Sin encargar, por decidir por Miguel:** la biblioteca no enseña los juegos comprimidos (`.zip`, `.7z`) de los sistemas de disco (PS1, PSP, PS2, Dreamcast). Por eso tampoco se pueden llevar a un dispositivo.
 - [x] **C1b: «Expulsar» también en la pantalla del dispositivo.** Hecho en C1b-1: en su menú.
 
 ### Límites conocidos de la tanda B2a
