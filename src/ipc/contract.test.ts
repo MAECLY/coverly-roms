@@ -1430,6 +1430,13 @@ describe('wire contract', () => {
       created_at: 1_766_052_900,
     });
     expect(toBackendError(sample.library_errors[1]).backup).toBeUndefined();
+    const newer = sample.library_errors
+      .filter((e) => e.code === 'library-newer')
+      .map(toBackendError);
+    expect(newer.map((e) => e.backup?.name)).toEqual([
+      'library-20261218-101500.sqlite3',
+      undefined,
+    ]);
     const invalid = toBackendError(
       sample.library_errors.find((e) => e.code === 'root-invalid'),
     );

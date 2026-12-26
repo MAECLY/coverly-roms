@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use common::write;
 use coverly_core::identify::sniff::fixtures;
 use coverly_core::library::import::{ImportMode, ImportStatus};
-use coverly_core::library::{LibraryDb, RootState, LIBRARY_FILE};
+use coverly_core::library::{LibraryDb, RootState, LIBRARY_FILE, SCHEMA_VERSION};
 use coverly_core::organize::TransferMode;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::testing::FakeResolver;
@@ -256,6 +256,48 @@ fn library_home_reports_corrupt_and_open_folder_still_works() {
     assert!(view.library.is_none());
     assert_eq!(view.locations.len(), 1);
     assert_eq!(view.locations[0].id, None);
+}
+
+/// Leaves the library as a newer Coverly would.
+fn opened_by_a_newer_coverly(f: &Fx) {
+    let db = LibraryDb::open(f.db_file().parent().unwrap()).unwrap();
+    db.conn()
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+}
+
+#[test]
+fn a_library_of_a_newer_coverly_goes_back_to_its_copy() {
+    let f = Fx::new();
+    let st = f.state();
+    create(&st, &f);
+    // The newer version copies the library before it changes it.
+    let copy = LibraryDb::open(f.db_file().parent().unwrap())
+        .unwrap()
+        .backup_now()
+        .unwrap();
+    opened_by_a_newer_coverly(&f);
+    let backup = match st.library_home().unwrap_err() {
+        IpcError::LibraryNewer { backup: Some(b) } => b,
+        other => panic!("expected a copy, got {other:?}"),
+    };
+    assert_eq!(backup.name, copy.name);
+    let home = st.restore_library_backup(&backup.name).unwrap();
+    assert_eq!(home.library.unwrap().name, "Mi biblioteca");
+    assert!(st.library_home().unwrap().library.is_some());
+}
+
+#[test]
+fn a_library_of_a_newer_coverly_without_a_copy_only_says_so() {
+    let f = Fx::new();
+    let st = f.state();
+    create(&st, &f);
+    opened_by_a_newer_coverly(&f);
+    let err = st.library_home().unwrap_err();
+    assert!(
+        matches!(err, IpcError::LibraryNewer { backup: None }),
+        "{err:?}"
+    );
 }
 
 #[test]

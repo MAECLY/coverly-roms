@@ -575,9 +575,13 @@ impl AppState {
 
     /// Inicio's library (`library_home`): never creates the database.
     pub fn library_home(&self) -> Result<LibraryHomeView, IpcError> {
-        match self.library_db()? {
-            None => Ok(self.empty_home()),
-            Some(mut db) => self.home_of(&mut db),
+        match LibraryDb::open_existing(self.library_dir()) {
+            Ok(None) => Ok(self.empty_home()),
+            Ok(Some(mut db)) => self.home_of(&mut db),
+            Err(LibraryDbError::Newer { .. }) => Err(IpcError::LibraryNewer {
+                backup: LibraryDb::newest_usable_backup(self.library_dir()).map(Into::into),
+            }),
+            Err(e) => Err(e.into()),
         }
     }
 
