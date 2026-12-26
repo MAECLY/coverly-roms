@@ -5006,6 +5006,7 @@ fn device_samples() -> Value {
         "device_picked": Picked {
             games: 38,
             freed: 2,
+            refused: 1,
             kept_own: 3,
             to_copy: 30,
             to_update: 2,

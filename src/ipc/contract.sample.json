@@ -7523,6 +7523,7 @@
     "freed": 2,
     "games": 38,
     "kept_own": 3,
+    "refused": 1,
     "seen": null,
     "stays": {
       "extract-first": {

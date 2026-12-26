@@ -1680,6 +1680,27 @@ fn an_undo_that_stopped_is_only_undone() {
 }
 
 #[test]
+fn a_system_is_said_in_any_case() {
+    let c = Cards::new();
+    let id = c.choice();
+    c.json(&["rules", &id, "--games", "all"]);
+    let v = c.json(&["rules", &id, "--system", "SWITCH", "--games", "no"]);
+    assert_eq!(
+        (&v["system"], &v["goes"]),
+        (&"switch".into(), &false.into())
+    );
+    assert_eq!(v["systems"], serde_json::json!(["switch"]));
+    assert_eq!(c.will(&id, "Aurora"), "system-no nothing");
+    // A «no» of its games is kept for when the system goes, and is told.
+    let no = ["pick", &id, "--system", "Switch", "--no"];
+    (c.device(&no).assert().success()).stdout(
+        contains("will not go if their system does").and(contains("nothing changed").not()),
+    );
+    assert_eq!(c.will(&id, "Aurora"), "refused nothing");
+    (c.device(&no).assert().success()).stdout(contains("nothing changed"));
+}
+
+#[test]
 fn rules_of_a_system() {
     let c = Cards::new();
     let id = c.choice();

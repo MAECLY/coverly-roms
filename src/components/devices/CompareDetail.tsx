@@ -14,6 +14,7 @@ import { cutWhere } from '@/lib/deviceStatus';
 import { formatOf } from '@/lib/devices';
 import { formatDate, formatDecimalSize } from '@/lib/format';
 import { onlyGame, useDevicesStore } from '@/stores/devicesStore';
+import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 /** The opened row: what each side has, how it is known, and what can be
  * done about it. */
@@ -37,6 +38,10 @@ export function CompareDetail({
   const size = (n: number) => formatDecimalSize(n, locale);
   const { library: lib, device: own } = row;
   const followed = useDevicesStore((s) => s.rows?.followed) ?? [];
+
+  const system = useMyLibraryStore(
+    (s) => s.systemNames[row.system_id] ?? row.system_id,
+  );
 
   const taking = useDevicesStore((s) => s.taking);
   /** The buttons go when it is done: the keys stay in the table. */
@@ -148,6 +153,8 @@ export function CompareDetail({
       t('devices.choice.detail.collection', { name: collectionName(t, by) }),
     );
   if (row.goes === 'refused') notes.push(t('devices.choice.detail.refused'));
+  if (row.goes === 'system-no')
+    notes.push(t('devices.choice.detail.systemNo', { system }));
   if (row.missing.length > 0)
     notes.push(
       t('devices.choice.detail.missing', {

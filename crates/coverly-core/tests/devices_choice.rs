@@ -152,6 +152,41 @@ fn a_system_that_does_not_go() {
 }
 
 #[test]
+fn a_system_is_kept_by_its_own_id() {
+    let (mut p, d, ids) = empty_card();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    let (db, dlc) = (&mut p.f.db, part("dlc"));
+    set_system_goes(db, &d.id, " GBA", false).unwrap();
+    set_system_rule(db, &d.id, "Gba", &dlc, Some(Take::No)).unwrap();
+    let now = rules(&p, &d);
+    assert_eq!(now.systems().into_iter().collect::<Vec<_>>(), ["gba"]);
+    let goes = now.goes("gba", &ids[0], GameKind::Base, false);
+    assert_eq!(goes, Goes::SystemNo);
+    // One that nobody knows is not kept.
+    let db = &mut p.f.db;
+    let bad = set_system_goes(db, &d.id, "nope", false);
+    assert!(matches!(bad, Err(DeviceError::BadChoice)));
+    let bad = set_system_rule(db, &d.id, "nope", &dlc, Some(Take::No));
+    assert!(matches!(bad, Err(DeviceError::BadChoice)));
+    set_system_goes(db, &d.id, "GBA", true).unwrap();
+    set_system_rule(db, &d.id, "GBA", &dlc, None).unwrap();
+    assert_eq!(count(&p, "device_rules"), 0);
+}
+
+#[test]
+fn a_no_that_only_counts_when_its_system_goes_is_told() {
+    let (mut p, d, ids) = empty_card();
+    let no = GameAnswer::default();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    set_system_goes(&mut p.f.db, &d.id, "gba", false).unwrap();
+    let out = pick_games(&mut p.f.db, &d.id, &ids, false, &no).unwrap();
+    assert_eq!((out.games, out.refused), (1, 2));
+    // Said again, it changes nothing.
+    let out = pick_games(&mut p.f.db, &d.id, &ids, false, &no).unwrap();
+    assert_eq!((out.games, out.refused), (0, 0));
+}
+
+#[test]
 fn the_table_follows_a_system_that_does_not_go() {
     let (mut p, d, _) = empty_card();
     take_all(&mut p.f.db, &d.id, true).unwrap();

@@ -850,6 +850,7 @@ export function createMockDevices(
     return {
       games: now.length,
       freed: 0,
+      refused: 0,
       kept_own: 0,
       to_copy: doing('copy'),
       to_update: doing('complete'),
@@ -1554,6 +1555,12 @@ export function createMockDevices(
         seen,
         freed: request.take ? 0 : before.filter(left).length,
         ...(!request.take && {
+          refused: before.filter(
+            (r) =>
+              named(r) &&
+              r.goes === 'system-no' &&
+              (collectionOf(id, r) !== null || rulesOf(id).all),
+          ).length,
           games: before.filter((r) => named(r) && WANTED.includes(r.goes))
             .length,
         }),

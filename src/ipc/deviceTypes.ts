@@ -675,6 +675,9 @@ export interface PickedGames {
   /** Of a «no», the others: they are no longer the ones that were removed
    * there. */
   freed: number;
+  /** Of a «no», the ones that did not go because of their system: now they do
+   * not when it goes either. */
+  refused: number;
   /** They go, with the answer they had of their own. */
   kept_own: number;
   /** What will happen to the ones that were taken now. */

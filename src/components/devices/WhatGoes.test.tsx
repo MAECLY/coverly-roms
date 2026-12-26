@@ -380,6 +380,15 @@ describe('what goes on a device', () => {
       await waitFor(() => expect(row).toHaveTextContent(/[MG]B/));
     });
 
+    it('with only what I choose, a system does not say that all go', async () => {
+      await open('chosen');
+      expect(
+        await cell(
+          'Juegos de Game Boy Advance: van los que elijas, como en Mi Anbernic.',
+        ),
+      ).toBeChecked();
+    });
+
     it('one stop for Tab, and the arrows go through the cells', async () => {
       await open('chosen');
       const grid = screen.getByRole('grid');

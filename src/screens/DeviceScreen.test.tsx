@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '@/App';
+import { translate, type TranslateVars } from '@/i18n/core';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { setBackend } from '@/ipc/backend';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
@@ -17,7 +18,7 @@ import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
 import type { MockDevicesScenario } from '@/ipc/mock/mockDevices';
 import type { DeviceRow, DeviceRows, DevicesView } from '@/ipc/types';
 import { resetDevicesStore, useDevicesStore } from '@/stores/devicesStore';
-import { tickCount } from '@/lib/deviceChoice';
+import { takenText, tickCount } from '@/lib/deviceChoice';
 import { resetLibraryStore } from '@/stores/libraryStore';
 import { resetMyLibraryStore } from '@/stores/myLibraryStore';
 import { resetNavStore, useNavStore } from '@/stores/navStore';
@@ -87,6 +88,48 @@ async function openRow() {
   );
   return within(table);
 }
+
+it('a game whose system does not go says so', async () => {
+  await open('two', {
+    rows: only(
+      { goes: 'system-no', will: 'nothing', system_id: 'gba' },
+      (r) => r.status === 'only-library',
+    ),
+  });
+  const table = await openRow();
+  expect(table.getByText('Nada: su sistema no se lleva')).toBeVisible();
+  expect(
+    table.getByText(
+      /dijiste que los juegos de (Game Boy Advance|gba) no van\.$/,
+    ),
+  ).toBeVisible();
+});
+
+it('a «no» to a game whose system does not go is told', async () => {
+  await open('two');
+  await b.takeWholeLibrary('dev-1', true);
+  const { rows } = await b.deviceComparison('dev-1', {
+    status: 'only-library',
+    todo: null,
+    chosen: false,
+    system: null,
+    text: '',
+    by_size: false,
+    offset: 0,
+    limit: 50,
+  });
+  const row = rows.find((r) => r.goes === 'everything')!;
+  await b.setDeviceSystemGoes('dev-1', row.system_id, false);
+  const games = [row.library!.id];
+  const no = () => b.pickDeviceGames('dev-1', { games, take: false });
+  const told = await no();
+  expect(told).toMatchObject({ games: 0, refused: 1 });
+  expect(await no()).toMatchObject({ games: 0, refused: 0 });
+  const t = (key: string, vars?: TranslateVars) => translate('es', key, vars);
+  expect(takenText(t, { ...told, take: false }, 'Mi Anbernic', 'es')).toBe(
+    '1 juego no iba por su sistema. Ahora tampoco irá si su sistema vuelve a ir.',
+  );
+});
 
 describe('the filters', () => {
   it('show their counts, and «Solo en la biblioteca» is in sight', async () => {

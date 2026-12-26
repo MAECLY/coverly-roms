@@ -289,8 +289,12 @@ export function takenText(
         say('takenNothing', games - to_copy - to_update - waiting),
         t('devices.choice.notYet'),
       ]
-    : games + taken.freed > 0
-      ? [say('stopped', games), say('freed', taken.freed)]
+    : games + taken.freed + taken.refused > 0
+      ? [
+          say('stopped', games),
+          say('freed', taken.freed),
+          say('refusedToo', taken.refused),
+        ]
       : [t('devices.choice.stoppedNone')];
   return [...said, say('keptOwn', taken.kept_own)].filter(Boolean).join(' ');
 }
@@ -322,6 +326,7 @@ export function willText(t: TFunction, row: DeviceRow, locale: string): string {
   if (row.will === 'decide') return say('decide');
   if (row.will === 'held') return say('held');
   if (row.goes === 'refused') return say('refused');
+  if (row.goes === 'system-no') return say('systemNo');
   if (row.instead !== null)
     return say(row.held_since === null ? 'instead' : 'heldOther', {
       title: row.instead,

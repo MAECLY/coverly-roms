@@ -108,7 +108,14 @@ export function Matrix({
       return {
         system: s.system_id,
         column,
-        name: say(s.goes ? 'matrix.goes' : 'matrix.goesNot', { system, name }),
+        name: say(
+          !s.goes
+            ? 'matrix.goesNot'
+            : answers.take_all
+              ? 'matrix.goes'
+              : 'matrix.goesChosen',
+          { system, name },
+        ),
         value,
         on: s.goes,
         own: !s.goes,

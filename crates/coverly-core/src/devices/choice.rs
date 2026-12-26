@@ -14,6 +14,7 @@ use super::view::Tally;
 use super::DeviceError;
 use crate::library::snapshot::GameKind;
 use crate::library::LibraryDb;
+use crate::systems::SystemDb;
 
 /// The answer of a system on whether its games go, kept beside its parts. It
 /// is only ever a «no».
@@ -465,6 +466,9 @@ pub struct Picked {
     /// Of a «no», the other ones: they did not go, and are no longer the ones
     /// that the user removed there (V29).
     pub freed: usize,
+    /// Of a «no», the ones that did not go because of their system: now they
+    /// do not when it goes either.
+    pub refused: usize,
     /// They go, with the answer they had of their own.
     pub kept_own: usize,
     /// Of them, what [`super::view::outcome`] says: the ones to copy, the ones
@@ -581,6 +585,8 @@ pub(super) fn pick_with(
                 _ => everything && !rules.system_says_no(&system),
             };
             out.games += usize::from(went);
+            let refused = before.is_some_and(|p| !p.take);
+            out.refused += usize::from(everything && !went && !refused);
             out.freed += usize::from(held && !went);
             // Nor when nobody knows yet whether a collection has it.
             if everything || (followed.may_take(game) && !matches!(kind, GameKind::Unknown)) {
@@ -712,6 +718,23 @@ pub fn set_rule(
     Ok(())
 }
 
+/// The id that is kept of `system`, however it is written: one that Coverly
+/// knows, or the one of a game of the library.
+fn known_system(conn: &Connection, system: &str) -> Result<String, DeviceError> {
+    if let Some(known) = SystemDb::builtin().get(system) {
+        return Ok(known.id.clone());
+    }
+    let of_a_game: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM games WHERE system_id = ?1)",
+        [system],
+        |r| r.get(0),
+    )?;
+    match of_a_game {
+        true => Ok(system.to_string()),
+        false => Err(DeviceError::BadChoice),
+    }
+}
+
 /// Answers one part of every game of `system`. What the device says already is
 /// not stored. `None`: as the device says.
 pub fn set_system_rule(
@@ -728,7 +751,8 @@ pub fn set_system_rule(
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
     let rules = rules_of(&tx, device)?;
-    put_rule(&tx, &rules, device, Of::System(system), part, take)?;
+    let system = known_system(&tx, system)?;
+    put_rule(&tx, &rules, device, Of::System(&system), part, take)?;
     tx.commit()?;
     Ok(())
 }
@@ -746,15 +770,16 @@ pub fn set_system_goes(
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
     // A device that is not there has no rules.
     rules_of(&tx, device)?;
+    let system = known_system(&tx, system)?;
     tx.execute(
         "DELETE FROM device_rules
          WHERE device_id = ?1 AND system_id = ?2 AND game_id IS NULL AND part = ?3",
-        [device, system, GAMES],
+        [device, &system, GAMES],
     )?;
     if !goes {
         tx.execute(
             "INSERT INTO device_rules (device_id, system_id, part, take) VALUES (?1, ?2, ?3, 0)",
-            [device, system, GAMES],
+            [device, &system, GAMES],
         )?;
     }
     tx.commit()?;
