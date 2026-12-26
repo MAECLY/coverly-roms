@@ -174,8 +174,8 @@ with your account (the published builds do not include it yet), and,
 only if you turn it on with your own Twitch keys, from IGDB, which is shown
 live and never saved. Edit any field in place; your value wins over every
 source, survives a rescan or a rename, and «Revert to GameTDB» (or whichever
-source) brings the source's value back. GameTDB's full lists, Wikidata and
-x360db add more facts if you turn them on. Each image says where it came from:
+source) brings the source's value back. Wikidata and x360db add
+more facts, and so do GameTDB's full lists if you turn them on. Each image says where it came from:
 source, author, language, format and size, with a link to the original. External ids (ScreenScraper,
 SteamGridDB, IGDB, Wikidata, Steam, RetroAchievements, Microsoft Store) can be
 corrected by hand and open the game's page on that site. «Open full sheet»
