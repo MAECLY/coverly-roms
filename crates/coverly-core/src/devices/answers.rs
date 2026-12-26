@@ -81,7 +81,8 @@ pub struct Answers {
     pub emulators: Vec<SystemEmulator>,
 }
 
-/// The parts that a device answers, but for the user's own extras.
+/// The parts that a device answers, but for the user's own extras. The mods
+/// are ticked one by one, in each game.
 fn asked() -> Vec<ChoicePart> {
     let extras = [
         "soundtrack",
@@ -97,7 +98,6 @@ fn asked() -> Vec<ChoicePart> {
         ChoicePart::Dlc,
         ChoicePart::Art,
         ChoicePart::Demo,
-        ChoicePart::Mods,
         ChoicePart::Cheats,
     ];
     let extras = extras.map(|name| ChoicePart::Extras(name.into()));

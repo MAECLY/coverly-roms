@@ -20,6 +20,7 @@ use super::follow::Followed;
 use super::gather::is_learned;
 use super::held::held_of;
 use super::listing::is_below;
+use super::mods::{ticked, Mods};
 use super::parts::{game_parts, going_with, missing, stays, GameParts, Item};
 use super::space::{device_space_needed, going, one_of_each, Now, Space, Versions, Wanted};
 use super::whole::extension;
@@ -132,6 +133,7 @@ pub enum Todo {
 pub struct Tally {
     pub updates: usize,
     pub dlc: usize,
+    pub mods: usize,
 }
 
 impl Tally {
@@ -139,6 +141,7 @@ impl Tally {
         for i in items {
             match i.part {
                 ChoicePart::Updates => self.updates += 1,
+                ChoicePart::Mods => self.mods += 1,
                 _ => self.dlc += 1,
             }
         }
@@ -237,6 +240,13 @@ pub struct DeviceRow {
 }
 
 impl DeviceRow {
+    /// What is copied of what it lacks. One that stays as it was gets only
+    /// the mods that were ticked.
+    pub(super) fn lacks(&self) -> impl Iterator<Item = &Item> {
+        let as_is = self.goes == Goes::AsIs;
+        (self.missing.iter()).filter(move |i| !as_is || i.part == ChoicePart::Mods)
+    }
+
     fn todo(&self) -> Option<Todo> {
         match self.will {
             Will::Copy => Some(Todo::ToCopy),
@@ -671,7 +681,16 @@ pub(super) fn matching(
         .map(|s| s.system_id)
         .collect();
     let rules = load_rules(db, device_id)?.with_members(q.followed.clone());
-    let parts = game_parts(db, device, None)?;
+    let mut parts = game_parts(db, device, None)?;
+    let connected = |id: &str| {
+        q.versions
+            .root(id)
+            .filter(|_| !offline.contains(id))
+            .cloned()
+    };
+    let mods = Mods::of(db, device, ticked(&rules), connected)?;
+    let away = mods.away.clone();
+    mods.join(&mut parts);
     let whole_read: HashSet<String> = (kept.iter())
         .filter(|k| !k.side.in_part)
         .map(|k| k.side.side.id.clone())
@@ -681,6 +700,7 @@ pub(super) fn matching(
         device,
         &rules,
         &parts,
+        &away,
         &off,
         &library,
         offline,
@@ -740,6 +760,7 @@ pub(super) fn matching(
     for r in games() {
         brings.updates += r.brings.updates;
         brings.dlc += r.brings.dlc;
+        brings.mods += r.brings.mods;
         tally(&mut left, &r.stays);
     }
     let with_each = [ChoicePart::Updates, ChoicePart::Dlc, ChoicePart::Art].into_iter();
@@ -778,6 +799,7 @@ fn decide(
     device: &Device,
     rules: &Rules,
     parts: &HashMap<String, GameParts>,
+    away: &HashSet<String>,
     off: &HashSet<String>,
     library: &HashMap<String, Side>,
     offline: &HashSet<String>,
@@ -884,7 +906,12 @@ fn decide(
             (Some(_), _) => Will::Nothing,
             _ if held.is_some() => Will::Held,
             // It stays as it is.
-            _ if r.goes == Goes::AsIs => Will::Nothing,
+            _ if r.goes == Goes::AsIs => match status == Status::Same && r.lacks().next().is_some()
+            {
+                // But for a mod that was ticked.
+                true => Will::Complete,
+                false => Will::Nothing,
+            },
             // Nothing of it has a place there.
             _ if r.alone && r.brings == Tally::default() => Will::Nothing,
             // Not compared yet, nothing says that it is there.
@@ -903,14 +930,14 @@ fn decide(
         .filter_map(|r| {
             let lacks = match r.will {
                 Will::Copy => None,
-                Will::Complete => Some(&*r.missing),
+                Will::Complete => Some(r.lacks().collect()),
                 _ => return None,
             };
             Some(Wanted {
                 game: &r.library.as_ref()?.id,
                 system: &r.system_id,
                 lacks,
-                unsure: r.status == Status::Unchecked,
+                unsure: r.status == Status::Unchecked || away.contains(&r.library.as_ref()?.id),
             })
         })
         .collect();

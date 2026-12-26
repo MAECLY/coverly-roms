@@ -13,6 +13,7 @@ use rusqlite::{params, TransactionBehavior};
 use super::dates::{is_doubtful, unchanged};
 use super::evidence::{cheap_evidence, Evidence, FileEvidence};
 use super::kept::{evidence_json, kept_games, KeptGame};
+use super::mods::forget_removed;
 use super::read::{connected, still_there, unix_now, ReadEnv};
 use super::whole::{extension, looks_whole, reads_disc};
 use super::{is_left_out, DeviceError, Spot};
@@ -150,6 +151,7 @@ pub fn gather_evidence(
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Gathered, DeviceError> {
     let (path, _) = connected(db, storage_id, env)?;
+    forget_removed(db, storage_id, &path)?;
     let mut card = card_files(db, storage_id, &path)?;
     let mut library = library_files(db, storage_id, env)?;
     library.retain(|t| !passed.has(t));

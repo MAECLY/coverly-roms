@@ -7050,6 +7050,7 @@
     "all_updates": 1,
     "brings": {
       "dlc": 2,
+      "mods": 1,
       "updates": 3
     },
     "chosen": 4,
@@ -7091,6 +7092,7 @@
         "both": "same-name",
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7137,6 +7139,7 @@
         "both": null,
         "brings": {
           "dlc": 1,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7195,6 +7198,7 @@
         "both": null,
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7241,6 +7245,7 @@
         "both": null,
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7299,6 +7304,7 @@
         "both": null,
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7345,6 +7351,7 @@
         "both": "same-name",
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7383,6 +7390,7 @@
         "both": null,
         "brings": {
           "dlc": 1,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7433,6 +7441,7 @@
         "both": null,
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7490,22 +7499,42 @@
     "stays": {
       "extract-first": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "in-archive": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "installed-in-emulator": {
         "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "no-emulator": {
         "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "not-known": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "not-on-discs": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "not-supported": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "other-rom": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       }
     },
@@ -7531,22 +7560,42 @@
     "stays": {
       "extract-first": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "in-archive": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "installed-in-emulator": {
         "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "no-emulator": {
         "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "not-known": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "not-on-discs": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "not-supported": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "other-rom": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       }
     },
@@ -7938,7 +7987,21 @@
       "gone": ["DLC/Extra.nsp"],
       "held_since": 1760000000,
       "instead": "A (Rev 1)",
-      "items": [],
+      "items": [
+        {
+          "bytes": 300,
+          "fit": {
+            "kind": "goes"
+          },
+          "newest": false,
+          "on_device": false,
+          "part": "mods",
+          "rel": "Mods/Spanish.ips",
+          "take": true,
+          "version": null
+        }
+      ],
+      "mods_away": false,
       "nickname": "Mi Anbernic",
       "own": true,
       "parts": [

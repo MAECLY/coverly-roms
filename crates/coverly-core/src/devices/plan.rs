@@ -13,14 +13,17 @@ use serde::{Deserialize, Serialize};
 use super::choice::{load_rules, resolve, ChoicePart, Goes, Take};
 use super::facts::stamp;
 use super::listing::join;
+use super::mods;
 use super::packed::{name_out, not_opened, one_game};
-use super::parts::{placements, title_of, ItemId, Placed};
+use super::parts::{placements, title_of, Item, ItemId, Placed, Target};
 use super::pictures::{about, alike, pictures, Shown, Slots};
 use super::shows::{shows, Folder, Folders, Shows};
 use super::space::{device_space_needed, Going, Space};
 use super::view::{matching, whole, DeviceRow, RowsQuery, Status, Will};
 use super::whole::extension;
-use super::{inside, is_aside, list_dir, real_dir, Device, DeviceError, NoWay, PlaceRole};
+use super::{
+    inside, is_aside, list_dir, real_dir, real_file, Device, DeviceError, NoWay, PlaceRole,
+};
 use crate::archive::{file_entries, open_archive, ContainerKind, Limits};
 use crate::consoles::never_travels;
 use crate::dedupe::saves::is_save_name;
@@ -279,7 +282,9 @@ pub fn plan_sync(
     let offline: HashSet<String> = (ids.query_map([], |r| r.get::<_, String>(0))?)
         .filter(|id| !id.as_ref().is_ok_and(|id| q.roots.contains_key(id)))
         .collect::<rusqlite::Result<_>>()?;
-    let found = matching(db, device, &offline, &whole(q.base))?;
+    let mut base = whole(q.base);
+    base.versions = base.versions.at(q.roots);
+    let found = matching(db, device, &offline, &base)?;
     let mut data = HashMap::new();
     for place in db.device_places(&storage.id)? {
         if place.role == PlaceRole::EmulatorData {
@@ -292,6 +297,7 @@ pub fn plan_sync(
         android: storage.android,
         data,
         parts: placements(db, device, q.systems)?,
+        target: Target::of(db, device)?,
         sheets: Sheets::default(),
         fat32: file_system_is_fat32(card),
         names: Names::new(card),
@@ -452,6 +458,7 @@ struct Planner<'a> {
     /// The folder of the data of each emulator, from the storage.
     data: HashMap<String, String>,
     parts: HashMap<String, HashMap<String, Placed>>,
+    target: Target,
     sheets: Sheets,
     fat32: bool,
     names: Names<'a>,
@@ -546,10 +553,14 @@ impl Planner<'_> {
             }));
         };
 
-        let items = match row.will {
-            Will::Complete => &row.missing[..],
-            _ => &row.going[..],
+        let items: Vec<&Item> = match row.will {
+            Will::Complete => row.lacks().collect(),
+            _ => row.going.iter().collect(),
         };
+        let (ticked, items): (Vec<&Item>, Vec<&Item>) =
+            (items.into_iter()).partition(|i| i.part == ChoicePart::Mods);
+        // The file that the frontend starts, that a mod is named like.
+        let mut main = row.device.as_ref().map(|d| d.rel_path.clone());
         let mut ids: Vec<(String, ItemId)> = Vec::new();
         let mut elsewhere = false;
         for item in items {
@@ -639,9 +650,33 @@ impl Planner<'_> {
                     _ if folders && !arcade => join(&system_dir, title),
                     _ => system_dir.clone(),
                 };
+                main = (sources.last())
+                    .filter(|s| sources.len() == 1 || is_sheet(&extension(&s.at)))
+                    .map(|s| join(&dir, &s.at));
                 put(sources, &dir);
             }
         }
+        let mut beside = Vec::new();
+        for item in ticked {
+            let found =
+                main.as_deref()
+                    .zip(mods::find(root, &w.rel_path, &row.system_id, &item.rel));
+            let (main, (found, folder)) = found.ok_or(LeftOut::Missing)?;
+            let new = self.beside_game(&found, &row.system_id, main, root, &folder)?;
+            elsewhere |= new.is_empty();
+            for (s, to) in new {
+                beside.push(PlannedFile {
+                    root_id: w.root_id.clone(),
+                    from: s.from,
+                    to,
+                    size: s.size,
+                    mtime_ns: s.mtime_ns,
+                    entry: None,
+                });
+            }
+        }
+        // The sheet stays the last one.
+        files.splice(0..0, beside);
         if files.is_empty() {
             return match elsewhere {
                 true => Ok(None),
@@ -679,6 +714,55 @@ impl Planner<'_> {
             },
             folders,
         )))
+    }
+
+    /// The files of a mod for the game `main` of the card, and where each one
+    /// goes. One that is there already is none of them.
+    fn beside_game(
+        &mut self,
+        found: &mods::Found,
+        system: &str,
+        main: &str,
+        root: &Path,
+        folder: &str,
+    ) -> Left<Vec<(Source, String)>> {
+        let places = found.places(self.target.emulator(system), system, name_of(main));
+        let places = places.map_err(|_| LeftOut::NoFolder)?;
+        let mut out = Vec::new();
+        let mut mine = HashSet::new();
+        for (from, to) in places {
+            let from = join(folder, &from);
+            let path = inside(root, &from).map_err(|_| bad(&from))?;
+            let meta = fs::metadata(path).ok().filter(fs::Metadata::is_file);
+            let meta = meta.ok_or(LeftOut::Missing)?;
+            let to = join(dir_of(main), &to);
+            mine.insert(name_key(&to));
+            let there = self.names.at(&to);
+            let same = there.as_ref().is_some_and(|(path, _)| {
+                real_file(self.names.card, path).is_ok_and(|(_, m)| m.len() == meta.len())
+            });
+            if same {
+                continue;
+            }
+            let source = Source {
+                at: name_of(&to).to_string(),
+                size: meta.len(),
+                mtime_ns: modified(&meta),
+                entry: None,
+                from,
+            };
+            out.push((source, to));
+        }
+        // Another patch of the same game: which one counts is not ours to say.
+        let stem = main.strip_suffix(name_of(main)).unwrap_or_default().len();
+        let stem = &main[..main[stem..].rfind('.').map_or(main.len(), |dot| stem + dot)];
+        for ext in mods::PATCHES.iter().filter(|_| found.is_patch()) {
+            let other = format!("{stem}.{ext}");
+            if !mine.contains(&name_key(&other)) && self.names.at(&other).is_some() {
+                return Err(LeftOut::NameTaken { path: other });
+            }
+        }
+        Ok(out)
     }
 
     /// The pictures that the games lack there, after all the games have their

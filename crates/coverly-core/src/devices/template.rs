@@ -6,7 +6,10 @@ use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Serialize;
 
 use super::answers::OF_SYSTEM;
-use super::choice::{load_rules, put_rule, resolve, rules_of, ChoicePart, Of, Rules, Take};
+use super::choice::{
+    forget_item, load_rules, put_rule, resolve, rules_of, ChoicePart, Of, Rules, Take,
+};
+use super::mods::is_mod;
 use super::DeviceError;
 use crate::library::{new_id, validate_name, LibraryDb};
 use crate::write::name_key;
@@ -203,10 +206,12 @@ pub fn apply(
                 [device, &part.key()],
             )?;
         }
-        tx.execute(
-            "DELETE FROM device_item_rules WHERE device_id = ?1",
-            [device],
-        )?;
+        // A mod is no answer to a part: it stays.
+        for id in rules.exceptions() {
+            for (item, _) in rules.items_of(id).filter(|(item, _)| !is_mod(item)) {
+                forget_item(&tx, &rules, device, id, item)?;
+            }
+        }
     }
     tx.commit()?;
     Ok(done)
