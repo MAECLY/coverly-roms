@@ -313,6 +313,8 @@ pub enum TroubleKind {
     Exhausted,
     /// The source is down for now; a later run asks it again.
     NotResponding,
+    /// This build of Coverly cannot use it.
+    NotInBuild,
 }
 
 /// A source that refused a run or was down, and why.
@@ -426,6 +428,16 @@ pub trait ArtSource: Send + Sync {
     /// change with that file or list.
     fn is_local(&self) -> bool {
         false
+    }
+    /// Whether it has `media` for `system` at all, whatever the game.
+    fn offers(&self, _system: &System, _media: Media) -> bool {
+        true
+    }
+    /// Before a run that wants `units`: an error when it cannot answer any
+    /// of them now, so the run need not go game by game to find out. Asks
+    /// nothing when what it kept is enough.
+    fn prepare(&self, _units: &[(&System, Media)]) -> Result<(), SourceError> {
+        Ok(())
     }
 }
 

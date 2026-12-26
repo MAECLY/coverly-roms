@@ -5,7 +5,9 @@
 //! drawer (a local image, a picked candidate, removing art). Every write is
 //! journaled, so `undo` reverts it.
 
-use std::collections::BTreeMap;
+pub mod search;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
@@ -37,7 +39,7 @@ use crate::metadata::wikidata::{has_bridge, WikidataAsk, WikidataConfig, Wikidat
 use crate::net::{hosts, Http};
 use crate::plan::{build_plan, Plan, PlanAction, PlanItem, PlanOptions};
 use crate::profiles::{Media, Profile};
-use crate::progress::{NoProgress, ProgressSink};
+use crate::progress::{NoProgress, ProgressEvent, ProgressSink};
 use crate::sources::embedded::{self, EmbeddedSource};
 use crate::sources::gametdb::{self, GametdbSource};
 use crate::sources::libretro::{
@@ -48,7 +50,9 @@ use crate::sources::screenscraper::{
 };
 use crate::sources::steamgriddb::{self, SgdbConfig, SteamGridDbSource, STEAMGRIDDB_BASE};
 use crate::sources::titledb::{self, TitledbSource};
-use crate::sources::{sort_candidates, ArtQuery, ArtSource, Candidate, SourceError};
+use crate::sources::{
+    sort_candidates, ArtQuery, ArtSource, Candidate, SourceError, SourceTrouble, TroubleKind,
+};
 use crate::systems::{System, SystemDb};
 use crate::write::{
     ensure_within, prune_jobs_at, safe_file_name, OverwritePolicy, RemoveOutcome, WriteError,
@@ -113,6 +117,9 @@ pub struct FillSettings {
     pub match_method: MatchMethod,
     /// Ignore cached candidate lists and indexes.
     pub refresh: bool,
+    /// Ignore them for these sources only (a repeat asks again the ones
+    /// that had a problem).
+    pub refresh_sources: Vec<String>,
     /// Larger ROMs are identified by name.
     pub hash_max_bytes: u64,
     pub arcade_translation: bool,
@@ -160,6 +167,7 @@ impl Default for FillSettings {
             regions: default_region_order(),
             match_method: MatchMethod::HashThenName,
             refresh: false,
+            refresh_sources: Vec::new(),
             hash_max_bytes: crate::identify::hash::DEFAULT_HASH_MAX_BYTES,
             arcade_translation: true,
             fuzzy: true,
@@ -230,6 +238,37 @@ pub const SGDB_NO_KEY_WARNING: &str = "steamgriddb: no API key stored; skipped";
 /// Warning of a plan whose enabled ScreenScraper this build cannot use.
 pub const SS_UNAVAILABLE_WARNING: &str = "screenscraper: not available in this build; skipped";
 
+/// An enabled source a fill leaves out: what a person reads, and the same
+/// as data when Coverly knows the source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skipped {
+    pub warning: String,
+    pub trouble: Option<SourceTrouble>,
+}
+
+impl Skipped {
+    fn of(id: &str) -> Skipped {
+        let known = |warning: &str, kind| Skipped {
+            warning: warning.to_string(),
+            trouble: Some(SourceTrouble {
+                source: id.to_string(),
+                kind,
+            }),
+        };
+        match id {
+            steamgriddb::SOURCE_ID => known(SGDB_NO_KEY_WARNING, TroubleKind::MissingKey),
+            screenscraper::SOURCE_ID => known(SS_UNAVAILABLE_WARNING, TroubleKind::NotInBuild),
+            other => Skipped {
+                warning: format!(
+                    "{}: unknown source; skipped",
+                    crate::sources::clean_text(other, 40).unwrap_or_default()
+                ),
+                trouble: None,
+            },
+        }
+    }
+}
+
 /// The sources one fill can use: libretro and SteamGridDB always (its
 /// images come from the CDN without the key, so a plan made with a key can
 /// still be applied or previewed after the key is removed), ScreenScraper
@@ -267,10 +306,10 @@ impl Sources<'_> {
     }
 
     /// The sources to *ask* for candidates, in `ids` order (each once), and
-    /// one warning per enabled source that cannot run.
-    pub fn enabled(&self, ids: &[String]) -> (Vec<&dyn ArtSource>, Vec<String>) {
+    /// the enabled ones that cannot run.
+    pub fn enabled(&self, ids: &[String]) -> (Vec<&dyn ArtSource>, Vec<Skipped>) {
         let mut on: Vec<&dyn ArtSource> = Vec::new();
-        let mut warnings = Vec::new();
+        let mut skipped = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
         for id in ids {
             if seen.contains(&id.as_str()) {
@@ -281,17 +320,63 @@ impl Sources<'_> {
                 && id != crate::sources::library::LIBRARY_SOURCE_ID;
             match self.by_id(id).filter(|_| usable) {
                 Some(s) => on.push(s),
-                None => warnings.push(match id.as_str() {
-                    steamgriddb::SOURCE_ID => SGDB_NO_KEY_WARNING.to_string(),
-                    screenscraper::SOURCE_ID => SS_UNAVAILABLE_WARNING.to_string(),
-                    other => format!(
-                        "{}: unknown source; skipped",
-                        crate::sources::clean_text(other, 40).unwrap_or_default()
-                    ),
-                }),
+                None => skipped.push(Skipped::of(id)),
             }
         }
-        (on, warnings)
+        (on, skipped)
+    }
+
+    /// Whether the online source `id` has `media` for `system`, also when
+    /// it cannot run now (no key, not in this build); `None` for a source
+    /// that answers from this computer.
+    fn offers_online(&self, id: &str, system: &System, media: Media) -> Option<bool> {
+        match id {
+            screenscraper::SOURCE_ID => Some(screenscraper::offers(system, media)),
+            _ => self
+                .by_id(id)
+                .filter(|s| !s.is_local())
+                .map(|s| s.offers(system, media)),
+        }
+    }
+
+    /// What `targets` want and who has it, before anybody is asked.
+    fn search_facts(
+        &self,
+        ids: &[String],
+        targets: &[crate::gather::GatherTarget],
+        systems: &SystemDb,
+    ) -> search::SearchFacts {
+        let mut out = search::SearchFacts::default();
+        for t in targets {
+            for &media in &t.media {
+                *out.wanted.entry((t.system_id.clone(), media)).or_default() += 1;
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for id in ids.iter().filter(|id| seen.insert(id.as_str())) {
+            let catalogue = [gametdb::ID, titledb::ID].contains(&id.as_str());
+            let known = id == screenscraper::SOURCE_ID
+                || self.by_id(id).is_some_and(|s| !s.is_local())
+                    && id != crate::sources::library::LIBRARY_SOURCE_ID;
+            if known {
+                out.online.push(id.clone());
+            }
+            out.catalogue_on |= catalogue;
+            for (system_id, media) in out.wanted.keys() {
+                let Some(system) = systems.get(system_id) else {
+                    continue;
+                };
+                if known && self.offers_online(id, system, *media) == Some(true) {
+                    out.units.insert((id.clone(), system_id.clone(), *media));
+                } else if catalogue
+                    && !out.catalogues.contains(id)
+                    && self.by_id(id).is_some_and(|s| s.offers(system, *media))
+                {
+                    out.catalogues.push(id.clone());
+                }
+            }
+        }
+        out
     }
 
     /// Every source this build has, in default order.
@@ -414,6 +499,38 @@ fn kept_spec(media: Media) -> Option<OutputSpec> {
     })
 }
 
+/// Asks each online source of a fill whether it can answer at all
+/// ([`ArtSource::prepare`]). False when there is something to ask them and
+/// none can, nor is there a list on this computer to look in.
+fn any_can_answer(
+    facts: &search::SearchFacts,
+    sources: &[&dyn ArtSource],
+    systems: &SystemDb,
+    progress: &dyn ProgressSink,
+    cancel: &AtomicBool,
+) -> bool {
+    let mut able = facts.units.is_empty() || !facts.catalogues.is_empty();
+    for source in sources.iter().filter(|s| !s.is_local()) {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return able;
+        }
+        let units: Vec<(&System, Media)> = facts
+            .units
+            .iter()
+            .filter(|(id, _, _)| id == source.id())
+            .filter_map(|(_, system, media)| Some((systems.get(system)?, *media)))
+            .collect();
+        if units.is_empty() {
+            continue;
+        }
+        progress.event(ProgressEvent::Asking {
+            source: source.id().to_string(),
+        });
+        able |= source.prepare(&units).is_ok();
+    }
+    able
+}
+
 /// The largest side of a gallery thumbnail, in pixels.
 pub const THUMB_MAX: u32 = 512;
 
@@ -476,18 +593,33 @@ impl FillEnv<'_> {
         ttl_secs: i64,
         sgdb: &crate::settings::SgdbSettings,
     ) -> Sources<'_> {
+        self.sources_asking(&|_| refresh, ttl_secs, sgdb)
+    }
+
+    /// The sources of a fill: `settings` says which ignore what they kept.
+    fn sources_of(&self, settings: &FillSettings) -> Sources<'_> {
+        let again = |id: &str| settings.refresh || settings.refresh_sources.iter().any(|s| s == id);
+        self.sources_asking(&again, settings.index_ttl_secs, &settings.sgdb)
+    }
+
+    fn sources_asking(
+        &self,
+        refresh: &dyn Fn(&str) -> bool,
+        ttl_secs: i64,
+        sgdb: &crate::settings::SgdbSettings,
+    ) -> Sources<'_> {
         let mut sg = SgdbConfig {
             base: self.endpoints.steamgriddb.clone(),
             ..SgdbConfig::default()
         }
         .with_settings(sgdb);
-        if refresh {
+        if refresh(steamgriddb::SOURCE_ID) {
             sg.search_ttl_secs = 0;
             sg.grids_ttl_secs = 0;
             sg.stable_ttl_secs = 0;
         }
         Sources {
-            libretro: self.libretro(refresh, ttl_secs),
+            libretro: self.libretro(refresh("libretro"), ttl_secs),
             embedded: EmbeddedSource,
             steamgriddb: SteamGridDbSource::new(
                 self.http,
@@ -508,7 +640,11 @@ impl FillEnv<'_> {
             screenscraper: self.keys.screenscraper_dev.clone().map(|dev| {
                 let cfg = SsConfig {
                     base: self.endpoints.screenscraper.clone(),
-                    ttl_secs: if refresh { 0 } else { GAME_TTL_SECS },
+                    ttl_secs: if refresh(screenscraper::SOURCE_ID) {
+                        0
+                    } else {
+                        GAME_TTL_SECS
+                    },
                     ..SsConfig::default()
                 };
                 ScreenScraperSource::new(
@@ -570,7 +706,7 @@ impl FillEnv<'_> {
         .with_overrides(&overrides);
         let serials = MetadatStore::new(self.http, self.cache, self.endpoints.database.clone());
         let choices = ArtChoices::read(&overrides_dir.join(CHOICES_FILE));
-        let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
+        let mut all = self.sources_of(settings);
         all.steamgriddb.set_languages(&settings.languages);
         all.gametdb.set_regions(&settings.regions);
         all.titledb.set_on(settings.switch_images);
@@ -581,6 +717,9 @@ impl FillEnv<'_> {
         } else {
             identifier
         };
+        // First of all: who can answer. When nobody can, the search is over.
+        let mut facts = all.search_facts(&settings.sources, &targets, systems);
+        let identify = any_can_answer(&facts, &sources, systems, progress, cancel);
         let lists = self.gametdb_lists(&targets, systems, settings, cancel);
         // Exact ids skip the title search: the user's SteamGridDB game (D8)
         // first, then what the library keeps for the game.
@@ -615,6 +754,8 @@ impl FillEnv<'_> {
         let gopts = GatherOptions {
             consensus: settings.strategy == StrategyKind::Popularity,
             refresh: settings.refresh,
+            refresh_sources: settings.refresh_sources.clone(),
+            identify,
             fuzzy: settings.fuzzy,
             ttl_secs: settings.index_ttl_secs,
             ext_ids,
@@ -650,8 +791,14 @@ impl FillEnv<'_> {
                 ..PlanOptions::default()
             },
         );
+        facts.searched = gathered.searched;
+        facts.asked_at = gathered.asked_at;
+        plan.search = facts;
+        let (said, known): (Vec<String>, Vec<Option<SourceTrouble>>) =
+            skipped.into_iter().map(|s| (s.warning, s.trouble)).unzip();
+        plan.troubles.splice(0..0, known.into_iter().flatten());
         plan.warnings
-            .splice(0..0, skipped.into_iter().chain(lists).chain(bridge_warning));
+            .splice(0..0, said.into_iter().chain(lists).chain(bridge_warning));
         // The library's uploads and picks without URL (§12.2): a slot the
         // JSON does not pin, or pins with an older choice.
         let library = settings.library_dir.as_deref().map(|dir| {
@@ -889,7 +1036,7 @@ impl FillEnv<'_> {
         settings: &FillSettings,
     ) -> Result<Vec<Candidate>, ArtError> {
         let q = clean_query(query)?;
-        let mut all = self.sources_with(settings.refresh, settings.index_ttl_secs, &settings.sgdb);
+        let mut all = self.sources_of(settings);
         all.steamgriddb.set_languages(&settings.languages);
         all.gametdb.set_regions(&settings.regions);
         all.titledb.set_on(settings.switch_images);
