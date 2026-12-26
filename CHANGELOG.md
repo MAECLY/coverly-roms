@@ -16,7 +16,8 @@ Integrations that could not be turned on, now can: ScreenScraper and IGDB.
 
 - **ScreenScraper works.** The published versions now carry the credential that
   ScreenScraper asks each app for. Add your own free account in Integrations,
-  test it and turn it on.
+  test it and turn it on. Its searches can take a while when it is busy, and
+  Coverly waits for them.
 
 ### Changed
 
