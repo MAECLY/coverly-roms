@@ -2,7 +2,7 @@
 //! spec V21 to V23). No row is what is inherited, and nothing here looks at
 //! a disk.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,10 @@ use super::view::Tally;
 use super::DeviceError;
 use crate::library::snapshot::GameKind;
 use crate::library::LibraryDb;
+
+/// The answer of a system on whether its games go, kept beside its parts. It
+/// is only ever a «no».
+const GAMES: &str = "games";
 
 /// A part of a game that goes or not. Its base always goes with it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -150,13 +154,20 @@ pub enum Goes {
     WithItsGame,
     /// «No llevarlo más», of what would go by itself.
     Refused,
+    /// The games of its system do not go.
+    SystemNo,
     /// Nobody asked for it.
     No,
 }
 
 impl Goes {
     pub fn is_yes(self) -> bool {
-        !matches!(self, Goes::Refused | Goes::No)
+        !matches!(self, Goes::Refused | Goes::SystemNo | Goes::No)
+    }
+
+    /// The user said no, of it or of its system.
+    pub(super) fn is_said_no(self) -> bool {
+        matches!(self, Goes::Refused | Goes::SystemNo)
     }
 }
 
@@ -175,6 +186,8 @@ pub struct Rules {
     picks: HashMap<String, Pick>,
     device: HashMap<ChoicePart, Take>,
     systems: HashMap<String, HashMap<ChoicePart, Take>>,
+    /// The ones whose games do not go.
+    off: HashSet<String>,
     games: HashMap<String, HashMap<ChoicePart, Take>>,
     /// By [`item_key`]: its path as it was kept, and the answer.
     items: HashMap<String, HashMap<String, (String, bool)>>,
@@ -239,8 +252,8 @@ impl Rules {
 
     /// A game that does not go may do so when more is known: a collection
     /// that takes it, or not, is not known yet.
-    pub(super) fn may_go(&self, game: &str, kind: GameKind, there: bool) -> bool {
-        self.goes(game, kind, there) == Goes::No
+    pub(super) fn may_go(&self, system: &str, game: &str, kind: GameKind, there: bool) -> bool {
+        self.goes(system, game, kind, there) == Goes::No
             && matches!(kind, GameKind::Base | GameKind::Folder)
             && self.followed.may_take(game)
     }
@@ -251,7 +264,7 @@ impl Rules {
     }
 
     /// Whether a game goes. `there`: the device has it.
-    pub fn goes(&self, game: &str, kind: GameKind, there: bool) -> Goes {
+    pub fn goes(&self, system: &str, game: &str, kind: GameKind, there: bool) -> Goes {
         match self.picks.get(game) {
             Some(Pick { take: false, .. }) => return Goes::Refused,
             Some(Pick { as_is: false, .. }) => return Goes::Picked,
@@ -263,11 +276,27 @@ impl Rules {
         if !matches!(kind, GameKind::Base | GameKind::Folder) {
             return Goes::No;
         }
+        // Copying less is safer: a «no» beats a collection.
+        if self.off.contains(system) {
+            return Goes::SystemNo;
+        }
         match self.collection_of(game) {
             Some(_) => Goes::Collection,
             None if self.take_all => Goes::Everything,
             None => Goes::No,
         }
+    }
+
+    /// The user said that the games of `system` do not go.
+    pub fn system_says_no(&self, system: &str) -> bool {
+        self.off.contains(system)
+    }
+
+    /// The systems with an answer of their own.
+    pub fn systems(&self) -> BTreeSet<&str> {
+        (self.systems.keys().chain(&self.off))
+            .map(String::as_str)
+            .collect()
     }
 
     pub fn item_rule(&self, game: &str, item: &str) -> Option<bool> {
@@ -373,15 +402,18 @@ pub(super) fn rules_of(conn: &Connection, device: &str) -> Result<Rules, DeviceE
     )?;
     let mut rows = query.query([device])?;
     while let Some(r) = rows.next()? {
+        let part: String = r.get(2)?;
+        let system: Option<String> = r.get(0)?;
+        if part == GAMES {
+            out.off.extend(system);
+            continue;
+        }
         // A part of a newer version is not this one's to read.
-        let Some(part) = ChoicePart::parse(&r.get::<_, String>(2)?) else {
+        let Some(part) = ChoicePart::parse(&part) else {
             continue;
         };
         let take = Take::of(&part, r.get(3)?);
-        let of = match (
-            r.get::<_, Option<String>>(0)?,
-            r.get::<_, Option<String>>(1)?,
-        ) {
+        let of = match (system, r.get::<_, Option<String>>(1)?) {
             (_, Some(game)) => out.games.entry(game).or_default(),
             (Some(system), None) => out.systems.entry(system).or_default(),
             (None, None) => &mut out.device,
@@ -518,18 +550,19 @@ pub(super) fn pick_with(
             for statement in &mut forget {
                 statement.execute(params![device, game])?;
             }
-            // A «no» only where something else would take it.
+            // A «no» only where something else would take it, now or when its
+            // system goes again.
             let rest = Rules {
                 take_all: rules.take_all,
                 followed: followed.clone(),
                 ..Rules::default()
             };
             let kind = GameKind::parse(&kind);
-            let everything = rest.goes(game, kind, false).is_yes();
+            let everything = rest.goes(&system, game, kind, false).is_yes();
             let went = match before {
                 Some(p) if !p.take => false,
                 Some(p) if !p.as_is => true,
-                _ => everything,
+                _ => everything && !rules.system_says_no(&system),
             };
             out.games += usize::from(went);
             out.freed += usize::from(held && !went);
@@ -555,7 +588,14 @@ pub(super) fn pick_with(
             forget[2].execute(params![device, game])?;
         }
         for (part, take) in &answer.parts {
-            put_rule(tx, rules, device, Some((&system, game)), part, Some(*take))?;
+            put_rule(
+                tx,
+                rules,
+                device,
+                Of::Game(&system, game),
+                part,
+                Some(*take),
+            )?;
         }
         for (item, take) in &answer.items {
             item_row.execute(params![device, game, item, take])?;
@@ -564,35 +604,45 @@ pub(super) fn pick_with(
     Ok(out)
 }
 
+/// Whose answer it is.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Of<'a> {
+    Device,
+    System(&'a str),
+    /// Its system, and its id.
+    Game(&'a str, &'a str),
+}
+
 /// Writes one answer, or deletes it when it says what is inherited.
 pub(super) fn put_rule(
     tx: &Transaction<'_>,
     rules: &Rules,
     device: &str,
-    game: Option<(&str, &str)>,
+    of: Of<'_>,
     part: &ChoicePart,
     take: Option<Take>,
 ) -> Result<(), DeviceError> {
-    let inherited = match game {
-        // No game is named "": what its system or the device says.
-        Some((system, _)) => resolve(rules, system, "", part).take,
-        None => part.normal(),
+    // No system and no game are named "": what is over it says.
+    let (inherited, system, game) = match of {
+        Of::Device => (part.normal(), None, None),
+        Of::System(system) => (resolve(rules, "", "", part).take, Some(system), None),
+        Of::Game(system, id) => (resolve(rules, system, "", part).take, None, Some(id)),
     };
     let key = part.key();
-    let game = game.map(|(_, id)| id);
     tx.prepare_cached(
         "DELETE FROM device_rules
-         WHERE device_id = ?1 AND system_id IS NULL AND game_id IS ?2 AND part = ?3",
+         WHERE device_id = ?1 AND system_id IS ?2 AND game_id IS ?3 AND part = ?4",
     )?
-    .execute(params![device, game, key])?;
+    .execute(params![device, system, game, key])?;
     let Some(take) = take.filter(|t| *t != inherited) else {
         return Ok(());
     };
     let stored = take.stored(part).ok_or(DeviceError::BadChoice)?;
     tx.prepare_cached(
-        "INSERT INTO device_rules (device_id, game_id, part, take) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO device_rules (device_id, system_id, game_id, part, take)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
     )?
-    .execute(params![device, game, key, stored])?;
+    .execute(params![device, system, game, key, stored])?;
     Ok(())
 }
 
@@ -629,7 +679,11 @@ pub fn set_rule(
         ),
         None => None,
     };
-    put_rule(&tx, &rules, device, system.as_deref().zip(game), part, take)?;
+    let of = match (system.as_deref(), game) {
+        (Some(system), Some(game)) => Of::Game(system, game),
+        _ => Of::Device,
+    };
+    put_rule(&tx, &rules, device, of, part, take)?;
     if let (Some(game), Some(take)) = (game, take) {
         for i in items.iter().filter(|i| i.part == *part) {
             let said = rules.item_rule(game, &i.rel);
@@ -639,6 +693,65 @@ pub fn set_rule(
         }
     }
     tx.commit()?;
+    Ok(())
+}
+
+/// Answers one part of every game of `system`. What the device says already is
+/// not stored. `None`: as the device says.
+pub fn set_system_rule(
+    db: &mut LibraryDb,
+    device: &str,
+    system: &str,
+    part: &ChoicePart,
+    take: Option<Take>,
+) -> Result<(), DeviceError> {
+    if take.is_some_and(|t| t.stored(part).is_none()) {
+        return Err(DeviceError::BadChoice);
+    }
+    let tx = db
+        .conn_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let rules = rules_of(&tx, device)?;
+    put_rule(&tx, &rules, device, Of::System(system), part, take)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Whether the games of `system` go: only the ones that are chosen one by one
+/// do with a «no». `true` takes the «no» away.
+pub fn set_system_goes(
+    db: &mut LibraryDb,
+    device: &str,
+    system: &str,
+    goes: bool,
+) -> Result<(), DeviceError> {
+    let tx = db
+        .conn_mut()
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // A device that is not there has no rules.
+    rules_of(&tx, device)?;
+    tx.execute(
+        "DELETE FROM device_rules
+         WHERE device_id = ?1 AND system_id = ?2 AND game_id IS NULL AND part = ?3",
+        [device, system, GAMES],
+    )?;
+    if !goes {
+        tx.execute(
+            "INSERT INTO device_rules (device_id, system_id, part, take) VALUES (?1, ?2, ?3, 0)",
+            [device, system, GAMES],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Every answer of `system` is as the device says. Its games keep theirs.
+pub fn forget_system(db: &LibraryDb, device: &str, system: &str) -> Result<(), DeviceError> {
+    db.device(device)?;
+    db.conn().execute(
+        "DELETE FROM device_rules WHERE device_id = ?1 AND system_id = ?2",
+        [device, system],
+    )?;
     Ok(())
 }
 

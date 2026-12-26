@@ -11,8 +11,8 @@ use std::sync::atomic::Ordering;
 
 use coverly_core::consoles::testing::nsp;
 use coverly_core::devices::choice::{
-    item_goes, load_rules, resolve, set_item, set_rule, take_all, ChoicePart, From, GameAnswer,
-    Goes, Picked, Resolved, Rules, Take,
+    item_goes, load_rules, resolve, set_item, set_rule, set_system_goes, set_system_rule, take_all,
+    ChoicePart, From, GameAnswer, Goes, Picked, Resolved, Rules, Take,
 };
 use coverly_core::devices::gather::Again;
 use coverly_core::devices::identity::Answers;
@@ -40,6 +40,9 @@ fn empty_card() -> (Pair, Device, Vec<String>) {
     (p, d, ids)
 }
 
+/// Of the games of [`empty_card`].
+const SYSTEMS: [&str; 3] = ["gba", "gba", "snes"];
+
 fn part(key: &str) -> ChoicePart {
     ChoicePart::parse(key).unwrap()
 }
@@ -64,7 +67,7 @@ fn rules(p: &Pair, d: &Device) -> Rules {
 fn which_games_go() {
     let (mut p, d, ids) = empty_card();
     let demo = GameKind::Demo;
-    let goes = |p: &Pair, i: usize, kind| rules(p, &d).goes(&ids[i], kind, false);
+    let goes = |p: &Pair, i: usize, kind| rules(p, &d).goes(SYSTEMS[i], &ids[i], kind, false);
     let base = GameKind::Base;
     assert_eq!(goes(&p, 0, base), Goes::No);
     pick_games(&mut p.f.db, &d.id, &ids[..1], true, &GameAnswer::default()).unwrap();
@@ -93,6 +96,74 @@ fn which_games_go() {
     assert_eq!(goes(&p, 1, base), Goes::Refused);
     let nobody = take_all(&mut p.f.db, "nobody", true);
     assert!(matches!(nobody, Err(DeviceError::NotFound)));
+}
+
+#[test]
+fn a_system_answers_between_the_device_and_the_game() {
+    let (mut p, d, ids) = empty_card();
+    let (db, dlc) = (&mut p.f.db, part("dlc"));
+    set_system_rule(db, &d.id, "gba", &dlc, Some(Take::No)).unwrap();
+    set_rule(db, &d.id, Some(&ids[1]), &dlc, Some(Take::All)).unwrap();
+    let of = |p: &Pair, i: usize| {
+        let r = resolve(&rules(p, &d), SYSTEMS[i], &ids[i], &dlc);
+        (r.take, r.from)
+    };
+    assert_eq!(of(&p, 0), (Take::No, From::System));
+    assert_eq!(of(&p, 1), (Take::All, From::Game));
+    assert_eq!(of(&p, 2), (Take::All, From::Normal));
+    // The device changes, and the system keeps what was said of it.
+    set_rule(&mut p.f.db, &d.id, None, &dlc, Some(Take::No)).unwrap();
+    set_rule(&mut p.f.db, &d.id, None, &dlc, None).unwrap();
+    assert_eq!(of(&p, 0), (Take::No, From::System));
+    // What the device says already is no answer of the system, and going back
+    // deletes it.
+    let updates = part("updates");
+    let db = &mut p.f.db;
+    set_system_rule(db, &d.id, "gba", &updates, Some(Take::Latest)).unwrap();
+    set_system_rule(db, &d.id, "gba", &dlc, None).unwrap();
+    assert_eq!(of(&p, 0), (Take::All, From::Normal));
+    assert_eq!(count(&p, "device_rules"), 1, "only the game's");
+    let bad = set_system_rule(&mut p.f.db, &d.id, "gba", &dlc, Some(Take::Latest));
+    assert!(matches!(bad, Err(DeviceError::BadChoice)));
+}
+
+#[test]
+fn a_system_that_does_not_go() {
+    let (mut p, d, ids) = empty_card();
+    let goes = |p: &Pair, i: usize| rules(p, &d).goes(SYSTEMS[i], &ids[i], GameKind::Base, false);
+    let no = GameAnswer::default();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    set_system_goes(&mut p.f.db, &d.id, "gba", false).unwrap();
+    set_system_goes(&mut p.f.db, &d.id, "gba", false).unwrap();
+    assert_eq!(goes(&p, 0), Goes::SystemNo);
+    assert_eq!(goes(&p, 2), Goes::Everything);
+    // One that was chosen goes, and one that is there stays as it is.
+    pick_games(&mut p.f.db, &d.id, &ids[..1], true, &no).unwrap();
+    assert_eq!(goes(&p, 0), Goes::Picked);
+    // No longer taking it says no by itself too: it does not come back
+    // with its system.
+    let out = pick_games(&mut p.f.db, &d.id, &ids[..2], false, &no).unwrap();
+    assert_eq!(out.games, 1, "the other one did not go");
+    set_system_goes(&mut p.f.db, &d.id, "gba", true).unwrap();
+    assert_eq!([goes(&p, 0), goes(&p, 1)], [Goes::Refused; 2]);
+    assert_eq!(count(&p, "device_rules"), 0);
+    let nobody = set_system_goes(&mut p.f.db, "nobody", "gba", false);
+    assert!(matches!(nobody, Err(DeviceError::NotFound)));
+}
+
+#[test]
+fn the_table_follows_a_system_that_does_not_go() {
+    let (mut p, d, _) = empty_card();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    let before = p.rows(&d).space.games;
+    set_system_goes(&mut p.f.db, &d.id, "gba", false).unwrap();
+    let now = p.rows(&d);
+    let gone: Vec<_> = (now.rows.iter())
+        .filter(|r| r.system_id == "gba")
+        .map(|r| (r.goes, r.will))
+        .collect();
+    assert_eq!(gone, [(Goes::SystemNo, Will::Nothing); 2]);
+    assert_eq!((before, now.space.games, now.to_copy), (3, 1, 1));
 }
 
 #[test]
@@ -369,7 +440,7 @@ fn row(p: &Pair, d: &Device, id: &str) -> DeviceRow {
 
 fn goes(p: &Pair, d: &Device, id: &str) -> Goes {
     let there = row(p, d, id).device.is_some();
-    rules(p, d).goes(id, GameKind::Base, there)
+    rules(p, d).goes("gba", id, GameKind::Base, there)
 }
 
 fn picks(p: &Pair) -> Vec<(String, i64, i64)> {

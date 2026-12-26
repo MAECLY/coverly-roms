@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::choice::{
     forget_item, item_goes, item_key, load_rules, pick_with, put_rule, resolve, rules_of,
-    ChoicePart, GameAnswer, Goes, Picked, Resolved, Rules, Take,
+    ChoicePart, GameAnswer, Goes, Of, Picked, Resolved, Rules, Take,
 };
 use super::held::held_rows;
 use super::parts::{game_parts, Fit, Item};
@@ -154,7 +154,7 @@ pub fn on_device(
     let row = (rows.into_iter()).find(|r| r.library.as_ref().is_some_and(|l| l.id == game));
     let rules = load_rules(db, device_id)?.with_members(base.followed.clone());
     let there = row.as_ref().is_some_and(|r| r.device.is_some());
-    let may_go = rules.may_go(game, GameKind::parse(&kind), there);
+    let may_go = rules.may_go(&system, game, GameKind::parse(&kind), there);
     let parts = game_parts(db, &device, Some(&[game.to_string()]))?.remove(game);
     let alone = parts.as_ref().is_some_and(|p| p.alone);
     let items: Vec<ChoiceItem> = (parts.into_iter().flat_map(|p| p.items))
@@ -400,7 +400,7 @@ fn apply(
     let held = held_rows(tx, device_id)?;
     if draft.next {
         for (part, take) in &draft.all {
-            put_rule(tx, &before, device_id, None, part, Some(*take))?;
+            put_rule(tx, &before, device_id, Of::Device, part, Some(*take))?;
         }
     }
     let rules = rules_of(tx, device_id)?;
@@ -434,7 +434,14 @@ fn apply(
         let system = system(id)?;
         for (part, _) in (draft.all.iter()).filter(|(part, _)| !before.says_part(id, part)) {
             let was = resolve(&before, &system, id, part).take;
-            put_rule(tx, &rules, device_id, Some((&system, id)), part, Some(was))?;
+            put_rule(
+                tx,
+                &rules,
+                device_id,
+                Of::Game(&system, id),
+                part,
+                Some(was),
+            )?;
         }
     }
     let own: Vec<String> = draft.own.iter().map(|(id, _)| id.clone()).collect();
@@ -451,7 +458,7 @@ fn apply(
     for (id, answer) in &draft.own {
         let system = system(id)?;
         for (part, _) in &answer.parts {
-            put_rule(tx, &rules, device_id, Some((&system, id)), part, None)?;
+            put_rule(tx, &rules, device_id, Of::Game(&system, id), part, None)?;
         }
         // Only of what the panel showed: what is on the device, or is not in
         // the library now, keeps what was said of it.
