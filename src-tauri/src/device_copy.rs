@@ -810,7 +810,11 @@ pub fn go_on<H: StateHost + Clone>(
     };
     let left = looks_as_left(asked.path(), &job);
     let says = left.says();
-    if says == LeftSays::NotDoneHere && !(goes == JobGoes::Back && request.only_what_matches) {
+    let back = goes == JobGoes::Back;
+    // Only the user says that it is this card, and nothing on it agrees: the
+    // undo would find nothing, and the job would be over.
+    let other = back && asked.proof() == WriteProof::Ask && left.of > 0 && left.there == 0;
+    if other || (says == LeftSays::NotDoneHere && !(back && request.only_what_matches)) {
         return Ok(CopyAnswer::NotDoneHere {
             there: left.there,
             of: left.of,
