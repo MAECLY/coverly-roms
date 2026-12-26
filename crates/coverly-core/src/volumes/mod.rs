@@ -2,6 +2,7 @@
 //! folders: never opens, writes or mounts anything.
 
 pub mod eject;
+pub mod physical;
 pub mod watch;
 
 use std::collections::BTreeMap;

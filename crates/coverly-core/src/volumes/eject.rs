@@ -52,7 +52,7 @@ pub fn eject_with(mount: &Path, run: Run) -> Result<(), EjectError> {
     os_eject(mount, run)
 }
 
-fn run(program: &str, args: &[OsString]) -> io::Result<Ran> {
+pub(super) fn run(program: &str, args: &[OsString]) -> io::Result<Ran> {
     let mut child = Command::new(program)
         .args(args)
         .env("LC_ALL", "C")
@@ -130,6 +130,15 @@ fn os_eject(mount: &Path, run: Run) -> Result<(), EjectError> {
     Ok(())
 }
 
+/// A field of the table of mounts as it is.
+#[cfg(any(target_os = "linux", test))]
+pub(super) fn plain(field: &str) -> String {
+    (field.replace("\\040", " "))
+        .replace("\\011", "\t")
+        .replace("\\012", "\n")
+        .replace("\\134", "\\")
+}
+
 /// Every mounted device of the disk that `mount` is on, that one last.
 /// `None`: nothing is mounted there, or the system is on that disk.
 #[cfg(any(target_os = "linux", test))]
@@ -138,12 +147,6 @@ fn devices_to_unmount(
     mount: &Path,
     disk_of: &dyn Fn(&str) -> Option<PathBuf>,
 ) -> Option<Vec<String>> {
-    let plain = |field: &str| {
-        (field.replace("\\040", " "))
-            .replace("\\011", "\t")
-            .replace("\\012", "\n")
-            .replace("\\134", "\\")
-    };
     let mounts: Vec<(PathBuf, String)> = (table.lines())
         .filter_map(|line| {
             let (left, right) = line.split_once(" - ")?;
