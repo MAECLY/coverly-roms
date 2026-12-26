@@ -7949,6 +7949,14 @@
         "plan": {
           "large": false,
           "plan": {
+            "art": {
+              "covers": 1,
+              "none": "memory",
+              "offered": 5,
+              "others": 2,
+              "taken": 3,
+              "without": 4
+            },
             "games": [
               {
                 "files": [
@@ -8198,6 +8206,14 @@
     "plan": {
       "large": false,
       "plan": {
+        "art": {
+          "covers": 1,
+          "none": "memory",
+          "offered": 5,
+          "others": 2,
+          "taken": 3,
+          "without": 4
+        },
         "games": [
           {
             "files": [

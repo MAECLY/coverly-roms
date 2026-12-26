@@ -28,6 +28,7 @@ pub mod leave;
 pub mod listing;
 pub mod pairs;
 pub mod parts;
+pub mod pictures;
 pub mod places;
 pub mod plan;
 pub mod read;

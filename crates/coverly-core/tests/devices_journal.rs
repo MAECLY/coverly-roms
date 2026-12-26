@@ -44,6 +44,7 @@ fn tag(storage: &str) -> DeviceTag {
 
 fn planned(n: usize) -> PlannedGame {
     PlannedGame {
+        of: Default::default(),
         game: format!("game-{n}"),
         title: format!("Game {n}"),
         system: "snes".into(),

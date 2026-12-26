@@ -31,7 +31,7 @@ use crate::systems::{System, SystemDb};
 
 /// Image extensions accepted as art, in preference order after the slot's
 /// own format.
-const IMAGE_EXTS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+pub(crate) const IMAGE_EXTS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 
 /// Batocera cover postfix and the alternative it also accepts (§16.8).
 const COVER_POSTFIX: &str = "-image";

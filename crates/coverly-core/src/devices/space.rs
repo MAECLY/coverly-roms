@@ -300,6 +300,19 @@ pub struct Space {
     pub waiting: usize,
 }
 
+impl Space {
+    /// Adds what the pictures take, that is known one by one here.
+    pub(super) fn with_pictures(&mut self, bytes: u64) {
+        if bytes == 0 {
+            return;
+        }
+        self.art = self.art.saturating_add(bytes);
+        let reserve = if self.need == 0 { SPACE_RESERVE } else { 0 };
+        self.need = self.need.saturating_add(bytes).saturating_add(reserve);
+        self.short_by = (self.free).map_or(0, |free| self.need.saturating_sub(free));
+    }
+}
+
 /// What copying `going` takes on `device`. `images`: how many of each game
 /// its frontend shows.
 pub(super) fn device_space_needed(device: &Device, going: &[Going], images: usize) -> Space {

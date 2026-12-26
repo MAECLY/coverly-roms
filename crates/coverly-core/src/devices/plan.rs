@@ -10,12 +10,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
+use super::choice::{load_rules, resolve, ChoicePart, Goes, Take};
 use super::facts::stamp;
 use super::listing::join;
 use super::parts::{placements, title_of, ItemId, Placed};
+use super::pictures::{about, alike, pictures, Shown, Slots};
 use super::shows::{shows, Folder, Folders, Shows};
 use super::space::{device_space_needed, Going, Space};
-use super::view::{matching, whole, DeviceRow, RowsQuery, Will};
+use super::view::{matching, whole, DeviceRow, RowsQuery, Status, Will};
 use super::whole::extension;
 use super::{inside, is_aside, list_dir, real_dir, Device, DeviceError, NoWay, PlaceRole};
 use crate::archive::{file_entries, open_archive, ContainerKind, Limits};
@@ -26,12 +28,15 @@ use crate::library::LibraryDb;
 use crate::organize::apply::cluster_size;
 use crate::organize::file_system_is_fat32;
 use crate::organize::target::{fat_dir_slots, fat_name_slots, FAT_DIR_SLOTS_MAX};
+use crate::profiles::Media;
 use crate::scan::classify::is_bios_name;
 use crate::scan::multifile::{is_list_extension, Sheets};
 use crate::systems::{System, SystemDb};
 use crate::translate::Destination;
 use crate::volumes::VolumeResolver;
 use crate::write::{is_junk_name, mtime_ns, name_key, safe_file_name};
+
+pub use super::pictures::{ArtQuery, ItemOf, NoPictures, PictureSpec, PictureTally};
 
 /// FAT32 keeps no file of this size or larger.
 const FAT32_LIMIT: u64 = 1 << 32;
@@ -62,6 +67,9 @@ pub enum Warn {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannedGame {
+    /// A picture has the id, the title and the system of its game.
+    #[serde(default, skip_serializing_if = "ItemOf::is_game")]
+    pub of: ItemOf,
     pub game: String,
     pub title: String,
     pub system: String,
@@ -167,12 +175,38 @@ pub struct NeverTally {
 pub struct DevicePlan {
     pub storage: String,
     pub games: Vec<PlannedGame>,
+    /// Of those games, and of others that are there already.
+    #[serde(skip)]
+    pub pictures: Vec<PlannedGame>,
+    pub art: PictureTally,
     pub left: Vec<LeftGame>,
     pub never: NeverTally,
-    /// Of what is copied: the covers are not, yet.
+    /// Of what is copied; of the pictures, about.
     pub space: Space,
     /// Changes when the card, the library or the choice does.
     pub stamp: String,
+}
+
+impl DevicePlan {
+    pub fn is_empty(&self) -> bool {
+        self.games.is_empty() && self.pictures.is_empty()
+    }
+
+    /// All that is copied, in its order: each game, and then its pictures.
+    pub fn items(&self) -> Vec<PlannedGame> {
+        let mut of: HashMap<&str, Vec<&PlannedGame>> = HashMap::new();
+        for p in &self.pictures {
+            of.entry(&p.game).or_default().push(p);
+        }
+        let mut out = Vec::with_capacity(self.games.len() + self.pictures.len());
+        for g in &self.games {
+            out.push(g.clone());
+            out.extend(of.remove(&*g.game).into_iter().flatten().cloned());
+        }
+        let alone = self.pictures.iter().filter(|p| of.contains_key(&*p.game));
+        out.extend(alone.cloned());
+        out
+    }
 }
 
 /// What a plan needs to know besides the database.
@@ -183,6 +217,8 @@ pub struct PlanQuery<'a> {
     pub roots: &'a HashMap<String, PathBuf>,
     /// Of it, the versions and the collections.
     pub base: &'a RowsQuery,
+    /// `None`: no picture is looked for.
+    pub art: Option<ArtQuery<'a>>,
     pub cancel: &'a AtomicBool,
 }
 
@@ -276,6 +312,8 @@ pub fn plan_sync(
         }
     }
 
+    let (pictures, art, art_bytes) = planner.pictures(db, device, &found.rows, &wanted, &games)?;
+
     let mut now = device.clone();
     if let Some(s) = now.storages.first_mut() {
         s.cluster = cluster_size(card).or(s.cluster);
@@ -285,8 +323,9 @@ pub fn plan_sync(
         }
     }
     let mut space = device_space_needed(&now, &going, 0);
+    space.with_pictures(art_bytes);
     space.waiting = left.iter().filter(|l| l.why == LeftOut::ToDecide).count();
-    let of_games = (games.iter()).flat_map(|g| {
+    let of_games = (games.iter().chain(&pictures)).flat_map(|g| {
         (g.files.iter()).map(|f| {
             let PlannedFile {
                 root_id,
@@ -300,7 +339,7 @@ pub fn plan_sync(
     });
     let of_left = left.iter().map(|l| format!("{}|{:?}", l.game, l.why));
     let of_card = format!(
-        "{}|{:?}|{}",
+        "{}|{:?}|{}|{art:?}",
         storage.id, storage.last_read_at, planner.fat32
     );
     let all: Vec<String> = of_games
@@ -310,6 +349,8 @@ pub fn plan_sync(
     Ok(DevicePlan {
         storage: storage.id.clone(),
         games,
+        pictures,
+        art,
         left,
         never: planner.never,
         space,
@@ -591,6 +632,7 @@ impl Planner<'_> {
         self.names.items.extend(ids);
         Ok(Some((
             PlannedGame {
+                of: ItemOf::Game,
                 game: library.id.clone(),
                 title: library.title.clone(),
                 system: row.system_id.clone(),
@@ -601,6 +643,156 @@ impl Planner<'_> {
             },
             folders,
         )))
+    }
+
+    /// The pictures that the games lack there, after all the games have their
+    /// places: how many, and about what they take.
+    fn pictures(
+        &mut self,
+        db: &LibraryDb,
+        device: &Device,
+        rows: &[DeviceRow],
+        wanted: &[Wanted],
+        games: &[PlannedGame],
+    ) -> Result<(Vec<PlannedGame>, PictureTally, u64), DeviceError> {
+        let (mut out, mut tally, mut bytes) = (Vec::new(), PictureTally::default(), 0u64);
+        let Some(q) = self.q.art else {
+            return Ok((out, tally, bytes));
+        };
+        tally.none = NoPictures::of(&self.folders.profile, self.names.card);
+        if tally.none.is_some() {
+            return Ok((out, tally, bytes));
+        }
+        let slots = Slots::of(&self.folders.profile, self.names.card);
+        let rules = load_rules(db, &device.id)?.with_members(self.q.base.followed.clone());
+        let main: HashMap<&str, &str> = (wanted.iter())
+            .filter_map(|w| Some((&*w.row.library.as_ref()?.id, &*w.rel_path)))
+            .collect();
+        let copied: HashMap<&str, &PlannedGame> = games.iter().map(|g| (&*g.game, g)).collect();
+
+        // What each game lacks on the card.
+        let mut lacks: Vec<(Shown, Vec<(PictureSpec, String)>)> = Vec::new();
+        for row in rows {
+            let Some(library) = &row.library else {
+                continue;
+            };
+            let rule = resolve(&rules, &row.system_id, &library.id, &ChoicePart::Art);
+            if rule.take == Take::No || row.alone {
+                continue;
+            }
+            let shown = match (&row.device, copied.get(&*library.id)) {
+                (None, Some(game)) => match &game.new_folder {
+                    Some(dir) => Shown::of(&self.folders, &row.system_id, dir, true),
+                    None => (game.files.last())
+                        .filter(|f| is_sheet(&extension(&f.to)))
+                        .or_else(|| {
+                            let own = main.get(&*library.id).copied();
+                            game.files.iter().find(|f| Some(&*f.from) == own)
+                        })
+                        .or(game.files.last())
+                        .and_then(|f| Shown::of(&self.folders, &row.system_id, &f.to, false)),
+                },
+                // Only one that is known to be the same game.
+                (Some(there), _)
+                    if row.goes.is_yes()
+                        && matches!(
+                            row.status,
+                            Status::Same | Status::OtherFormat | Status::OtherVersion
+                        ) =>
+                {
+                    let is_dir = self.names.at(&there.rel_path).is_some_and(|(_, dir)| dir);
+                    Shown::of(&self.folders, &row.system_id, &there.rel_path, is_dir)
+                }
+                _ => None,
+            };
+            let Some(mut shown) = shown else { continue };
+            (shown.game, shown.title) = (library.id.clone(), library.title.clone());
+            (shown.new, shown.as_is) = (row.device.is_none(), row.goes == Goes::AsIs);
+            let mut lacking = shown.places(&slots, self.q.systems);
+            let covers = lacking.len();
+            let mut has_cover = false;
+            lacking.retain(|(spec, to)| {
+                let there = self.names.has_picture(to);
+                has_cover |= there && spec.media == Media::Cover;
+                !there
+            });
+            if covers == 0 {
+                continue;
+            }
+            if has_cover {
+                tally.taken += usize::from(shown.new);
+                if shown.as_is {
+                    continue;
+                }
+            }
+            if !lacking.is_empty() {
+                lacks.push((shown, lacking));
+            }
+        }
+
+        let ids: HashSet<&str> = lacks.iter().map(|(s, _)| &*s.game).collect();
+        let has = pictures(db, &q, self.q.roots, self.q.systems, &ids)?;
+        let mut removed: HashSet<String> = HashSet::new();
+        let mut query = (db.conn()).prepare_cached(
+            "SELECT rel_path FROM device_left WHERE storage_id = ?1 AND part = 'art'",
+        )?;
+        let mut left = query.query([device.storages.first().map(|s| &s.id)])?;
+        while let Some(r) = left.next()? {
+            removed.insert(name_key(r.get_ref(0)?.as_str().unwrap_or_default()));
+        }
+        for (shown, lacking) in &lacks {
+            if self.q.cancel.load(Ordering::Relaxed) {
+                return Err(DeviceError::Cancelled);
+            }
+            let has = has.get(&shown.game);
+            for (spec, to) in lacking {
+                let is_cover = spec.media == Media::Cover;
+                let Some(from) = has.and_then(|h| h.get(&spec.media)) else {
+                    tally.without += usize::from(is_cover && shown.new);
+                    continue;
+                };
+                let by_hand = shown.as_is || (!shown.new && removed.contains(&name_key(to)));
+                if by_hand && !q.of_all {
+                    tally.offered += usize::from(is_cover);
+                    continue;
+                }
+                let safe = |piece: &str| safe_file_name(piece).is_ok_and(|s| s == piece);
+                if !to.split('/').all(safe) || is_obeyed(to) {
+                    continue;
+                }
+                let mut files = [PlannedFile {
+                    root_id: from.root_id.clone(),
+                    from: from.from.clone(),
+                    to: to.clone(),
+                    size: from.size,
+                    mtime_ns: from.mtime_ns,
+                }];
+                let claimed =
+                    (self.names).claim(&mut files, None, &[shown.system_dir()], self.fat32);
+                let Ok(dirs) = claimed else {
+                    tally.taken += usize::from(is_cover && shown.new);
+                    continue;
+                };
+                let count = match is_cover {
+                    true => &mut tally.covers,
+                    false => &mut tally.others,
+                };
+                *count += 1;
+                let cluster = cluster_size(self.names.card).unwrap_or(1).max(1);
+                bytes += about(from, spec).div_ceil(cluster) * cluster + dirs as u64 * cluster;
+                out.push(PlannedGame {
+                    of: ItemOf::Picture(*spec),
+                    game: shown.game.clone(),
+                    title: shown.title.clone(),
+                    system: shown.system.clone(),
+                    files: files.to_vec(),
+                    new_folder: None,
+                    renamed: None,
+                    warn: Vec::new(),
+                });
+            }
+        }
+        Ok((out, tally, bytes))
     }
 
     /// The file or the folder `rel` of the library as it is now, each file
@@ -882,6 +1074,35 @@ impl Names<'_> {
             self.there.insert(dir.to_string(), names);
         }
         Ok(&self.there[dir])
+    }
+
+    /// What is at `rel`, whatever the case of its names: its own path, and
+    /// whether it is a folder.
+    fn at(&mut self, rel: &str) -> Option<(String, bool)> {
+        let mut at = (String::new(), true);
+        for piece in rel.split('/') {
+            let (name, is_dir) = self.folder(&at.0).ok()?.get(&name_key(piece))?.clone();
+            at = (join(&at.0, &name), is_dir);
+        }
+        Some(at)
+    }
+
+    /// Whether there is a picture at `rel`, in any format, or something that
+    /// is in its way. A folder that cannot be read may have one.
+    fn has_picture(&mut self, rel: &str) -> bool {
+        let dir = dir_of(rel);
+        let mut at = String::new();
+        for piece in dir.split('/').filter(|p| !p.is_empty()) {
+            match self.folder(&at).map(|f| f.get(&name_key(piece)).cloned()) {
+                Ok(None) => return false,
+                Ok(Some((name, true))) => at = join(&at, &name),
+                Ok(Some((_, false))) | Err(_) => return true,
+            }
+        }
+        match self.folder(&at) {
+            Ok(there) => alike(name_of(rel)).any(|n| there.contains_key(&n)),
+            Err(_) => true,
+        }
     }
 
     /// Takes the places of a game, or none of them. The folders that are

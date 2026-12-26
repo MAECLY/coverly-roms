@@ -14,9 +14,10 @@ use coverly_core::devices::copy::{
 };
 use coverly_core::devices::journal::{device_job, DeviceJob};
 use coverly_core::devices::leave::{ask_to_write, WriteLeave};
-use coverly_core::devices::plan::{plan_sync, DevicePlan, PlanQuery};
+use coverly_core::devices::plan::{plan_sync, ArtQuery, DevicePlan, PlanQuery};
 use coverly_core::devices::{CardWant, Device, DeviceError};
 use coverly_core::library::ForbiddenDirs;
+use coverly_core::profiles::builtin_profiles;
 
 use crate::devices_fx::{noise, put, tree, Entry, T};
 use crate::pair::{all, Pair};
@@ -29,6 +30,8 @@ pub struct Copying {
     pub forbidden: ForbiddenDirs,
     /// The connected locations besides the one of the pair.
     pub more_roots: HashMap<String, PathBuf>,
+    /// Also the pictures of the games of the first day.
+    pub every_picture: bool,
 }
 
 impl Copying {
@@ -37,11 +40,24 @@ impl Copying {
         Copying::on(own, there, |_| {})
     }
 
+    /// The same, of a console with the frontend `profile`, whose games are in
+    /// `roms`.
+    pub fn of(profile: &str, roms: &str, own: &[File], there: &[File]) -> Copying {
+        let files: Vec<(&str, &[u8])> = own.iter().map(|(r, b)| (*r, &**b)).collect();
+        let mut p = Pair::new(&files);
+        (p.profile, p.roms) = (profile.into(), roms.into());
+        Copying::with_pair(p, there)
+    }
+
     /// With what `mount` puts at the folder of the card, before it is used.
     pub fn on(own: &[File], there: &[File], mount: impl FnOnce(&Path)) -> Copying {
         let files: Vec<(&str, &[u8])> = own.iter().map(|(r, b)| (*r, &**b)).collect();
-        let mut p = Pair::new(&files);
+        let p = Pair::new(&files);
         mount(&p.path("console"));
+        Copying::with_pair(p, there)
+    }
+
+    fn with_pair(mut p: Pair, there: &[File]) -> Copying {
         for (rel, body) in there {
             put(&p.path("console"), rel, body, T);
         }
@@ -53,6 +69,7 @@ impl Copying {
             d,
             forbidden: ForbiddenDirs::default(),
             more_roots: HashMap::new(),
+            every_picture: false,
         }
     }
 
@@ -75,11 +92,19 @@ impl Copying {
     }
 
     pub fn plan(&self) -> DevicePlan {
+        let layout = (builtin_profiles().into_iter())
+            .find(|p| p.id == "coverly-library")
+            .unwrap();
         let q = PlanQuery {
             systems: &self.p.systems,
             resolver: &self.p.f.fake,
             roots: &self.roots(),
             base: &all(),
+            art: Some(ArtQuery {
+                library_dir: &self.p.path("db"),
+                layout: &layout,
+                of_all: self.every_picture,
+            }),
             cancel: &self.p.cancel,
         };
         let device = self.p.f.db.device(&self.d.id).unwrap();
@@ -281,6 +306,15 @@ pub fn steps() -> (Watching, Rc<RefCell<Vec<Step>>>) {
         Act::Go
     });
     (watching, seen)
+}
+
+/// A picture of a size.
+pub fn png(w: u32, h: u32) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(Vec::new());
+    let shade = |x: u32, y: u32| image::Rgba([(x * 5) as u8, (y * 3) as u8, 90, 255]);
+    let img = image::RgbaImage::from_fn(w, h, shade);
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
 }
 
 pub const CUE: &str = "FILE \"Disc (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\nFILE \"Disc (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n";

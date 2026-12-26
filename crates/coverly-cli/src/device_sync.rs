@@ -113,6 +113,7 @@ pub fn sync(db: &mut LibraryDb, dir: &Path, cache: &Cache, args: &SyncArgs) -> R
         resolver: &r,
         roots: &roots,
         base: &base,
+        art: None,
         cancel: &AtomicBool::new(false),
     };
     // As it was just read.

@@ -380,6 +380,7 @@ impl AppState {
             resolver: &*self.resolver(),
             roots: &self.connected_roots(db)?,
             base: &base,
+            art: None,
             cancel: &AtomicBool::new(false),
         };
         Ok(plan_sync(db, device, asked.path(), &query)?)

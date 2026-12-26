@@ -5164,7 +5164,8 @@ fn device_copy_samples() -> Value {
     use coverly_core::devices::copy::{CopyWhy, Paused};
     use coverly_core::devices::leave::CardFace;
     use coverly_core::devices::plan::{
-        DevicePlan, LeftGame, LeftOut, NeverTally, PlannedFile, PlannedGame, Warn,
+        DevicePlan, LeftGame, LeftOut, NeverTally, NoPictures, PictureTally, PlannedFile,
+        PlannedGame, Warn,
     };
     use coverly_core::devices::space::Space;
     use coverly_roms_lib::device_copy::{
@@ -5218,6 +5219,7 @@ fn device_copy_samples() -> Value {
         plan: DevicePlan {
             storage: "s1".into(),
             games: vec![PlannedGame {
+                of: Default::default(),
                 game: "g1".into(),
                 title: "Copper Fields".into(),
                 system: "snes".into(),
@@ -5235,6 +5237,15 @@ fn device_copy_samples() -> Value {
                     Warn::NotOnAndroid { ext: "zso".into() },
                 ],
             }],
+            pictures: Vec::new(),
+            art: PictureTally {
+                covers: 1,
+                others: 2,
+                taken: 3,
+                without: 4,
+                offered: 5,
+                none: Some(NoPictures::Memory),
+            },
             left: (left.into_iter())
                 .map(|why| LeftGame {
                     game: "g2".into(),
