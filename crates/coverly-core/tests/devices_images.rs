@@ -114,6 +114,7 @@ impl Card {
             fs::create_dir_all(at).unwrap();
             disk.put(at);
         });
+        flush(&c.card());
         Card { disk, c }
     }
 
@@ -177,6 +178,15 @@ fn games_of(card: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
         }
     }
     out
+}
+
+/// What a card had is on it for long: a pull does not lose it.
+fn flush(card: &Path) {
+    let mut names: Vec<PathBuf> = games_of(card).into_keys().map(|n| card.join(n)).collect();
+    names.extend([card.join("roms"), card.to_path_buf()]);
+    for path in names {
+        fs::File::open(path).unwrap().sync_all().unwrap();
+    }
 }
 
 fn is_empty(at: &Path) -> bool {
@@ -293,6 +303,7 @@ fn twin_of(card: &Card, name: &str, kind: &str) -> (Rc<Disk>, tempfile::TempDir)
             }
         }
     }
+    flush(tmp.path());
     twin.pull();
     (twin, tmp)
 }
