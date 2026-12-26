@@ -8,6 +8,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- What's new in a version, in Settings → About and in the update window, shows
+  its titles, lists and bold text instead of the signs they are written with.
+
 ## [0.6.2] - 2026-12-25
 
 One fix, for games that Organize extracts from a `.zip` or `.7z`.

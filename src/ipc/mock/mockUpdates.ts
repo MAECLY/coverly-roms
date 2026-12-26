@@ -66,7 +66,22 @@ export function createMockUpdates(opts: {
   let phase: 'idle' | 'available' | 'downloaded' | 'installed' = 'idle';
   const offer: UpdateOffer = {
     version: nextMinor(APP_VERSION),
-    notes: 'Faster scans, two new layouts and fixes.',
+    // Written as a section of CHANGELOG.md, which is what the real one sends.
+    notes: `Faster scans, two new layouts and fixes.
+
+**If you organized archives with an earlier version:** look in the folder they
+came from. A save or a cover with the name of the archive may still be there.
+
+### Added
+
+- **Two new layouts.** Coverly knows the folders of both.
+  - It recognises them by itself when you open a card.
+  - \`coverly covers FOLDER\` accepts them too.
+
+### Fixed
+
+- A save beside a \`.zip\` or \`.7z\` that Coverly extracts now goes with the
+  game, with its name.`,
     date: '2026-10-16T00:00:00Z',
   };
   return {
