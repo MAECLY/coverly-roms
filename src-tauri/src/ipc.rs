@@ -569,6 +569,47 @@ pub async fn set_device_rule(
     .await
 }
 
+/// Answers one part of every game of a system; none, as the device says.
+#[tauri::command]
+pub async fn set_device_system_rule(
+    app: AppHandle,
+    id: String,
+    system: String,
+    part: ChoicePart,
+    take: Option<Take>,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_device_system_rule(&id, &system, &part, take)
+    })
+    .await
+}
+
+/// Whether the games of a system go on a device.
+#[tauri::command]
+pub async fn set_device_system_goes(
+    app: AppHandle,
+    id: String,
+    system: String,
+    goes: bool,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_device_system_goes(&id, &system, goes)
+    })
+    .await
+}
+
+/// A system goes as its device says.
+#[tauri::command]
+pub async fn forget_device_system(
+    app: AppHandle,
+    id: String,
+    system: String,
+) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().forget_device_system(&id, &system)).await
+}
+
 /// One game on every device, for its sheet.
 #[tauri::command]
 pub async fn game_on_devices(app: AppHandle, game: String) -> Result<Vec<GameOnDevice>, IpcError> {

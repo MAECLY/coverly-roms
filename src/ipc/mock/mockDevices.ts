@@ -25,6 +25,7 @@ import type {
   DeviceRowsQuery,
   DeviceSeen,
   DeviceStatus,
+  DeviceSystemAnswers,
   DeviceSpace,
   DeviceStays,
   DeviceStep,
@@ -50,8 +51,10 @@ import {
   itemsOf,
   noRules,
   resolve,
+  resolveSystem,
   setItem,
   setPart,
+  setSystemPart,
   wouldChange,
   type MockRules,
 } from './mockDeviceRules';
@@ -148,6 +151,9 @@ export type MockDevicesApi = Pick<
   | 'setDeviceItem'
   | 'gameOnDevices'
   | 'setDeviceRule'
+  | 'setDeviceSystemRule'
+  | 'setDeviceSystemGoes'
+  | 'forgetDeviceSystem'
   | 'forgetDeviceAnswers'
   | 'wholeLibrarySpace'
   | 'takeWholeLibrary'
@@ -540,8 +546,9 @@ export function createMockDevices(
   /** What each device says of what goes, and what each row may bring. */
   const ruled = new Map<string, MockRules>();
   const brought = new Map<string, DeviceItem[]>();
+  const systems = new Map<string, string>();
   const rulesOf = (id: string): MockRules => {
-    const own = ruled.get(id) ?? noRules();
+    const own = ruled.get(id) ?? noRules((g) => systems.get(g) ?? '');
     ruled.set(id, own);
     return own;
   };
@@ -774,7 +781,10 @@ export function createMockDevices(
     rows.set(
       d.id,
       makeRows(scenario, now, count).map((r, i) => {
-        if (r.library) brought.set(`${d.id}|${r.library.id}`, itemsOf(r, i));
+        if (r.library) {
+          brought.set(`${d.id}|${r.library.id}`, itemsOf(r, i));
+          systems.set(r.library.id, r.system_id);
+        }
         return settle(d.id, r);
       }),
     );
@@ -791,15 +801,19 @@ export function createMockDevices(
   /** What goes by itself, and what will happen. */
   function settle(id: string, r: DeviceRow): DeviceRow {
     const by = collectionOf(id, r);
-    const free = ['no', 'collection', 'everything'].includes(r.goes);
+    const free = ['no', 'system-no', 'collection', 'everything'].includes(
+      r.goes,
+    );
     const alike = r.library && !r.alone && rulesOf(id).all;
     const goes = !free
       ? r.goes
-      : by !== null
-        ? 'collection'
-        : alike
-          ? 'everything'
-          : 'no';
+      : r.library && !r.alone && rulesOf(id).off.has(r.system_id)
+        ? 'system-no'
+        : by !== null
+          ? 'collection'
+          : alike
+            ? 'everything'
+            : 'no';
     const now = { ...r, goes, collection: goes === 'collection' ? by : null };
     if (r.library && !r.alone) {
       const rules = rulesOf(id);
@@ -904,6 +918,7 @@ export function createMockDevices(
     return {
       take_all: rules.all,
       parts: [...PARTS, ...extras].map((p) => [p, resolve(rules, null, p)]),
+      systems: systemsOf(id),
       own: own.sort((a, b) => a.title.localeCompare(b.title)),
       emulators:
         scenario === 'chosen' || said
@@ -920,6 +935,36 @@ export function createMockDevices(
             ]
           : [],
     };
+  }
+
+  /** The systems of the library, and what each one answers. */
+  function systemsOf(id: string): DeviceSystemAnswers[] {
+    const rules = rulesOf(id);
+    const all = (rows.get(id) ?? []).filter((r) => r.library && !isOff(id, r));
+    const ids = new Set([
+      ...all.map((r) => r.system_id),
+      ...rules.systems.keys(),
+      ...rules.off,
+    ]);
+    return [...ids].sort().map((system) => {
+      const mine = all.filter((r) => r.system_id === system);
+      const part = (p: string): DeviceSystemAnswers['parts'][number] => {
+        const stay = mine.flatMap((r) => r.stays.filter((i) => i.part === p));
+        const go = mine.filter((r) =>
+          bringOf(id, r.library!.id).some((i) => i.part === p),
+        ).length;
+        const why = go === 0 ? (stay[0]?.fit.kind ?? null) : null;
+        const games = p === 'art' ? mine.length : go + stay.length;
+        return { part: p, ...resolveSystem(rules, system, p), games, why };
+      };
+      return {
+        system_id: system,
+        games: mine.length,
+        goes: !rules.off.has(system),
+        parts: ['updates', 'dlc', 'art', 'demo'].map(part),
+        own: [...(rules.systems.get(system) ?? [])],
+      };
+    });
   }
 
   /** The mock's library names its games in another way: any of them is
@@ -957,6 +1002,8 @@ export function createMockDevices(
       there: r.device !== null,
       collection: r.collection,
       own: isOwn(rules, id) || r.goes === 'refused',
+      system_id: r.system_id,
+      system_says: rules.systems.has(r.system_id) || rules.off.has(r.system_id),
       alone: false,
       parts: ASKED.map((p) => [p, resolve(rules, id, p)]),
       items: [...items, ...r.stays].map((i) => ({
@@ -1016,7 +1063,7 @@ export function createMockDevices(
       free: d.free,
       total: d.total,
       short_by: d.free === null ? 0 : Math.max(0, need - d.free),
-      heaviest: [...of].sort((a, b) => b[1] - a[1]).slice(0, 3),
+      systems: [...of].sort((a, b) => b[1] - a[1]),
       sure: go.every((r) => r.status !== 'unchecked'),
       waiting: all.filter((r) => r.will === 'decide').length,
     };
@@ -1593,6 +1640,23 @@ export function createMockDevices(
       await host.tick();
       const mine = game === null ? null : gameOf(id, game);
       setPart(rulesOf(id), mine, part, value, mine ? bringOf(id, mine) : []);
+      settleAll(id);
+    },
+    async setDeviceSystemRule(id, system, part, value) {
+      await host.tick();
+      setSystemPart(rulesOf(id), system, part, value);
+      settleAll(id);
+    },
+    async setDeviceSystemGoes(id, system, goes) {
+      await host.tick();
+      if (goes) rulesOf(id).off.delete(system);
+      else rulesOf(id).off.add(system);
+      settleAll(id);
+    },
+    async forgetDeviceSystem(id, system) {
+      await host.tick();
+      rulesOf(id).off.delete(system);
+      rulesOf(id).systems.delete(system);
       settleAll(id);
     },
     async setDeviceItem(id, game, item, value) {

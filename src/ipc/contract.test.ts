@@ -65,6 +65,7 @@ import {
   type GameOnDevice,
   type DeviceChoice,
   type DeviceOwnAnswer,
+  type DeviceSystemAnswers,
   type DeviceSystemEmulator,
   type DeviceChoiceGame,
   type DeviceChoiceItem,
@@ -1809,10 +1810,10 @@ describe('wire contract', () => {
       'art_place',
       'free',
       'games',
-      'heaviest',
       'need',
       'short_by',
       'sure',
+      'systems',
       'total',
       'waiting',
     ] satisfies (keyof DeviceSpace)[]);
@@ -1849,6 +1850,8 @@ describe('wire contract', () => {
       'nickname',
       'own',
       'parts',
+      'system_id',
+      'system_says',
       'there',
       'unsure',
       'will',
@@ -1864,8 +1867,26 @@ describe('wire contract', () => {
       'emulators',
       'own',
       'parts',
+      'systems',
       'take_all',
     ] satisfies (keyof DeviceAnswers)[]);
+    expect(
+      answers.systems[0] satisfies DeviceSystemAnswers | undefined,
+    ).toEqual({
+      system_id: 'switch',
+      games: 12,
+      goes: false,
+      parts: [
+        {
+          part: 'updates',
+          take: 'no',
+          from: 'system',
+          games: 3,
+          why: 'no-emulator',
+        },
+      ],
+      own: [['updates', 'no']],
+    });
     expect(answers.own[0] satisfies DeviceOwnAnswer | undefined).toEqual({
       id: 'g1',
       title: 'A',
@@ -1888,7 +1909,9 @@ describe('wire contract', () => {
       'games',
       'normal',
       'off',
+      'systems',
     ] satisfies (keyof DeviceChoice)[]);
+    expect(panel.systems).toEqual([['gba', [['dlc', 'no']]]]);
     expect(keys(panel.games[0]!)).toEqual([
       'art',
       'art_bytes',

@@ -7394,7 +7394,7 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
-        "goes": "no",
+        "goes": "system-no",
         "held_since": null,
         "instead": null,
         "library": null,
@@ -7444,7 +7444,7 @@
           "title": "Aurora Tales"
         },
         "from_card": false,
-        "goes": "picked",
+        "goes": "no",
         "held_since": null,
         "instead": "Aurora Tales (Rev 2)",
         "library": {
@@ -7476,10 +7476,10 @@
       "art_place": "card",
       "free": 40000000,
       "games": 4,
-      "heaviest": [["gba", 6000000]],
       "need": 50000000,
       "short_by": 10000000,
       "sure": true,
+      "systems": [["gba", 6000000]],
       "total": 64000000000,
       "waiting": 2
     },
@@ -7870,7 +7870,8 @@
         }
       ]
     ],
-    "off": 1
+    "off": 1,
+    "systems": [["gba", [["dlc", "no"]]]]
   },
   "device_rules": {
     "emulators": [
@@ -7900,6 +7901,23 @@
         }
       ]
     ],
+    "systems": [
+      {
+        "games": 12,
+        "goes": false,
+        "own": [["updates", "no"]],
+        "parts": [
+          {
+            "from": "system",
+            "games": 3,
+            "part": "updates",
+            "take": "no",
+            "why": "no-emulator"
+          }
+        ],
+        "system_id": "switch"
+      }
+    ],
     "take_all": false
   },
   "game_on_devices": [
@@ -7928,6 +7946,8 @@
           }
         ]
       ],
+      "system_id": "switch",
+      "system_says": true,
       "there": false,
       "unsure": false,
       "will": "copy"
@@ -7939,11 +7959,11 @@
     "art_place": null,
     "free": null,
     "games": 1,
-    "heaviest": [],
     "need": 2000,
     "others": 38,
     "short_by": 0,
     "sure": false,
+    "systems": [],
     "total": null,
     "waiting": 0
   },
@@ -8172,10 +8192,10 @@
               "art_place": null,
               "free": 18200000000,
               "games": 1,
-              "heaviest": [],
               "need": 12582912,
               "short_by": 0,
               "sure": true,
+              "systems": [],
               "total": 64000000000,
               "waiting": 0
             },
@@ -8458,10 +8478,10 @@
           "art_place": null,
           "free": 18200000000,
           "games": 1,
-          "heaviest": [],
           "need": 12582912,
           "short_by": 0,
           "sure": true,
+          "systems": [],
           "total": 64000000000,
           "waiting": 0
         },

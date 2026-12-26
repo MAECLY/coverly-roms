@@ -5,7 +5,10 @@
 use std::collections::HashSet;
 
 use coverly_core::devices::answers::{answers, forget_answers, whole_space, Answers};
-use coverly_core::devices::choice::{set_item, set_rule, take_all, ChoicePart, Picked, Take};
+use coverly_core::devices::choice::{
+    forget_system, set_item, set_rule, set_system_goes, set_system_rule, take_all, ChoicePart,
+    Picked, Take,
+};
 use coverly_core::devices::draft::{
     choice, draft_space, on_device, take_draft, Choice, Draft, DraftSpace, GameOn, Which,
 };
@@ -122,6 +125,35 @@ impl AppState {
     ) -> Result<(), IpcError> {
         let (mut db, _) = self.require_library_db()?;
         Ok(set_rule(&mut db, id, game, part, take)?)
+    }
+
+    /// Answers one part of every game of a system. `None`: as the device says.
+    pub fn set_device_system_rule(
+        &self,
+        id: &str,
+        system: &str,
+        part: &ChoicePart,
+        take: Option<Take>,
+    ) -> Result<(), IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        Ok(set_system_rule(&mut db, id, system, part, take)?)
+    }
+
+    /// Whether the games of a system go.
+    pub fn set_device_system_goes(
+        &self,
+        id: &str,
+        system: &str,
+        goes: bool,
+    ) -> Result<(), IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        Ok(set_system_goes(&mut db, id, system, goes)?)
+    }
+
+    /// A system goes as the device says. Its games keep their answers.
+    pub fn forget_device_system(&self, id: &str, system: &str) -> Result<(), IpcError> {
+        let (db, _) = self.require_library_db()?;
+        Ok(forget_system(&db, id, system)?)
     }
 
     /// One game on every device, in the order they were added.

@@ -44,9 +44,11 @@ export function SpaceBar({
     notes.push(
       say('heaviest', {
         names: new Intl.ListFormat(locale).format(
-          space.heaviest.map(([id, bytes]) =>
-            say('system', { name: names[id] ?? id, size: size(bytes) }),
-          ),
+          space.systems
+            .slice(0, 3)
+            .map(([id, bytes]) =>
+              say('system', { name: names[id] ?? id, size: size(bytes) }),
+            ),
         ),
       }),
     );
