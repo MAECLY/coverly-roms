@@ -924,7 +924,8 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **C1a: resolver los juegos «Por decidir».** Hecho en C1a-1. Si en el dispositivo hay otra versión u otro formato de un juego elegido, el juego espera una decisión y no se añade nada. C1a solo añade: deja quedarse con el que hay allí y, si caben los dos con sus nombres, tener los dos. Cambiarlo llega con C2, porque quita un archivo de la tarjeta.
 - [x] **C1b: las carátulas van con los juegos** (V18). Hecho en C1b-1, donde la consola las busca por su nombre.
 - [ ] **C1b-3: Batocera y Knulli.** Solo enseñan la carátula que diga su lista de juegos, que es un archivo del usuario. Falta que Miguel diga si Coverly puede añadir líneas en él.
-- [ ] **C1b-2:** extraer al copiar los archivos comprimidos que la consola no abre.
+- [x] **C1b-2: extraer al copiar los archivos comprimidos que la consola no abre.** Hecho, con un solo juego dentro, como en Organizar.
+- [ ] **Por decidir por Miguel:** los juegos de PS1, PSP y otros sistemas de disco en `.zip` o `.7z` no salen en la biblioteca, así que tampoco se pueden llevar. Habría que enseñarlos primero en la biblioteca, y extraer también un disco con su `.cue`.
 - [x] **C1b: «Expulsar» también en la pantalla del dispositivo.** Hecho en C1b-1: en su menú.
 
 ### Límites conocidos de la tanda B2a
@@ -972,6 +973,15 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - El historial con las copias está en la ventana de trabajos de la biblioteca. La pantalla del dispositivo solo enseña la copia que se paró.
 - En la línea de comandos, la tarjeta se enseña en una orden y se confirma en la siguiente: si se cambia entre las dos por otra con el mismo identificador y casi los mismos juegos, no se nota.
 - Al continuar en la línea de comandos no se puede parar con orden: Ctrl+C corta el programa, y la copia queda en pausa.
+
+### Límites conocidos de la tanda C1b-2
+
+- Solo cuenta un juego que esté solo en su archivo. Con un texto, una partida u otro disco al lado se queda en la biblioteca, y Coverly dice por qué.
+- Los `.rar` se quedan: abrirlos necesita otro programa.
+- La tabla no abre archivos: el espacio de un juego que se va a extraer es aproximado hasta que una comparación haya leído su lista. La lista de lo que se copia lo dice exacto.
+- La tabla enseña el juego extraído como «Otro formato», no como «Al día».
+- La segunda mirada a trozos de lo copiado no mira los juegos extraídos de más de 4 MB. Todos se releen enteros al copiarse.
+- Un `.7z` que diga un tamaño enorme y falso cuenta con ese tamaño en el espacio. No llega a copiarse.
 
 ### Límites conocidos de la tanda C1b-1
 

@@ -1265,4 +1265,12 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - `coverly undo --same-as` se para si en esa tarjeta no hay nada de la copia.
 - **Escala (versión release, disco del ordenador):** la lista de una copia de 12.000 juegos con 12.000 carátulas, 0,95 s (objetivo, 2 s); copiar 500 juegos con su carátula, 28,6 s.
 - **Sin verificar:** ninguna consola ni tarjeta real. Para Miguel, con una tarjeta de repuesto: `scripts/dev/check-device-copy.sh`. Límites conocidos: TODO §4.
-- **Falta (C1b-2):** Batocera y Knulli, que necesitan una respuesta de Miguel, y extraer comprimidos al copiar.
+- **Falta (C1b-3):** Batocera y Knulli, que necesitan una respuesta de Miguel.
+
+### 2026-12-26 — Bloque 4, tanda C1b-2: extraer al copiar
+
+- **Rama:** `feat/devices-extract` (worktree `../coverly-roms-devices-b2`). [Plan](superpowers/plans/2026-12-26-devices-c1b.md) (tareas 8 y 9), [arquitectura](04-architecture/devices.md#what-a-copy-would-write).
+- **Hecho:** un juego en un `.zip` o `.7z` que la consola no abre se extrae al copiarlo, si está solo en su archivo. El archivo de la biblioteca solo se lee. Continuar, deshacer y comparar cuentan con él.
+- **A qué llega:** los `.7z` en MinUI; PC-88 y CoCo en ES-DE; PC-88 y algún otro sistema en Batocera y Knulli.
+- **A qué no llega:** PS1, PSP y los demás sistemas de disco. La biblioteca no enseña sus archivos comprimidos. El plan daba por hecho que sí.
+- **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.

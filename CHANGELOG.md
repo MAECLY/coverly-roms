@@ -54,6 +54,10 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     replaces or deletes a file that was on the card. Each game goes whole or
     not at all, and is read back from the card. Licences, keys, BIOS files and
     saves are never copied.
+  - **Out of its archive, if the console does not open it.** A `.7z` for MinUI,
+    or a `.zip` of PC-88 for ES-DE, is extracted while it is copied when the
+    game is alone in it. The archive of the library does not change. With
+    anything else inside it stays, and Coverly says why.
   - **With their covers.** Each game arrives with its cover, and the other
     pictures that the console shows, where the console looks for them. A cover
     that is on the card already stays. «Copy missing covers» does it for the
