@@ -929,7 +929,8 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **C1b: «Expulsar» también en la pantalla del dispositivo.** Hecho en C1b-1: en su menú.
 
 - [x] **B3-1: qué se lleva, por sistema** (V21, V22, §11.5). Hecho: la tabla con el dispositivo y sus sistemas, «PS2 no», el panel, la ficha del juego y `device rules --system`.
-- [ ] **B3-2: plantillas** (V26) y `coverly device template`.
+- [x] **B3-2: plantillas** (V26) y `coverly device template`. Hecho: «Plantilla» en «Qué se lleva», con las tres de Coverly y las que guarde el usuario.
+- [ ] **Llevar solo la carátula.** Hoy las imágenes de un juego van todas o ninguna, también con «Poca tarjeta», que lo dice. Hace falta una tercera respuesta en `device_rules`, en el espacio, en el plan y en las pantallas.
 - [ ] **B3-3: mods sueltos que van junto al juego.** Los trucos y los extras quedan fuera: no hay un sitio seguro en la tarjeta que Coverly conozca ([plan](docs/superpowers/plans/2026-12-26-devices-b3.md) §1).
 
 ### Límites conocidos de la tanda B3-1
@@ -942,6 +943,14 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - «Usarlo también para los demás» no llega a un sistema con su propia elección. El panel lo dice solo de los sistemas de los juegos que enseña.
 - Si una regla cambia en otra parte (por ejemplo, en la línea de comandos) con el panel abierto, las líneas que nadie tocó siguen la regla nueva y no las marcas que se ven.
 - Una elección propia de un sistema sobre algo que su emulador ya no usa sigue diciendo «sí», aunque no se copia.
+
+### Límites conocidos de la tanda B3-2
+
+- Una plantilla solo dice las cuatro partes que se copian: actualizaciones, DLC, imágenes y demos. Los mods, los trucos, los extras y lo que diga un sistema no se guardan en ella.
+- Aplicar una plantilla no se deshace con un botón: se vuelve atrás con otra, o parte por parte.
+- «Quitar también las excepciones» quita también las de los juegos que ya no están en la biblioteca, que no se cuentan en la ventana.
+- Una plantilla guardada no se puede cambiar ni renombrar: se elimina y se guarda otra vez.
+- Las plantillas no van en la exportación de la biblioteca, igual que los dispositivos.
 
 ### Límites conocidos de la tanda B2a
 

@@ -99,6 +99,7 @@ coverly device sync DEVICE_ID --apply --yes-this-card          # copy it, with i
 coverly device missing DEVICE_ID --take updates,dlc          # choose the updates and DLC that its games lack
 coverly device rules DEVICE_ID --skip dlc                    # what goes with every game; with --system or --game, with those
 coverly device rules DEVICE_ID --system ps2 --games no        # the PS2 games do not go, but for the ones chosen one by one
+coverly device template apply DEVICE_ID small-card            # start from a template; also minimal, full or yours
 coverly undo --list
 coverly undo                                  # undo the last job
 ```
@@ -196,7 +197,14 @@ already chosen; `--game ID` for some.
 go, not even by a collection, unless you choose them one by one; `--games
 inherit` takes that back. The game wins over its system, and the system over the
 device.
-`pick`, `missing` and `rules` only change Coverly's list. What you say of mods,
+**`device template`:** `list` shows Coverly's three and yours. `apply ID NAME`
+copies at once what it says of updates, DLC, pictures and demos to the device,
+and tells what changed; nothing ties them after. What systems, games and single
+files say apart stays, unless you add `--drop-exceptions`. `small-card` leaves
+out the DLC and the demos, and takes every picture the console shows, not only
+the cover. `save ID NAME` keeps what a device says now, and `delete NAME`
+forgets one of yours. Which games go never changes.
+`pick`, `missing`, `rules` and `template` only change Coverly's list. What you say of mods,
 cheats and extras is kept, but they are not copied yet.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,

@@ -101,6 +101,7 @@ coverly device sync ID --apply --yes-this-card                # lo copia, con su
 coverly device missing ID --take updates,dlc                  # elige las actualizaciones y los DLC que les faltan a sus juegos
 coverly device rules ID --skip dlc                            # qué va con cada juego; con --system o --game, con esos
 coverly device rules ID --system ps2 --games no                # los juegos de PS2 no van, salvo los elegidos uno a uno
+coverly device template apply ID small-card                   # empieza con una plantilla; también minimal, full o la tuya
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```
@@ -201,7 +202,15 @@ e `--inherit` (vuelve a lo que diga el dispositivo) con `updates`,
 por una colección, salvo los que elijas uno a uno; `--games inherit` lo quita.
 Lo del juego manda sobre lo de su sistema, y lo del sistema sobre lo del
 dispositivo.
-`pick`, `missing` y `rules` solo cambian la lista de Coverly. Lo que digas de
+**`device template`:** `list` enseña las tres de Coverly y las tuyas.
+`apply ID NOMBRE` copia al momento en el dispositivo lo que dice de las
+actualizaciones, los DLC, las imágenes y las demos, y cuenta qué cambió;
+después nada los une. Lo que digan aparte los sistemas, los juegos y los
+archivos sueltos se queda, salvo con `--drop-exceptions`. `small-card` deja
+fuera los DLC y las demos, y lleva todas las imágenes que muestra la consola, no
+solo la carátula. `save ID NOMBRE` guarda lo que el dispositivo dice ahora, y
+`delete NOMBRE` olvida una tuya. Los juegos que van no cambian nunca.
+`pick`, `missing`, `rules` y `template` solo cambian la lista de Coverly. Lo que digas de
 mods, trucos y extras se guarda, pero todavía no se copian.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
