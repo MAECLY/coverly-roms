@@ -1,0 +1,207 @@
+/**
+ * Copying to a device (devices spec §11.4), as `src-tauri/src/device_copy.rs`
+ * and the core say it.
+ */
+import type { DeviceSpace, WireError } from './deviceTypes';
+
+/** A copy that stopped before its end. */
+export interface DeviceJob {
+  job: string;
+  /** Games copied; or undone, of an undo that stopped. */
+  done: number;
+  /** 0: its list cannot be read, and it cannot go on. */
+  of: number;
+  undoing: boolean;
+}
+
+/** «Is it this card?», with what is on it now. */
+export interface DeviceCopyQuestion {
+  nickname: string;
+  face: {
+    name: string | null;
+    total: number | null;
+    free: number | null;
+    /** Up to three. */
+    games: string[];
+  };
+  /** How many games an undo would take out; null: it is not one. */
+  undo: number | null;
+  /** The card says by itself which one it is. */
+  sure: boolean;
+}
+
+export type DeviceCopyWarn =
+  { kind: 'shows-not-known' } | { kind: 'not-on-android'; ext: string };
+
+export interface PlannedGame {
+  game: string;
+  title: string;
+  system: string;
+  files: {
+    root_id: string;
+    from: string;
+    to: string;
+    size: number;
+    mtime_ns: number;
+  }[];
+  new_folder: string | null;
+  /** The name it gets there, when it cannot keep its own. */
+  renamed: string | null;
+  warn: DeviceCopyWarn[];
+}
+
+/** Why a game is not copied. */
+export const LEFT_OUT = [
+  'hidden',
+  'no-folder',
+  'ask-folder',
+  'too-big',
+  'bad-name',
+  'name-taken',
+  'name-in-copy',
+  'folder-full',
+  'incomplete',
+  'licence',
+  'needs-extracting',
+  'unreadable',
+  'offline',
+  'missing',
+  'held',
+  'to-decide',
+] as const;
+export type LeftOutKind = (typeof LEFT_OUT)[number];
+
+export interface LeftGame {
+  game: string;
+  title: string;
+  system: string;
+  why: {
+    kind: LeftOutKind;
+    ext?: string;
+    proposed?: string;
+    file?: string | null;
+    path?: string;
+    root_id?: string;
+  };
+}
+
+export interface DeviceCopyPlan {
+  /** To copy this list, and no other. */
+  token: string;
+  plan: {
+    storage: string;
+    games: PlannedGame[];
+    left: LeftGame[];
+    /** Files that never leave the library, told by their names. */
+    never: { licences: number; bios: number; saves: number };
+    space: DeviceSpace;
+    stamp: string;
+  };
+  /** Null: the card says by itself which one it is. */
+  question: DeviceCopyQuestion | null;
+  /** So much that it is asked twice. */
+  large: boolean;
+  /** Somebody tried its frontend on a console. */
+  tried: boolean;
+}
+
+export type DeviceCopyAnswer =
+  | { kind: 'started' }
+  /** Something changed: this is the list of now. */
+  | { kind: 'expired'; plan: DeviceCopyPlan }
+  | { kind: 'ask'; token: string; question: DeviceCopyQuestion }
+  | { kind: 'not-done-here'; there: number; of: number };
+
+/** To go on with a job, or to undo it. */
+export interface DeviceJobRequest {
+  job: string;
+  /** Of the question that was said yes to. */
+  token?: string | null;
+  /** Only to undo: also when most of it is not there any more. */
+  only_what_matches?: boolean;
+}
+
+export const COPY_PAUSES = [
+  'card',
+  'card-failed',
+  'full',
+  'read-only',
+  'computer-full',
+  'library',
+  'stopped',
+] as const;
+export type CopyPause = (typeof COPY_PAUSES)[number];
+
+/** Why one game was not copied, with the others copied. */
+export const COPY_WHYS = [
+  'missing',
+  'changed',
+  'unreadable',
+  'name-taken',
+  'bad-name',
+  'too-big',
+  'folder-full',
+  'read-back',
+] as const;
+export type CopyWhy = (typeof COPY_WHYS)[number];
+
+/** How it ended, by the titles of the games. */
+export interface DeviceCopyEnd {
+  job: string;
+  of: number;
+  /** Copied, or undone. */
+  done: string[];
+  failed: { title: string; why: CopyWhy }[];
+  /** They were not on the card any more. */
+  gone: string[];
+  /** These stay on the card. */
+  changed: string[];
+  only_copy: string[];
+  waiting: string[];
+  /** Whole: a program has some file of them open. */
+  in_use: string[];
+  /** In part: some of their files were deleted. */
+  partly: string[];
+  /** Not copied yet, of one that stopped. */
+  left: number;
+  paused: { kind: CopyPause; root_id?: string } | null;
+  /** The location that is not there, if that stopped it. */
+  library: string | null;
+  /** The card does not keep what is written on it. */
+  not_kept: boolean;
+  /** What the card has of the job, then. */
+  not_kept_games: string[];
+}
+
+export interface DeviceCopyView {
+  /** The device. */
+  id: string;
+  nickname: string;
+  kind: 'copy' | 'undo';
+  /** `finishing`: all is copied, and it is being checked. */
+  state: 'running' | 'finishing' | 'ended';
+  /** From 1; 0 before the first one. */
+  game: number;
+  games: number;
+  title: string;
+  bytes: number;
+  total: number;
+  end: DeviceCopyEnd | null;
+  error: WireError | null;
+}
+
+/** Of a job of the history. */
+export interface DeviceHistory {
+  /** Its name when they were copied. */
+  nickname: string;
+  /** The device that has that card now; null for a forgotten one. */
+  id: string | null;
+  /** The ones that were copied; of an undo that stopped, undone. */
+  games: number;
+  /** 0: its list cannot be read, and it cannot go on. */
+  of: number;
+  /** It is an undo of a copy that stopped before its end. */
+  undoing: boolean;
+  /** The card did not keep what was written on it. */
+  not_kept: boolean;
+}

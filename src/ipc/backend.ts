@@ -36,6 +36,12 @@ import type {
   DevicesView,
 } from './deviceTypes';
 import type {
+  DeviceCopyAnswer,
+  DeviceCopyPlan,
+  DeviceCopyView,
+  DeviceJobRequest,
+} from './deviceCopyTypes';
+import type {
   AddChoice,
   AddFinishedEvent,
   AddPlanView,
@@ -300,6 +306,29 @@ export interface Backend {
   pairDeviceGame(game: string, libraryGame: string | null): Promise<void>;
   onDevices(cb: (view: DevicesView) => void): Promise<() => void>;
   onDeviceRead(cb: (event: DeviceReadEvent) => void): Promise<() => void>;
+  /** What the device would get now. The card is held until it is applied
+   * or `closeDeviceSync` lets go of it. */
+  planDeviceSync(id: string): Promise<DeviceCopyPlan>;
+  /** Copies that list (`onDeviceCopy`); `large`: it was asked twice. */
+  applyDeviceSync(
+    id: string,
+    token: string,
+    saidYes: boolean,
+    large: boolean,
+  ): Promise<DeviceCopyAnswer>;
+  closeDeviceSync(): Promise<void>;
+  stopDeviceSync(): Promise<void>;
+  resumeDeviceSync(request: DeviceJobRequest): Promise<DeviceCopyAnswer>;
+  undoDeviceSync(request: DeviceJobRequest): Promise<DeviceCopyAnswer>;
+  /** «Darlo por terminado»: nothing is written on the card. */
+  closeDeviceJob(job: string): Promise<DevicesView>;
+  /** The copy that runs, or how the last one ended. */
+  deviceCopy(): Promise<DeviceCopyView | null>;
+  /** Resolves when the card can be taken out. */
+  ejectDevice(id: string): Promise<void>;
+  /** The folder of a system that the device has none for. */
+  setDeviceFolder(id: string, system: string, folder: string): Promise<void>;
+  onDeviceCopy(cb: (view: DeviceCopyView) => void): Promise<() => void>;
   // «Almacenamiento» (storage spec §6).
   libraryStorage(): Promise<StorageView>;
   setMainLocation(id: string): Promise<StorageView>;

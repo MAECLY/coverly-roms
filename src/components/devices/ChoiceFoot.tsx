@@ -3,7 +3,7 @@ import { useContext, useRef, type JSX } from 'react';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import type { DeviceDecision } from '@/ipc/types';
+import type { DeviceCard, DeviceDecision } from '@/ipc/types';
 import {
   bringNotes,
   canDo,
@@ -14,8 +14,10 @@ import {
   tickedBring,
   withEach,
 } from '@/lib/deviceChoice';
+import { formatDecimalSize } from '@/lib/format';
 import { counted } from '@/lib/storage';
 import { useDeviceChoiceStore } from '@/stores/deviceChoiceStore';
+import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
 import {
   tickedGames,
   useDevicesStore,
@@ -23,14 +25,18 @@ import {
 } from '@/stores/devicesStore';
 
 /** What can be done with the ticked rows, and what was just done. It only
- * chooses: nothing is copied from here. */
+ * chooses: what is to be copied is seen first, in its own panel. */
 export function ChoiceFoot({
-  name,
+  device,
   rows,
+  canCopy = false,
 }: {
-  name: string;
+  device: DeviceCard;
   rows: OpenRows;
+  /** The card is there, and nothing else is going on with it. */
+  canCopy?: boolean;
 }): JSX.Element | null {
+  const name = device.nickname;
   const t = useT();
   const locale = useContext(LocaleContext);
   const ticks = useDevicesStore((s) => s.ticks);
@@ -45,7 +51,8 @@ export function ChoiceFoot({
     counted(t, `devices.choice.${key}`, n, locale, { name });
 
   const n = tickCount(ticks);
-  if (n === 0 && !taken && !decided) return null;
+  const toCopy = canCopy && n === 0 ? rows.space.games : 0;
+  if (n === 0 && !taken && !decided && toCopy === 0) return null;
   const can = canDo(ticks, rows);
   const covers = noCovers(t, rows);
   const bring = tickedBring(ticks, rows);
@@ -103,7 +110,24 @@ export function ChoiceFoot({
             count(ticks.all && ticks.ids.size === 0 ? 'all' : 'picked', n)}{' '}
           {/* Of one row, with others still ticked. */}
           {n > 0 && said ? <span className="block">{said}</span> : said}
+          {toCopy > 0 && !said && (
+            <>
+              {counted(t, 'devices.copy.toCopy', toCopy, locale, {
+                size: formatDecimalSize(rows.space.adds, locale),
+              })}
+            </>
+          )}
         </span>
+        {toCopy > 0 && (
+          <Button
+            size="sm"
+            variant="primary"
+            className="ml-auto"
+            onClick={() => void useDeviceCopyStore.getState().open(device.id)}
+          >
+            {t('devices.copy.open')}
+          </Button>
+        )}
         {n > 0 && (
           <>
             <Button size="sm" variant="ghost" onClick={() => tickAll(false)}>

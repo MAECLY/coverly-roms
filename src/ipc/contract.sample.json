@@ -6818,6 +6818,33 @@
     },
     {
       "code": "device-choice-changed"
+    },
+    {
+      "code": "device-read-only"
+    },
+    {
+      "code": "device-job-waiting"
+    },
+    {
+      "code": "device-list-lost"
+    },
+    {
+      "code": "device-other-place"
+    },
+    {
+      "code": "device-in-use",
+      "detail": {
+        "by": "Finder"
+      }
+    },
+    {
+      "code": "device-not-ejected"
+    },
+    {
+      "code": "device-disk-stays",
+      "detail": {
+        "why": "library"
+      }
     }
   ],
   "device_markers": [
@@ -7529,8 +7556,15 @@
         "games": 220,
         "icon": "handheld",
         "id": "d1",
+        "job": {
+          "done": 7,
+          "job": "20261225-101500-000000000",
+          "of": 12,
+          "undoing": false
+        },
         "last_read_at": 1700000000,
         "nickname": "RG Rotate",
+        "not_kept": ["Copper Fields"],
         "path": "/Volumes/CARD",
         "places": [
           {
@@ -7578,8 +7612,10 @@
         "games": 220,
         "icon": "handheld",
         "id": "d2",
+        "job": null,
         "last_read_at": null,
         "nickname": "RG Rotate",
+        "not_kept": [],
         "path": null,
         "places": [
           {
@@ -7614,8 +7650,10 @@
         "games": 220,
         "icon": "handheld",
         "id": "d3",
+        "job": null,
         "last_read_at": 1700000000,
         "nickname": "RG Rotate",
+        "not_kept": [],
         "path": "/Volumes/CARD",
         "places": [
           {
@@ -7662,8 +7700,10 @@
         "games": 220,
         "icon": "handheld",
         "id": "d4",
+        "job": null,
         "last_read_at": 1700000000,
         "nickname": "RG Rotate",
+        "not_kept": [],
         "path": "/Volumes/CARD",
         "places": [
           {
@@ -7898,5 +7938,564 @@
     "done": 3,
     "left": 1,
     "seen": "40"
+  },
+  "device_copy": {
+    "answers": [
+      {
+        "kind": "started"
+      },
+      {
+        "kind": "expired",
+        "plan": {
+          "large": false,
+          "plan": {
+            "games": [
+              {
+                "files": [
+                  {
+                    "from": "SNES/Copper Fields.sfc",
+                    "mtime_ns": 1700000000000000000,
+                    "root_id": "r1",
+                    "size": 2097152,
+                    "to": "roms/snes/Copper Fields.sfc"
+                  }
+                ],
+                "game": "g1",
+                "new_folder": null,
+                "renamed": "Copper Fields.sfc",
+                "system": "snes",
+                "title": "Copper Fields",
+                "warn": [
+                  {
+                    "kind": "shows-not-known"
+                  },
+                  {
+                    "ext": "zso",
+                    "kind": "not-on-android"
+                  }
+                ]
+              }
+            ],
+            "left": [
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "ext": "cia",
+                  "kind": "hidden"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "no-folder"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "ask-folder",
+                  "proposed": "SNES"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "file": "a.iso",
+                  "kind": "too-big"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "file": "a?.gba",
+                  "kind": "bad-name"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "name-taken",
+                  "path": "roms/a.gba"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "name-in-copy",
+                  "path": "roms/a.gba"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "folder-full"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "file": null,
+                  "kind": "incomplete"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "licence"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "needs-extracting"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "unreadable"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "offline",
+                  "root_id": "r1"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "missing"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "held"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "to-decide"
+                }
+              }
+            ],
+            "never": {
+              "bios": 1,
+              "licences": 2,
+              "saves": 0
+            },
+            "space": {
+              "adds": 2097152,
+              "art": 0,
+              "art_place": null,
+              "free": 18200000000,
+              "games": 1,
+              "heaviest": [],
+              "need": 12582912,
+              "short_by": 0,
+              "sure": true,
+              "total": 64000000000,
+              "waiting": 0
+            },
+            "stamp": "40",
+            "storage": "s1"
+          },
+          "question": {
+            "face": {
+              "free": 18200000000,
+              "games": ["Aurora Tales"],
+              "name": "ROMS",
+              "total": 64000000000
+            },
+            "nickname": "RG Rotate",
+            "sure": false,
+            "undo": null
+          },
+          "token": "1",
+          "tried": false
+        }
+      },
+      {
+        "kind": "ask",
+        "question": {
+          "face": {
+            "free": 18200000000,
+            "games": ["Aurora Tales"],
+            "name": "ROMS",
+            "total": 64000000000
+          },
+          "nickname": "RG Rotate",
+          "sure": true,
+          "undo": 7
+        },
+        "token": "2"
+      },
+      {
+        "kind": "not-done-here",
+        "of": 6,
+        "there": 1
+      }
+    ],
+    "pauses": [
+      {
+        "kind": "card"
+      },
+      {
+        "kind": "card-failed"
+      },
+      {
+        "kind": "full"
+      },
+      {
+        "kind": "read-only"
+      },
+      {
+        "kind": "computer-full"
+      },
+      {
+        "kind": "library",
+        "root_id": "r1"
+      },
+      {
+        "kind": "stopped"
+      }
+    ],
+    "plan": {
+      "large": false,
+      "plan": {
+        "games": [
+          {
+            "files": [
+              {
+                "from": "SNES/Copper Fields.sfc",
+                "mtime_ns": 1700000000000000000,
+                "root_id": "r1",
+                "size": 2097152,
+                "to": "roms/snes/Copper Fields.sfc"
+              }
+            ],
+            "game": "g1",
+            "new_folder": null,
+            "renamed": "Copper Fields.sfc",
+            "system": "snes",
+            "title": "Copper Fields",
+            "warn": [
+              {
+                "kind": "shows-not-known"
+              },
+              {
+                "ext": "zso",
+                "kind": "not-on-android"
+              }
+            ]
+          }
+        ],
+        "left": [
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "ext": "cia",
+              "kind": "hidden"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "no-folder"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "ask-folder",
+              "proposed": "SNES"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "file": "a.iso",
+              "kind": "too-big"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "file": "a?.gba",
+              "kind": "bad-name"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "name-taken",
+              "path": "roms/a.gba"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "name-in-copy",
+              "path": "roms/a.gba"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "folder-full"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "file": null,
+              "kind": "incomplete"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "licence"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "needs-extracting"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "unreadable"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "offline",
+              "root_id": "r1"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "missing"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "held"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "to-decide"
+            }
+          }
+        ],
+        "never": {
+          "bios": 1,
+          "licences": 2,
+          "saves": 0
+        },
+        "space": {
+          "adds": 2097152,
+          "art": 0,
+          "art_place": null,
+          "free": 18200000000,
+          "games": 1,
+          "heaviest": [],
+          "need": 12582912,
+          "short_by": 0,
+          "sure": true,
+          "total": 64000000000,
+          "waiting": 0
+        },
+        "stamp": "40",
+        "storage": "s1"
+      },
+      "question": {
+        "face": {
+          "free": 18200000000,
+          "games": ["Aurora Tales"],
+          "name": "ROMS",
+          "total": 64000000000
+        },
+        "nickname": "RG Rotate",
+        "sure": false,
+        "undo": null
+      },
+      "token": "1",
+      "tried": false
+    },
+    "views": [
+      {
+        "bytes": 1000,
+        "end": null,
+        "error": null,
+        "game": 3,
+        "games": 12,
+        "id": "d1",
+        "kind": "copy",
+        "nickname": "RG Rotate",
+        "state": "running",
+        "title": "Copper Fields",
+        "total": 2000
+      },
+      {
+        "bytes": 1000,
+        "end": null,
+        "error": null,
+        "game": 3,
+        "games": 12,
+        "id": "d1",
+        "kind": "copy",
+        "nickname": "RG Rotate",
+        "state": "finishing",
+        "title": "Copper Fields",
+        "total": 2000
+      },
+      {
+        "bytes": 1000,
+        "end": {
+          "changed": [],
+          "done": ["Copper Fields"],
+          "failed": [
+            {
+              "title": "Aurora Tales",
+              "why": "read-back"
+            }
+          ],
+          "gone": [],
+          "in_use": [],
+          "job": "20261225-101500-000000000",
+          "left": 4,
+          "library": "Disco",
+          "not_kept": false,
+          "not_kept_games": [],
+          "of": 12,
+          "only_copy": [],
+          "partly": [],
+          "paused": {
+            "kind": "library",
+            "root_id": "r1"
+          },
+          "waiting": []
+        },
+        "error": null,
+        "game": 3,
+        "games": 12,
+        "id": "d1",
+        "kind": "undo",
+        "nickname": "RG Rotate",
+        "state": "ended",
+        "title": "Copper Fields",
+        "total": 2000
+      },
+      {
+        "bytes": 1000,
+        "end": null,
+        "error": {
+          "code": "device-not-connected"
+        },
+        "game": 3,
+        "games": 12,
+        "id": "d1",
+        "kind": "copy",
+        "nickname": "RG Rotate",
+        "state": "ended",
+        "title": "Copper Fields",
+        "total": 2000
+      }
+    ],
+    "whys": [
+      "missing",
+      "changed",
+      "unreadable",
+      "name-taken",
+      "bad-name",
+      "too-big",
+      "folder-full",
+      "read-back"
+    ]
+  },
+  "device_decisions": ["keep-theirs", "both", "anyway"],
+  "history_device": {
+    "games": 7,
+    "id": "d1",
+    "nickname": "RG Rotate",
+    "not_kept": false,
+    "of": 12,
+    "undoing": false
   }
 }

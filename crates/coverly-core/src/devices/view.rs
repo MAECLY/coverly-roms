@@ -108,6 +108,8 @@ pub enum Both {
 pub enum Decision {
     KeepTheirs,
     Both,
+    /// Of one that seems cut in the library: it is copied as it is (V51).
+    Anyway,
 }
 
 /// The rows with something to do.
@@ -865,6 +867,8 @@ fn decide(
             (_, Status::OnlyLibrary | Status::Same) => false,
             _ => r.device.is_some(),
         };
+        let anyway = r.goes == Goes::Picked
+            && (r.library.as_ref()).is_some_and(|l| l.incomplete && rules.is_beside(&l.id));
         r.will = match (&other, r.status) {
             _ if beside && changes && r.goes == Goes::Picked => Will::Copy,
             // Changing the version of what is there is the user's to say.
@@ -880,6 +884,7 @@ fn decide(
             (_, Status::Unchecked) if r.device.is_none() => Will::Copy,
             (_, Status::Same) if r.missing.is_empty() => Will::Nothing,
             (_, Status::Same) => Will::Complete,
+            (None, Status::Incomplete) if anyway && r.device.is_none() => Will::Copy,
             _ => Will::Decide,
         };
         r.instead = other.map(|o| o.title);
@@ -1048,6 +1053,10 @@ pub fn decide_games(
         let may = match decision {
             Decision::KeepTheirs => r.both.is_some(),
             Decision::Both => r.both == Some(Both::Yes),
+            Decision::Anyway => {
+                let cut = r.library.as_ref().is_some_and(|l| l.incomplete);
+                cut && r.device.is_none() && r.will == Will::Decide
+            }
         };
         if !may {
             out.left += 1;

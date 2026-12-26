@@ -95,6 +95,7 @@ coverly device pick DEVICE_ID --system gba                   # choose what goes 
 coverly device pick DEVICE_ID --collection "For the train"    # follow a collection: its games go, also the ones added later
 coverly device pick DEVICE_ID --search zelda --keep-theirs     # where it has another version, leave that one; --both has the two
 coverly device sync DEVICE_ID                                 # read it and list what a copy would write; nothing is copied
+coverly device sync DEVICE_ID --apply --yes-this-card          # copy it: only new files, nothing there is changed or deleted
 coverly device missing DEVICE_ID --take updates,dlc          # choose the updates and DLC that its games lack
 coverly device rules DEVICE_ID --skip dlc                    # what goes with every game; with --game, with one
 coverly undo --list
@@ -164,16 +165,25 @@ names differ and it is known that they are not the same game (`device compare
 and each chosen game that would stay out, with the reason: a format the console
 does not show, no folder for its system, a file too big for the card, a name
 that is taken, a disc that lacks a track, a game you removed there… `--same-as ID`/`--not-same`,
-`--accept-missing` and `--json`. It has no option to copy yet.
+`--accept-missing` and `--json`.
+`--apply` copies them, reads back what it wrote, and never replaces or deletes
+a file on the card. A card that does not prove which one it is gets nothing:
+the command shows it and ends, and `--yes-this-card` says that it is that one,
+for that command only. `--large` allows a very large copy. A copy that stopped
+goes on with `--apply --resume JOB_ID`, and is undone with `coverly undo --job
+JOB_ID --yes-this-card`: a game that changed on the card since, or that the
+library no longer has, stays. If the card does not seem to be the one of that
+copy, `--only-what-matches` undoes only what is there of it. `coverly undo`
+alone never picks a copy to a device. It ends with 1 if something was not
+copied, and with 3 if the device is not there.
 **`device missing`:** without `--take` it only lists, also what is
 already chosen; `--game ID` for some.
 **`device rules`:** without options it shows what goes and who said it;
 `--games all|chosen` (the whole library, or what you choose), `--take`,
 `--skip` and `--inherit` (go back to what the device says) with `updates`,
 `updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` or `extras:manuals`.
-`pick`, `missing` and `rules` only change Coverly's list. Coverly cannot copy to a device yet,
-and it keeps what you say of mods, cheats and extras without counting them in
-the space.
+`pick`, `missing` and `rules` only change Coverly's list. What you say of
+covers, mods, cheats and extras is kept, but they are not copied yet.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep PATH` (this copy stays; repeatable),

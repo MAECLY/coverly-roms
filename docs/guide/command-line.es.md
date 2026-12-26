@@ -87,7 +87,7 @@ coverly library location rule set ps3 ID                      # pero los de PS3 
 coverly library location verify ID                            # qué falta o cambió (código de salida 1 si hay algo)
 coverly dedupe --library                                      # duplicados de todas las ubicaciones conectadas, en un plan
 coverly audit --library --format csv --output auditoria.csv   # todas las ubicaciones conectadas en un archivo, con la columna `location`
-coverly device add /Volumes/TARJETA --name "Mi Anbernic"       # una tarjeta o carpeta de una consola; nunca se escribe nada en ella
+coverly device add /Volumes/TARJETA --name "Mi Anbernic"       # una tarjeta o carpeta de una consola; añadirla no escribe nada en ella
 coverly device list                                           # tus dispositivos, conectados o no
 coverly device compare ID                                     # lo lee y muestra sus juegos junto a los de la biblioteca
 coverly device compare ID --status only-library               # lo que no tiene
@@ -97,6 +97,7 @@ coverly device pick ID --system gba                           # elige qué va en
 coverly device pick ID --collection "Para el tren"             # sigue una colección: van sus juegos, también los que entren después
 coverly device pick ID --search zelda --keep-theirs            # si tiene otra versión, se queda esa; con --both, las dos
 coverly device sync ID                                        # lo lee y enseña qué escribiría una copia; no se copia nada
+coverly device sync ID --apply --yes-this-card                # lo copia: solo archivos nuevos, sin cambiar ni borrar nada de allí
 coverly device missing ID --take updates,dlc                  # elige las actualizaciones y los DLC que les faltan a sus juegos
 coverly device rules ID --skip dlc                            # qué va con cada juego; con --game, con uno
 coverly undo --list
@@ -169,17 +170,25 @@ copia y cada juego elegido que se quedaría fuera, con el motivo: un formato que
 la consola no muestra, un sistema sin carpeta, un archivo demasiado grande para
 la tarjeta, un nombre ocupado, un disco al que le falta una pista, un juego que
 quitaste allí… `--same-as
-ID`/`--not-same`, `--accept-missing` y `--json`. Todavía no tiene opción de
-copiar.
+ID`/`--not-same`, `--accept-missing` y `--json`.
+`--apply` los copia, vuelve a leer lo que escribió, y nunca cambia ni borra un
+archivo de la tarjeta. Si la tarjeta no demuestra cuál es, no se escribe nada:
+la orden la enseña y termina, y `--yes-this-card` dice que es esa, solo para esa
+orden. `--large` permite una copia muy grande. Una copia que se paró sigue con
+`--apply --resume ID_TRABAJO`, y se deshace con `coverly undo --job ID_TRABAJO
+--yes-this-card`: un juego que cambió en la tarjeta, o que la biblioteca ya no
+tiene, se queda. Si la tarjeta no parece la de esa copia, `--only-what-matches`
+deshace solo lo que haya de ella. `coverly undo` a secas nunca elige una copia a
+un dispositivo. Termina con 1 si algo no se copió, y con 3 si el dispositivo no
+está.
 **`device missing`:** sin `--take` solo los muestra, también lo que ya
 está elegido; `--game ID` para algunos.
 **`device rules`:** sin opciones enseña qué va y quién lo dijo;
 `--games all|chosen` (toda la biblioteca, o lo que elijas), `--take`, `--skip`
 e `--inherit` (vuelve a lo que diga el dispositivo) con `updates`,
 `updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` o `extras:manuals`.
-`pick`, `missing` y `rules` solo cambian la lista de Coverly. Coverly todavía no copia a un
-dispositivo, y lo que digas de mods, trucos y extras se guarda sin contarlo en
-el espacio.
+`pick`, `missing` y `rules` solo cambian la lista de Coverly. Lo que digas de
+portadas, mods, trucos y extras se guarda, pero todavía no se copian.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep RUTA` (esta copia se queda; repetible),

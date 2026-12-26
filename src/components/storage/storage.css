@@ -625,3 +625,6 @@ body:has(.storage-job) .selection-bar {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.storage-job + .storage-job {
+  bottom: 4.75rem;
+}

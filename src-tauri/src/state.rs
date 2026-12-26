@@ -2128,7 +2128,9 @@ impl AppState {
                     && matches!(coverly_core::write::job_import(&data_dir, &s.job), Ok(None)))
                 .then(|| coverly_core::write::job_items_moved(&data_dir, &s.job).ok())
                 .flatten();
+                let device = db.as_ref().and_then(|db| self.copied_to(db, &s));
                 let mut view = JobHistoryView {
+                    device,
                     game,
                     moved,
                     reclaimed,
@@ -3433,6 +3435,13 @@ impl AppState {
         }
         // A job wants the disk: the background reading ends, and goes on at
         // the next scan.
+        self.ids.stop();
+        self.jobs.begin_manual_owned()
+    }
+
+    /// The guard of a copy to a device: the files of the library stay where
+    /// they are until it drops.
+    pub(crate) fn copy_guard(&self) -> Result<crate::jobs::OwnedManualWrite, IpcError> {
         self.ids.stop();
         self.jobs.begin_manual_owned()
     }

@@ -2,6 +2,7 @@
 
 pub mod dedupe;
 pub mod device_choice;
+pub mod device_copy;
 pub mod device_follow;
 pub mod devices;
 pub mod error;
@@ -158,6 +159,16 @@ pub fn run() {
             ipc::forget_device_answers,
             ipc::set_device_item,
             ipc::game_on_devices,
+            ipc::plan_device_sync,
+            ipc::apply_device_sync,
+            ipc::close_device_sync,
+            ipc::stop_device_sync,
+            ipc::resume_device_sync,
+            ipc::undo_device_sync,
+            ipc::close_device_job,
+            ipc::device_copy,
+            ipc::eject_device,
+            ipc::set_device_folder,
             ipc::whole_library_space,
             ipc::take_whole_library,
             ipc::follow_device_collections,

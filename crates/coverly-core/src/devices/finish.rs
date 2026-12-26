@@ -1,0 +1,293 @@
+//! The end of a job, copied or undone (devices spec V32, V46): a little of
+//! what was copied is read again, the folders it touched are read, what is
+//! new is compared, and the card's own file is written. None of it makes a
+//! copy fail.
+
+use std::collections::{BTreeSet, HashMap};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use rusqlite::params;
+use serde::Serialize;
+
+use super::card_file::{update_card_file, How, WriteEnv};
+use super::card_io::{read_piece, Broke};
+use super::card_store::CardFileError;
+use super::gather::{gather_evidence, Again, Passed};
+use super::journal::{device_job, DeviceJob, GameState, OpenFile, ReadyFile};
+use super::kept::{store_read, Stored};
+use super::pairs::pair_games;
+use super::read::{connected, read_touched, unix_now, ReadEnv};
+use super::watch::StorageWatch;
+use super::{inside, real_file, CardWant, DeviceError, NoWay};
+use crate::dedupe::source::DatLookup;
+use crate::library::{is_new_id, ForbiddenDirs, LibraryDb};
+use crate::write::mtime_ns;
+
+const PIECE: u64 = 4 << 20;
+/// Of the start, of the middle and of the end.
+const PIECES: usize = 4;
+
+pub struct FinishEnv<'a> {
+    pub read: ReadEnv<'a>,
+    pub forbidden: &'a ForbiddenDirs,
+    pub dats: &'a dyn DatLookup,
+    /// Which of the files that did not change were looked at already in this
+    /// connection ([`gather_evidence`]).
+    pub seed: u64,
+    pub library_dir: &'a Path,
+    pub data_dir: &'a Path,
+    /// The locations that are connected, by id.
+    pub roots: &'a HashMap<String, PathBuf>,
+}
+
+/// What a second look at some pieces of what was copied says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SecondLook {
+    Good,
+    /// The card does not keep what is written on it.
+    Bad,
+    /// There was nothing to look at, or it could not be ended.
+    None,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Finished {
+    pub look: SecondLook,
+    /// The table says what the card has now.
+    pub read: bool,
+    /// Why the card's own file could not be written.
+    pub card_file: Option<CardFileError>,
+}
+
+/// After `job` was copied, continued or undone, also only in part. It is as
+/// it was read before: one that was undone whole has no journal any more.
+pub fn finish_job(
+    db: &mut LibraryDb,
+    storage: &str,
+    job: &DeviceJob,
+    env: &FinishEnv,
+) -> Result<Finished, DeviceError> {
+    let done = device_job(env.data_dir, &job.job).ok();
+    let mut out = Finished {
+        look: SecondLook::None,
+        read: false,
+        card_file: None,
+    };
+    let (path, answered) = connected(db, storage, &env.read)?;
+    if let Some(done) = &done {
+        out.look = look_at_pieces(db, &path, storage, done, env)?;
+        keep_for_later(env.library_dir, storage, done);
+    }
+    // What the user said of the card is still to be confirmed: it is read
+    // as always.
+    if answered {
+        return Ok(out);
+    }
+    read_again(db, storage, done.as_ref().unwrap_or(job), env)?;
+    out.read = true;
+    if db.device_storage(storage)?.card_want == CardWant::On {
+        let write = WriteEnv {
+            resolver: env.read.resolver,
+            answers: env.read.answers,
+            forbidden: env.forbidden,
+        };
+        out.card_file = update_card_file(db, storage, How::Update, &write).err();
+    }
+    Ok(out)
+}
+
+/// Reads the folders that the job wrote in, and compares what is new.
+fn read_again(
+    db: &mut LibraryDb,
+    storage: &str,
+    job: &DeviceJob,
+    env: &FinishEnv,
+) -> Result<(), DeviceError> {
+    let paths: Vec<&str> = (job.games.iter())
+        .filter_map(|g| g.open.as_ref())
+        .flat_map(|o| &o.files)
+        .map(|f| f.to.as_str())
+        .collect();
+    if paths.is_empty() {
+        return Ok(());
+    }
+    // Whatever was known of a file with one of those names is of another.
+    for path in &paths {
+        db.conn().execute(
+            "UPDATE device_files SET evidence_json = NULL WHERE rel_path = ?2
+               AND device_game_id IN (SELECT id FROM device_games WHERE storage_id = ?1)",
+            params![storage, path],
+        )?;
+    }
+    let read = read_touched(db, storage, &paths, &env.read)?;
+    // What is missing was removed by the user while the copy ran, or by the
+    // undo, that has forgotten it.
+    let Stored::Done { .. } = store_read(db, &read, true, unix_now())? else {
+        return Ok(());
+    };
+    let device = db.device_storage(storage)?.device_id;
+    gather_evidence(
+        db,
+        storage,
+        Again::Changed,
+        env.seed,
+        &env.read,
+        &mut Passed::default(),
+        &mut |_, _| {},
+    )?;
+    pair_games(db, &device, env.dats)?;
+    Ok(())
+}
+
+/// Reads up to twelve pieces of what `job` copied, from the card, and
+/// compares them with the library's files. If one is not the same, nothing
+/// of that job is taken for checked any more.
+fn look_at_pieces(
+    db: &LibraryDb,
+    card: &Path,
+    storage: &str,
+    job: &DeviceJob,
+    env: &FinishEnv,
+) -> Result<SecondLook, DeviceError> {
+    let files: Vec<(&OpenFile, &ReadyFile)> = (job.games.iter())
+        .filter(|g| g.state == GameState::Done)
+        .flat_map(|g| g.files())
+        .collect();
+    let Some(watch) = StorageWatch::of(env.read.resolver, card) else {
+        return Ok(SecondLook::None);
+    };
+    let mut look = SecondLook::None;
+    for (file, at) in pieces(&files) {
+        match is_piece_kept(card, files[file], at, env) {
+            Ok(None) => {}
+            Ok(Some(true)) => look = SecondLook::Good,
+            Ok(Some(false)) => look = SecondLook::Bad,
+            Err(Broke::Stopped) => return Ok(SecondLook::None),
+            Err(_) => look = SecondLook::Bad,
+        }
+        if look == SecondLook::Bad {
+            break;
+        }
+    }
+    if !watch.still_there() {
+        return Ok(SecondLook::None);
+    }
+    if look == SecondLook::Bad {
+        db.conn().execute(
+            "UPDATE device_left SET verified = 0 WHERE storage_id = ?1 AND job = ?2",
+            params![storage, job.job],
+        )?;
+    }
+    Ok(look)
+}
+
+/// The file and the place of the first, the middle and the last pieces of
+/// all of them, one after another.
+fn pieces(files: &[(&OpenFile, &ReadyFile)]) -> Vec<(usize, u64)> {
+    let all: Vec<u64> = (files.iter())
+        .map(|(f, _)| f.size.div_ceil(PIECE))
+        .collect();
+    let total: u64 = all.iter().sum();
+    let few = PIECES as u64;
+    let middle = (total / 2).saturating_sub(few / 2);
+    let wanted: BTreeSet<u64> = (0..few)
+        .chain(middle..middle + few)
+        .chain(total.saturating_sub(few)..total)
+        .filter(|n| *n < total)
+        .collect();
+    let mut out = Vec::new();
+    let mut before = 0;
+    for (n, count) in all.iter().enumerate() {
+        let here = wanted.range(before..before + count);
+        out.extend(here.map(|p| (n, (p - before) * PIECE)));
+        before += count;
+    }
+    out
+}
+
+/// `None`: the file is not on the card any more, or the library's is not
+/// the one that was copied.
+fn is_piece_kept(
+    card: &Path,
+    (f, r): (&OpenFile, &ReadyFile),
+    at: u64,
+    env: &FinishEnv,
+) -> Result<Option<bool>, Broke> {
+    let there = match real_file(card, &f.to) {
+        Ok((path, meta)) if meta.len() == f.size => path,
+        Ok(_) | Err(NoWay::Bad | NoWay::Link) => return Ok(None),
+        Err(NoWay::Io(e)) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(NoWay::Io(e)) => return Err(Broke::From(e)),
+    };
+    let own = (env.roots.get(&f.root_id)).and_then(|root| inside(root, &f.from).ok());
+    let same = |path: &PathBuf| {
+        let date = |m: &fs::Metadata| m.modified().map_or(0, mtime_ns);
+        fs::metadata(path).is_ok_and(|m| m.len() == f.size && date(&m) == f.mtime_ns)
+    };
+    let small = f.size <= PIECE;
+    let own = own.filter(|path| !small && same(path));
+    if !small && own.is_none() {
+        return Ok(None);
+    }
+    let cancel = env.read.cancel;
+    let kept = read_piece(&there, at, PIECE, true, cancel)?;
+    Ok(match own {
+        None => Some(kept.sha1 == r.sha1),
+        // The library's disk failing says nothing of the card.
+        Some(own) => match read_piece(&own, at, PIECE, false, cancel) {
+            Ok(own) => Some(own == kept),
+            Err(Broke::Stopped) => return Err(Broke::Stopped),
+            Err(_) => None,
+        },
+    })
+}
+
+/// Where it is noted that a job is to be looked at when its card is back.
+fn note_of(library_dir: &Path, storage: &str) -> Option<PathBuf> {
+    let name = format!("{storage}.look");
+    is_new_id(storage).then(|| library_dir.join("devices").join(name))
+}
+
+fn keep_for_later(library_dir: &Path, storage: &str, job: &DeviceJob) {
+    let Some(note) = note_of(library_dir, storage) else {
+        return;
+    };
+    // Without it there is one look less.
+    let _ = match job.games.iter().any(|g| g.state == GameState::Done) {
+        true => fs::write(note, &job.job),
+        false => fs::remove_file(note),
+    };
+}
+
+/// Since when a job waits for its card to come back, to be looked at.
+pub fn look_waits(library_dir: &Path, storage: &str) -> Option<std::time::SystemTime> {
+    let note = note_of(library_dir, storage)?;
+    fs::metadata(note).and_then(|m| m.modified()).ok()
+}
+
+/// The first time that a card is connected after a job: the same look, only
+/// reading. `None`: there is nothing to look at.
+pub fn look_again(
+    db: &LibraryDb,
+    storage: &str,
+    env: &FinishEnv,
+) -> Result<Option<SecondLook>, DeviceError> {
+    let Some(note) = note_of(env.library_dir, storage) else {
+        return Ok(None);
+    };
+    let Ok(job) = fs::read_to_string(&note) else {
+        return Ok(None);
+    };
+    let (path, _) = connected(db, storage, &env.read)?;
+    let look = match device_job(env.data_dir, job.trim()) {
+        Ok(job) => look_at_pieces(db, &path, storage, &job, env)?,
+        Err(_) => SecondLook::None,
+    };
+    if !env.read.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        let _ = fs::remove_file(&note);
+    }
+    Ok(Some(look))
+}

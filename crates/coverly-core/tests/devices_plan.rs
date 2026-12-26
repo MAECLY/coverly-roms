@@ -469,6 +469,66 @@ fn an_update_goes_where_its_emulator_reads_it() {
     assert!(files.iter().all(|f| f.starts_with("roms/switch/")));
 }
 
+/// Where Organizar takes each file of the library, from the folder of its
+/// system, for a library laid out as the card.
+fn organized(p: &Pair, profile: &str) -> BTreeMap<String, String> {
+    use coverly_core::organize::plan::plan_organize;
+    use coverly_core::organize::{
+        EmulatorChoice, EmulatorId, OrganizeEnv, OrganizeOptions, OsMetaProbe,
+    };
+    use coverly_core::settings::OrganizeDedupeMode;
+    let target = p.path("organized");
+    std::fs::create_dir_all(&target).unwrap();
+    let yuzu = EmulatorId::from_id("yuzu-family").unwrap();
+    let opts = OrganizeOptions {
+        layout: profile.into(),
+        target: Some(target),
+        flat: true,
+        offline: true,
+        descend_sorted: true,
+        duplicates: OrganizeDedupeMode::Off,
+        emulators: [("switch".to_string(), EmulatorChoice::Emulator(yuzu))].into(),
+        ..OrganizeOptions::default()
+    };
+    let env = OrganizeEnv {
+        db: &p.systems,
+        profiles: &coverly_core::profiles::builtin_profiles(),
+        cache: &coverly_core::cache::Cache::in_memory().unwrap(),
+        dats: None,
+        probe: &OsMetaProbe,
+        online: None,
+        titles: None,
+        now: std::time::SystemTime::now(),
+    };
+    let plan = plan_organize(&p.root(), &opts, &env, &|_| {}, &p.cancel).unwrap();
+    let slashed = |p: &std::path::Path| p.to_string_lossy().replace('\\', "/");
+    (plan.items.iter())
+        .map(|i| {
+            let to = slashed(i.target.as_deref().unwrap_or_else(|| panic!("{i:#?}")));
+            let (_, below) = to.split_once('/').unwrap();
+            (slashed(&i.sources[0]), below.to_string())
+        })
+        .collect()
+}
+
+/// The copy and Organizar each build what they give the translators.
+#[test]
+fn the_master_game_is_the_one_of_the_survey() {
+    let update = format!("switch/Game/Updates/{UPDATE}");
+    let own = [(BASE, title(0)), (update.as_str(), title(1))];
+    let (mut p, d) = wants(&own, &[("roms/switch/readme.txt", noise(9))]);
+    emulator(&mut p, &d);
+    let plan = plan(&p, &d);
+    let copied: BTreeMap<String, String> = (only(&plan).files.iter())
+        .map(|f| {
+            let below = f.to.strip_prefix("roms/switch/").unwrap();
+            (f.from.clone(), below.to_string())
+        })
+        .collect();
+    assert_eq!(copied.len(), 2, "{copied:?}");
+    assert_eq!(copied, organized(&p, "batocera"));
+}
+
 #[test]
 fn what_the_console_does_not_show_stays_and_what_is_not_known_is_said() {
     let own = [("ps2/A.zso", noise(900)), ("ps2/B.iso", noise(901))];

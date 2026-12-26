@@ -527,6 +527,25 @@ pub struct JobHistoryView {
     /// What a job of «Liberar espacio» set aside (storage spec S28).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reclaimed: Option<usize>,
+    /// Games copied to a device (devices spec §11.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<DeviceHistoryView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DeviceHistoryView {
+    /// Its name when they were copied.
+    pub nickname: String,
+    /// The device that has that card now; `None` for a forgotten one.
+    pub id: Option<String>,
+    /// The ones that were copied; of an undo that stopped, undone.
+    pub games: usize,
+    /// 0: its list cannot be read, and it cannot go on.
+    pub of: usize,
+    /// It is an undo of a copy that stopped before its end.
+    pub undoing: bool,
+    /// The card did not keep what was written on it.
+    pub not_kept: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -549,6 +568,7 @@ impl From<JobSummary> for JobHistoryView {
             game: None,
             moved: None,
             reclaimed: None,
+            device: None,
             group: s.group.clone(),
             location: s.location.as_ref().map(|l| HistoryLocationView {
                 id: l.root_id.clone(),
@@ -596,6 +616,7 @@ mod tests {
             undoable: true,
             group: None,
             location: None,
+            device: None,
         });
         let json = serde_json::to_value(&view).unwrap();
         assert_eq!(json["kind"], "dedupe");

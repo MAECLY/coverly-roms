@@ -27,7 +27,7 @@ const TWIN_MOST: u64 = 65_536;
 /// Left free on the card, for what its file system needs.
 const SPARE: u64 = 256 * 1_024;
 const IDENTITY_MOST: u64 = 65_536;
-const INDEX_MOST: u64 = MOST_COMPRESSED + HEAD as u64 + 1;
+pub(super) const INDEX_MOST: u64 = MOST_COMPRESSED + HEAD as u64 + 1;
 /// To know that an index is whole, whatever its days say.
 const ANY_DAY: i64 = i64::MAX / 2;
 

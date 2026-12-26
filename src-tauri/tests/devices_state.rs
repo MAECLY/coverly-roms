@@ -51,6 +51,8 @@ impl DeviceEvents for Recorder {
         self.views.lock().unwrap().push(view);
     }
 
+    fn copy(&self, _: coverly_roms_lib::device_copy::DeviceCopyView) {}
+
     fn read(&self, event: DeviceReadEvent) {
         self.reads.lock().unwrap().push(event.clone());
         if let Some(hook) = &*self.hook.lock().unwrap() {

@@ -1227,3 +1227,29 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   | Abrir sin nada elegido / con todo elegido | 59 ms / 164 ms (antes, 56 y 157) | no más de un 10 % sobre B2b |
 
 - **Sin verificar:** ninguna consola ni tarjeta real, ni imágenes de disco: todo son carpetas y volúmenes simulados. Límites conocidos: TODO §4.
+
+### 2026-12-25 — Bloque 4, tanda C1a-2: copiar juegos a un dispositivo
+
+- **Rama:** `feat/devices-c1a2` (worktree `../coverly-roms-devices-b2`). [Plan](superpowers/plans/2026-12-25-devices-c1a.md) (tareas 8 a 16, con lo que se hizo de otra forma), [arquitectura](04-architecture/devices.md#how-it-is-copied).
+- **Hecho:**
+  - Copiar los juegos elegidos, cada uno entero o nada, volviendo a leer lo escrito. Solo se añade: nada de la tarjeta se cambia ni se borra.
+  - Continuar y deshacer después de sacar la tarjeta, llenarla, perder el disco de la biblioteca o cerrar Coverly.
+  - Se pregunta qué tarjeta es antes de escribir, salvo que lo demuestre con la ficha.
+  - La pantalla de la copia, «Expulsar», y una línea por copia en el historial.
+  - `coverly device sync --apply` y `coverly undo --job` de una copia.
+  - Pruebas en imágenes FAT32 y exFAT reales, en Linux (CI) y en macOS (`scripts/dev/card-file-dmg.sh`).
+- **Escala (versión release, disco del ordenador; una tarjeta será más lenta):**
+
+  | Qué | Medido | Objetivo |
+  |---|---|---|
+  | La lista de una copia de 12.000 juegos | 165 ms | 2 s |
+  | Abrir la tabla sin nada elegido / con todo elegido | 57 ms / 155 ms (en B2b, 56 y 157) | no más de un 10 % sobre B2b |
+  | Copiar 11.900 archivos de 1 a 13 KB | 305 s, 26 ms cada uno (`cp`, sin asegurar cada archivo ni releerlo, 3 s) | medirlo |
+  | Copiar uno de 2 GB / de 4 GB, releyéndolo | 491 MB/s / 497 MB/s | medirlo |
+  | Continuar con 11.900 hechos, hasta la primera copia | 0,44 s | 5 s |
+  | Deshacer 1.000 juegos | 20,1 s | medirlo |
+  | Releer lo que tocó una copia de 50 juegos, en una tarjeta de 12.000 | 0,92 s | 2 s |
+  | Memoria al copiar uno de 4 GB | crece 1 MB | no crece con el archivo |
+
+- **Encontrado por las imágenes de disco en CI, y corregido:** en Linux con FAT32, una tarjeta sacada segundos después de decir que un juego estaba copiado podía tenerlo vacío, y la copia no reconocía su tarjeta al continuar. Faltaba asegurar el archivo después de darle su nombre, y las carpetas nuevas antes de anotarlo como entero.
+- **Sin verificar:** ninguna consola ni tarjeta real. Para Miguel, con una tarjeta de repuesto: `scripts/dev/check-device-copy.sh`. Límites conocidos: TODO §4.

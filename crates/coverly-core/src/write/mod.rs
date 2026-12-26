@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::devices::journal::{DeviceTag, GameStep, OpenGame, ReadyFile};
 use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
@@ -43,6 +44,7 @@ pub use disks::HeldDisks;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use disks::{set_volume_hook, VolumeHook};
+pub(crate) use in_use::any_open;
 use noclobber::is_cross_device;
 pub(crate) use noclobber::{remove_dir, remove_file, rename_noclobber_indexed};
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};
@@ -56,6 +58,7 @@ pub(crate) use transfer::crc_of;
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
 pub(crate) use transfer::{is_junk_name, mtime_ns, put_asides_back, same_entry};
+pub(crate) use transfer::{remove_known, Known};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_log::{half_undone_jobs, half_undone_seen, Back, MoveTrace, There};
 pub(crate) use undo_organize::file_matches_fp;
@@ -127,6 +130,10 @@ pub enum WriteError {
         denied: Option<PathBuf>,
         open: Vec<PathBuf>,
     },
+    /// What was copied to a device is undone with its card there, and by
+    /// nothing else. It names the job.
+    #[error("{0} copied games to a device: it is undone from that device")]
+    DeviceJob(String),
     /// A program has the file open, and what it writes in it would be lost.
     #[error("{0} is open in another program: close it")]
     InUse(PathBuf),
@@ -336,7 +343,7 @@ pub fn sha1_hex(bytes: &[u8]) -> String {
 /// pruning reads that header as fill (`header_kind`), and its
 /// `dir-removed` / `copied-in` ops read as unknown, so the whole job is
 /// refused, never half undone.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum JobKind {
     #[default]
@@ -351,6 +358,9 @@ pub enum JobKind {
     /// Pictures moved to the folder the frontend reads (devices spec V18).
     /// Older builds refuse it whole too.
     Covers,
+    /// Games copied to a device (block 4, C1a). Only its own undo touches
+    /// the card ([`crate::devices::journal`]).
+    Device,
 }
 
 /// The library location a journal's root is (library A.2 D45).
@@ -489,6 +499,11 @@ pub struct JobMeta {
     pub overrides_dir: Option<PathBuf>,
     /// The job group and library location (library A.2).
     pub tag: JournalTag,
+    /// The card of a [`JobKind::Device`] job.
+    pub device: Option<DeviceTag>,
+    /// `jobs/<job>.plan.json`, on the disk before the journal says that
+    /// there is a job.
+    pub plan: Option<Vec<u8>>,
 }
 
 /// One line of a job journal. Fields added after the first format are all
@@ -527,6 +542,8 @@ enum Line {
         /// The disks of the root and of the source (storage spec S20).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         disks: Option<Box<JobDisks>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<Box<DeviceTag>>,
     },
     Entry {
         target: PathBuf,
@@ -645,6 +662,19 @@ enum Op {
         from: PathBuf,
         temp: String,
     },
+    /// A step of the game `item` of a copy to a device. Its paths are from
+    /// the folder of the card, and `target` is one of them.
+    GameOpen(Box<OpenGame>),
+    GameReady {
+        files: Vec<ReadyFile>,
+    },
+    GameDone,
+    GameDropped {
+        why: String,
+    },
+    /// Its files are about to be deleted.
+    GameUndoing,
+    GameUndone,
     /// An op this build does not know (a journal from a newer Coverly):
     /// the job is listed but cannot be undone.
     #[serde(other)]
@@ -652,6 +682,18 @@ enum Op {
 }
 
 impl Op {
+    fn is_of_device(&self) -> bool {
+        matches!(
+            self,
+            Op::GameOpen(_)
+                | Op::GameReady { .. }
+                | Op::GameDone
+                | Op::GameDropped { .. }
+                | Op::GameUndoing
+                | Op::GameUndone
+        )
+    }
+
     /// A move by one rename, whose line is written before it.
     fn is_rename(&self) -> bool {
         matches!(
@@ -967,7 +1009,16 @@ impl Writer {
             group: meta.tag.group,
             location: meta.tag.location,
             disks: meta.tag.disks.map(Box::new),
+            device: meta.device.map(Box::new),
         };
+        if let Some(plan) = &meta.plan {
+            let path = plan_path(&jobs, &writer.job);
+            let temp = format!(".{}.plan.tmp", writer.job);
+            atomic_write(&path, plan, &temp).inspect_err(|_| {
+                // Nothing began: no job is left without its beginning.
+                let _ = fs::remove_file(&writer.journal_path);
+            })?;
+        }
         writer.append(&header)?;
         Ok(writer)
     }
@@ -1603,6 +1654,38 @@ impl Writer {
         Ok(self.job)
     }
 
+    /// Notes a step of a copy to a device, before the next one begins.
+    pub(crate) fn note_game(
+        &mut self,
+        item: usize,
+        target: &str,
+        step: GameStep,
+    ) -> Result<(), WriteError> {
+        let op = match step {
+            GameStep::Open(game) => Op::GameOpen(game),
+            GameStep::Ready(files) => Op::GameReady { files },
+            GameStep::Done => Op::GameDone,
+            GameStep::Dropped(why) => Op::GameDropped { why },
+            GameStep::Undoing => Op::GameUndoing,
+            GameStep::Undone => Op::GameUndone,
+        };
+        self.changes += 1;
+        self.append_entry(PathBuf::from(target), op, None, None, Some(item))
+    }
+
+    /// Closes a job of which nothing is left.
+    pub(crate) fn finish_undone(self) -> Result<(), WriteError> {
+        let Writer {
+            journal,
+            journal_path,
+            job,
+            ..
+        } = self;
+        drop(journal);
+        let undone = journal_path.with_file_name(format!("{job}.undone.jsonl"));
+        fs::rename(&journal_path, &undone).map_err(|e| map_io(e, &journal_path))
+    }
+
     /// Whether this run changed the library (a file written or removed).
     pub fn has_entries(&self) -> bool {
         self.changes > 0
@@ -1832,7 +1915,7 @@ pub fn twin_listings() -> usize {
 
 /// `dir/._name`: the AppleDouble file macOS keeps next to `path` on
 /// FAT/exFAT for the extended attributes those file systems cannot store.
-fn apple_double(path: &Path) -> Option<PathBuf> {
+pub(crate) fn apple_double(path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?.to_str()?;
     Some(path.with_file_name(format!("._{name}")))
 }
@@ -1974,6 +2057,9 @@ pub struct JobSummary {
     pub group: Option<String>,
     /// The library location of the root (A.2 D45).
     pub location: Option<LocationTag>,
+    /// The device it copied games to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<DeviceTag>,
     /// The disks it wrote on, when the journal says (storage spec S20).
     #[serde(skip)]
     pub disks: Option<JobDisks>,
@@ -2183,14 +2269,15 @@ pub(crate) fn valid_job_id(job: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Parses a journal. A torn last line (crash while appending, possibly
-/// inside a multi-byte character) is ignored; any other bad line is an
-/// error. `done` is whether the last run finished: an entry after a `done`
-/// line (a resumed run) clears it.
+/// Parses a journal. A last line without its newline is torn (crash while
+/// appending, possibly inside a multi-byte character) and is ignored, also
+/// when it reads as whole: [`Writer::resume`] cuts it, and nothing was done
+/// after it. Any other bad line is an error. `done` is whether the last run
+/// finished: an entry after a `done` line (a resumed run) clears it.
 fn parse(path: &Path) -> Result<(Line, Vec<Line>, bool), WriteError> {
     let bytes = fs::read(path).map_err(|e| map_io(e, path))?;
-    let torn = bytes.last().is_some_and(|&b| b != b'\n');
-    let lines: Vec<&[u8]> = bytes
+    let whole = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    let lines: Vec<&[u8]> = bytes[..whole]
         .split(|&b| b == b'\n')
         .filter(|l| !l.trim_ascii().is_empty())
         .collect();
@@ -2198,7 +2285,6 @@ fn parse(path: &Path) -> Result<(Line, Vec<Line>, bool), WriteError> {
     for (i, raw) in lines.iter().enumerate() {
         match serde_json::from_slice::<Line>(raw) {
             Ok(line) => parsed.push(line),
-            Err(_) if i + 1 == lines.len() && torn => {}
             Err(e) => {
                 return Err(WriteError::Journal(format!(
                     "{}: line {}: {e}",
@@ -2578,6 +2664,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     location,
                     disks,
                     extra_roots,
+                    device,
                     ..
                 },
                 entries,
@@ -2626,6 +2713,8 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                                 )
                             })
                             .count(),
+                        // The games that are there because of it.
+                        JobKind::Device => games_done(&entries),
                         _ => entries.len(),
                     },
                     complete: done,
@@ -2647,6 +2736,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     },
                     trace,
                     disks: disks.map(|d| *d),
+                    device: device.map(|d| *d),
                 }
             }
             _ => JobSummary {
@@ -2662,6 +2752,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 undoable: false,
                 group: None,
                 location: None,
+                device: None,
                 disks: None,
                 left: Vec::new(),
                 aside: Vec::new(),
@@ -2687,6 +2778,101 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
         }
     }
     Ok(out)
+}
+
+fn games_done(entries: &[Line]) -> usize {
+    let mut done = HashSet::new();
+    for line in entries {
+        match line {
+            Line::Entry {
+                op: Op::GameDone,
+                item,
+                ..
+            } => {
+                done.insert(*item);
+            }
+            Line::Entry {
+                op: Op::GameUndone,
+                item,
+                ..
+            } => {
+                done.remove(item);
+            }
+            _ => {}
+        }
+    }
+    done.len()
+}
+
+/// What a journal of a copy to a device says.
+pub(crate) struct DeviceLines {
+    pub root: PathBuf,
+    pub tag: DeviceTag,
+    pub created_at: String,
+    /// Each with the number of its game in the plan.
+    pub steps: Vec<(usize, GameStep)>,
+    pub complete: bool,
+}
+
+/// The lines of `job`, a copy to a device that is not undone.
+pub(crate) fn device_lines(data_dir: &Path, job: &str) -> Result<DeviceLines, WriteError> {
+    if !valid_job_id(job) {
+        return Err(WriteError::NothingToUndo);
+    }
+    let path = data_dir.join("jobs").join(format!("{job}.jsonl"));
+    let (header, entries, complete) = parse(&path).map_err(|e| match e {
+        WriteError::Io(e) if e.kind() == ErrorKind::NotFound => WriteError::NothingToUndo,
+        e => e,
+    })?;
+    let bad = |why: &str| WriteError::Journal(format!("{}: {why}", path.display()));
+    let Line::Header {
+        root,
+        created_at,
+        device: Some(tag),
+        kind: JobKind::Device,
+        ..
+    } = header
+    else {
+        return Err(bad("it is not of a device"));
+    };
+    if let Some(why) = undo_refusal(&entries) {
+        return Err(bad(why));
+    }
+    let steps = (entries.into_iter())
+        .map(|line| {
+            let Line::Entry {
+                op,
+                item: Some(item),
+                ..
+            } = line
+            else {
+                return None;
+            };
+            let step = match op {
+                Op::GameOpen(game) => GameStep::Open(game),
+                Op::GameReady { files } => GameStep::Ready(files),
+                Op::GameDone => GameStep::Done,
+                Op::GameDropped { why } => GameStep::Dropped(why),
+                Op::GameUndoing => GameStep::Undoing,
+                Op::GameUndone => GameStep::Undone,
+                _ => return None,
+            };
+            Some((item, step))
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| bad("a line is not of a device"))?;
+    Ok(DeviceLines {
+        root,
+        tag: *tag,
+        created_at,
+        steps,
+        complete,
+    })
+}
+
+/// Where the plan of `job` is, in the folder of the journals.
+pub(crate) fn plan_path(jobs: &Path, job: &str) -> PathBuf {
+    jobs.join(format!("{job}.plan.json"))
 }
 
 /// The files a job left at their targets, the smallest first.
@@ -2799,6 +2985,19 @@ fn undo_journal(
     trash: &dyn trash::TrashBackend,
 ) -> Result<UndoReport, WriteError> {
     let (header, entries, _) = parse(&journal.path)?;
+    if matches!(
+        header,
+        Line::Header {
+            kind: JobKind::Device,
+            ..
+        }
+    ) {
+        return Err(WriteError::DeviceJob(journal.job.clone()));
+    }
+    if (entries.iter()).any(|l| matches!(l, Line::Entry { op, .. } if op.is_of_device())) {
+        let why = format!("{}: a line is of a device", journal.path.display());
+        return Err(WriteError::Journal(why));
+    }
     let Line::Header {
         root,
         source_root,
@@ -3153,6 +3352,12 @@ fn undo_line(
             | Op::ArchiveKept { .. }
             | Op::DirRemoved
             | Op::CopiedIn { .. }
+            | Op::GameOpen(_)
+            | Op::GameReady { .. }
+            | Op::GameDone
+            | Op::GameDropped { .. }
+            | Op::GameUndoing
+            | Op::GameUndone
             | Op::Unknown,
             _,
         ) => unreachable!("handled or refused before reading the target"),
@@ -3178,6 +3383,8 @@ pub fn later_jobs(data_dir: &Path, job: &str) -> Result<Vec<JobSummary>, WriteEr
             j.job.as_str() > job
                 && !j.undone
                 && !j.root.as_os_str().is_empty()
+                // It only added to a card, and reads the library.
+                && j.kind != JobKind::Device
                 && std::iter::once(&j.root)
                     .chain(j.source_root.as_ref())
                     .any(|p| p.starts_with(&root) || root.starts_with(p))
@@ -3216,7 +3423,14 @@ fn undo_order<'j>(data_dir: &Path, jobs: &'j [String]) -> Result<Vec<&'j str>, W
     {
         return Err(WriteError::NothingToUndo);
     }
-    Ok(ids)
+    // Nothing of the others is undone either.
+    let of_device = |j: &&Journal| {
+        !j.undone && ids.contains(&&*j.job) && header_kind_group(&j.path).0 == JobKind::Device
+    };
+    match known.iter().find(of_device) {
+        Some(j) => Err(WriteError::DeviceJob(j.job.clone())),
+        None => Ok(ids),
+    }
 }
 
 /// [`undo_jobs_in_order_with`], telling what was undone before a failure:
@@ -3367,6 +3581,9 @@ pub fn undo_group_with(
     trash: &dyn trash::TrashBackend,
 ) -> Result<Vec<UndoReport>, WriteError> {
     let members = group_members(data_dir, job)?;
+    if let Some(m) = members.iter().find(|m| m.kind == JobKind::Device) {
+        return Err(WriteError::DeviceJob(m.job.clone()));
+    }
     if let Some(missing) = members.iter().find(|m| !m.root.is_dir()) {
         return Err(WriteError::Denied(missing.root.clone()));
     }
@@ -3386,9 +3603,9 @@ pub fn prune_jobs(data_dir: &Path, keep: usize) -> Result<(), WriteError> {
 }
 
 /// Keeps the newest `keep` fill journals, the newest `keep` organise
-/// journals, the newest `keep` duplicates journals and the newest `keep`
-/// Extras journals, plus every organise, duplicates or Extras journal
-/// younger than `keep_organize_days` at `now` (its id gives its age); deletes the rest with their `backups/<job>` and
+/// journals and so on for each kind, plus every one that is not a fill and
+/// is younger than `keep_organize_days` at `now` (its id gives its age), and
+/// every copy to a device that is paused; deletes the rest with their `backups/<job>` and
 /// `jobs/<job>.plan.json`. A few fill runs must never destroy the only way
 /// to put hundreds of moved ROMs back, and a burst of tag edits in the
 /// game panel never pushes an organise journal out.
@@ -3403,57 +3620,39 @@ pub fn prune_jobs_at(
         parse_compact_utc(job)
             .is_some_and(|at| now.duration_since(at).map_or(true, |age| age < max_age))
     };
-    // A group is one job (A.2 D31): kept or dropped whole, its age that
-    // of its newest member. Journals come newest first, so a group's
-    // first member decides for every later one.
-    let (mut fills, mut organises, mut dedupes, mut extras, mut structures, mut covers) =
-        (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
-    let mut group_kept: HashMap<String, bool> = HashMap::new();
+    // A group is one job (A.2 D31): counted once for each kind of it, and
+    // kept whole when any of its members is.
+    let mut counts: HashMap<JobKind, usize> = HashMap::new();
+    let mut counted: HashMap<(String, JobKind), bool> = HashMap::new();
+    let mut group_kept: HashSet<String> = HashSet::new();
+    let mut found = Vec::new();
     for journal in journals(data_dir)? {
         let (kind, group) = header_kind_group(&journal.path);
-        let decided = group.as_ref().and_then(|g| group_kept.get(g).copied());
-        let kept = match decided {
-            Some(kept) => kept,
-            None => {
-                let kept = match kind {
-                    JobKind::Fill => {
-                        fills += 1;
-                        fills <= keep
-                    }
-                    JobKind::Organize => {
-                        organises += 1;
-                        organises <= keep || young(&journal.job)
-                    }
-                    JobKind::Dedupe => {
-                        dedupes += 1;
-                        dedupes <= keep || young(&journal.job)
-                    }
-                    JobKind::Extras => {
-                        extras += 1;
-                        extras <= keep || young(&journal.job)
-                    }
-                    JobKind::Structure => {
-                        structures += 1;
-                        structures <= keep || young(&journal.job)
-                    }
-                    JobKind::Covers => {
-                        covers += 1;
-                        covers <= keep || young(&journal.job)
-                    }
-                };
-                if let Some(g) = group {
-                    group_kept.insert(g, kept);
-                }
-                kept
-            }
+        let mut decide = || {
+            let count = counts.entry(kind).or_default();
+            *count += 1;
+            *count <= keep || (kind != JobKind::Fill && young(&journal.job))
         };
+        let kept = match &group {
+            Some(g) => *(counted.entry((g.clone(), kind))).or_insert_with(decide),
+            None => decide(),
+        };
+        // A copy that did not end is the only one that knows what it left
+        // half written on a card.
+        let paused = || kind == JobKind::Device && !journal.undone && !is_complete(&journal.path);
+        let kept = kept || paused();
+        if let Some(g) = group.as_ref().filter(|_| kept) {
+            group_kept.insert(g.clone());
+        }
+        found.push((journal, group, kept));
+    }
+    for (journal, group, kept) in found {
+        let kept = kept || group.is_some_and(|g| group_kept.contains(&g));
         if kept || has_unresolved_trash(&journal.path) {
             continue;
         }
         fs::remove_file(&journal.path).map_err(|e| map_io(e, &journal.path))?;
-        let plan = data_dir
-            .join("jobs")
-            .join(format!("{}.plan.json", journal.job));
+        let plan = plan_path(&data_dir.join("jobs"), &journal.job);
         remove_if_present(&plan, |p| fs::remove_file(p))?;
         remove_if_present(&undo_log::log_path(data_dir, &journal.job), |p| {
             fs::remove_file(p)
@@ -3466,6 +3665,11 @@ pub fn prune_jobs_at(
         })?;
     }
     Ok(())
+}
+
+/// The last run of the journal at `path` got to its end.
+fn is_complete(path: &Path) -> bool {
+    parse(path).is_ok_and(|(_, _, done)| done)
 }
 
 /// `remove(path)`, where a missing `path` is no error.

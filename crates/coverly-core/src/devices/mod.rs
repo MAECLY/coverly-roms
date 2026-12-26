@@ -5,20 +5,25 @@
 pub mod answers;
 pub mod card_file;
 pub mod card_format;
+mod card_io;
 pub mod card_store;
 pub mod choice;
 pub mod compare;
+pub mod copy;
 pub mod dates;
 pub mod detect;
 mod doubt;
 pub mod draft;
 pub mod evidence;
 mod facts;
+pub mod finish;
 pub mod follow;
 pub mod gather;
 mod held;
 pub mod identity;
+pub mod journal;
 pub mod kept;
+pub mod lease;
 pub mod leave;
 pub mod listing;
 pub mod pairs;
@@ -26,10 +31,12 @@ pub mod parts;
 pub mod places;
 pub mod plan;
 pub mod read;
+pub mod resume;
 pub mod shows;
 pub mod space;
 pub mod store;
 pub mod twins;
+pub mod undo;
 pub mod view;
 pub mod watch;
 pub mod whole;
@@ -48,7 +55,7 @@ use crate::organize::walk::is_folder_per_game;
 use crate::paths::is_plain_name;
 use crate::profiles::{art_is_here, Profile};
 use crate::scan::classify::is_bios_name;
-use crate::write::is_junk_name;
+use crate::write::{is_junk_name, WriteError};
 
 /// A file in the folder of a game that is no part of it: a licence, or what
 /// a system leaves in the folders it shows.
@@ -362,8 +369,25 @@ pub enum DeviceError {
     BadChoice,
     #[error("the games on screen are no longer those")]
     ChoiceChanged,
+    /// A copy to it stopped halfway: it goes on, is undone or is closed first.
+    #[error("the copy {job} to that card did not end")]
+    Busy { job: String },
+    /// Few of the files that the job left are on it.
+    #[error("that copy was not made on this card: {there} of {of} files are there")]
+    NotDoneHere { there: usize, of: usize },
+    /// What a copy was going to copy cannot be read.
+    #[error("the list of that copy cannot be read, so it cannot go on")]
+    ListLost,
+    /// The card of a job is at another path now.
+    #[error("the card is at another path")]
+    OtherPath,
+    /// Another program, or another window of this one, is writing on it.
+    #[error("something else is copying to that card")]
+    Working,
     #[error("cancelled")]
     Cancelled,
+    #[error("the journal of the copy: {0}")]
+    Journal(#[from] WriteError),
     #[error(transparent)]
     Db(#[from] LibraryDbError),
     #[error("reading the device: {0}")]

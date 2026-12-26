@@ -30,6 +30,7 @@ import {
 } from './storageTypes';
 import {
   DEVICE_ANSWERS,
+  DEVICE_DECISIONS,
   DEVICE_MARKERS,
   DEVICE_ART_PLACES,
   DEVICE_GOES,
@@ -78,6 +79,20 @@ import {
   type DeviceVolume,
   type FollowedCollection,
 } from './deviceTypes';
+import {
+  COPY_PAUSES,
+  COPY_WHYS,
+  LEFT_OUT,
+  type DeviceCopyAnswer,
+  type DeviceCopyEnd,
+  type DeviceCopyQuestion,
+  type DeviceHistory,
+  type DeviceJob,
+  type DeviceCopyPlan,
+  type DeviceCopyView,
+  type DeviceJobRequest,
+  type PlannedGame,
+} from './deviceCopyTypes';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
 import type {
@@ -532,6 +547,7 @@ const HISTORY_KEYS = [
   'location',
   'moved',
   'reclaimed',
+  'device',
 ] as const;
 const UPDATE_OFFER_KEYS = ['version', 'notes', 'date'] as const;
 const UPDATE_PROGRESS_KEYS = ['downloaded', 'total'] as const;
@@ -1093,6 +1109,7 @@ const checks: [string, readonly string[], object][] = [
       location: sample.history_item.location,
       moved: sample.storage_moved,
       reclaimed: sample.organize_undo.later_jobs[0]!.reclaimed,
+      device: sample.history_device,
     },
   ],
   [
@@ -1470,6 +1487,120 @@ describe('wire contract', () => {
     expect(errors[3]!.locationPath).toBe('/Volumes/TinyExt/ROMs');
   });
 
+  it('copying to a device uses the Rust spellings (devices spec §11.4)', () => {
+    const keys = (v: object) => Object.keys(v).sort();
+    const copy = sample.device_copy as {
+      plan: DeviceCopyPlan;
+      answers: DeviceCopyAnswer[];
+      views: DeviceCopyView[];
+      pauses: { kind: string }[];
+      whys: string[];
+    };
+    expect(keys(copy.plan)).toEqual([
+      'large',
+      'plan',
+      'question',
+      'token',
+      'tried',
+    ] satisfies (keyof DeviceCopyPlan)[]);
+    const { plan } = copy.plan;
+    expect(keys(plan)).toEqual([
+      'games',
+      'left',
+      'never',
+      'space',
+      'stamp',
+      'storage',
+    ] satisfies (keyof DeviceCopyPlan['plan'])[]);
+    expect(keys(plan.games[0]!)).toEqual([
+      'files',
+      'game',
+      'new_folder',
+      'renamed',
+      'system',
+      'title',
+      'warn',
+    ] satisfies (keyof PlannedGame)[]);
+    expect(plan.games[0]!.warn.map((w) => w.kind)).toEqual([
+      'shows-not-known',
+      'not-on-android',
+    ]);
+    expect(plan.left.map((l) => l.why.kind)).toEqual([...LEFT_OUT]);
+    expect(keys(plan.never)).toEqual(['bios', 'licences', 'saves']);
+    expect(keys(copy.plan.question!.face)).toEqual([
+      'free',
+      'games',
+      'name',
+      'total',
+    ]);
+    expect(keys(copy.plan.question!)).toEqual([
+      'face',
+      'nickname',
+      'sure',
+      'undo',
+    ] satisfies (keyof DeviceCopyQuestion)[]);
+    expect(keys(sample.devices_view.devices[0]!.job!)).toEqual([
+      'done',
+      'job',
+      'of',
+      'undoing',
+    ] satisfies (keyof DeviceJob)[]);
+    expect(keys(sample.history_device)).toEqual([
+      'games',
+      'id',
+      'nickname',
+      'not_kept',
+      'of',
+      'undoing',
+    ] satisfies (keyof DeviceHistory)[]);
+    expect(copy.answers.map((a) => a.kind)).toEqual([
+      'started',
+      'expired',
+      'ask',
+      'not-done-here',
+    ] satisfies DeviceCopyAnswer['kind'][]);
+    expect(copy.views.map((v) => [v.kind, v.state])).toEqual([
+      ['copy', 'running'],
+      ['copy', 'finishing'],
+      ['undo', 'ended'],
+      ['copy', 'ended'],
+    ]);
+    expect(keys(copy.views[0]!)).toEqual([
+      'bytes',
+      'end',
+      'error',
+      'game',
+      'games',
+      'id',
+      'kind',
+      'nickname',
+      'state',
+      'title',
+      'total',
+    ] satisfies (keyof DeviceCopyView)[]);
+    expect(keys(copy.views[2]!.end!)).toEqual([
+      'changed',
+      'done',
+      'failed',
+      'gone',
+      'in_use',
+      'job',
+      'left',
+      'library',
+      'not_kept',
+      'not_kept_games',
+      'of',
+      'only_copy',
+      'partly',
+      'paused',
+      'waiting',
+    ] satisfies (keyof DeviceCopyEnd)[]);
+    expect(copy.pauses.map((p) => p.kind)).toEqual([...COPY_PAUSES]);
+    expect(copy.whys).toEqual([...COPY_WHYS]);
+    const go = requests.device_job satisfies DeviceJobRequest;
+    expect(keys(go)).toEqual(['job', 'only_what_matches', 'token']);
+  });
+
   it('«Dispositivos» uses the Rust spellings (devices spec §13)', () => {
     const keys = (v: object) => Object.keys(v).sort();
     const view = sample.devices_view as DevicesView;
@@ -1485,8 +1616,10 @@ describe('wire contract', () => {
       'games',
       'icon',
       'id',
+      'job',
       'last_read_at',
       'nickname',
+      'not_kept',
       'path',
       'places',
       'problem',
@@ -1781,7 +1914,15 @@ describe('wire contract', () => {
       ['device-many-missing', undefined],
       ['device-card-file', 'read-only'],
       ['device-choice-changed', undefined],
+      ['device-read-only', undefined],
+      ['device-job-waiting', undefined],
+      ['device-list-lost', undefined],
+      ['device-other-place', undefined],
+      ['device-in-use', 'Finder'],
+      ['device-not-ejected', undefined],
+      ['device-disk-stays', 'library'],
     ]);
+    expect(sample.device_decisions).toEqual([...DEVICE_DECISIONS]);
     const files = sample.device_card_files as CardFile[];
     expect(keys(files[0]!)).toEqual([
       'bytes',

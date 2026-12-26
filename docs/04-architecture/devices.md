@@ -1,6 +1,6 @@
 # Devices (a card beside the library)
 
-> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. The only thing written on the device is Coverly's own small file, if the user keeps one there. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare), A2 (the card's own file), B2 (choose what goes) and C1a-1 (the exact list of a copy, which nothing carries out yet).
+> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. On the device it writes Coverly's own small file, if the user keeps one there, and the games of a copy: only new files, never over or in the place of another. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare), A2 (the card's own file), B2 (choose what goes) and C1a (the exact list of a copy, and the copy).
 
 ## Pipeline
 
@@ -110,13 +110,41 @@ view.rs    `both` of a row to decide, and `decide_games`: keep what is there, or
 leave.rs   who may be written on: ask_to_write → accept → one job, on one held disk
 ```
 
-- **`plan_sync` writes nothing** and has no step that removes, replaces or renames a file on the card. It reads both sides now: the library's files, the names on the card, the free space. Today only `coverly device sync` calls it.
+- **`plan_sync` writes nothing** and has no step that removes, replaces or renames a file on the card. It reads both sides now: the library's files, the names on the card, the free space. The preview of the app and `coverly device sync` call it.
 - **A game goes whole or stays out with one reason** (`LeftOut`). Licences, BIOS files and saves are told by name and never opened. An archive with a licence or a BIOS inside, or whose list cannot be read, stays. An archive goes whole: a save inside goes with it.
 - **A disc game goes only with all it needs.** The sheets (`.cue`, `.gdi`, `.m3u`, `.ccd`) are read again when planning, with the name matching of the library scan. A `.sub` beside its `.ccd` goes too, and on PlayStation an `.sbi` with the name of a file of the game.
 - **Two versions with the same update** write it once. Another file with the same name leaves the second game out, and the reason says that the name is taken by this copy.
-- **The stamp** changes with the card, the library or the choice. The copy will compare it before it begins.
+- **The stamp** changes with the card, the library or the choice. The app compares it before it begins, and shows the new list if it changed.
 - **Another version that is there** waits (`Will::Decide`). «Have both» is stored as `device_picks.beside` and only offered when no name of the game is on the card.
-- **`leave.rs` has no caller yet.** Two cards of one factory can have the same id and the same games, so only the card's own file proves a card, and only after a first copy that was asked about. Everything else is asked before each job, and the yes is good for that disk while it stays.
+- **Who may be written on** (`leave.rs`). Two cards of one factory can have the same id and the same games, so only the card's own file proves a card, and only after a first copy that was asked about. Everything else is asked before each job, and the yes is good for that disk while it stays.
+
+## How it is copied
+
+```text
+journal.rs  one journal for each job, with what knows the card without its row (DeviceTag)
+lease.rs    one job on a storage at a time, also between the app and the command line
+copy.rs     copy_games: temporary file → flush → read back → «ready» line → final name → «done» line
+resume.rs   resume_copy, and whether this is the card of that job
+undo.rs     undo_copy, and close_job («Darlo por terminado»)
+finish.rs   read again what the job touched, look at some pieces, update the card's file
+```
+
+- **It only adds.** Files get their final name with a rename that fails if the name is taken, also when the plan said it was free. The only files it deletes are its own temporary ones and, when undoing, files that a job left and that are still the same, byte for byte.
+- **A game is whole or is not there.** All its files are written with temporary names, flushed and read back from the card before any gets its name, and the sheet of a disc is the last. A folder game gets the name of its folder at once.
+- **A new name is saved with its file.** After the rename the folder is flushed, and on Linux the file too: on its FAT a renamed entry says neither where the file begins nor its size until the file itself is flushed. Undoing flushes the folders it deleted from.
+- **The held disk is asked before each file** (`WriteLeave::watch`). A card that left, or another one at the same path, ends the job without writing there.
+- **A pause is not a failure.** `Paused` says why: the card left, it gives errors, it is full or locked, the computer is full, a disk of the library left, or the user stopped it. A game with a problem of its own is told and the others go on (`CopyWhy`).
+- **Continuing** checks first that the card has what the job left: with five files or more, 80 % of them; with fewer, the user is asked. What is not there any more is told and not copied again. The last game done before the stop is read whole.
+- **Undoing** looks for each game in the library by its id, wherever it is now (renamed, moved, extracted). A game stays whole if one of its files changed on the card, if a program has one open, or if the library has no file with those bytes. All of that is looked at before its first file is deleted. A disk of the library that is away makes its games wait. If the card refuses to delete a file after others went, the game is told as left in part. In any case the job is over, unless it was stopped, and it can be undone again from the history.
+- **A later job keeps what is its own.** An undo leaves alone the places that a job after it wrote or was about to name, also when the device was forgotten and added again in between.
+- **A game that is left out leaves nothing.** Whatever the card refused, its files with final names are proved and deleted, and the temporary ones too, before the job forgets it. If that fails the job stops there.
+- **There is always a way out.** `close_job` needs only the journal and deletes nothing. If the list of the copy (`<job>.plan.json`) is lost, the job can be undone or closed, and not go on (`DeviceError::ListLost`).
+- **Ejecting** takes out the whole disk, so it is refused if any volume of that physical disk has a location of the library, the system, the user's folder or Coverly's data, or if the disk of one of them cannot be known (`volumes/physical.rs`).
+- **An undo always asks**, also of a card that proves which one it is (`CopyQuestion.undo` and `.sure`): the yes is to the deleting, and is not taken as an answer about the card. One that stopped is told as an undo (`DeviceJob::is_undoing`), counted over the games that the copy left whole, and is only finished or closed. One that ended does not wait, also with games that stay.
+- **What a bad card did not keep** is told of the games that it still has: after an undo they are read from the journal again (`CopyEnd.not_kept_games`).
+- **The mock answers as Rust does**: the tests of `mockDeviceCopy.test.ts` have the names of the ones in `src-tauri/tests/device_copy.rs`. Change both.
+- **`undo_last` and the undo of other jobs refuse a device job** (`WriteError::DeviceJob`); the app and `coverly undo --job` send it to its own. It does not count as a later job of the library.
+- **Tried on real file systems** by `devices_images.rs`: Linux in CI with [`device-copy-loop.sh`](../../scripts/dev/device-copy-loop.sh), macOS with [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh).
 
 ## The folders a frontend reads
 
@@ -130,6 +158,6 @@ leave.rs   who may be written on: ask_to_write → accept → one job, on one he
 
 ## Limits
 
-- Tried on folders, synthetic files and disk images only: no console has been tried yet. [`scripts/dev/check-device.sh`](../../scripts/dev/check-device.sh) is the first check on a spare card; with `--ficha` it tries its own file too. [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh) writes it on FAT32 and exFAT images (macOS).
+- Tried on folders, synthetic files and disk images only: no console has been tried yet. [`scripts/dev/check-device.sh`](../../scripts/dev/check-device.sh) is the first check on a spare card; with `--ficha` it tries its own file too, and [`check-device-copy.sh`](../../scripts/dev/check-device-copy.sh) a copy. [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh) writes it on FAT32 and exFAT images (macOS).
 - What the comparison cannot tell yet is listed in [TODO](../../TODO.md), block 4.
-- Scale: 12,000 games on each side, `src-tauri/tests/devices_scale.rs`; figures in the [tracker](../TRACKER.md).
+- Scale: 12,000 games on each side, `src-tauri/tests/devices_scale.rs`, and `crates/coverly-core/tests/devices_copy_scale.rs` for the copy; figures in the [tracker](../TRACKER.md).

@@ -34,6 +34,11 @@ pub(super) fn open_among<'p>(paths: impl IntoIterator<Item = &'p Path>) -> Vec<P
     open
 }
 
+/// Whether a program has any of `paths` open.
+pub(crate) fn any_open<'p>(paths: impl IntoIterator<Item = &'p Path>) -> bool {
+    !open_among(paths).is_empty()
+}
+
 /// [`open_among`] of one file.
 pub(super) fn is_open(path: &Path) -> bool {
     !open_among([path]).is_empty()

@@ -357,6 +357,8 @@ pub fn apply_organize(plan: &OrganizePlan, env: &ApplyEnv) -> Result<OrganizeRep
                 import: plan.import.clone(),
                 overrides_dir: env.overrides_dir.map(Path::to_path_buf),
                 tag: env.tag.clone(),
+                device: None,
+                plan: None,
             },
         )
         .map_err(ApplyError::from)

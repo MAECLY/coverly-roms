@@ -41,6 +41,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::volumes::{MountedVolume, VolumeResolver};
 use serde::{Deserialize, Serialize};
 
+use crate::device_copy::{Copying, DeviceCopyView, DeviceJobCard};
 use crate::device_follow::Following;
 use crate::error::IpcError;
 use crate::library_db::now_unix;
@@ -51,11 +52,13 @@ use crate::state::AppState;
 pub const DEVICES_EVENT: &str = "devices";
 /// Payload: a [`DeviceReadEvent`].
 pub const DEVICE_READ_EVENT: &str = "device-read";
+/// Payload: a [`DeviceCopyView`].
+pub const DEVICE_COPY_EVENT: &str = "device-copy";
 
 /// The table learns what the background read found this often.
 const ROUND: Duration = Duration::from_secs(10);
 /// Progress events, at most this often.
-const EVERY: Duration = Duration::from_millis(100);
+pub(crate) const EVERY: Duration = Duration::from_millis(100);
 /// A read looks this often whether a job of the library ended.
 const WAIT: Duration = Duration::from_millis(200);
 /// Rows in one page, at most.
@@ -109,6 +112,11 @@ pub struct DeviceCard {
     /// What the user corrected per system.
     pub systems: Vec<SystemPatch>,
     pub card_file: CardFileView,
+    /// A copy to it that stopped before its end.
+    pub job: Option<DeviceJobCard>,
+    /// Games of the last copy, if what the card has of them is not what was
+    /// written.
+    pub not_kept: Vec<String>,
 }
 
 /// Coverly's own file on a card.
@@ -278,6 +286,8 @@ pub struct DeviceReadEvent {
 pub trait DeviceEvents: Send + Sync {
     fn devices(&self, view: DevicesView);
     fn read(&self, event: DeviceReadEvent);
+    /// A copy to a device, or its undo: how it goes, and its end.
+    fn copy(&self, view: DeviceCopyView);
 }
 
 /// A card that is there, and since when.
@@ -290,7 +300,7 @@ struct Connection {
 }
 
 #[derive(Clone, PartialEq)]
-enum Work {
+pub(crate) enum Work {
     Read { all: bool },
     Check { game: String },
 }
@@ -302,7 +312,7 @@ struct Task {
 }
 
 #[derive(Default)]
-struct Inner {
+pub(crate) struct Inner {
     answers: Answers,
     connected: HashMap<String, Connection>,
     queue: VecDeque<Task>,
@@ -318,6 +328,15 @@ struct Inner {
     write_after: HashMap<String, How>,
     /// Why the file of a card was not written the last time.
     card_problems: HashMap<String, &'static str>,
+    /// What a card did not keep of its last copy, by its games.
+    pub(crate) not_kept: HashMap<String, NotKept>,
+}
+
+/// What a card has of a copy, and is not what was written.
+pub(crate) struct NotKept {
+    pub job: String,
+    /// Their titles.
+    pub games: Vec<String>,
 }
 
 /// What the app keeps about devices while it is open.
@@ -327,10 +346,11 @@ pub(crate) struct Devices {
     /// Held while the file of a card is written or deleted.
     card: Mutex<()>,
     pub(crate) following: Following,
+    pub(crate) copying: Copying,
 }
 
 impl Devices {
-    fn lock(&self) -> MutexGuard<'_, Inner> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -338,19 +358,55 @@ impl Devices {
         self.card.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn answers(&self) -> Answers {
+    pub(crate) fn answers(&self) -> Answers {
         self.lock().answers.clone()
+    }
+
+    /// The user said that the card at `path` is `storage`, to write on it.
+    pub(crate) fn confirm(
+        &self,
+        db: &LibraryDb,
+        r: &dyn VolumeResolver,
+        path: &Path,
+        storage: &DeviceStorage,
+    ) -> Result<(), DeviceError> {
+        let mut inner = self.lock();
+        inner.answers.confirm(r, path, storage);
+        let mut answers = inner.answers.clone();
+        answers.settle(db, r, &storage.id)?;
+        inner.answers = answers;
+        Ok(())
     }
 }
 
 impl Inner {
-    fn is_reading(&self, id: &str) -> bool {
+    /// Of its connection now.
+    pub(crate) fn seed(&self, id: &str) -> u64 {
+        self.connected.get(id).map_or(0, |c| c.seed)
+    }
+
+    pub(crate) fn since(&self, id: &str) -> Option<i64> {
+        self.connected.get(id).map(|c| c.since)
+    }
+
+    /// Whether the thread of the reads is at `id`.
+    pub(crate) fn is_at(&self, id: &str) -> bool {
+        self.current.iter().any(|(d, ..)| d == id)
+    }
+
+    /// Games are missing and the user has not said that they are.
+    pub(crate) fn many_missing(&self, id: &str) -> Option<IpcError> {
+        let many = |e: &&IpcError| matches!(e, IpcError::DeviceManyMissing { .. });
+        self.problems.get(id).filter(many).cloned()
+    }
+
+    pub(crate) fn is_reading(&self, id: &str) -> bool {
         (self.current.iter()).any(|(d, w, _)| d == id && matches!(w, Work::Read { .. }))
             || self.queue.iter().any(|t| t.device == id)
     }
 
     /// Stops what is done or waits for `id`.
-    fn stop(&mut self, id: &str) {
+    pub(crate) fn stop(&mut self, id: &str) {
         self.write_after.remove(id);
         self.queue.retain(|t| t.device != id);
         if let Some((_, _, cancel)) = self.current.iter().find(|(d, ..)| d == id) {
@@ -364,8 +420,12 @@ impl From<DeviceError> for IpcError {
         match e {
             DeviceError::NotFound => IpcError::BadRequest("unknown device or game".into()),
             DeviceError::NotConnected => IpcError::DeviceNotConnected,
+            DeviceError::ListLost => IpcError::DeviceListLost,
+            DeviceError::OtherPath => IpcError::DeviceOtherPlace,
             DeviceError::NeedsAnswer(_) | DeviceError::AskAgain => IpcError::DeviceNeedsAnswer,
-            DeviceError::NotTheSame | DeviceError::Changed => IpcError::DeviceChanged,
+            DeviceError::NotTheSame | DeviceError::Changed | DeviceError::NotDoneHere { .. } => {
+                IpcError::DeviceChanged
+            }
             DeviceError::Incomplete { folders, links } => {
                 IpcError::DeviceIncomplete { folders, links }
             }
@@ -375,12 +435,15 @@ impl From<DeviceError> for IpcError {
             DeviceError::NotAllowed(why) => IpcError::DeviceNotAllowed {
                 why: refusal(&why).into(),
             },
-            DeviceError::ReadOnly => CardFileError::ReadOnly.into(),
+            DeviceError::ReadOnly => IpcError::DeviceReadOnly,
             DeviceError::BadName => IpcError::BadRequest("the name is empty or too long".into()),
             DeviceError::BadProfile => IpcError::BadRequest("unknown frontend".into()),
             DeviceError::BadFolder(folder) => IpcError::DeviceBadFolder { folder },
             DeviceError::BadChoice => IpcError::BadRequest("that cannot be chosen".into()),
             DeviceError::ChoiceChanged => IpcError::DeviceChoiceChanged,
+            DeviceError::Working => IpcError::JobRunning,
+            DeviceError::Busy { .. } => IpcError::DeviceJobWaiting,
+            DeviceError::Journal(e) => e.into(),
             DeviceError::Cancelled => IpcError::Cancelled,
             DeviceError::Db(e) => e.into(),
             DeviceError::Io(e) => IpcError::Io(e.to_string()),
@@ -455,7 +518,7 @@ fn place_views(places: &[Place]) -> Vec<PlaceView> {
         .collect()
 }
 
-fn storage(device: &Device) -> Result<&DeviceStorage, IpcError> {
+pub(crate) fn storage(device: &Device) -> Result<&DeviceStorage, IpcError> {
     (device.storages.first()).ok_or_else(|| DeviceError::NotFound.into())
 }
 
@@ -561,6 +624,7 @@ impl AppState {
             StorageMatch::Sure { path, .. } => Some(look_at_card_file(path, storage)),
             _ => None,
         };
+        let job = self.waiting_job(&storage.id)?;
         let inner = self.devices.lock();
         // One recognised by itself is not the one of an answer.
         let by_itself = matches!(
@@ -621,6 +685,8 @@ impl AppState {
             places: place_views(&db.device_places(&storage.id)?),
             systems: db.device_systems(&device.id)?,
             card_file,
+            job,
+            not_kept: (inner.not_kept.get(&device.id)).map_or(vec![], |bad| bad.games.clone()),
         };
         Ok((card, path))
     }
@@ -811,6 +877,7 @@ impl AppState {
     }
 
     fn change_device(&self, id: &str, change: DeviceChange) -> Result<bool, IpcError> {
+        self.not_copying(id)?;
         let (mut db, _) = self.require_library_db()?;
         let again =
             change.profile_id.is_some() || !change.places.is_empty() || !change.systems.is_empty();
@@ -871,6 +938,11 @@ impl AppState {
     pub fn forget_device(&self, id: &str, card_file: bool) -> Result<DevicesView, IpcError> {
         let (mut db, _) = self.require_library_db()?;
         let device = db.device(id)?;
+        self.not_copying(id)?;
+        // Its journal is of a storage that would not be there any more.
+        if self.waiting_job(&storage(&device)?.id)?.is_some() {
+            return Err(IpcError::DeviceJobWaiting);
+        }
         self.devices.lock().stop(id);
         let _one = self.devices.lock_card();
         if card_file {
@@ -887,6 +959,7 @@ impl AppState {
             inner.unknown.remove(id);
             inner.unread.remove(id);
             inner.card_problems.remove(id);
+            inner.not_kept.remove(id);
         }
         db.forget_device(id)?;
         log::info!("device {id} forgotten");
@@ -899,6 +972,7 @@ impl AppState {
 
     /// What the user says of the card. True: it has to be read.
     fn store_answer(&self, id: &str, answer: Answer) -> Result<bool, IpcError> {
+        self.not_copying(id)?;
         let (mut db, _) = self.require_library_db()?;
         let r = self.resolver();
         let device = db.device(id)?;
@@ -936,11 +1010,7 @@ impl AppState {
             }
             (Answer::Confirm, StorageMatch::Sure { path, .. }) => {
                 confirm_answer(&mut db, &storage.id, Some((&*r, &path)))?;
-                let mut inner = self.devices.lock();
-                inner.answers.confirm(&*r, &path, &storage);
-                let mut answers = inner.answers.clone();
-                answers.settle(&db, &*r, &storage.id)?;
-                inner.answers = answers;
+                self.devices.confirm(&db, &*r, &path, &storage)?;
                 Ok(false)
             }
             (Answer::Confirm, _) => {
@@ -1057,7 +1127,7 @@ impl AppState {
     }
 
     /// The name catalogues that are at hand; none is downloaded.
-    fn with_dats<T>(&self, f: impl FnOnce(&dyn DatLookup) -> T) -> T {
+    pub(crate) fn with_dats<T>(&self, f: impl FnOnce(&dyn DatLookup) -> T) -> T {
         let file = self.base_dirs().0.join(CACHE_FILE);
         let systems = SystemDb::builtin();
         match file.exists().then(|| Cache::open(&file).ok()).flatten() {
@@ -1264,6 +1334,7 @@ pub fn device_card_file<H: StateHost + Clone>(
     events: &Arc<dyn DeviceEvents>,
 ) -> Result<DevicesView, IpcError> {
     let state = host.state();
+    state.not_copying(id)?;
     let (mut db, _) = state.require_library_db()?;
     let device = db.device(id)?;
     let storage = &storage(&device)?.id;
@@ -1308,7 +1379,12 @@ pub fn check_device_game<H: StateHost + Clone>(
 }
 
 /// Puts `work` in the queue, and a thread to it when there is none.
-fn start<H: StateHost + Clone>(host: &H, id: &str, work: Work, events: &Arc<dyn DeviceEvents>) {
+pub(crate) fn start<H: StateHost + Clone>(
+    host: &H,
+    id: &str,
+    work: Work,
+    events: &Arc<dyn DeviceEvents>,
+) {
     let mut inner = host.state().devices.lock();
     let same = |device: &str, other: &Work| {
         device == id
@@ -1487,6 +1563,11 @@ fn perform(state: &AppState, task: &Task, teller: &mut Teller) -> Result<(), Ipc
     })?;
     if stopped() {
         return Err(IpcError::Cancelled);
+    }
+    // What was copied the last time, now that the memory of the computer
+    // has nothing of it.
+    if let Err(e) = state.look_at_last_copy(&db, &device, &task.cancel) {
+        log::warn!("device {}: {}", device.id, code(&e));
     }
     let accept = state.devices.lock().accept_missing.contains(&device.id);
     match store_read(&mut db, &read, accept, now_unix())? {

@@ -7,9 +7,11 @@ import type {
   OrganizeSetAsideAction,
 } from './dedupeTypes';
 import type { BackendError, ErrorCode } from './errors';
+import type { DeviceHistory } from './deviceCopyTypes';
 import type { MovedHistory } from './storageTypes';
 
 export * from './dedupeTypes';
+export * from './deviceCopyTypes';
 export * from './deviceTypes';
 export * from './storageTypes';
 
@@ -1041,6 +1043,8 @@ export interface JobHistoryItem {
   moved?: MovedHistory;
   /** Set aside to free space («Liberar espacio», S28): how many. */
   reclaimed?: number;
+  /** Games copied to a device (devices spec §11.4). */
+  device?: DeviceHistory;
 }
 
 /** What a job did: fill art, organise a pile, set duplicates aside or
@@ -1053,7 +1057,9 @@ export type JobKind =
   /** «Empiezo de cero»: the system folders made (library A.2 D51). */
   | 'structure'
   /** Pictures moved to the folder their frontend reads. */
-  | 'covers';
+  | 'covers'
+  /** Games copied to a console's card. */
+  | 'device';
 
 export type ExportFormat = 'csv' | 'json';
 

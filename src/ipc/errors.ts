@@ -123,6 +123,13 @@ export const ERROR_CODES = [
   'device-bad-folder',
   'device-many-missing',
   'device-card-file',
+  'device-read-only',
+  'device-job-waiting',
+  'device-list-lost',
+  'device-other-place',
+  'device-in-use',
+  'device-not-ejected',
+  'device-disk-stays',
   'unknown',
 ] as const;
 
@@ -239,10 +246,16 @@ export function toBackendError(e: unknown): BackendError {
         typeof folder === 'string' ? folder : undefined,
       );
     }
+    if (code === 'device-in-use') {
+      // A struct variant: the program, when the system names it.
+      const by = (detail as { by?: unknown } | null)?.by;
+      return new BackendError(code, typeof by === 'string' ? by : undefined);
+    }
     if (
       code === 'extras-refused' ||
       code === 'root-invalid' ||
       code === 'device-not-allowed' ||
+      code === 'device-disk-stays' ||
       code === 'device-card-file'
     ) {
       // A struct variant: the kebab reason the UI renders (part D D20).

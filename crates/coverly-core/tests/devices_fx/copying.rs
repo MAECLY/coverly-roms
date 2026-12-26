@@ -1,0 +1,321 @@
+//! A library, a card beside it, and copies to it as the app makes them.
+#![allow(dead_code)]
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use coverly_core::consoles::testing::ps3_sfo;
+use coverly_core::devices::card_file::{update_card_file, How, WriteEnv};
+use coverly_core::devices::choice::take_all;
+use coverly_core::devices::copy::{
+    copy_games, set_copy_cut, set_copy_hook, Act, CopyEnv, CopyReport, Step,
+};
+use coverly_core::devices::journal::{device_job, DeviceJob};
+use coverly_core::devices::leave::{ask_to_write, WriteLeave};
+use coverly_core::devices::plan::{plan_sync, DevicePlan, PlanQuery};
+use coverly_core::devices::{CardWant, Device, DeviceError};
+use coverly_core::library::ForbiddenDirs;
+
+use crate::devices_fx::{noise, put, tree, Entry, T};
+use crate::pair::{all, Pair};
+
+pub type File<'a> = (&'a str, Vec<u8>);
+
+pub struct Copying {
+    pub p: Pair,
+    pub d: Device,
+    pub forbidden: ForbiddenDirs,
+    /// The connected locations besides the one of the pair.
+    pub more_roots: HashMap<String, PathBuf>,
+}
+
+impl Copying {
+    /// A library with `own`, and a card with `there` that wants all of it.
+    pub fn new(own: &[File], there: &[File]) -> Copying {
+        Copying::on(own, there, |_| {})
+    }
+
+    /// With what `mount` puts at the folder of the card, before it is used.
+    pub fn on(own: &[File], there: &[File], mount: impl FnOnce(&Path)) -> Copying {
+        let files: Vec<(&str, &[u8])> = own.iter().map(|(r, b)| (*r, &**b)).collect();
+        let mut p = Pair::new(&files);
+        mount(&p.path("console"));
+        for (rel, body) in there {
+            put(&p.path("console"), rel, body, T);
+        }
+        let d = p.compared("console");
+        take_all(&mut p.f.db, &d.id, true).unwrap();
+        std::fs::create_dir_all(p.path("data")).unwrap();
+        Copying {
+            p,
+            d,
+            forbidden: ForbiddenDirs::default(),
+            more_roots: HashMap::new(),
+        }
+    }
+
+    pub fn card(&self) -> PathBuf {
+        self.p.path("console")
+    }
+
+    pub fn data(&self) -> PathBuf {
+        self.p.path("data")
+    }
+
+    pub fn storage(&self) -> String {
+        self.d.storages[0].id.clone()
+    }
+
+    pub fn roots(&self) -> HashMap<String, PathBuf> {
+        let mut roots = self.more_roots.clone();
+        roots.insert(self.p.f.root.clone(), self.p.root());
+        roots
+    }
+
+    pub fn plan(&self) -> DevicePlan {
+        let q = PlanQuery {
+            systems: &self.p.systems,
+            resolver: &self.p.f.fake,
+            roots: &self.roots(),
+            base: &all(),
+            cancel: &self.p.cancel,
+        };
+        let device = self.p.f.db.device(&self.d.id).unwrap();
+        plan_sync(&self.p.f.db, &device, &self.card(), &q).unwrap()
+    }
+
+    pub fn write_env(&self) -> WriteEnv<'_> {
+        WriteEnv {
+            resolver: &self.p.f.fake,
+            answers: &self.p.answers,
+            forbidden: &self.forbidden,
+        }
+    }
+
+    pub fn try_leave(&mut self) -> Result<WriteLeave, DeviceError> {
+        self.accepted(true)
+    }
+
+    /// Without asking: only a card that proves which one it is.
+    pub fn proven_leave(&mut self) -> Result<WriteLeave, DeviceError> {
+        self.accepted(false)
+    }
+
+    fn accepted(&mut self, yes: bool) -> Result<WriteLeave, DeviceError> {
+        let env = WriteEnv {
+            resolver: &self.p.f.fake,
+            answers: &self.p.answers,
+            forbidden: &self.forbidden,
+        };
+        let asked = ask_to_write(&self.p.f.db, &self.d.storages[0].id, &env)?;
+        asked.accept(&mut self.p.f.db, &env, yes)
+    }
+
+    /// Writes Coverly's own file on the card.
+    pub fn give_card_file(&mut self) {
+        let storage = self.storage();
+        (self.p.f.db.set_card_want(&storage, CardWant::On)).unwrap();
+        // It has been read: it is known by itself from now on.
+        let mut answers = self.p.answers.clone();
+        (answers.settle(&self.p.f.db, &self.p.f.fake, &storage)).unwrap();
+        self.p.answers = answers;
+        let env = WriteEnv {
+            resolver: &self.p.f.fake,
+            answers: &self.p.answers,
+            forbidden: &self.forbidden,
+        };
+        update_card_file(&mut self.p.f.db, &self.d.storages[0].id, How::Create, &env).unwrap();
+    }
+
+    pub fn leave(&mut self) -> WriteLeave {
+        self.try_leave().unwrap()
+    }
+
+    /// Calls `f` with the database and what a job needs.
+    pub fn with<R>(
+        &mut self,
+        f: impl FnOnce(&mut coverly_core::library::LibraryDb, &CopyEnv) -> R,
+    ) -> R {
+        let (roots, data) = (self.roots(), self.data());
+        let library_dir = self.p.path("db");
+        let env = CopyEnv {
+            write: WriteEnv {
+                resolver: &self.p.f.fake,
+                answers: &self.p.answers,
+                forbidden: &self.forbidden,
+            },
+            library_dir: &library_dir,
+            data_dir: &data,
+            roots: &roots,
+            cancel: &self.p.cancel,
+            progress: &|_| {},
+        };
+        f(&mut self.p.f.db, &env)
+    }
+
+    pub fn try_copy_of(&mut self, plan: &DevicePlan) -> Result<CopyReport, DeviceError> {
+        let leave = self.try_leave()?;
+        self.with(|db, env| copy_games(db, leave, plan, env))
+    }
+
+    pub fn copy(&mut self) -> CopyReport {
+        let plan = self.plan();
+        self.try_copy_of(&plan).unwrap()
+    }
+
+    /// Copies until the time `n` of `step`, and is killed there. `false`: it
+    /// got to its end.
+    pub fn cut(&mut self, step: Step, n: usize) -> bool {
+        let plan = self.plan();
+        set_copy_cut(Some((step, n)));
+        let done = self.try_copy_of(&plan);
+        set_copy_cut(None);
+        done.is_err()
+    }
+
+    /// The last job, as its journal says.
+    pub fn job(&self) -> DeviceJob {
+        device_job(&self.data(), &self.job_id()).unwrap()
+    }
+
+    pub fn job_id(&self) -> String {
+        let mut jobs: Vec<String> = std::fs::read_dir(self.data().join("jobs"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter_map(|n| Some(n.strip_suffix(".jsonl")?.to_string()))
+            .collect();
+        jobs.sort();
+        jobs.pop().unwrap()
+    }
+
+    /// The files of the card, and the folders, without their dates.
+    pub fn there(&self) -> Vec<String> {
+        tree(&self.card()).into_keys().skip(1).collect()
+    }
+
+    pub fn count(&self, sql: &str) -> i64 {
+        (self.p.f.db.conn())
+            .query_row(sql, [], |r| r.get(0))
+            .unwrap()
+    }
+}
+
+/// The files of a folder with their bytes and dates. The dates of the folders
+/// change with what is in them.
+pub fn files_of(root: &Path) -> BTreeMap<String, Entry> {
+    (tree(root).into_iter())
+        .filter(|(_, e)| !matches!(e, Entry::Dir(_)))
+        .collect()
+}
+
+/// Changes a byte of the file at `path`, and not its size or its date.
+pub fn spoil(path: &Path) {
+    let mut bytes = std::fs::read(path).unwrap();
+    bytes[0] ^= 1;
+    let date = path.metadata().unwrap().modified().unwrap();
+    std::fs::write(path, bytes).unwrap();
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(date).unwrap();
+}
+
+/// The bytes of every file of the card, and the folders.
+pub fn bytes(c: &Copying) -> BTreeMap<String, Option<Vec<u8>>> {
+    (tree(&c.card()).into_iter())
+        .map(|(name, e)| match e {
+            Entry::File { bytes, .. } => (name, Some(bytes)),
+            _ => (name, None),
+        })
+        .collect()
+}
+
+/// Runs `f` each time a step of a copy happens, until the answer is dropped.
+#[must_use]
+pub struct Watching;
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        set_copy_hook(None);
+    }
+}
+
+pub fn at_each(f: impl FnMut(Step, &Path) -> Act + 'static) -> Watching {
+    set_copy_hook(Some(Box::new(f)));
+    Watching
+}
+
+/// Runs `f` at the time number `n` (from 0) of a step.
+pub fn once_at(step: Step, n: usize, f: impl Fn(&Path) -> Act + 'static) -> Watching {
+    let seen = Cell::new(0);
+    at_each(move |s, path| {
+        if s != step {
+            return Act::Go;
+        }
+        seen.set(seen.get() + 1);
+        match seen.get() == n + 1 {
+            true => f(path),
+            false => Act::Go,
+        }
+    })
+}
+
+/// Whether a test can move the folder of the card at `step`, as if it was
+/// pulled out. Windows moves no folder with an open file in it.
+pub fn card_moves_at(step: Step) -> bool {
+    !(cfg!(windows) && matches!(step, Step::Temp | Step::Part | Step::Written))
+}
+
+/// The same of a folder of the library, whose file is open until the copy was
+/// read back.
+pub fn library_moves_at(step: Step) -> bool {
+    card_moves_at(step) && !(cfg!(windows) && matches!(step, Step::Flushed | Step::ReadBack))
+}
+
+/// The steps that happened, for as long as they are watched.
+pub fn steps() -> (Watching, Rc<RefCell<Vec<Step>>>) {
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let into = seen.clone();
+    let watching = at_each(move |s, _| {
+        into.borrow_mut().push(s);
+        Act::Go
+    });
+    (watching, seen)
+}
+
+pub const CUE: &str = "FILE \"Disc (Track 1).bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\nFILE \"Disc (Track 2).bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n";
+
+/// A game of one file, one of several and one that is a folder.
+pub fn each_kind() -> Vec<File<'static>> {
+    let mut out = folder_game();
+    out.extend([
+        ("snes/A.sfc", noise(9000)),
+        ("psx/Disc.cue", CUE.into()),
+        ("psx/Disc (Track 1).bin", noise(4704)),
+        ("psx/Disc (Track 2).bin", noise(2352)),
+    ]);
+    out
+}
+
+/// A folder game, with what tells it is one.
+pub fn folder_game() -> Vec<File<'static>> {
+    vec![
+        ("ps3/Game.ps3/PS3_GAME/USRDIR/EBOOT.BIN", noise(900)),
+        ("ps3/Game.ps3/PS3_DISC.SFB", b".SFB".to_vec()),
+        (
+            "ps3/Game.ps3/PS3_GAME/PARAM.SFO",
+            ps3_sfo("BLES00001", "DG"),
+        ),
+    ]
+}
+
+/// `n` games of one file.
+pub fn small(n: usize) -> Vec<(String, Vec<u8>)> {
+    (0..n)
+        .map(|i| (format!("snes/Game {i:03}.sfc"), noise(1000 + i)))
+        .collect()
+}
+
+pub fn borrowed(files: &[(String, Vec<u8>)]) -> Vec<File<'_>> {
+    files.iter().map(|(r, b)| (&**r, b.clone())).collect()
+}

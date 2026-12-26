@@ -25,6 +25,7 @@ use crate::dedupe::view::{
 };
 use crate::dedupe::DedupeEvents;
 use crate::device_choice::{ChoiceOf, GameOnDevice};
+use crate::device_copy::{self, CopyAnswer, CopyPlan, DeviceCopyView, JobGoes, JobRequest};
 use crate::device_follow::{follow_collections, look_again};
 use crate::devices::{
     self, AddDevice, Answer, CardFileAction, DecideGames, DeviceChange, DeviceEvents,
@@ -339,6 +340,10 @@ impl DeviceEvents for TauriDeviceEvents {
     fn read(&self, event: DeviceReadEvent) {
         let _ = self.0.emit(devices::DEVICE_READ_EVENT, event);
     }
+
+    fn copy(&self, view: DeviceCopyView) {
+        let _ = self.0.emit(devices::DEVICE_COPY_EVENT, view);
+    }
 }
 
 /// What a read needs: the app's state and where to tell.
@@ -582,6 +587,106 @@ pub async fn set_device_item(
     blocking(move || {
         app.state::<AppState>()
             .set_device_item(&id, &game, &item, take)
+    })
+    .await
+}
+
+/// What a device would get now, and what does not go and why. Nothing is
+/// written.
+#[tauri::command]
+pub async fn plan_device_sync(app: AppHandle, id: String) -> Result<CopyPlan, IpcError> {
+    blocking(move || app.state::<AppState>().plan_device_sync(&id)).await
+}
+
+/// Copies the plan `token` of a device, telling `device-copy`. `said_yes`:
+/// to «is it this card?». A plan that is not the one of now comes back new.
+#[tauri::command]
+pub async fn apply_device_sync(
+    app: AppHandle,
+    id: String,
+    token: String,
+    said_yes: bool,
+    large: bool,
+) -> Result<CopyAnswer, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        device_copy::apply_device_sync(&host, &id, &token, said_yes, large, &events)
+    })
+    .await
+}
+
+/// The question or the list of a device is closed: its card is let go.
+#[tauri::command]
+pub async fn close_device_sync(app: AppHandle) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>().close_device_sync();
+        Ok(())
+    })
+    .await
+}
+
+/// Stops the copy that runs, after the piece it is at.
+#[tauri::command]
+pub async fn stop_device_sync(app: AppHandle) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>().stop_device_sync();
+        Ok(())
+    })
+    .await
+}
+
+/// Goes on with a copy that stopped, or asks which card this is.
+#[tauri::command]
+pub async fn resume_device_sync(
+    app: AppHandle,
+    request: JobRequest,
+) -> Result<CopyAnswer, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        device_copy::go_on(&host, JobGoes::On, &request, &events)
+    })
+    .await
+}
+
+/// Takes what a copy left out of its card, or asks which card this is.
+#[tauri::command]
+pub async fn undo_device_sync(app: AppHandle, request: JobRequest) -> Result<CopyAnswer, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        device_copy::go_on(&host, JobGoes::Back, &request, &events)
+    })
+    .await
+}
+
+/// «Darlo por terminado»: nothing is written on the card.
+#[tauri::command]
+pub async fn close_device_job(app: AppHandle, job: String) -> Result<DevicesView, IpcError> {
+    blocking(move || app.state::<AppState>().close_device_job(&job)).await
+}
+
+/// The copy that runs, or how the last one ended.
+#[tauri::command]
+pub async fn device_copy(app: AppHandle) -> Result<Option<DeviceCopyView>, IpcError> {
+    blocking(move || Ok(app.state::<AppState>().device_copy())).await
+}
+
+/// Asks the system to eject the card of a device, and waits for it.
+#[tauri::command]
+pub async fn eject_device(app: AppHandle, id: String) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().eject_device(&id)).await
+}
+
+/// The folder that a system gets on a device that has none for it.
+#[tauri::command]
+pub async fn set_device_folder(
+    app: AppHandle,
+    id: String,
+    system: String,
+    folder: String,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .set_device_folder(&id, &system, &folder)
     })
     .await
 }

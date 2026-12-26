@@ -1,13 +1,15 @@
 //! `coverly undo`: remove the files a fill job wrote and restore what it
 //! replaced, or put back the files an organise job moved (and remove its
 //! copies and the folders it created), or put back the copies a
-//! duplicates job set aside or sent to the Trash.
+//! duplicates job set aside or sent to the Trash, or remove from a card the
+//! games that a job copied to it.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::Args;
+use coverly_core::devices::identity::Answers;
 use coverly_core::paths::AppDirs;
 use coverly_core::write::trash::process_trash;
 use coverly_core::write::{
@@ -15,6 +17,7 @@ use coverly_core::write::{
     JobSummary, UndoReport, WriteError,
 };
 
+use crate::device_copy::Writing;
 use crate::{print_stdout, table, Failure};
 
 #[derive(Debug, Args)]
@@ -37,6 +40,14 @@ pub struct UndoArgs {
     /// import (default: the app's).
     #[arg(long, value_name = "DIR")]
     library_dir: Option<PathBuf>,
+    /// With --job of a copy to a device: the card that is connected is that
+    /// one, and may be written on (only for this command).
+    #[arg(long, requires = "job")]
+    yes_this_card: bool,
+    /// With --job of a copy to a device: undo what is there of it, although
+    /// most of it is not.
+    #[arg(long, requires = "job")]
+    only_what_matches: bool,
 }
 
 fn fail(e: impl std::fmt::Display) -> Failure {
@@ -55,6 +66,15 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
         return print_stdout(&jobs_table(&list_jobs(&dirs.data).map_err(fail)?));
     }
     let jobs = list_jobs(&dirs.data).map_err(fail)?;
+    if let Some(job) = &args.job {
+        let of_device = |j: &&JobSummary| &j.job == job && j.kind == JobKind::Device;
+        if let Some(j) = jobs.iter().find(of_device) {
+            if j.undone {
+                return Err(fail(WriteError::NothingToUndo));
+            }
+            return undo_copy_to_device(args, &dirs.data, job);
+        }
+    }
     let trash = process_trash();
     let ids = match &args.job {
         Some(id) => {
@@ -79,8 +99,9 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             ids
         }
         None => {
-            // The journal the last undo picks: the newest not undone.
-            let last = jobs.iter().find(|j| !j.undone);
+            // The newest not undone. A copy to a device needs its card, so
+            // it is only undone by its name.
+            let last = (jobs.iter()).find(|j| !j.undone && j.kind != JobKind::Device);
             let last = last.ok_or_else(|| fail(WriteError::NothingToUndo))?;
             vec![last.job.clone()]
         }
@@ -117,10 +138,27 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             JobKind::Fill => fill_text(r),
             JobKind::Structure => structure_text(r),
             JobKind::Covers => covers_text(r),
+            // Its own undo tells it.
+            JobKind::Device => String::new(),
         })
         .collect();
     print_stdout(&text)?;
     stopped.map_or(Ok(()), |e| Err(fail(e)))
+}
+
+/// A copy to a device is undone on its card, looking at both sides.
+fn undo_copy_to_device(args: &UndoArgs, data: &Path, job: &str) -> Result<(), Failure> {
+    let dir = crate::library::library_dir(args.library_dir.as_deref())?;
+    let mut db = crate::library::open_db(&dir)?;
+    let writing = Writing {
+        library_dir: &dir,
+        data_dir: data,
+        cache: &crate::library_check::open_cache(None)?,
+        answers: Answers::default(),
+        yes: args.yes_this_card,
+        json: false,
+    };
+    crate::device_copy::undo(&mut db, job, args.only_what_matches, &writing)
 }
 
 fn kind_name(kind: JobKind) -> &'static str {
@@ -131,6 +169,7 @@ fn kind_name(kind: JobKind) -> &'static str {
         JobKind::Extras => "extras",
         JobKind::Structure => "structure",
         JobKind::Covers => "covers",
+        JobKind::Device => "device",
     }
 }
 

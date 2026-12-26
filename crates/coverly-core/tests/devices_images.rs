@@ -1,0 +1,558 @@
+//! Copies to a device on real FAT32 and exFAT disks (devices spec V28, V32,
+//! V44): pulled out while they are written, changed for another one, full,
+//! locked, and giving errors.
+//!
+//! Ignored by default: the disks are image files, that a script makes and
+//! takes out. Linux: `scripts/dev/device-copy-loop.sh` (CI only, as root).
+//! macOS: `scripts/dev/card-file-dmg.sh`.
+#![cfg(unix)]
+
+#[path = "devices_fx/copying.rs"]
+mod copying;
+#[path = "devices_fx/mod.rs"]
+mod devices_fx;
+#[path = "library_fx/mod.rs"]
+mod library_fx;
+#[path = "devices_fx/pair.rs"]
+mod pair;
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::rc::Rc;
+
+use copying::{at_each, each_kind, once_at, Copying, File};
+use coverly_core::devices::copy::{set_copy_cut, Act, CopyReport, CopyWhy, Paused, Step};
+use coverly_core::devices::leave::ask_to_write;
+use coverly_core::devices::plan::LeftOut;
+use coverly_core::devices::resume::resume_copy;
+use coverly_core::devices::undo::{undo_copy, DeviceUndo};
+use coverly_core::devices::DeviceError;
+use coverly_core::volumes::{OsVolumeResolver, VolumeResolver};
+use devices_fx::noise;
+
+const KINDS: [&str; 2] = ["fat32", "exfat"];
+
+/// `COVERLY_IMAGES_TOOL new NAME KIND MB | put NAME AT [ro] | pull NAME | break NAME`
+fn tool(args: &[&str]) {
+    let tool = std::env::var("COVERLY_IMAGES_TOOL").expect("run it with its script");
+    let out = Command::new(tool).args(args).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{args:?}: {said}");
+}
+
+/// A disk of ours, in or out.
+struct Disk {
+    name: String,
+    put: Cell<bool>,
+}
+
+impl Disk {
+    fn new(name: &str, kind: &str, mb: u32) -> Rc<Disk> {
+        tool(&["new", name, kind, &mb.to_string()]);
+        Rc::new(Disk {
+            name: name.into(),
+            put: Cell::new(false),
+        })
+    }
+
+    fn put(&self, at: &Path) {
+        tool(&["put", &self.name, at.to_str().unwrap()]);
+        self.put.set(true);
+    }
+
+    fn put_locked(&self, at: &Path) {
+        tool(&["put", &self.name, at.to_str().unwrap(), "ro"]);
+        self.put.set(true);
+    }
+
+    /// It goes as a card that is pulled: what was not flushed is lost.
+    fn pull(&self) {
+        tool(&["pull", &self.name]);
+        self.put.set(false);
+    }
+
+    /// From now on it answers everything with an error.
+    #[cfg(target_os = "linux")]
+    fn fail(&self) {
+        tool(&["break", &self.name]);
+    }
+}
+
+impl Drop for Disk {
+    fn drop(&mut self) {
+        if self.put.get() && !std::thread::panicking() {
+            self.pull();
+        }
+    }
+}
+
+/// Twenty games of its own: enough to know the card by them.
+fn stock() -> Vec<(String, Vec<u8>)> {
+    (0..20)
+        .map(|i| (format!("roms/gba/Stock {i:02}.gba"), noise(700 + i)))
+        .collect()
+}
+
+fn borrowed(files: &[(String, Vec<u8>)]) -> Vec<File<'_>> {
+    files.iter().map(|(r, b)| (&**r, b.clone())).collect()
+}
+
+/// A card on a real disk. The disk goes before the folder it is on.
+struct Card {
+    disk: Rc<Disk>,
+    c: Copying,
+}
+
+impl Card {
+    fn new(name: &str, kind: &str, own: &[File]) -> Card {
+        let (disk, stock) = (Disk::new(&format!("{name}-{kind}"), kind, 64), stock());
+        let c = Copying::on(own, &borrowed(&stock), |at| {
+            fs::create_dir_all(at).unwrap();
+            disk.put(at);
+        });
+        flush(&c.card());
+        Card { disk, c }
+    }
+
+    fn at(&self) -> PathBuf {
+        self.c.card()
+    }
+
+    /// The files and folders of its games, and the rest that is not of the
+    /// system.
+    fn tree(&self) -> BTreeMap<String, Option<Vec<u8>>> {
+        games_of(&self.at())
+    }
+
+    fn resume(&mut self) -> CopyReport {
+        let (job, leave) = (self.c.job_id(), self.c.leave());
+        self.c
+            .with(|db, env| resume_copy(db, leave, &job, env).unwrap())
+    }
+
+    fn undo(&mut self) -> DeviceUndo {
+        let (job, leave) = (self.c.job_id(), self.c.leave());
+        self.c
+            .with(|db, env| undo_copy(db, leave, &job, false, env).unwrap())
+    }
+
+    /// Every game of the plan is there, byte for byte, and no leftover.
+    fn has(&self, wanted: &[(PathBuf, PathBuf)]) {
+        for (from, to) in wanted {
+            assert!(fs::read(from).unwrap() == fs::read(to).unwrap(), "{to:?}");
+        }
+        self.clean();
+    }
+
+    fn clean(&self) {
+        let tree = self.tree();
+        let odd = |n: &&String| n.contains(".coverly-") || n.contains("/._");
+        assert_eq!(tree.keys().find(odd), None);
+    }
+
+    fn wanted(&self) -> Vec<(PathBuf, PathBuf)> {
+        let plan = self.c.plan();
+        (plan.games.iter().flat_map(|g| &g.files))
+            .map(|f| (self.c.p.root().join(&f.from), self.at().join(&f.to)))
+            .collect()
+    }
+}
+
+fn games_of(card: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
+    let mut out = BTreeMap::new();
+    let mut dirs = vec![card.join("roms")];
+    while let Some(dir) = dirs.pop() {
+        for e in fs::read_dir(&dir).unwrap() {
+            let path = e.unwrap().path();
+            let name = path.strip_prefix(card).unwrap().display().to_string();
+            if path.is_dir() {
+                out.insert(name, None);
+                dirs.push(path);
+            } else {
+                out.insert(name, Some(fs::read(&path).unwrap()));
+            }
+        }
+    }
+    out
+}
+
+/// What a card had is on it for long: a pull does not lose it.
+fn flush(card: &Path) {
+    let mut names: Vec<PathBuf> = games_of(card).into_keys().map(|n| card.join(n)).collect();
+    names.extend([card.join("roms"), card.to_path_buf()]);
+    for path in names {
+        fs::File::open(path).unwrap().sync_all().unwrap();
+    }
+}
+
+fn is_empty(at: &Path) -> bool {
+    fs::read_dir(at).unwrap().next().is_none()
+}
+
+/// The program is killed at each of these, the disk stays.
+#[test]
+#[ignore = "needs disk images"]
+fn copy_continue_and_undo_leave_it_as_it_was() {
+    for kind in KINDS {
+        let mut card = Card::new("whole", kind, &each_kind());
+        let (before, wanted) = (card.tree(), card.wanted());
+        for step in [Step::Part, Step::Ready, Step::Named, Step::Stored] {
+            assert!(card.c.cut(step, 1), "{kind} {step:?}");
+            let report = card.resume();
+            assert_eq!((report.done.len(), report.left), (3, 0), "{kind} {step:?}");
+            card.has(&wanted);
+            // Undone, also after a cut.
+            let (job, leave) = (card.c.job_id(), card.c.leave());
+            set_copy_cut(Some((Step::Deleted, 1)));
+            let cut = (card.c).with(|db, env| undo_copy(db, leave, &job, false, env));
+            set_copy_cut(None);
+            assert!(cut.is_err());
+            let undone = card.undo();
+            assert!(undone.changed.is_empty() && undone.paused.is_none());
+            assert_eq!(card.tree(), before, "{kind} {step:?}");
+        }
+    }
+}
+
+/// What the journal calls done is on the disk, whole, when it comes back.
+#[test]
+#[ignore = "needs disk images"]
+fn a_pull_in_the_middle_then_continue() {
+    let steps = [
+        Step::Temp,
+        Step::Part,
+        Step::Flushed,
+        Step::Ready,
+        Step::Named,
+        Step::NamesFlushed,
+        // Between two games.
+        Step::Stored,
+    ];
+    for kind in KINDS {
+        let mut card = Card::new("pulled", kind, &each_kind());
+        let (at, before, wanted) = (card.at(), card.tree(), card.wanted());
+        for step in steps {
+            let what = format!("{kind} {step:?}");
+            let disk = card.disk.clone();
+            let w = once_at(step, 1, move |_| {
+                disk.pull();
+                Act::Go
+            });
+            let report = card.c.copy();
+            drop(w);
+            assert_eq!(report.paused, Some(Paused::Card), "{what}");
+            // Nothing was written in the folder where it was mounted.
+            assert!(is_empty(&at), "{what}");
+            card.disk.put(&at);
+            // Pulled again while it continues.
+            let disk = card.disk.clone();
+            let w = once_at(Step::Written, 0, move |_| {
+                disk.pull();
+                Act::Go
+            });
+            let again = card.resume();
+            drop(w);
+            if again.paused.is_some() {
+                assert_eq!(again.paused, Some(Paused::Card), "{what}");
+                assert!(is_empty(&at), "{what}");
+                card.disk.put(&at);
+            }
+            let end = match again.paused {
+                Some(_) => card.resume(),
+                None => again,
+            };
+            assert_eq!((end.done.len(), end.left), (3, 0), "{what} {end:?}");
+            assert!(end.gone.is_empty() && end.failed.is_empty(), "{what}");
+            card.has(&wanted);
+            // And while it is undone.
+            let disk = card.disk.clone();
+            let w = once_at(Step::Deleted, 1, move |_| {
+                disk.pull();
+                Act::Go
+            });
+            let undone = card.undo();
+            drop(w);
+            assert_eq!(undone.paused, Some(Paused::Card), "{what}");
+            assert!(is_empty(&at), "{what}");
+            card.disk.put(&at);
+            assert_eq!(card.undo().paused, None, "{what}");
+            assert_eq!(card.tree(), before, "{what}");
+        }
+    }
+}
+
+/// A second disk with the same games, and the same id.
+fn twin_of(card: &Card, name: &str, kind: &str) -> (Rc<Disk>, tempfile::TempDir) {
+    let twin = Disk::new(&format!("{name}-{kind}"), kind, 64);
+    let tmp = tempfile::TempDir::new().unwrap();
+    twin.put(tmp.path());
+    for (name, bytes) in card.tree() {
+        let path = tmp.path().join(&name);
+        match bytes {
+            None => fs::create_dir_all(&path).unwrap(),
+            Some(bytes) => {
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(&path, bytes).unwrap();
+                let from = card.at().join(&name).metadata().unwrap();
+                let file = fs::File::options().write(true).open(&path).unwrap();
+                file.set_modified(from.modified().unwrap()).unwrap();
+            }
+        }
+    }
+    flush(tmp.path());
+    twin.pull();
+    (twin, tmp)
+}
+
+#[test]
+#[ignore = "needs disk images"]
+fn a_swap_on_the_same_path_writes_nothing() {
+    for kind in KINDS {
+        let mut card = Card::new("swapped", kind, &each_kind());
+        let (at, before) = (card.at(), card.tree());
+        for step in [Step::Part, Step::Stored] {
+            let (twin, _tmp) = twin_of(&card, "twin", kind);
+            let (disk, other, to) = (card.disk.clone(), twin.clone(), at.clone());
+            let w = once_at(step, 0, move |_| {
+                disk.pull();
+                other.put(&to);
+                Act::Go
+            });
+            let report = card.c.copy();
+            drop(w);
+            assert_eq!(report.paused, Some(Paused::Card), "{kind} {step:?}");
+            assert_eq!(card.tree(), before, "{kind} {step:?}");
+            // Nor can it go on there without asking which card it is.
+            let refused = card.c.proven_leave().map(|_| ());
+            assert!(matches!(refused, Err(DeviceError::AskAgain)), "{refused:?}");
+            twin.pull();
+            card.disk.put(&at);
+            card.undo();
+            assert_eq!(card.tree(), before, "{kind} {step:?}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs disk images"]
+fn a_swap_behind_the_question_refuses_the_yes() {
+    for kind in KINDS {
+        let mut card = Card::new("asked", kind, &each_kind());
+        let (at, before) = (card.at(), card.tree());
+        let (twin, _tmp) = twin_of(&card, "asked-twin", kind);
+        let asked = ask_to_write(&card.c.p.f.db, &card.c.storage(), &card.c.write_env()).unwrap();
+        card.disk.pull();
+        twin.put(&at);
+        let said = (card.c).with(|db, env| asked.accept(db, &env.write, true).map(|_| ()));
+        assert!(matches!(said, Err(DeviceError::AskAgain)), "{said:?}");
+        assert_eq!(card.tree(), before);
+        twin.pull();
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs disk images"]
+fn errors_of_the_disk_pause_it() {
+    for kind in KINDS {
+        let mut card = Card::new("broken", kind, &each_kind());
+        let (at, before, wanted) = (card.at(), card.tree(), card.wanted());
+        for step in [Step::Part, Step::Named, Step::Stored] {
+            let disk = card.disk.clone();
+            let w = once_at(step, 1, move |_| {
+                disk.fail();
+                Act::Go
+            });
+            let report = card.c.copy();
+            drop(w);
+            let what = format!("{kind} {step:?} {report:?}");
+            assert_eq!(report.paused, Some(Paused::CardFailed), "{what}");
+            card.disk.pull();
+            card.disk.put(&at);
+            let report = card.resume();
+            assert_eq!((report.done.len(), report.left), (3, 0), "{what}");
+            card.has(&wanted);
+            card.undo();
+            assert_eq!(card.tree(), before, "{what}");
+        }
+    }
+}
+
+/// Fills the disk with a file of the user.
+fn fill(at: &Path) -> std::io::Error {
+    let mut file = fs::File::create(at.join("photos.bin")).unwrap();
+    // Never the disk of this computer, if the card would not be there.
+    for size in [1 << 20, 512] {
+        for _ in 0..4096 {
+            if let Err(e) = file
+                .write_all(&vec![7; size])
+                .and_then(|()| file.sync_data())
+            {
+                if size == 512 {
+                    return e;
+                }
+                break;
+            }
+            assert!(
+                file.metadata().unwrap().len() < 100 << 20,
+                "it is not the card"
+            );
+        }
+    }
+    panic!("it was not full");
+}
+
+#[test]
+#[ignore = "needs disk images"]
+fn a_full_card() {
+    for kind in KINDS {
+        let mut card = Card::new("full", kind, &each_kind());
+        let (at, before, wanted) = (card.at(), card.tree(), card.wanted());
+        // In the middle of a file, and between two games.
+        for step in [Step::Temp, Step::Stored] {
+            let to = at.clone();
+            let w = once_at(step, usize::from(step == Step::Temp), move |_| {
+                assert_eq!(fill(&to).kind(), ErrorKind::StorageFull);
+                Act::Go
+            });
+            let report = card.c.copy();
+            drop(w);
+            let what = format!("{kind} {step:?} {report:?}");
+            assert_eq!(report.paused, Some(Paused::Full), "{what}");
+            card.clean();
+            fs::remove_file(at.join("photos.bin")).unwrap();
+            let report = card.resume();
+            assert_eq!((report.done.len(), report.left), (3, 0), "{what}");
+            card.has(&wanted);
+            card.undo();
+            assert_eq!(card.tree(), before, "{what}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs disk images"]
+fn a_locked_card() {
+    for kind in KINDS {
+        let mut card = Card::new("locked", kind, &each_kind());
+        let (at, before) = (card.at(), card.tree());
+        let plan = card.c.plan();
+        card.disk.pull();
+        card.disk.put_locked(&at);
+        assert_eq!(OsVolumeResolver.read_only(&at), Some(true));
+        // One that does not say it, as some readers.
+        match card.c.try_copy_of(&plan) {
+            Ok(report) => assert_eq!(report.paused, Some(Paused::ReadOnly)),
+            Err(e) => assert!(matches!(e, DeviceError::ReadOnly), "{e:?}"),
+        }
+        assert_eq!(card.tree(), before);
+        card.disk.pull();
+    }
+}
+
+/// Of more than 4 GB: FAT32 cannot have it, and exFAT gets it whole.
+#[test]
+#[ignore = "needs disk images"]
+fn four_gigabytes() {
+    const SIZE: u64 = (4 << 30) + 1_234_567;
+    for kind in KINDS {
+        let disk = Disk::new(&format!("big-{kind}"), kind, 5_000);
+        let stock = stock();
+        let c = Copying::on(&[("snes/Big.sfc", noise(5000))], &borrowed(&stock), |at| {
+            fs::create_dir_all(at).unwrap();
+            disk.put(at);
+            // Before the library looks at it again: with a hole in the middle.
+            let own = at.parent().unwrap().join("Card/R/snes/Big.sfc");
+            let file = fs::File::options().write(true).open(own).unwrap();
+            file.set_len(SIZE).unwrap();
+        });
+        let mut card = Card { disk, c };
+        library_fx::rescan(&mut card.c.p.f, 2);
+        let plan = card.c.plan();
+        if kind == "fat32" {
+            let why = &plan.left[0].why;
+            assert!(matches!(why, LeftOut::TooBig { .. }), "{why:?}");
+            assert!(plan.games.is_empty());
+            continue;
+        }
+        let (before, wanted) = (card.tree(), card.wanted());
+        let report = card.c.copy();
+        assert_eq!((report.done.len(), report.paused), (1, None));
+        assert!(same_bytes(&wanted[0].0, &wanted[0].1));
+        assert_eq!(wanted[0].1.metadata().unwrap().len(), SIZE);
+        assert_eq!(card.undo().undone.len(), 1);
+        assert_eq!(card.tree(), before);
+    }
+}
+
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    let (mut a, mut b) = (fs::File::open(a).unwrap(), fs::File::open(b).unwrap());
+    let (mut x, mut y) = (vec![0; 1 << 22], vec![0; 1 << 22]);
+    loop {
+        let n = a.read(&mut x).unwrap();
+        if b.read_exact(&mut y[..n]).is_err() || x[..n] != y[..n] {
+            return false;
+        }
+        if n == 0 {
+            return b.read(&mut y).unwrap() == 0;
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs disk images"]
+fn names_and_case() {
+    let long = format!("snes/{}.sfc", "Long name ".repeat(20).trim_end());
+    let own: Vec<File> = vec![
+        ("snes/Ñandú & Café (España).sfc", noise(3000)),
+        ("snes/Ōkami [日本].sfc", noise(3001)),
+        ("snes/What's up! #1.sfc", noise(3002)),
+        (&long, noise(3003)),
+        ("snes/Taken.sfc", noise(3004)),
+    ];
+    for kind in KINDS {
+        let mut card = Card::new("names", kind, &own);
+        let (at, wanted) = (card.at(), card.wanted());
+        assert_eq!(wanted.len(), 5);
+        let theirs = at.join("roms/snes/TAKEN.SFC");
+        // In other case, and after the plan was made.
+        let done = Cell::new(false);
+        let to = theirs.clone();
+        let w = at_each(move |step, _| {
+            if matches!(step, Step::Folder | Step::Temp) && !done.replace(true) {
+                fs::create_dir_all(to.parent().unwrap()).unwrap();
+                fs::write(&to, b"theirs").unwrap();
+            }
+            Act::Go
+        });
+        let report = card.c.copy();
+        drop(w);
+        assert_eq!(report.done.len(), 4, "{kind} {report:?}");
+        assert_eq!(report.failed.len(), 1, "{kind} {report:?}");
+        assert_eq!(report.failed[0].1, CopyWhy::NameTaken);
+        assert_eq!(fs::read(&theirs).unwrap(), b"theirs");
+        let ours: Vec<_> = (wanted.into_iter())
+            .filter(|(from, _)| !from.ends_with("Taken.sfc"))
+            .collect();
+        card.has(&ours);
+        assert_eq!(card.undo().undone.len(), 4);
+        assert_eq!(fs::read(&theirs).unwrap(), b"theirs");
+    }
+}
+
+/// macOS puts one beside each file that it writes with attributes there.
+#[test]
+#[ignore = "needs disk images"]
+fn no_dot_underscore_is_left() {
+    for kind in KINDS {
+        let mut card = Card::new("doubles", kind, &each_kind());
+        assert_eq!(card.c.copy().done.len(), 3);
+        card.clean();
+        card.undo();
+        card.clean();
+    }
+}

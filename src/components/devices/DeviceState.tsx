@@ -12,13 +12,19 @@ const ICONS = {
 } as const;
 
 /** The state, always written; its glyph only goes with it. */
-export function DeviceState({ state }: { state: State }): JSX.Element {
+export function DeviceState({
+  state,
+  copying = false,
+}: {
+  state: State;
+  copying?: boolean;
+}): JSX.Element {
   const t = useT();
-  const Icon = state === 'reading' ? null : ICONS[state];
+  const Icon = copying || state === 'reading' ? null : ICONS[state];
   return (
     <span className="device-state">
       {Icon ? <Icon aria-hidden /> : <Spinner size="sm" decorative />}
-      {t(`devices.state.${state}`)}
+      {t(`devices.state.${copying ? 'copying' : state}`)}
     </span>
   );
 }
