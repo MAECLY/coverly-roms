@@ -963,6 +963,8 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Con miles de archivos pequeños la copia es lenta: cada uno se asegura en el disco y se relee antes del siguiente (26 ms por archivo en el disco del ordenador). Con archivos grandes no se nota.
 - En Linux con FAT32, si la tarjeta se saca justo entre que un archivo recibe su nombre y se guarda dónde empieza (milésimas de segundo), queda vacío en ella. Al continuar se dice que no es lo que se copió, y ese juego no se copia otra vez solo. El resto de Coverly (organizar una biblioteca que está en una tarjeta FAT32 en Linux) no guarda el archivo después de renombrarlo, y ahí la ventana es de segundos.
 - En Windows, sacar la tarjeta en mitad de un archivo no está probado: las pruebas mueven la carpeta de la tarjeta, y Windows no mueve una con un archivo abierto. Entre pasos sí se prueba. Tampoco hay allí pruebas con imágenes de disco.
+- En Linux, un disco cifrado que esté en la misma tarjeta se tiene en cuenta para no expulsarla, pero no se desmonta con ella. Con el sistema en ZFS o en un contenedor no se sabe en qué disco está, así que «Expulsar» lo dice y no expulsa.
+- Lo que tiene abierto otro usuario del ordenador no se ve: ese archivo se borra al deshacer como si estuviera libre.
 - El aviso «Esta tarjeta no guarda bien lo que se escribe» dura hasta cerrar Coverly.
 - Al olvidar un dispositivo, sus copias siguen en el historial. Para seguir o deshacer hay que volver a añadirlo; se reconoce por el volumen y la carpeta, no por la ficha.
 - El historial con las copias está en la ventana de trabajos de la biblioteca. La pantalla del dispositivo solo enseña la copia que se paró.

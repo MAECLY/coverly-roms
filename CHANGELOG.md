@@ -58,9 +58,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     and in each copy unless the card carries Coverly's own file.
   - **It can stop at any point.** Pull the card out, fill it, or close Coverly:
     the copy goes on from there, or is undone. Undoing leaves the games that
-    you changed on the console, and the ones that your library no longer has.
+    you changed on the console, the ones that a program has open, and the ones
+    that your library no longer has.
     The history of jobs has a line for each copy.
-  - **Eject** from Coverly when it ends.
+  - **Eject** from Coverly when it ends, unless the same disk also has part of
+    your library or your system.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
     `split`, `set`, `card-file`, `forget`, `pick`, `missing`, `rules`
     and `sync`, which lists what a copy would write and what would stay out,
