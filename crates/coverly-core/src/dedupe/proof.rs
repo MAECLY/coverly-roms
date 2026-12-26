@@ -235,10 +235,26 @@ pub(crate) fn comparable(keeper: &UnitRef, extra: &UnitRef, relation: Relation) 
             // The dumps of these consoles are containers of their own: only
             // their title id says that two of them are one game.
             let title = |u: &UnitRef| TITLE_CONTAINERS.contains(&ext_of(&u.primary).as_str());
-            rom(keeper.kind) && rom(extra.kind) && !title(keeper) && !title(extra)
+            let both = rom(keeper.kind) && rom(extra.kind);
+            (both || one_is_zipped(keeper, extra)) && !title(keeper) && !title(extra)
         }
         _ => one_data_track(extra).is_some() && first_track(keeper).is_some(),
     }
+}
+
+/// One is a disc image, and the other an archive with one inside.
+fn one_is_zipped(a: &UnitRef, b: &UnitRef) -> bool {
+    matches!(
+        (a.kind, b.kind),
+        (UnitKind::Image, UnitKind::Zip) | (UnitKind::Zip, UnitKind::Image)
+    ) && [a, b]
+        .iter()
+        .all(|u| u.kind == UnitKind::Zip || is_loose_image(u))
+}
+
+/// A disc image that is one file, and no archive.
+fn is_loose_image(u: &UnitRef) -> bool {
+    u.kind == UnitKind::Image && u.files.len() == 1 && by_extension(&ext_of(&u.primary)).is_none()
 }
 
 /// The disc `extra` has a sheet that finds all its tracks, and `keeper` is
@@ -395,6 +411,7 @@ impl Look<'_> {
             {
                 Ok(true)
             }
+            _ if one_is_zipped(keeper, extra) => self.same_rom(keeper, extra),
             _ => self.same_disc(keeper, extra),
         }
     }
@@ -509,7 +526,7 @@ impl Look<'_> {
     fn roms(&self, u: &UnitRef) -> io::Result<Vec<String>> {
         self.go_on()?;
         let path = &u.primary;
-        if u.kind == UnitKind::Single {
+        if u.kind == UnitKind::Single || is_loose_image(u) {
             let len = fs::metadata(path)?.len();
             let sums = hash_stream(open_rom(path)?, len, self.rule)?;
             let sum = sums.payload_sha1;
@@ -658,6 +675,8 @@ fn first_track(u: &UnitRef) -> Option<PathBuf> {
         }
         "ccd" => Some(u.primary.with_extension("img")),
         "chd" | "m3u" | "mds" | "mdf" | "nrg" | "cdi" => None,
+        // A disc in an archive is not read sector by sector.
+        ext if by_extension(ext).is_some() => None,
         _ => (u.files.len() == 1).then(|| u.primary.clone()),
     }
 }

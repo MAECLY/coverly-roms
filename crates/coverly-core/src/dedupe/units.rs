@@ -27,6 +27,8 @@ use crate::organize::inspect::{ArchiveIssue, Container};
 use crate::organize::walk::{FOLDER_GAME_SYSTEMS, FOLDER_PER_GAME_SYSTEMS};
 use crate::profiles::Profile;
 use crate::scan::classify::{extension, is_bios_name, is_partial_download, is_skipped_entry};
+use crate::scan::packed::{judge, Inside};
+use crate::scan::Packed;
 use crate::scan::{ChildEntry, LibraryScan, RomEntry, ScanOptions};
 use crate::systems::{System, SystemDb};
 
@@ -941,8 +943,15 @@ fn archive_kind(
         [one] => Ok((UnitKind::Zip, Some(*one))),
         // Nothing ROM-like by name: still one unit, compared whole.
         [] => Ok((UnitKind::Zip, None)),
+        // A disc and its tracks, or all the discs of a game: compared whole.
+        _ if system.packed && is_one_disc_game(entries, system) => Ok((UnitKind::Image, None)),
         _ => Err(Some(Exclusion::MultiGameArchive)),
     }
+}
+
+fn is_one_disc_game(entries: &[ListedEntry], system: &System) -> bool {
+    let files: Vec<Inside> = entries.iter().map(|e| (&*e.name, e.size)).collect();
+    judge(system, &files) == Packed::Game
 }
 
 /// Whether an entry with extension `ext` is an archive itself (never the
