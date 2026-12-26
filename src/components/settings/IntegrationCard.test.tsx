@@ -351,26 +351,68 @@ describe('IntegrationCard', () => {
   });
 
   it.each(['wikidata', 'x360db'] as const)(
-    '%s: its switch turns on its facts and nothing else',
+    '%s: on from the start, its switch turns off its facts and nothing else',
     async (id) => {
       await setup(id);
       await openCard(id);
-      expect(header(new RegExp(id, 'i'))).toHaveTextContent('Desactivado');
-      expect(body(id)).toHaveTextContent('Actívalo para');
-      expect(body(id)).not.toHaveTextContent('en Fuentes');
+      expect(header(new RegExp(id, 'i'))).toHaveTextContent('Activado');
       const before = useSettingsStore.getState().settings!.sources;
-      expect(before.metadata[id]).toBe(false);
+      expect(before.metadata[id]).toBe(true);
       await userEvent.click(
         within(body(id)).getByRole('switch', { name: 'Activado' }),
       );
       await waitFor(() =>
         expect(useSettingsStore.getState().settings!.sources).toEqual({
           ...before,
-          metadata: { ...before.metadata, [id]: true },
+          metadata: { ...before.metadata, [id]: false },
         }),
       );
     },
   );
+
+  it('igdb: with its keys, its own card turns it on', async () => {
+    await setup('igdb', {
+      over: {
+        state: 'off',
+        fields: [
+          { key: 'igdb-client-id', set: true },
+          { key: 'igdb-client-secret', set: true },
+        ],
+      },
+    });
+    await openCard('igdb');
+    expect(body('igdb')).toHaveTextContent('Actívalo para');
+    expect(body('igdb')).not.toHaveTextContent('en Fuentes');
+    const before = useSettingsStore.getState().settings!.sources;
+    await userEvent.click(
+      within(body('igdb')).getByRole('switch', { name: 'Activado' }),
+    );
+    await waitFor(() =>
+      expect(useSettingsStore.getState().settings!.sources).toEqual({
+        ...before,
+        metadata: { ...before.metadata, igdb: true },
+      }),
+    );
+  });
+
+  it('igdb: without its keys it cannot be turned on, but an enabled one can be turned off', async () => {
+    await setup('igdb');
+    await openCard('igdb');
+    const toggle = within(body('igdb')).getByRole('switch', {
+      name: 'Activado',
+    });
+    expect(toggle).toBeDisabled();
+    const { metadata } = useSettingsStore.getState().settings!.sources;
+    await act(() =>
+      useSettingsStore
+        .getState()
+        .update({ sources: { metadata: { ...metadata, igdb: true } } }),
+    );
+    expect(toggle).toBeEnabled();
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(toggle).toBeDisabled();
+  });
 
   it('a public service that is on says so, never «Guardada»', async () => {
     await setup('wikidata', { over: { state: 'saved', enabled: true } });
@@ -683,7 +725,7 @@ describe('RetroAchievements card', () => {
 
   async function fill(user: string, key: string) {
     await userEvent.type(screen.getByLabelText('Usuario'), user);
-    await userEvent.type(screen.getByLabelText('Clave web'), key);
+    await userEvent.type(screen.getByLabelText(/^Web API Key/), key);
     await userEvent.click(
       screen.getByRole('button', { name: 'Guardar y probar' }),
     );
@@ -713,11 +755,11 @@ describe('RetroAchievements card', () => {
     await fill('MaxMilyin', 'bad-web-key');
     await waitFor(() =>
       expect(live('retroachievements')).toHaveTextContent(
-        'El servicio no acepta ese usuario o esa clave.',
+        'La clave es la «Web API Key» de su web (Settings → Keys), no tu contraseña.',
       ),
     );
     expect(screen.getByLabelText('Usuario')).toHaveValue('MaxMilyin');
-    expect(screen.getByLabelText('Clave web')).toHaveValue('bad-web-key');
+    expect(screen.getByLabelText(/^Web API Key/)).toHaveValue('bad-web-key');
     const status = await backend.credentialStatus();
     expect(status.set['retroachievements-api-key']).toBe(false);
   });
@@ -729,7 +771,7 @@ describe('RetroAchievements card', () => {
     await waitFor(() =>
       expect(live('retroachievements')).toHaveTextContent('Conectado como'),
     );
-    expect(screen.getByLabelText('Clave web')).toHaveValue('');
+    expect(screen.getByLabelText(/^Web API Key/)).toHaveValue('');
     expect(document.body.innerHTML).not.toContain('secret-web-key-42');
     expect(
       within(body('retroachievements')).getAllByText('Guardada en el llavero')
@@ -790,7 +832,9 @@ describe('RetroAchievements card', () => {
   it('says it in English', async () => {
     await setup('retroachievements', { locale: 'en' });
     await openCard('retroachievements');
-    expect(screen.getByLabelText('Web key')).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('Web API Key (not your password)'),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: 'Save and test' }),
     ).toBeInTheDocument();

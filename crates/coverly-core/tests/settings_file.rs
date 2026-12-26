@@ -1977,9 +1977,9 @@ fn new_art_types_stay_off_in_fills_by_default() {
 }
 
 /// Block 3.1, tanda 2 (N5): settings saved before the new sources existed
-/// list them last and off, and reading does not rewrite the file.
+/// list them last with their defaults, and reading does not rewrite the file.
 #[test]
-fn old_settings_get_new_sources_off() {
+fn old_settings_get_the_defaults_of_new_sources() {
     let dir = tempfile::tempdir().unwrap();
     let old = r#"{ "version": 3, "sources": { "order": [
         { "id": "embedded", "enabled": true },
@@ -2006,8 +2006,21 @@ fn old_settings_get_new_sources_off() {
         ]
     );
     let m = &s.sources.metadata;
-    assert!(!m.gametdb && !m.wikidata && !m.x360db);
+    assert!(!m.igdb && !m.gametdb);
+    assert!(m.wikidata && m.x360db);
     assert_eq!(fs::read_to_string(&path).unwrap(), old);
+}
+
+/// Wikidata and x360db start on; who turned them off keeps them off.
+#[test]
+fn wikidata_and_x360db_stay_off_for_who_turned_them_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let off = r#"{ "version": 3, "sources": { "metadata": {
+        "wikidata": false, "x360db": false } } }"#;
+    write(dir.path(), off);
+    let (s, _) = load_settings(dir.path(), &known());
+    let m = &s.sources.metadata;
+    assert!(!m.wikidata && !m.x360db);
 }
 
 /// `knulli` was the `batocera` profile until version 4.
