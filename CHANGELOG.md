@@ -8,6 +8,14 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-25
+
+One fix, for games that Organize extracts from a `.zip` or `.7z`.
+
+**If you organized archives with an earlier version:** look in the folder they
+came from. A save or a cover with the name of the archive may still be there.
+Coverly deleted none of them; move them beside the game, with its name.
+
 ### Fixed
 
 - A save or a cover beside an archive that Coverly extracts now goes with the
