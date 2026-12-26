@@ -938,6 +938,10 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - El resumen de la tabla de juegos («Con cada juego van…») dice lo normal del dispositivo, no lo que diga cada sistema.
 - Un sistema que no va sigue enseñando sus otras respuestas: valen para los juegos suyos que se eligen uno a uno.
 - Lo que un sistema ya dice igual que el dispositivo no se guarda. Si el dispositivo cambia después, el sistema cambia con él.
+- Con el dispositivo en «todas las actualizaciones», desmarcar y volver a marcar las de un sistema deja «la última» como elección propia. «Volver a lo de…» lo arregla.
+- «Usarlo también para los demás» no llega a un sistema con su propia elección. El panel lo dice solo de los sistemas de los juegos que enseña.
+- Si una regla cambia en otra parte (por ejemplo, en la línea de comandos) con el panel abierto, las líneas que nadie tocó siguen la regla nueva y no las marcas que se ven.
+- Una elección propia de un sistema sobre algo que su emulador ya no usa sigue diciendo «sí», aunque no se copia.
 
 ### Límites conocidos de la tanda B2a
 
