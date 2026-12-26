@@ -59,7 +59,7 @@ fn stopped(db: &LibraryDb, e: DeviceError) -> Failure {
     match e {
         DeviceError::NeedsAnswer(_) => ask(db, e),
         DeviceError::Busy { job } => fail(format!(
-            "a copy to this device stopped before its end: go on with it with \
+            "a copy to this device, or its undo, stopped before its end: go on with it with \
              `coverly device sync ID --apply --resume {job}`, or undo it with \
              `coverly undo --job {job}`"
         )),
@@ -343,11 +343,7 @@ fn tell_copy(
             "kept": look != SecondLook::Bad,
         }))?;
     } else {
-        let mut out = format!(
-            "Copied {} to {name}. Job {}.\n",
-            games_text(report.done.len()),
-            report.job
-        );
+        let mut out = copied_line(report.done.len(), &name, &report.job, look);
         for (game, why) in &report.failed {
             let _ = writeln!(out, "  not copied: {}: {}", title(game), not_copied(*why));
         }
@@ -377,6 +373,18 @@ fn tell_copy(
         0 if look != SecondLook::Bad => Ok(()),
         0 => Err(fail("the card does not keep what is written on it")),
         n => Err(fail(format!("{} not copied", games_text(n)))),
+    }
+}
+
+/// A card that does not keep what is written has no games to be told of.
+fn copied_line(games: usize, name: &str, job: &str, look: SecondLook) -> String {
+    let games = games_text(games);
+    match look {
+        SecondLook::Bad => format!(
+            "Wrote {games} to {name}, and it does not keep them well: do not delete them from \
+             your library. Job {job}.\n"
+        ),
+        _ => format!("Copied {games} to {name}. Job {job}.\n"),
     }
 }
 
@@ -443,4 +451,20 @@ fn undo_text(name: &str, job: &DeviceJob, undone: &DeviceUndo) -> String {
         let _ = writeln!(out, "  {title} was not there any more");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_card_that_keeps_nothing_is_not_told_as_copied() {
+        let bad = copied_line(12, "Uno", "j1", SecondLook::Bad);
+        assert!(!bad.contains("Copied"), "{bad}");
+        assert!(bad.contains("do not delete them"), "{bad}");
+        for look in [SecondLook::Good, SecondLook::None] {
+            let good = copied_line(12, "Uno", "j1", look);
+            assert_eq!(good, "Copied 12 games to Uno. Job j1.\n");
+        }
+    }
 }
