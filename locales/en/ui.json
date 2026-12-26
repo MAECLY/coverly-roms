@@ -1589,7 +1589,8 @@
       "dedupe": "Duplicates",
       "extras": "Extras",
       "structure": "Library structure",
-      "covers": "Pictures moved to another folder"
+      "covers": "Pictures moved to another folder",
+      "device": "Copy to a device"
     },
     "extrasOf": "Extras of {game}",
     "extrasUndo": {
@@ -1620,7 +1621,12 @@
     "coversUndo": {
       "label": "Undo the pictures moved on {date}",
       "title": "Undo the pictures moved on {date}?"
-    }
+    },
+    "copied": "{n} games to {name}",
+    "copiedOne": "1 game to {name}",
+    "copiedPartly": "{done} of {of} games to {name}",
+    "copiedAway": "Connect {name} to continue or undo.",
+    "copiedForgotten": "You removed {name} from Coverly. To undo this, add it again."
   },
   "review": {
     "title": "Review doubtful matches",

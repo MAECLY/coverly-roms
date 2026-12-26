@@ -527,6 +527,20 @@ pub struct JobHistoryView {
     /// What a job of «Liberar espacio» set aside (storage spec S28).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reclaimed: Option<usize>,
+    /// Games copied to a device (devices spec §11.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<DeviceHistoryView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DeviceHistoryView {
+    /// Its name when they were copied.
+    pub nickname: String,
+    /// The device that has that card now; `None` for a forgotten one.
+    pub id: Option<String>,
+    pub games: usize,
+    /// 0: its list cannot be read, and it can only be closed.
+    pub of: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -549,6 +563,7 @@ impl From<JobSummary> for JobHistoryView {
             game: None,
             moved: None,
             reclaimed: None,
+            device: None,
             group: s.group.clone(),
             location: s.location.as_ref().map(|l| HistoryLocationView {
                 id: l.root_id.clone(),

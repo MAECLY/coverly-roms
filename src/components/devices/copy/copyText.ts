@@ -1,5 +1,5 @@
 import type { TFunction } from '@/i18n/useT';
-import type { DeviceCopyEnd, DeviceCopyView } from '@/ipc/types';
+import type { DeviceCopyEnd, DeviceCopyView, DeviceHistory } from '@/ipc/types';
 import { undoneOf } from '@/lib/deviceCopy';
 import { counted } from '@/lib/storage';
 
@@ -49,4 +49,16 @@ export function copyText(
           : counted(t, 'devices.copy.done', done, locale);
   if (end.paused) return `${pausedText(t, end, name, undoing)} ${how}`;
   return undoing || end.not_kept ? how : `${how} ${say('canEject')}`;
+}
+
+/** «12 juegos a Mi Anbernic». */
+export function copiedText(
+  t: TFunction,
+  { nickname: name, games, of }: DeviceHistory,
+  locale: string,
+): string {
+  const n = new Intl.NumberFormat(locale);
+  return games < of
+    ? t('jobs.copiedPartly', { name, done: n.format(games), of: n.format(of) })
+    : counted(t, 'jobs.copied', games, locale, { name });
 }

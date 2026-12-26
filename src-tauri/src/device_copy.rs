@@ -12,7 +12,7 @@ use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{copy_games, CopyEnv, CopyProgress, CopyReport, CopyWhy, Paused};
 use coverly_core::devices::detect::device_profiles;
 use coverly_core::devices::finish::{finish_job, look_again, look_waits, FinishEnv, SecondLook};
-use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameState};
+use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, DeviceTag, GameState};
 use coverly_core::devices::leave::{ask_to_write, Asked, CardFace, WriteLeave, WriteProof};
 use coverly_core::devices::plan::{plan_sync, DevicePlan, PlanQuery};
 use coverly_core::devices::read::ReadEnv;
@@ -25,10 +25,12 @@ use coverly_core::library::LibraryDb;
 use coverly_core::organize::large_transfer_threshold;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::eject::{eject, EjectError};
+use coverly_core::write::JobSummary;
 use serde::{Deserialize, Serialize};
 
 use crate::devices::{code, start, storage, tell, DeviceEvents, DevicesView, Work, EVERY};
 use crate::error::IpcError;
+use crate::jobs::view::DeviceHistoryView;
 use crate::jobs::OwnedManualWrite;
 use crate::locations::StateHost;
 use crate::state::AppState;
@@ -388,19 +390,32 @@ impl AppState {
 
     /// The device that is now the card of `job`. One that was forgotten and
     /// added again is another one, on the same place of the same volume.
-    fn storage_of(&self, db: &LibraryDb, job: &DeviceJob) -> Result<(Device, String), IpcError> {
+    fn storage_of(&self, db: &LibraryDb, tag: &DeviceTag) -> Result<(Device, String), IpcError> {
         let mut same = None;
         for device in db.devices()? {
             for s in &device.storages {
-                if s.id == job.tag.storage {
+                if s.id == tag.storage {
                     return Ok((device.clone(), s.id.clone()));
                 }
-                if s.volume_id == job.tag.volume_id && s.rel_path == job.tag.rel_path {
+                if s.volume_id == tag.volume_id && s.rel_path == tag.rel_path {
                     same = Some((device.clone(), s.id.clone()));
                 }
             }
         }
         same.ok_or(IpcError::DeviceNotConnected)
+    }
+
+    /// Of a job of the history, the device that it copied to.
+    pub(crate) fn copied_to(&self, db: &LibraryDb, job: &JobSummary) -> Option<DeviceHistoryView> {
+        let tag = job.device.as_ref()?;
+        let read = device_job(self.base_dirs().1, &job.job).ok();
+        let now = self.storage_of(db, tag).ok();
+        Some(DeviceHistoryView {
+            nickname: tag.nickname.clone(),
+            id: now.map(|(device, _)| device.id),
+            games: job.entries,
+            of: read.map_or(0, |j| j.planned.len()),
+        })
     }
 
     /// «Darlo por terminado».
@@ -535,9 +550,8 @@ impl AppState {
     fn last_job(&self, storage: &str) -> Option<DeviceJob> {
         let data_dir = self.base_dirs().1;
         let jobs = coverly_core::write::list_jobs(data_dir).ok()?;
-        let of = |j: &&coverly_core::write::JobSummary| {
-            j.device.as_ref().is_some_and(|d| d.storage == storage) && !j.undone
-        };
+        let of =
+            |j: &&JobSummary| j.device.as_ref().is_some_and(|d| d.storage == storage) && !j.undone;
         let last = jobs.iter().filter(of).max_by(|a, b| a.job.cmp(&b.job))?;
         device_job(data_dir, &last.job).ok()
     }
@@ -662,7 +676,7 @@ pub fn go_on<H: StateHost + Clone>(
     let said = question.filter(|q| request.token.as_ref() == Some(&q.token) && q.of == of);
     let job = device_job(state.base_dirs().1, &request.job)?;
     let (mut db, _) = state.require_library_db()?;
-    let (device, storage_id) = state.storage_of(&db, &job)?;
+    let (device, storage_id) = state.storage_of(&db, &job.tag)?;
     let stored = db.device_storage(&storage_id)?;
     let said_yes = said.is_some();
     let asked = match said {

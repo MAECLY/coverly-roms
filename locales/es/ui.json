@@ -1589,7 +1589,8 @@
       "dedupe": "Duplicados",
       "extras": "Extras",
       "structure": "Estructura de la biblioteca",
-      "covers": "Imágenes movidas de carpeta"
+      "covers": "Imágenes movidas de carpeta",
+      "device": "Copia a un dispositivo"
     },
     "extrasOf": "Extras de {game}",
     "extrasUndo": {
@@ -1620,7 +1621,12 @@
     "coversUndo": {
       "label": "Deshacer las imágenes movidas el {date}",
       "title": "¿Deshacer las imágenes movidas el {date}?"
-    }
+    },
+    "copied": "{n} juegos a {name}",
+    "copiedOne": "1 juego a {name}",
+    "copiedPartly": "{done} de {of} juegos a {name}",
+    "copiedAway": "Conecta {name} para continuar o deshacer.",
+    "copiedForgotten": "Quitaste {name} de Coverly. Para deshacerlo, vuelve a añadirla."
   },
   "review": {
     "title": "Revisar coincidencias dudosas",

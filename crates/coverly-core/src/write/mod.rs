@@ -3382,6 +3382,8 @@ pub fn later_jobs(data_dir: &Path, job: &str) -> Result<Vec<JobSummary>, WriteEr
             j.job.as_str() > job
                 && !j.undone
                 && !j.root.as_os_str().is_empty()
+                // It only added to a card, and reads the library.
+                && j.kind != JobKind::Device
                 && std::iter::once(&j.root)
                     .chain(j.source_root.as_ref())
                     .any(|p| p.starts_with(&root) || root.starts_with(p))

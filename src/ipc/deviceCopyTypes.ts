@@ -177,3 +177,14 @@ export interface DeviceCopyView {
   end: DeviceCopyEnd | null;
   error: WireError | null;
 }
+
+/** Of a job of the history. */
+export interface DeviceHistory {
+  /** Its name when they were copied. */
+  nickname: string;
+  /** The device that has that card now; null for a forgotten one. */
+  id: string | null;
+  games: number;
+  /** 0: its list cannot be read, and it can only be closed. */
+  of: number;
+}

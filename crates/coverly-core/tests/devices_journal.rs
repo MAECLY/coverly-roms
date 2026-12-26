@@ -370,3 +370,23 @@ fn a_forgotten_device_keeps_its_undo() {
     assert_eq!((read.tag, read.games.len()), (own, 2));
     assert!(list_jobs(&data).unwrap()[0].undoable);
 }
+
+/// It took nothing from the library and put nothing in it: undoing an older
+/// job there does not have to undo a copy first.
+#[test]
+fn it_is_not_a_later_job_of_the_library() {
+    let (_tmp, card, data) = places();
+    let mut w = Writer::begin(&card, &data).unwrap();
+    w.write(&card.join("a.png"), b"art", OverwritePolicy::Never)
+        .unwrap();
+    let fill = w.finish().unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    let copy = cut(&card, &data, None);
+    let all: Vec<String> = (list_jobs(&data).unwrap().into_iter())
+        .map(|j| j.job)
+        .collect();
+    assert_eq!(all, [copy, fill.clone()]);
+    assert!(coverly_core::write::later_jobs(&data, &fill)
+        .unwrap()
+        .is_empty());
+}

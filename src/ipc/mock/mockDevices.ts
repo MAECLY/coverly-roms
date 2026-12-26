@@ -1275,6 +1275,7 @@ export function createMockDevices(
     ...createMockDeviceCopy({
       scenario,
       tick: host.tick,
+      devices: () => devices,
       find,
       set,
       tell,

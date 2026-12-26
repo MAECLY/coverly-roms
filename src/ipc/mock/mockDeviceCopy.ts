@@ -12,6 +12,7 @@ import type {
   DeviceJobRequest,
   LeftGame,
 } from '../deviceCopyTypes';
+import type { JobHistoryItem } from '../types';
 import type { DeviceCard, DeviceRow, DeviceSpace } from '../deviceTypes';
 import { BackendError } from '../errors';
 
@@ -51,11 +52,12 @@ export type MockDeviceCopyApi = Pick<
   | 'ejectDevice'
   | 'setDeviceFolder'
   | 'onDeviceCopy'
->;
+> & { copyHistory(): JobHistoryItem[] };
 
 export interface MockCopyHost {
   scenario: string;
   tick(): Promise<void>;
+  devices(): DeviceCard[];
   find(id: string): DeviceCard;
   set(id: string, patch: Partial<DeviceCard>): void;
   tell(): void;
@@ -63,6 +65,12 @@ export interface MockCopyHost {
   rows(id: string): DeviceRow[];
   setRows(id: string, rows: DeviceRow[]): void;
   space(id: string): DeviceSpace;
+}
+
+interface Doing {
+  id: string;
+  done: string[];
+  left: string[];
 }
 
 const GB = 1_000_000_000;
@@ -91,7 +99,10 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
   let expires = scenario === 'copy-expired';
   let stopped = false;
   /** What a job that stopped left to be done, and what it did. */
-  let job: { id: string; done: string[]; left: string[] } | null = null;
+  let job: Doing | null = null;
+  let undone = false;
+  /** The one that is done with, for the history. */
+  let past: Doing | null = null;
 
   const wanted = (id: string) => host.rows(id).filter((r) => r.will === 'copy');
   const say = (v: DeviceCopyView) => {
@@ -369,6 +380,8 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
             : r,
         ),
     );
+    past = job;
+    undone = true;
     job = null;
     settle();
     say({
@@ -405,6 +418,29 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
   }
 
   return {
+    copyHistory() {
+      const of = job ?? past;
+      if (!of) return [];
+      const d = host.devices().find((x) => x.id === of.id);
+      return [
+        {
+          job: MOCK_COPY_JOB,
+          root: '/Volumes/ANBERNIC-2',
+          created_at: '2026-12-25T10:15:00Z',
+          entries: of.done.length,
+          complete: of === past || of.left.length === 0,
+          undone,
+          kind: 'device',
+          undoable: true,
+          device: {
+            nickname: 'Mi Anbernic',
+            id: d?.id ?? null,
+            games: of.done.length,
+            of: of.done.length + of.left.length,
+          },
+        },
+      ];
+    },
     async planDeviceSync(id) {
       await host.tick();
       idle();
@@ -483,6 +519,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       ),
     async closeDeviceJob() {
       await host.tick();
+      past = job ?? past;
       job = null;
       settle();
       if (view?.state === 'ended') view = null;

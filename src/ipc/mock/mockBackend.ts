@@ -1253,6 +1253,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         ...(await jobs.jobHistory()),
         ...organize.history(),
         ...moves.history(),
+        ...devices.copyHistory(),
         ...dedupe.dedupeHistory(),
         ...extras.extrasHistory(),
         ...misplaced.history(),

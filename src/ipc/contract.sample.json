@@ -8470,5 +8470,11 @@
       "read-back"
     ]
   },
-  "device_decisions": ["keep-theirs", "both", "anyway"]
+  "device_decisions": ["keep-theirs", "both", "anyway"],
+  "history_device": {
+    "games": 7,
+    "id": "d1",
+    "nickname": "RG Rotate",
+    "of": 12
+  }
 }

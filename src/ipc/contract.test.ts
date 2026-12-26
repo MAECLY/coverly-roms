@@ -544,6 +544,7 @@ const HISTORY_KEYS = [
   'location',
   'moved',
   'reclaimed',
+  'device',
 ] as const;
 const UPDATE_OFFER_KEYS = ['version', 'notes', 'date'] as const;
 const UPDATE_PROGRESS_KEYS = ['downloaded', 'total'] as const;
@@ -1105,6 +1106,7 @@ const checks: [string, readonly string[], object][] = [
       location: sample.history_item.location,
       moved: sample.storage_moved,
       reclaimed: sample.organize_undo.later_jobs[0]!.reclaimed,
+      device: sample.history_device,
     },
   ],
   [

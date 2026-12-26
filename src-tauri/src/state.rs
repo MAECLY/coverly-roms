@@ -2128,7 +2128,9 @@ impl AppState {
                     && matches!(coverly_core::write::job_import(&data_dir, &s.job), Ok(None)))
                 .then(|| coverly_core::write::job_items_moved(&data_dir, &s.job).ok())
                 .flatten();
+                let device = db.as_ref().and_then(|db| self.copied_to(db, &s));
                 let mut view = JobHistoryView {
+                    device,
                     game,
                     moved,
                     reclaimed,

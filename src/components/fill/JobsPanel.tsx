@@ -45,6 +45,8 @@ import type {
   LibraryView,
   StructureUndo,
 } from '@/ipc/types';
+import { CopyHistory } from '@/components/devices/copy/CopyHistory';
+import { copiedText } from '@/components/devices/copy/copyText';
 import { foldHistory, type HistoryRow } from '@/lib/jobHistory';
 import { undoCounts } from '@/components/organize/undoCounts';
 import { useRate } from '@/hooks/useRate';
@@ -286,6 +288,7 @@ export function JobsPanel({
 
   /** A history row's kind; an Extras job names its game (extras D10). */
   function kindLabel(h: JobHistoryItem) {
+    if (h.device) return copiedText(t, h.device, locale);
     if (h.moved)
       return counted(t, 'jobs.moved', h.moved.games, locale, {
         from: h.moved.from,
@@ -692,9 +695,12 @@ export function JobsPanel({
                     </span>
                     <span>{when(h.created_at)}</span>
                     <span className="tabular-nums">
-                      {h.entries === 1
-                        ? t('jobs.file')
-                        : t('jobs.files', { n: n.format(h.entries) })}
+                      {/* A copy says how many games at the start. */}
+                      {h.device
+                        ? null
+                        : h.entries === 1
+                          ? t('jobs.file')
+                          : t('jobs.files', { n: n.format(h.entries) })}
                     </span>
                     {h.undone ? (
                       <Badge variant="neutral">{t('jobs.undoneBadge')}</Badge>
@@ -734,6 +740,7 @@ export function JobsPanel({
                         // An Extras change is undone or kept, never resumed.
                         h.kind !== 'extras' &&
                         h.kind !== 'covers' &&
+                        h.kind !== 'device' &&
                         !h.complete &&
                         !h.undone &&
                         h.undoable && (
@@ -748,6 +755,7 @@ export function JobsPanel({
                         )}
                       {h.kind !== 'fill' &&
                         h.kind !== 'structure' &&
+                        h.kind !== 'device' &&
                         !h.undone &&
                         h.undoable && (
                           <AlertDialog
@@ -801,6 +809,14 @@ export function JobsPanel({
                           </AlertDialog>
                         )}
                     </span>
+                    {h.device && (
+                      <CopyHistory
+                        job={{ ...h, device: h.device }}
+                        disabled={running || organizeBusy}
+                        onLeave={close}
+                        onClosed={() => void loadHistory()}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>

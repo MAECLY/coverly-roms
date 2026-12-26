@@ -545,3 +545,54 @@ fn a_library_disk_that_leaves_pauses_it() {
     f.resolver.mount(&f.base.join("Library"), "uuid:Library");
     assert_eq!(f.go_with_yes(JobGoes::On, &end.job).done.len(), 5);
 }
+
+#[test]
+fn a_job_of_a_device_is_undone_from_its_card() {
+    let f = Fx::new(5, true);
+    let before = names(&f.card());
+    f.stop_at(3);
+    let end = f.copy();
+    let line = f.st.job_history().unwrap().remove(0);
+    let device = line.device.unwrap();
+    assert_eq!((&*device.nickname, device.of), ("Mi consola", 5));
+    assert_eq!(device.games, end.done.len());
+    assert_eq!(device.id.as_deref(), Some(&*f.id));
+    assert!(!line.complete && !line.undone);
+    f.during(|_| {});
+    f.go_with_yes(JobGoes::Back, &line.job);
+    assert_eq!(names(&f.card()), before);
+    assert!(f.st.job_history().unwrap()[0].undone);
+}
+
+/// It is on the card, and not in the library's list of devices.
+#[test]
+fn one_of_a_forgotten_device_can_be_undone() {
+    let mut f = Fx::new(5, true);
+    let before = names(&f.card());
+    let job = f.copy().job;
+    f.st.forget_device(&f.id, false).unwrap();
+    let device = f.st.job_history().unwrap().remove(0).device.unwrap();
+    assert_eq!((&*device.nickname, device.id), ("Mi consola", None));
+    let request = JobRequest {
+        job: job.clone(),
+        ..JobRequest::default()
+    };
+    let refused = f.go(JobGoes::Back, &request).unwrap_err();
+    assert_eq!(refused, IpcError::DeviceNotConnected);
+    f.id = f.add(false);
+    let device = f.st.job_history().unwrap().remove(0).device.unwrap();
+    assert_eq!(device.id.as_deref(), Some(&*f.id));
+    f.go_with_yes(JobGoes::Back, &job);
+    assert_eq!(names(&f.card()), before);
+}
+
+#[test]
+fn the_last_undo_of_the_library_skips_it() {
+    let f = Fx::new(3, true);
+    f.copy();
+    let after = names(&f.card());
+    let open = f.st.open_my_library(&mut |_| {}).unwrap();
+    let refused = f.st.undo_last_job(open.generation).unwrap_err();
+    assert_eq!(refused, IpcError::NothingToUndo);
+    assert_eq!(names(&f.card()), after);
+}
