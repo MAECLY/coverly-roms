@@ -299,8 +299,12 @@ fn zip_outcome(file: &mut File) -> Option<(HashOutcome, Option<usize>)> {
 /// What a `.zip` holds, from its central directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ZipContent {
-    /// One file: its size and CRC as the directory says.
-    Single { size: u64, crc32: String },
+    /// One file: its name, size and CRC as the directory says.
+    Single {
+        name: String,
+        size: u64,
+        crc32: String,
+    },
     /// None or several files: nothing says which one is the game.
     Other,
     /// Not a readable zip, whatever its name says.
@@ -312,7 +316,15 @@ pub fn zip_content(path: &Path) -> io::Result<ZipContent> {
     let mut file = crate::consoles::open_rom(path)?;
     Ok(match zip_outcome(&mut file) {
         None => ZipContent::NotAZip,
-        Some((HashOutcome::ZipEntry { crc32, size, .. }, _)) => ZipContent::Single { size, crc32 },
+        Some((
+            HashOutcome::ZipEntry {
+                crc32,
+                size,
+                inner_name: name,
+                ..
+            },
+            _,
+        )) => ZipContent::Single { name, size, crc32 },
         Some(_) => ZipContent::Other,
     })
 }
