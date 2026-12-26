@@ -333,7 +333,8 @@ impl AppState {
     }
 
     /// What `id` would get now; `all_covers`: also the covers that lack the
-    /// games that were there before, or whose cover was removed. The card is held while it has to be asked
+    /// games that were there before, or whose cover was removed. The card is held
+    /// while it has to be asked
     /// which one it is.
     pub fn plan_device_sync(&self, id: &str, all_covers: bool) -> Result<CopyPlan, IpcError> {
         if self.devices.copying.is_running() {
