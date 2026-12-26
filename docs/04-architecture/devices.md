@@ -140,6 +140,9 @@ finish.rs   read again what the job touched, look at some pieces, update the car
 - **A game that is left out leaves nothing.** Whatever the card refused, its files with final names are proved and deleted, and the temporary ones too, before the job forgets it. If that fails the job stops there.
 - **There is always a way out.** `close_job` needs only the journal and deletes nothing. If the list of the copy (`<job>.plan.json`) is lost, the job can be undone or closed, and not go on (`DeviceError::ListLost`).
 - **Ejecting** takes out the whole disk, so it is refused if any volume of that physical disk has a location of the library, the system, the user's folder or Coverly's data, or if the disk of one of them cannot be known (`volumes/physical.rs`).
+- **An undo always asks**, also of a card that proves which one it is (`CopyQuestion.undo` and `.sure`): the yes is to the deleting, and is not taken as an answer about the card. One that stopped is told as an undo (`DeviceJob::is_undoing`), counted over the games that the copy left whole, and is only finished or closed. One that ended does not wait, also with games that stay.
+- **What a bad card did not keep** is told of the games that it still has: after an undo they are read from the journal again (`CopyEnd.not_kept_games`).
+- **The mock answers as Rust does**: the tests of `mockDeviceCopy.test.ts` have the names of the ones in `src-tauri/tests/device_copy.rs`. Change both.
 - **`undo_last` and the undo of other jobs refuse a device job** (`WriteError::DeviceJob`); the app and `coverly undo --job` send it to its own. It does not count as a later job of the library.
 - **Tried on real file systems** by `devices_images.rs`: Linux in CI with [`device-copy-loop.sh`](../../scripts/dev/device-copy-loop.sh), macOS with [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh).
 

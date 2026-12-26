@@ -57,9 +57,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - **It asks which card it is before writing on it,** the first time always,
     and in each copy unless the card carries Coverly's own file.
   - **It can stop at any point.** Pull the card out, fill it, or close Coverly:
-    the copy goes on from there, or is undone. Undoing leaves the games that
-    you changed on the console, the ones that a program has open, and the ones
-    that your library no longer has.
+    the copy goes on from there, or is undone. Undoing always asks first, and
+    leaves the games that you changed on the console, the ones that a program
+    has open, and the ones that your library no longer has.
     The history of jobs has a line for each copy.
   - **Eject** from Coverly when it ends, unless the same disk also has part of
     your library or your system.

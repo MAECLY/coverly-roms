@@ -923,6 +923,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
 - [x] **C1a: resolver los juegos «Por decidir».** Hecho en C1a-1. Si en el dispositivo hay otra versión u otro formato de un juego elegido, el juego espera una decisión y no se añade nada. C1a solo añade: deja quedarse con el que hay allí y, si caben los dos con sus nombres, tener los dos. Cambiarlo llega con C2, porque quita un archivo de la tarjeta.
 - [ ] **C1b:** poner el arte y las listas en las carpetas propias del dispositivo, que pueden estar en otra raíz (V18).
+- [ ] **C1b:** «Expulsar» también en la pantalla del dispositivo, no solo en el panel con el que acaba una copia: una vez cerrado, hoy hay que expulsar la tarjeta desde el sistema.
 
 ### Límites conocidos de la tanda B2a
 
@@ -965,7 +966,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - En Windows, sacar la tarjeta en mitad de un archivo no está probado: las pruebas mueven la carpeta de la tarjeta, y Windows no mueve una con un archivo abierto. Entre pasos sí se prueba. Tampoco hay allí pruebas con imágenes de disco.
 - En Linux, un disco cifrado que esté en la misma tarjeta se tiene en cuenta para no expulsarla, pero no se desmonta con ella. Con el sistema en ZFS o en un contenedor no se sabe en qué disco está, así que «Expulsar» lo dice y no expulsa.
 - Lo que tiene abierto otro usuario del ordenador no se ve: ese archivo se borra al deshacer como si estuviera libre.
-- El aviso «Esta tarjeta no guarda bien lo que se escribe» dura hasta cerrar Coverly.
+- El aviso «Esta tarjeta no guarda bien lo que se copia», también en el historial, dura hasta cerrar Coverly.
 - Al olvidar un dispositivo, sus copias siguen en el historial. Para seguir o deshacer hay que volver a añadirlo; se reconoce por el volumen y la carpeta, no por la ficha.
 - El historial con las copias está en la ventana de trabajos de la biblioteca. La pantalla del dispositivo solo enseña la copia que se paró.
 - En la línea de comandos, la tarjeta se enseña en una orden y se confirma en la siguiente: si se cambia entre las dos por otra con el mismo identificador y casi los mismos juegos, no se nota.
