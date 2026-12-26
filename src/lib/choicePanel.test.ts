@@ -58,8 +58,12 @@ const game = (
   ...patch,
 });
 
-const choice = (games: DeviceChoiceGame[]): DeviceChoice => ({
+const choice = (
+  games: DeviceChoiceGame[],
+  systems: DeviceChoice['systems'] = [],
+): DeviceChoice => ({
   games,
+  systems,
   off: 0,
   normal: [
     ['updates', { take: 'latest', from: 'normal' }],
@@ -84,6 +88,40 @@ const on = (p: Panel, id: string) => [
     p.choice.games.find((g) => g.id === id)!,
   ).on,
 ];
+
+describe('a system with its own answer', () => {
+  const P = game('p', [item('DLC/p', { take: false }), item('Updates/p')], {
+    system_id: 'ps2',
+  });
+  const start = () =>
+    startPanel(choice([A, B, P], [['ps2', [['dlc', 'no']]]]), 'take');
+
+  it('starts_as_the_system_says_and_sends_nothing', () => {
+    const p = start();
+    expect(on(p, 'p')).toEqual(['Updates/p']);
+    expect(on(p, 'b')).toEqual(['DLC/z']);
+    expect(lineState(p, 'dlc')).toMatchObject({ state: 'some', chosen: 3 });
+    expect(ownGames(p)).toEqual([]);
+    expect(toDraft(p)).toMatchObject({ all: [], own: [] });
+  });
+
+  it('for_all_is_for_its_games_too', () => {
+    const p = pressLine(start(), 'dlc');
+    expect(on(p, 'p')).toEqual(['Updates/p', 'DLC/p'].reverse());
+    expect(lineState(p, 'dlc').state).toBe('all');
+    // It is the normal of the device, and has to be said for that system.
+    expect(nextChanges(p)).toEqual([]);
+    expect(toDraft(p)).toMatchObject({ all: [['dlc', 'all']], own: [] });
+    expect(on(pressLine(p, 'dlc'), 'p')).toEqual(['Updates/p']);
+  });
+
+  it('one_of_its_games_says_only_what_changed', () => {
+    const none = game('p', [item('Updates/p')], { system_id: 'ps2' });
+    let p = startPanel(choice([none], [['ps2', [['dlc', 'no']]]]), 'take');
+    p = setItem(p, 'p', 'Updates/p', false);
+    expect(toDraft(p).own[0]![1].parts).toContainEqual(['dlc', 'no']);
+  });
+});
 
 describe('what goes with each game', () => {
   it('what_is_new_starts_as_the_normal', () => {

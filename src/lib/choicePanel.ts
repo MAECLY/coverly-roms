@@ -30,6 +30,9 @@ export interface Panel {
   choice: DeviceChoice;
   /** «Para todos». */
   all: Readonly<Record<AskedPart, DeviceTake>>;
+  /** The lines of it that the user answered here: they are for every game.
+   * The others are as each system says. */
+  said: ReadonlySet<AskedPart>;
   /** The games that are not taken. */
   left: ReadonlySet<string>;
   /** The ones that do not follow «Para todos». */
@@ -69,6 +72,7 @@ export function startPanel(choice: DeviceChoice, kind: PanelKind): Panel {
       dlc: normal('dlc'),
       art: normal('art'),
     },
+    said: new Set(nothing ? ASKED_PARTS : []),
     left: new Set(),
     own,
     next: false,
@@ -78,15 +82,29 @@ export function startPanel(choice: DeviceChoice, kind: PanelKind): Panel {
 const goesBy = (take: DeviceTake, newest: boolean) =>
   take === 'all' || (take === 'latest' && newest);
 
-function followAll(all: Panel['all'], g: DeviceChoiceGame): GameTicks {
+/** What «Para todos» is for one game. */
+function allOf(panel: Panel, g: DeviceChoiceGame): Panel['all'] {
+  const system = panel.choice.systems.find(([id]) => id === g.system_id);
+  const out = { ...panel.all };
+  for (const [part, take] of system?.[1] ?? []) {
+    const asked = part as AskedPart;
+    if (!panel.said.has(asked)) out[asked] = take;
+  }
+  return out;
+}
+
+function ticksBy(all: Panel['all'], g: DeviceChoiceGame): GameTicks {
   const on = g.items
     .filter((i) => goesBy(all[i.part as AskedPart], i.newest))
     .map((i) => i.rel);
   return { on: new Set(on), art: all.art !== 'no' };
 }
 
+const followAll = (panel: Panel, g: DeviceChoiceGame): GameTicks =>
+  ticksBy(allOf(panel, g), g);
+
 export const ticksOf = (panel: Panel, g: DeviceChoiceGame): GameTicks =>
-  panel.own.get(g.id) ?? followAll(panel.all, g);
+  panel.own.get(g.id) ?? followAll(panel, g);
 
 /** It goes whatever is said here: only what goes with it is answered. */
 const goesAlready = (g: DeviceChoiceGame) =>
@@ -111,7 +129,11 @@ export const applyToAll = (
   panel: Panel,
   part: AskedPart,
   take: DeviceTake,
-): Panel => ({ ...panel, all: { ...panel.all, [part]: take } });
+): Panel => ({
+  ...panel,
+  all: { ...panel.all, [part]: take },
+  said: new Set([...panel.said, part]),
+});
 
 /** «Aplicar lo de todos también a esos». */
 export const applyOver = (panel: Panel): Panel => ({
@@ -131,7 +153,7 @@ function note(
   g: DeviceChoiceGame,
   ticks: GameTicks,
 ) {
-  if (sameTicks(ticks, followAll(panel.all, g))) own.delete(g.id);
+  if (sameTicks(ticks, followAll(panel, g))) own.delete(g.id);
   else own.set(g.id, { on: ticks.on, art: ticks.art, stored: false });
 }
 
@@ -154,8 +176,8 @@ export function setGames(
     if (on) {
       left.delete(g.id);
       if (before || !g.there || ticksOf(panel, g).on.size > 0) continue;
-      const all = followAll(panel.all, g);
-      note(panel, own, g, all.on.size > 0 ? all : followAll(normal, g));
+      const all = followAll(panel, g);
+      note(panel, own, g, all.on.size > 0 ? all : ticksBy(normal, g));
     } else if (!goesAlready(g)) left.add(g.id);
     else note(panel, own, g, { ...ticksOf(panel, g), on: new Set() });
   }
@@ -226,7 +248,7 @@ function applyPartOver(panel: Panel, part: AskedPart): Panel {
   const own = new Map(panel.own);
   for (const g of ownGames(panel)) {
     const { on, art } = ticksOf(panel, g);
-    const all = followAll(panel.all, g);
+    const all = followAll(panel, g);
     const its = new Set(
       g.items.filter((i) => i.part === part).map((i) => i.rel),
     );
@@ -261,6 +283,17 @@ export const nextChanges = (panel: Panel): [AskedPart, DeviceTake][] =>
     (p) => [p, panel.all[p]],
   );
 
+/** What is said for all that something does not say yet: the device, or the
+ * system of one of the games. */
+function saidForAll(panel: Panel): [AskedPart, DeviceTake][] {
+  const next = new Map(nextChanges(panel));
+  const bySystem = (p: AskedPart) =>
+    panel.choice.systems.some(([, says]) => says.some(([q]) => q === p));
+  return ASKED_PARTS.filter(
+    (p) => next.has(p) || (panel.said.has(p) && bySystem(p)),
+  ).map((p) => [p, panel.all[p]]);
+}
+
 /** The answer of one game: what its parts say, and the items that are not
  * as their part. One that it had before stays on what is not shown. */
 function answerOf(
@@ -271,16 +304,17 @@ function answerOf(
   const out: DeviceGameAnswer = { parts: [], items: [], over_own: true };
   const kept = g.own && panel.own.has(g.id);
   const only = panel.kind === 'lacking' || kept;
+  const all = allOf(panel, g);
   for (const part of ['updates', 'dlc'] as const) {
     const items = g.items.filter((i) => i.part === part);
     if (items.length === 0) {
-      if (!only) out.parts.push([part, panel.all[part]]);
+      if (!only) out.parts.push([part, all[part]]);
       continue;
     }
     const but = (take: DeviceTake) =>
       items.filter((i) => goesBy(take, i.newest) !== on.has(i.rel));
     const takes: DeviceTake[] = [
-      panel.all[part],
+      all[part],
       takeWhenOn(panel.choice, part),
       'no',
       'all',
@@ -300,7 +334,7 @@ function answerOf(
 
 export function toDraft(panel: Panel): DeviceDraft {
   const taken = takenGames(panel);
-  const all = panel.kind === 'lacking' ? [] : nextChanges(panel);
+  const all = panel.kind === 'lacking' ? [] : saidForAll(panel);
   const own: DeviceDraft['own'] = [];
   for (const g of taken) {
     const said = panel.own.get(g.id);
@@ -313,7 +347,7 @@ export function toDraft(panel: Panel): DeviceDraft {
     games: taken.map((g) => g.id),
     all,
     own,
-    next: panel.next && all.length > 0,
+    next: panel.next && nextChanges(panel).length > 0,
     keep: panel.kind === 'news' || panel.kind === 'change',
   };
 }
