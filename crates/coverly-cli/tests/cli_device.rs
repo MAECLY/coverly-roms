@@ -787,6 +787,56 @@ fn rules_show_where_each_answer_comes_from() {
 }
 
 #[test]
+fn a_template_is_copied_at_once_and_says_so() {
+    let c = Cards::new();
+    let id = c.choice();
+    let template = |args: &[&str]| {
+        let mut all = vec!["template"];
+        all.extend(args);
+        c.device(&all)
+    };
+    (template(&["list"]).assert().success()).stdout(
+        contains("minimal")
+            .and(contains("small-card"))
+            .and(contains("full")),
+    );
+    let aurora = c.game(&id, "Aurora");
+    let will = c.will(&id, "Aurora");
+    c.json(&["rules", &id, "--game", &aurora, "--skip", "dlc"]);
+    (template(&["apply", &id, "small-card"]).assert().success()).stdout(
+        contains("Uno says now what small-card does:")
+            .and(contains("DLC: no, before all"))
+            .and(contains("Kept: the answers of"))
+            .and(contains("Which games go did not change")),
+    );
+    assert_eq!(c.will(&id, "Aurora"), will);
+    (template(&["apply", &id, "SMALL card"]).assert().success())
+        .stdout(contains("Uno already says what small-card does"));
+    // Kept, copied by its name in any case, and forgotten.
+    (template(&["save", &id, "Para el tren"]).assert().success())
+        .stdout(contains("DLC: no").and(contains("Updates: the latest")));
+    (template(&["save", &id, "para el TREN"]).assert().code(2)).stderr(contains("taken"));
+    let full = c.json(&["template", "apply", &id, "full", "--drop-exceptions"]);
+    assert_eq!(
+        (&full["exceptions_dropped"], &full["template"]["id"]),
+        (&true.into(), &"full".into())
+    );
+    assert_eq!(
+        full["changes"][0].to_string(),
+        r#"{"after":"all","before":"no","part":"dlc"}"#
+    );
+    let v = c.json(&["rules", &id]);
+    assert_eq!(v["with_own_answer"], 0);
+    let back = c.json(&["template", "apply", &id, "para el tren"]);
+    assert_eq!(back["template"]["name"], "Para el tren");
+    let list = &c.json(&["template", "list"])["templates"];
+    assert_eq!(list.as_array().unwrap().len(), 4);
+    template(&["delete", "full"]).assert().code(2);
+    (template(&["delete", "Para el tren"]).assert().success()).stdout(contains("No device"));
+    (template(&["apply", &id, "Para el tren"]).assert().code(2)).stderr(contains("no template"));
+}
+
+#[test]
 fn inherit_deletes_it() {
     let c = Cards::new();
     let id = c.choice();

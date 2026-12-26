@@ -46,6 +46,7 @@ use serde_json::json;
 
 use crate::device_choice::{self, MissingArgs, PickArgs, RulesArgs};
 use crate::device_sync::{self, SyncArgs};
+use crate::device_template::{self, TemplateCommand};
 use crate::library::{forbidden, library_dir, library_failure, now_unix, open_db};
 use crate::library_check::open_cache;
 use crate::library_collection::layout_of;
@@ -92,6 +93,10 @@ enum DeviceCommand {
     Missing(MissingArgs),
     /// Show or change what goes with every game, or with one.
     Rules(RulesArgs),
+    /// A few answers with a name, to start from: see them, copy them to a
+    /// device, or keep the ones of a device.
+    #[command(subcommand)]
+    Template(TemplateCommand),
     /// Say that a game of the device is one of the library's.
     Pair(PairArgs),
     /// Say that a game of the device is not the library's one it is with.
@@ -287,6 +292,7 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
         DeviceCommand::Sync(a) => device_sync::sync(&mut db, &dir, &cache()?, a),
         DeviceCommand::Missing(a) => device_choice::missing(&mut db, &cache()?, a),
         DeviceCommand::Rules(a) => device_choice::rules(&mut db, &cache()?, a),
+        DeviceCommand::Template(a) => device_template::run(&db, a),
         DeviceCommand::Pair(a) => pair(&mut db, &cache()?, &a.id, &a.game, Some(&a.library_game)),
         DeviceCommand::Split(a) => pair(&mut db, &cache()?, &a.id, &a.game, None),
     }
@@ -303,6 +309,8 @@ pub(crate) fn failure(e: DeviceError) -> Failure {
         }
         DeviceError::NotConnected => 3,
         DeviceError::BadName
+        | DeviceError::NameTaken
+        | DeviceError::NoTemplate
         | DeviceError::BadProfile
         | DeviceError::BadFolder(_)
         | DeviceError::BadChoice => 2,

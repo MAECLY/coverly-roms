@@ -868,6 +868,15 @@ fn forget_items(
     Ok(())
 }
 
+pub(crate) fn take_text(take: Take, part: &ChoicePart) -> &'static str {
+    match (take, part) {
+        (Take::No, _) => "no",
+        (Take::Latest, _) => "the latest",
+        (Take::All, ChoicePart::Updates | ChoicePart::Dlc) => "all",
+        (Take::All, _) => "yes",
+    }
+}
+
 fn show_rules(
     db: &mut LibraryDb,
     cache: &Cache,
@@ -992,12 +1001,7 @@ fn show_rules(
     }
     let mut lines = vec![["PART", "GOES", "SAID BY"].map(String::from).to_vec()];
     for (p, r) in &said {
-        let goes = match (r.take, p) {
-            (Take::No, _) => "no",
-            (Take::Latest, _) => "the latest",
-            (Take::All, ChoicePart::Updates | ChoicePart::Dlc) => "all",
-            (Take::All, _) => "yes",
-        };
+        let goes = take_text(r.take, p);
         let from = match r.from {
             From::Normal => "Coverly",
             From::Device => "the device",
