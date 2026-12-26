@@ -220,7 +220,7 @@ CPC, PICO-8, ScummVM y DOS.
   imagen cada 30 segundos, así que un relleno grande tarda horas.
 - **Imágenes de la eShop**: opcional. Icono, banner y capturas de los juegos de
   Switch, con el catálogo de Switch y su opción «Iconos de Switch» activados.
-- **[Wikidata](https://www.wikidata.org/)**: opcional. No da imágenes: dice qué
+- **[Wikidata](https://www.wikidata.org/)**: activada por defecto. No da imágenes: dice qué
   juego de SteamGridDB corresponde al ID que trae el tuyo.
 - **Los datos de identificación** vienen de
   [libretro-database](https://github.com/libretro/libretro-database), que se

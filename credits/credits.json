@@ -248,8 +248,8 @@
       "name": "Wikidata",
       "url": "https://www.wikidata.org/",
       "use": {
-        "es": "Puente entre el ID que trae un juego y sus fichas en otros servicios, y su título, editora y fecha. Solo si lo activas.",
-        "en": "Links the ID a game carries to its entries in other services, and gives its title, publisher and date. Only if you turn it on."
+        "es": "Puente entre el ID que trae un juego y sus fichas en otros servicios, y su título, editora y fecha. Viene activada y se puede apagar.",
+        "en": "Links the ID a game carries to its entries in other services, and gives its title, publisher and date. On by default; you can turn it off."
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -268,8 +268,8 @@
       "name": "x360db",
       "url": "https://github.com/xenia-manager/x360db",
       "use": {
-        "es": "Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360. Solo texto, y solo si lo activas.",
-        "en": "Name, developer, publisher and genres of Xbox 360 games. Text only, and only if you turn it on."
+        "es": "Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360. Solo texto. Viene activada y se puede apagar.",
+        "en": "Name, developer, publisher and genres of Xbox 360 games. Text only. On by default; you can turn it off."
       },
       "license": {
         "name": {

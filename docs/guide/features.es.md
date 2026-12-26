@@ -184,8 +184,9 @@ cuenta (las versiones publicadas aún no lo incluyen) y, solo si lo activas con
 tus claves de Twitch, de IGDB, que se muestra
 en vivo y no se guarda. Edita cualquier campo en el sitio: tu valor manda sobre
 todas las fuentes, sobrevive a un nuevo escaneo o a un cambio de nombre, y
-«Volver a GameTDB» (o a la fuente que sea) recupera el de la fuente. Las listas
-completas de GameTDB, Wikidata y x360db añaden más datos si las activas. Cada
+«Volver a GameTDB» (o a la fuente que sea) recupera el de la fuente. Wikidata
+y x360db añaden más datos, y las listas completas de GameTDB también si las
+activas. Cada
 imagen dice de dónde viene: fuente, autor, idioma, formato y tamaño, con un
 enlace al original. Los ids
 externos (ScreenScraper, SteamGridDB, IGDB, Wikidata, Steam, RetroAchievements,

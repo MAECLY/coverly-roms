@@ -217,7 +217,7 @@ CPS1–3, MAME, FinalBurn Neo, ZX Spectrum, Amstrad CPC, PICO-8, ScummVM and DOS
   is asked for one image every 30 seconds, so a large fill takes hours.
 - **eShop images**: optional. Icon, banner and screenshots of Switch games, with
   the Switch catalogue and its “Switch icons” option on.
-- **[Wikidata](https://www.wikidata.org/)**: optional. It gives no images: it
+- **[Wikidata](https://www.wikidata.org/)**: on by default. It gives no images: it
   says which SteamGridDB game matches the ID yours carries.
 - **Identification data** comes from
   [libretro-database](https://github.com/libretro/libretro-database),
