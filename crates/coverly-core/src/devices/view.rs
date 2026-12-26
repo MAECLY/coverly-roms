@@ -334,11 +334,11 @@ impl Side {
 
 /// A row of `device_games`.
 pub(super) struct Kept {
-    side: Side,
+    pub side: Side,
     /// What it says was said of the games as they are now.
     holds: bool,
-    game_id: Option<String>,
-    relation: Option<String>,
+    pub game_id: Option<String>,
+    pub relation: Option<String>,
     proof: Option<String>,
     whole: Option<String>,
     odd_sheet: bool,
@@ -853,6 +853,7 @@ fn decide(
             Some((id, state))
         })
         .collect();
+    let taken_out = left_there(db.conn(), &device.id)?;
     let mut instead = one_of_each(db.conn(), &now, &q.versions, offline)?;
     drop(now);
     for r in (rows.iter_mut()).filter(|r| r.goes.is_yes() || r.held_since.is_some()) {
@@ -869,7 +870,13 @@ fn decide(
         };
         let anyway = r.goes == Goes::Picked
             && (r.library.as_ref()).is_some_and(|l| l.incomplete && rules.is_beside(&l.id));
-        r.will = match (&other, r.status) {
+        // Coverly put it there as the console opens it: nothing to decide.
+        let own = (r.library.as_ref()).is_some_and(|l| taken_out.contains(&l.id));
+        let status = match r.status {
+            Status::OtherFormat if own => Status::Same,
+            status => status,
+        };
+        r.will = match (&other, status) {
             _ if beside && changes && r.goes == Goes::Picked => Will::Copy,
             // Changing the version of what is there is the user's to say.
             (Some(o), _) if o.there && !o.same && r.goes == Goes::Picked => Will::Decide,
@@ -906,14 +913,37 @@ fn decide(
             })
         })
         .collect();
-    let images = (device_profiles().into_iter())
-        .find(|p| p.profile.id == device.profile_id)
-        .map_or(0, |p| p.profile.slots.len());
-    let going = going(db.conn(), rules, parts, &wanted)?;
+    let profile = (device_profiles().into_iter())
+        .map(|p| p.profile)
+        .find(|p| p.id == device.profile_id);
+    let images = profile.as_ref().map_or(0, |p| p.slots.len());
+    let mut going = going(db.conn(), rules, parts, &wanted)?;
+    for g in &mut going {
+        if profile.as_ref().is_some_and(|p| g.is_taken_out(p)) {
+            let listed = library.get(&g.game).and_then(|s| s.content.packed());
+            g.take_out(listed.map(|(_, size)| size));
+        }
+    }
     let mut space = device_space_needed(device, &going, images);
     space.sure &= !q.followed.is_unsure();
     space.waiting = rows.iter().filter(|r| r.will == Will::Decide).count();
     Ok(space)
+}
+
+/// The games of the library that Coverly left on a device, and that are still
+/// there with their size. What was read of them says if they are the same.
+pub(super) fn left_there(conn: &Connection, device: &str) -> Result<HashSet<String>, DeviceError> {
+    let mut query = conn.prepare_cached(
+        "SELECT l.game_id FROM device_left l
+         JOIN device_storages s ON s.id = l.storage_id
+         JOIN device_games g ON g.storage_id = l.storage_id AND g.missing_since IS NULL
+         JOIN device_files f ON f.device_game_id = g.id AND f.rel_path = l.rel_path
+           AND f.size = l.size
+         WHERE s.device_id = ?1 AND l.part = 'rom' AND l.verified = 1
+           AND l.game_id IS NOT NULL",
+    )?;
+    let ids = query.query_map([device], |r| r.get(0))?;
+    Ok(ids.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Says of the rows to decide whether both may be there. By the names of the

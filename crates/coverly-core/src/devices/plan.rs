@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::choice::{load_rules, resolve, ChoicePart, Goes, Take};
 use super::facts::stamp;
 use super::listing::join;
+use super::packed::{name_out, not_opened, one_game};
 use super::parts::{placements, title_of, ItemId, Placed};
 use super::pictures::{about, alike, pictures, Shown, Slots};
 use super::shows::{shows, Folder, Folders, Shows};
@@ -51,8 +52,24 @@ pub struct PlannedFile {
     pub root_id: String,
     pub from: String,
     pub to: String,
+    /// On the card.
     pub size: u64,
+    /// Of the file of the library.
     pub mtime_ns: i64,
+    /// `from` is an archive, and only this goes, out of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<PackedEntry>,
+}
+
+/// A file inside an archive of the library.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackedEntry {
+    /// Its place in the archive.
+    pub index: usize,
+    pub name: String,
+    pub crc32: Option<u32>,
+    /// The size of the archive.
+    pub packed: u64,
 }
 
 /// Something to say of a game that goes.
@@ -63,6 +80,8 @@ pub enum Warn {
     ShowsNotKnown,
     /// It is not shown if the console has Android.
     NotOnAndroid { ext: String },
+    /// It is taken out of its archive.
+    Extracted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +139,10 @@ pub enum LeftOut {
     /// Its archive has a licence or a BIOS inside.
     Licence,
     NeedsExtracting,
+    /// The console does not open its archive, that has a password.
+    Encrypted,
+    /// Nor does it open this one, and there is not one game file alone in it.
+    NotOneGame,
     /// Its archive cannot be read.
     Unreadable,
     Offline {
@@ -146,6 +169,8 @@ impl LeftOut {
             LeftOut::Incomplete { .. } => "incomplete",
             LeftOut::Licence => "licence",
             LeftOut::NeedsExtracting => "needs-extracting",
+            LeftOut::Encrypted => "encrypted",
+            LeftOut::NotOneGame => "not-one-game",
             LeftOut::Unreadable => "unreadable",
             LeftOut::Offline { .. } => "offline",
             LeftOut::Missing => "missing",
@@ -237,6 +262,7 @@ struct Source {
     at: String,
     size: u64,
     mtime_ns: i64,
+    entry: Option<PackedEntry>,
 }
 
 /// What `device` would get now with its card at `card`.
@@ -333,8 +359,12 @@ pub fn plan_sync(
                 to,
                 size,
                 mtime_ns,
+                entry,
             } = f;
-            format!("{}|{root_id}|{from}|{to}|{size}|{mtime_ns}", g.game)
+            format!(
+                "{}|{root_id}|{from}|{to}|{size}|{mtime_ns}|{entry:?}",
+                g.game
+            )
         })
     });
     let of_left = left.iter().map(|l| format!("{}|{:?}", l.game, l.why));
@@ -512,6 +542,7 @@ impl Planner<'_> {
                 from: s.from,
                 size: s.size,
                 mtime_ns: s.mtime_ns,
+                entry: s.entry,
             }));
         };
 
@@ -587,9 +618,12 @@ impl Planner<'_> {
                 put(sources, &system_dir);
             } else {
                 let mut sources = self.loose(w, root, system)?;
+                if self.take_out(&mut sources, root, system)? {
+                    warn.push(Warn::Extracted);
+                }
                 warn.extend(self.format(&row.system_id, &sources)?);
                 for f in &sources {
-                    self.as_it_is(&f.from, system)?;
+                    self.as_it_is(&f.at, system)?;
                 }
                 let folders = self.folders.profile.disc_layout.is_game_folder();
                 let arcade = system.is_some_and(|s| s.arcade);
@@ -623,7 +657,9 @@ impl Planner<'_> {
                 let file = name_of(&f.from).to_string();
                 return Err(LeftOut::TooBig { file });
             }
-            only_games(root, &f.from, system)?;
+            if f.entry.is_none() {
+                only_games(root, &f.from, system)?;
+            }
         }
         let tops: Vec<&str> = (self.data.values().map(String::as_str))
             .chain([&*system_dir])
@@ -770,6 +806,7 @@ impl Planner<'_> {
                     to: to.clone(),
                     size: from.size,
                     mtime_ns: from.mtime_ns,
+                    entry: None,
                 }];
                 let claimed =
                     (self.names).claim(&mut files, None, &[shown.system_dir()], self.fat32);
@@ -811,6 +848,7 @@ impl Planner<'_> {
                 at: name,
                 size: meta.len(),
                 mtime_ns: modified(&meta),
+                entry: None,
             }]);
         }
         let mut out = Vec::new();
@@ -845,6 +883,7 @@ impl Planner<'_> {
                         at,
                         size: meta.len(),
                         mtime_ns: modified(&meta),
+                        entry: None,
                     });
                 }
             }
@@ -900,6 +939,7 @@ impl Planner<'_> {
                 at,
                 size: meta.len(),
                 mtime_ns: modified(&meta),
+                entry: None,
             });
         }
         // The sheet last, and the playlist after it.
@@ -981,6 +1021,45 @@ impl Planner<'_> {
             }
             Shows::NotOnAndroid { ext, .. } => Ok(Some(Warn::NotOnAndroid { ext })),
         }
+    }
+
+    /// Puts the game of an archive that the console does not take in the
+    /// place of the archive, if it is clear which one it is. Without any the
+    /// archive keeps its own reason to stay.
+    fn take_out(&self, sources: &mut [Source], root: &Path, system: Option<&System>) -> Left<bool> {
+        let (Some(system), [one]) = (system, &*sources) else {
+            return Ok(false);
+        };
+        let packed = matches!(&*extension(&one.at), "zip" | "7z");
+        let taken = || {
+            let fits = self.as_it_is(&one.at, Some(system));
+            fits.is_ok()
+                && !matches!(
+                    self.format(&system.id, sources),
+                    Err(LeftOut::Hidden { .. })
+                )
+        };
+        if system.arcade || !packed || taken() {
+            return Ok(false);
+        }
+        let path = inside(root, &one.from).map_err(|_| bad(&one.from))?;
+        let archive = open_archive(&path, &Limits::default()).map_err(|e| not_opened(&e))?;
+        let archive = archive.ok_or(LeftOut::Unreadable)?;
+        // A sheet alone starts nothing, and an archive in another is one that
+        // the console does not take either.
+        let is_game = |ext: &str| {
+            !is_sheet(ext)
+                && !matches!(ext, "zip" | "7z" | "rar")
+                && self.folders.profile.lists(system, ext)
+        };
+        let Some((entry, size)) = one_game(&*archive, one.size, is_game)? else {
+            return Ok(false);
+        };
+        let one = &mut sources[0];
+        one.at = join(dir_of(&one.at), &name_out(name_of(&one.at), &entry.name));
+        one.size = size;
+        one.entry = Some(entry);
+        Ok(true)
     }
 
     /// Whether the console takes the game inside its archive.
@@ -1242,6 +1321,7 @@ mod tests {
             to: to.into(),
             size: 1,
             mtime_ns: 0,
+            entry: None,
         };
         let left = |slots: u64| {
             let mut names = Names::new(card.path());
@@ -1269,6 +1349,7 @@ mod tests {
             to: format!("{data}/dlc/x"),
             size: 1,
             mtime_ns: 0,
+            entry: None,
         }];
         let folders = Names::new(card.path()).claim(&mut files, None, &["roms/ps4", data], true);
         mode(0o700);

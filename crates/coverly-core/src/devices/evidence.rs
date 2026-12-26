@@ -16,6 +16,7 @@ use crate::dedupe::keys::{has_title_ids, parse_chd_header, title_of, ExactKey};
 use crate::disc::source::AtSource;
 use crate::disc::{DiscReader, DiscSystem};
 use crate::identify::sniff::ReadAt;
+use crate::organize::inspect::is_metadata_entry;
 
 /// First bytes of a file whose checksum is kept.
 pub const PREFIX: usize = 131_072;
@@ -224,9 +225,10 @@ fn chd(bytes: &mut Watched, size: u64) -> io::Result<Option<Evidence>> {
     })
 }
 
-/// The checksum the archive lists for its only file.
+/// The checksum the archive lists for its only file, besides what an
+/// operating system leaves.
 fn listed(archive: Box<dyn ArchiveReader + '_>) -> Option<Evidence> {
-    let mut files = file_entries(&*archive);
+    let mut files = file_entries(&*archive).filter(|e| !is_metadata_entry(e.name.as_str()));
     let only = files.next().filter(|_| files.next().is_none())?;
     if only.encrypted || only.size == 0 || never_travels(only.name.file_name()) {
         return None;

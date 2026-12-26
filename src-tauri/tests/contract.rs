@@ -5171,8 +5171,8 @@ fn device_copy_samples() -> Value {
     use coverly_core::devices::copy::{CopyWhy, Paused};
     use coverly_core::devices::leave::CardFace;
     use coverly_core::devices::plan::{
-        DevicePlan, LeftGame, LeftOut, NeverTally, NoPictures, PictureTally, PlannedFile,
-        PlannedGame, Warn,
+        DevicePlan, LeftGame, LeftOut, NeverTally, NoPictures, PackedEntry, PictureTally,
+        PlannedFile, PlannedGame, Warn,
     };
     use coverly_core::devices::space::Space;
     use coverly_roms_lib::device_copy::{
@@ -5215,6 +5215,8 @@ fn device_copy_samples() -> Value {
         LeftOut::Incomplete { file: None },
         LeftOut::Licence,
         LeftOut::NeedsExtracting,
+        LeftOut::Encrypted,
+        LeftOut::NotOneGame,
         LeftOut::Unreadable,
         LeftOut::Offline {
             root_id: "r1".into(),
@@ -5234,16 +5236,23 @@ fn device_copy_samples() -> Value {
                 system: "snes".into(),
                 files: vec![PlannedFile {
                     root_id: "r1".into(),
-                    from: "SNES/Copper Fields.sfc".into(),
+                    from: "SNES/Copper Fields.zip".into(),
                     to: "roms/snes/Copper Fields.sfc".into(),
                     size: 2_097_152,
                     mtime_ns: 1_700_000_000_000_000_000,
+                    entry: Some(PackedEntry {
+                        index: 0,
+                        name: "Copper Fields.sfc".into(),
+                        crc32: Some(7),
+                        packed: 1_048_576,
+                    }),
                 }],
                 new_folder: None,
                 renamed: Some("Copper Fields.sfc".into()),
                 warn: vec![
                     Warn::ShowsNotKnown,
                     Warn::NotOnAndroid { ext: "zso".into() },
+                    Warn::Extracted,
                 ],
             }],
             pictures: Vec::new(),

@@ -430,6 +430,12 @@ impl Profile {
             .is_some_and(|all| all.iter().any(|e| e.eq_ignore_ascii_case(ext)))
     }
 
+    /// Whether the frontend lists the games of `system` with `ext`, as far as
+    /// is known.
+    pub fn lists(&self, system: &System, ext: &str) -> bool {
+        system.extensions.iter().any(|e| e == ext) && !self.hides(&system.id, ext)
+    }
+
     /// Whether a `system` ROM inside a `kind` container is moved as it is
     /// (`false` = extracted). Disc systems never take an archive as-is,
     /// whatever the profile says: their sets are extracted (spec D4).

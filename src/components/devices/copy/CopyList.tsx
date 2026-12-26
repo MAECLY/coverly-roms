@@ -78,6 +78,9 @@ export function CopyList({ plan }: { plan: DeviceCopyPlan }): JSX.Element {
   return (
     <>
       {games.length > 0 && <div>{copyGroups(games).map(group)}</div>}
+      {warned('extracted') > 0 && (
+        <p className="device-note">{count('extracted', warned('extracted'))}</p>
+      )}
       {warned('shows-not-known') > 0 && (
         <p className="device-note">
           {count('showsNotKnown', warned('shows-not-known'))}

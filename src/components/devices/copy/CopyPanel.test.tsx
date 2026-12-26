@@ -181,6 +181,16 @@ describe('the list of a copy', () => {
     );
   });
 
+  it('says which games are extracted, and which cannot be', async () => {
+    await list('copy-left');
+    expect(await panel()).toHaveTextContent(
+      '2 juegos se extraen al copiarlos: la consola no abre su archivo comprimido.',
+    );
+    expect(
+      screen.getByRole('region', { name: /^No se copiarán/ }),
+    ).toHaveTextContent('dentro hay más de un archivo');
+  });
+
   it('one that seems cut can be copied all the same', async () => {
     await list('copy-left');
     const decide = vi.spyOn(b, 'decideDeviceGames');

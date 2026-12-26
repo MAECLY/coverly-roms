@@ -7975,7 +7975,13 @@
               {
                 "files": [
                   {
-                    "from": "SNES/Copper Fields.sfc",
+                    "entry": {
+                      "crc32": 7,
+                      "index": 0,
+                      "name": "Copper Fields.sfc",
+                      "packed": 1048576
+                    },
+                    "from": "SNES/Copper Fields.zip",
                     "mtime_ns": 1700000000000000000,
                     "root_id": "r1",
                     "size": 2097152,
@@ -7994,6 +8000,9 @@
                   {
                     "ext": "zso",
                     "kind": "not-on-android"
+                  },
+                  {
+                    "kind": "extracted"
                   }
                 ]
               }
@@ -8092,6 +8101,22 @@
                 "title": "Aurora Tales",
                 "why": {
                   "kind": "needs-extracting"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "encrypted"
+                }
+              },
+              {
+                "game": "g2",
+                "system": "3ds",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "not-one-game"
                 }
               },
               {
@@ -8236,7 +8261,13 @@
           {
             "files": [
               {
-                "from": "SNES/Copper Fields.sfc",
+                "entry": {
+                  "crc32": 7,
+                  "index": 0,
+                  "name": "Copper Fields.sfc",
+                  "packed": 1048576
+                },
+                "from": "SNES/Copper Fields.zip",
                 "mtime_ns": 1700000000000000000,
                 "root_id": "r1",
                 "size": 2097152,
@@ -8255,6 +8286,9 @@
               {
                 "ext": "zso",
                 "kind": "not-on-android"
+              },
+              {
+                "kind": "extracted"
               }
             ]
           }
@@ -8353,6 +8387,22 @@
             "title": "Aurora Tales",
             "why": {
               "kind": "needs-extracting"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "encrypted"
+            }
+          },
+          {
+            "game": "g2",
+            "system": "3ds",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "not-one-game"
             }
           },
           {

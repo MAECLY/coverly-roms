@@ -306,6 +306,10 @@ fn notes(g: &PlannedGame) -> String {
                 "{title}: if the console has Android, it does not show .{} files.",
                 one_line(ext)
             ),
+            Warn::Extracted => writeln!(
+                out,
+                "{title}: it is taken out of its archive, that the device does not open."
+            ),
         };
     }
     out
@@ -365,6 +369,10 @@ fn why(why: &LeftOut) -> String {
         ),
         LeftOut::Licence => "its archive has a licence or a BIOS inside".into(),
         LeftOut::NeedsExtracting => "it has to be extracted first".into(),
+        LeftOut::Encrypted => "the device does not open its archive, and it has a password".into(),
+        LeftOut::NotOneGame => {
+            "the device does not open its archive, and there is more than one file inside".into()
+        }
         LeftOut::Unreadable => "its archive cannot be read".into(),
         LeftOut::Offline { .. } => "its disk of the library is not connected".into(),
         LeftOut::Missing => "it is not in the library's folder any more; scan the library".into(),

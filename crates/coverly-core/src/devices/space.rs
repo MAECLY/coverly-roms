@@ -9,11 +9,14 @@ use serde::Serialize;
 
 use super::choice::{resolve, ChoicePart, Rules, Take};
 use super::parts::{going_with, GameParts, Item};
+use super::whole::extension;
 use super::{is_left_out, ArtPlace, Device, DeviceError};
+use crate::archive::ContainerKind;
 use crate::dedupe::keeper::dump_rank;
 use crate::identify::names::{languages, parse_tags, Revision};
 use crate::library::snapshot::FileRole;
 use crate::organize::SPACE_RESERVE;
+use crate::profiles::Profile;
 use crate::settings::{same_rel, Settings};
 
 /// A block of a card whose own is not known yet: the largest a card of up
@@ -179,6 +182,31 @@ impl Going {
             images: 0,
             image_bytes: 0,
             unsure: false,
+        }
+    }
+
+    /// Whether it is only an archive that `profile` does not open, and that
+    /// is taken out of it.
+    pub(super) fn is_taken_out(&self, profile: &Profile) -> bool {
+        let [(rel, _)] = &self.files[..] else {
+            return false;
+        };
+        let kinds = profile.container_overrides.get(&self.system);
+        let kinds = kinds.unwrap_or(&profile.accepts_containers);
+        let takes = |kind| kinds.contains(&kind);
+        match &*extension(rel) {
+            ext @ "zip" => profile.hides(&self.system, ext) || !takes(ContainerKind::Zip),
+            ext @ "7z" => profile.hides(&self.system, ext) || !takes(ContainerKind::SevenZip),
+            _ => false,
+        }
+    }
+
+    /// Counts it with the size that it has out of its archive. Without it,
+    /// the figure is about.
+    pub(super) fn take_out(&mut self, size: Option<u64>) {
+        match (size, &mut self.files[..]) {
+            (Some(size), [(_, bytes)]) => *bytes = size,
+            _ => self.unsure = true,
         }
     }
 }

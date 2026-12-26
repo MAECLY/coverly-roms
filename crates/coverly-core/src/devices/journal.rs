@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
-use super::plan::{ItemOf, PlannedGame};
+use super::plan::{ItemOf, PackedEntry, PlannedGame};
 use super::DeviceError;
 use crate::library::LibraryDb;
 use crate::write::{
@@ -90,6 +90,9 @@ pub struct OpenFile {
     pub size: u64,
     /// Of the file of the library.
     pub mtime_ns: i64,
+    /// It is taken out of the archive `from`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<PackedEntry>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1541,7 +1541,14 @@ describe('wire contract', () => {
     expect(plan.games[0]!.warn.map((w) => w.kind)).toEqual([
       'shows-not-known',
       'not-on-android',
+      'extracted',
     ]);
+    expect(plan.games[0]!.files[0]!.entry).toEqual({
+      index: 0,
+      name: 'Copper Fields.sfc',
+      crc32: 7,
+      packed: 1_048_576,
+    } satisfies PlannedGame['files'][number]['entry']);
     expect(plan.left.map((l) => l.why.kind)).toEqual([...LEFT_OUT]);
     expect(keys(plan.never)).toEqual(['bios', 'licences', 'saves']);
     expect(keys(copy.plan.question!.face)).toEqual([

@@ -242,13 +242,21 @@ fn an_archive_whose_list_cannot_be_read_stays() {
     assert_eq!(why(&plan(&p, &d)), &LeftOut::Unreadable);
 }
 
+/// The scan lists no archive of a disc system, unless the user says that
+/// these have them.
 #[test]
-fn a_disc_in_an_archive_needs_extracting() {
-    let (p, d) = wants(&[("snes/Disc.zip", zip(&["Disc.bin"]))], &[]);
-    // As a library that keeps them zipped has it.
-    let sql = "UPDATE games SET system_id = 'psx'";
-    p.f.db.conn().execute(sql, []).unwrap();
-    assert_eq!(why(&plan(&p, &d)), &LeftOut::NeedsExtracting);
+fn a_disc_in_an_archive_is_taken_out() {
+    let disc = |names: &[&str]| {
+        let (p, d) = wants(&[("snes/Disc.zip", zip(names))], &[]);
+        let sql = "UPDATE games SET system_id = 'psx'";
+        p.f.db.conn().execute(sql, []).unwrap();
+        plan(&p, &d)
+    };
+    assert_eq!(to(only(&disc(&["Disc.chd"]))), ["roms/psx/Disc.chd"]);
+    let several = disc(&["Disc.cue", "Disc.bin"]);
+    assert_eq!(why(&several), &LeftOut::NotOneGame);
+    // A sheet alone is of no use.
+    assert_eq!(why(&disc(&["Disc.cue"])), &LeftOut::NeedsExtracting);
 }
 
 #[test]
