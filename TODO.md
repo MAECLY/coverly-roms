@@ -960,6 +960,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Las portadas y las listas de juegos no se copian todavía (C1b), ni los mods, trucos y extras.
 - Una copia que se paró solo sigue con la tarjeta en la misma ruta. Si el sistema la conecta en otra (`TARJETA 1`), se dice y no se escribe (C1b).
 - Una carpeta de la biblioteca en red que sea en realidad la propia tarjeta no se reconoce: al deshacer, sus archivos contarían como los de la biblioteca. Las que están en un disco del ordenador sí se reconocen.
+- Con miles de archivos pequeños la copia es lenta: cada uno se asegura en el disco y se relee antes del siguiente (25 ms por archivo en el disco del ordenador). Con archivos grandes no se nota.
 - El aviso «Esta tarjeta no guarda bien lo que se escribe» dura hasta cerrar Coverly.
 - Al olvidar un dispositivo, sus copias siguen en el historial. Para seguir o deshacer hay que volver a añadirlo; se reconoce por el volumen y la carpeta, no por la ficha.
 - El historial con las copias está en la ventana de trabajos de la biblioteca. La pantalla del dispositivo solo enseña la copia que se paró.
