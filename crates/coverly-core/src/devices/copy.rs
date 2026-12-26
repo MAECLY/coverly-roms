@@ -14,7 +14,7 @@ use rusqlite::{params, TransactionBehavior};
 use serde::Serialize;
 
 use super::card_file::{forget_in_card_file, WriteEnv};
-use super::card_io::{create_new, pour, read_back, sync_names, sync_renamed, Broke};
+use super::card_io::{create_new, pour, read_back, sync_names, sync_renamed, Broke, Sums};
 use super::card_store::CardFileError;
 use super::identity::Held;
 use super::journal::{
@@ -23,9 +23,12 @@ use super::journal::{
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
 use super::listing::join;
+use super::packed::one_game;
 use super::plan::{DevicePlan, PictureSpec, PlannedGame};
 use super::watch::StorageWatch;
+use super::whole::extension;
 use super::{inside, real_dir, DeviceError, NoWay};
+use crate::archive::{open_archive, ArchiveError, ArchiveReader, Budget, Limits};
 use crate::image::{process_image, Fit, ImageLimits, OutputSpec};
 use crate::library::LibraryDb;
 use crate::organize::cluster_size;
@@ -683,6 +686,24 @@ impl Library<'_> {
         }
     }
 
+    /// Opens the archive that `f` is in, at `path`. It has to have what it had
+    /// when the copy was planned, and nothing else.
+    fn archive(&self, f: &OpenFile, path: &Path) -> Result<Option<Box<dyn ArchiveReader>>, Stop> {
+        let Some(entry) = &f.entry else {
+            return Ok(None);
+        };
+        let archive = match open_archive(path, &Limits::default()) {
+            Ok(Some(archive)) => archive,
+            Ok(None) => return Err(Stop::Drop(CopyWhy::Changed)),
+            Err(e) => return Err(self.broke(f, &e.into())),
+        };
+        let ext = extension(&entry.name);
+        match one_game(&*archive, entry.packed, |e| e == ext) {
+            Ok(Some((now, size))) if now == *entry && size == f.size => Ok(Some(archive)),
+            _ => Err(Stop::Drop(CopyWhy::Changed)),
+        }
+    }
+
     /// The bytes that the picture `f` has on the card, as its console wants
     /// it. One that cannot be read, or is enormous, is left out.
     fn picture(&self, f: &OpenFile, spec: &PictureSpec) -> Result<Vec<u8>, Stop> {
@@ -705,9 +726,33 @@ impl Library<'_> {
     }
 }
 
+/// Hands the file `index` of `archive` to `write`. Its reader fails at the end
+/// if the size or the CRC are not the ones that the archive says.
+fn extract(
+    archive: &mut dyn ArchiveReader,
+    index: usize,
+    write: &mut dyn FnMut(&mut dyn Read) -> Result<Sums, Broke>,
+) -> Result<Sums, Broke> {
+    let mut poured = None;
+    let streamed = archive.stream_entries(&[index], &mut Budget::apply(), &mut |_, from| {
+        let done = write(from);
+        let whole = done.is_ok();
+        poured = Some(done);
+        // Any error ends it; the one that counts is in `poured`.
+        whole.then_some(()).ok_or(ArchiveError::Cancelled)
+    });
+    match (poured, streamed) {
+        (Some(Err(why)), _) => Err(why),
+        (_, Err(e)) => Err(Broke::From(e.into())),
+        (Some(sums), Ok(())) => sums,
+        (None, Ok(())) => Err(Broke::From(ErrorKind::InvalidData.into())),
+    }
+}
+
 fn is_planned(f: &OpenFile, meta: &fs::Metadata) -> bool {
     let date = meta.modified().map_or(0, mtime_ns);
-    meta.is_file() && meta.len() == f.size && date == f.mtime_ns
+    let size = f.entry.as_ref().map_or(f.size, |e| e.packed);
+    meta.is_file() && meta.len() == size && date == f.mtime_ns
 }
 
 /// A game that is to be copied, or that was begun and has to get to its end.
@@ -958,6 +1003,7 @@ impl<'a, 'e> Run<'a, 'e> {
                 },
                 size: f.size,
                 mtime_ns: f.mtime_ns,
+                entry: f.entry.clone(),
             })
             .collect();
         let tops: Vec<&str> = match &folder {
@@ -1058,14 +1104,14 @@ impl<'a, 'e> Run<'a, 'e> {
     ) -> Result<ReadyFile, Stop> {
         let made = std::mem::take(&mut self.picture);
         let (card, library) = (&self.card, &self.library);
-        let (mut source, date): (Box<dyn Read>, _) = match of_game {
+        let (mut source, mut archive, date): (Box<dyn Read>, _, _) = match of_game {
             true => {
                 let from = library.is_same(f)?;
                 let file = File::open(&from).map_err(|e| library.broke(f, &e))?;
                 let date = file.metadata().and_then(|m| m.modified()).ok();
-                (Box::new(file), date)
+                (Box::new(file), library.archive(f, &from)?, date)
             }
-            false => (Box::new(Cursor::new(made)), None),
+            false => (Box::new(Cursor::new(made)), None, None),
         };
         card.there()?;
         let temp = card.path(&f.temp).map_err(|e| card.no_way(e))?;
@@ -1074,7 +1120,7 @@ impl<'a, 'e> Run<'a, 'e> {
         card.at(Step::Temp, &temp)?;
         let (mut killed, total) = (false, self.total);
         let bytes = &mut self.bytes;
-        let poured = pour(&mut source, Some(&mut out), self.env.cancel, &mut |n| {
+        let mut through = |n| {
             *bytes += if of_game { n } else { 0 };
             progress(*bytes, total);
             match act(Step::Part, &temp) {
@@ -1085,7 +1131,15 @@ impl<'a, 'e> Run<'a, 'e> {
                     Err(io::Error::other("killed"))
                 }
             }
-        });
+        };
+        let mut write = |from: &mut dyn Read| {
+            let mut from = from;
+            pour(&mut from, Some(&mut out), self.env.cancel, &mut through)
+        };
+        let poured = match (&mut archive, &f.entry) {
+            (Some(archive), Some(entry)) => extract(&mut **archive, entry.index, &mut write),
+            _ => write(&mut source),
+        };
         let sums = match poured {
             Ok(sums) => sums,
             Err(_) if killed => return Err(Stop::Kill),

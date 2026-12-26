@@ -26,6 +26,7 @@ pub mod kept;
 pub mod lease;
 pub mod leave;
 pub mod listing;
+mod packed;
 pub mod pairs;
 pub mod parts;
 pub mod pictures;

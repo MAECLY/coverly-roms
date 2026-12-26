@@ -54,6 +54,7 @@ fn planned(n: usize) -> PlannedGame {
             to: format!("roms/snes/{n}.sfc"),
             size: 10,
             mtime_ns: 1,
+            entry: None,
         }],
         new_folder: None,
         renamed: None,
@@ -76,6 +77,7 @@ fn open(j: &DeviceJournal, n: usize) -> OpenGame {
                 to: f.to,
                 size: f.size,
                 mtime_ns: f.mtime_ns,
+                entry: f.entry,
             })
             .collect(),
         folder: None,

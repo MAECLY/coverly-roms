@@ -5323,8 +5323,7 @@ fn one_listed_game(
         && game.unsafe_why.is_none()
         && game.index.is_some()
         && !insp.notes.iter().any(unreadable)
-        && system.extensions.contains(&ext)
-        && !profile.hides(&system.id, &ext)
+        && profile.lists(system, &ext)
 }
 
 /// Notes the games that `profile`'s frontend does not list because of their
