@@ -185,6 +185,34 @@ fn folders_can_be_pointed_at() {
 }
 
 #[test]
+fn the_system_of_a_folder_and_of_a_filter_in_any_case() {
+    let c = Cards::new();
+    for n in 1..=5 {
+        c.put("RG", &format!("roms/Games/G{n}.gba"), 500 + n);
+    }
+    let path = c.path("RG");
+    let path = path.to_str().unwrap();
+    let folder = |system: &str| format!("{system}=Games");
+    let add = |system: &str| {
+        let folder = folder(system);
+        c.device(&["add", path, "--profile", "batocera", "--folder", &folder])
+    };
+    add("nope").assert().code(2);
+    (add(" GBA").assert().success()).stdout(contains("5 games of 1 systems"));
+    let id = c.json(&["list"])["devices"][0]["id"].clone();
+    let id = id.as_str().unwrap();
+    // The same system, and not a second row of it.
+    c.device(&["set", id, "--folder", &folder("Gba")])
+        .assert()
+        .success();
+    let rows = |system: &str| c.json(&["compare", id, "--system", system])["rows"].clone();
+    // Five on the card, and the two that only the library has.
+    assert_eq!(rows("GBA").as_array().unwrap().len(), 7);
+    assert_eq!(rows("GBA"), rows("gba"));
+    (c.device(&["compare", id, "--system", "nope"]).assert()).code(2);
+}
+
+#[test]
 fn a_twin_card_names_its_options() {
     let c = Cards::new();
     c.card("Uno", 5);

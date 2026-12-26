@@ -23,7 +23,7 @@ use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
 use serde_json::json;
 
-use crate::device::{device, failure, locations, print_json, rows_now};
+use crate::device::{device, failure, locations, print_json, rows_now, system_id};
 use crate::library_collection::display_name;
 use crate::table::{human_bytes, one_line};
 use crate::{print_stdout, table, Failure};
@@ -302,18 +302,9 @@ fn stays_text<'a>(stays: impl IntoIterator<Item = (&'a &'static str, &'a Tally)>
     out
 }
 
-/// The id of a system as the library has it: it may be written in capitals.
 fn known_system(system: Option<&str>) -> Result<Option<String>, Failure> {
-    let Some(system) = system else {
-        return Ok(None);
-    };
-    match SystemDb::builtin().get(system) {
-        Some(known) => Ok(Some(known.id.clone())),
-        None => Err(Failure::usage(format!(
-            "unknown system {}; see `coverly systems`",
-            one_line(system)
-        ))),
-    }
+    let systems = SystemDb::builtin();
+    system.map(|s| system_id(&systems, s)).transpose()
 }
 
 pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Failure> {
