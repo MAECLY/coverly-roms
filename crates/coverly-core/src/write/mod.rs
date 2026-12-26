@@ -44,6 +44,7 @@ pub use disks::HeldDisks;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use disks::{set_volume_hook, VolumeHook};
+pub(crate) use in_use::any_open;
 use noclobber::is_cross_device;
 pub(crate) use noclobber::{remove_dir, remove_file, rename_noclobber_indexed};
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};

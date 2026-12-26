@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use copying::{
     borrowed, bytes, each_kind, files_of, folder_game, once_at, small, spoil, Copying, File,
 };
+use coverly_core::devices::choice::take_all;
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyReport, Paused, Step};
 use coverly_core::devices::journal::{device_job, paused_job, GameState};
 use coverly_core::devices::plan::DevicePlan;
@@ -537,4 +538,149 @@ fn going_on_after_a_cut_undo_leaves_no_half_game() {
     assert!([0, 3].contains(&of("ps3")), "{}", of("ps3"));
     assert!([0, 3].contains(&of("psx")), "{}", of("psx"));
     assert!(of(".coverly-") == 0 && report.gone.is_empty());
+}
+
+fn disc() -> (Copying, PathBuf) {
+    let mut c = Copying::new(&each_kind()[3..], &there());
+    c.copy();
+    let path = c.card().join("roms/psx");
+    (c, path)
+}
+
+/// A console or an emulator has one of its files open: the game stays whole,
+/// and goes the next time.
+#[test]
+fn a_file_in_use_keeps_its_whole_game() {
+    for name in ["Disc (Track 1).bin", "Disc (Track 2).bin", "Disc.cue"] {
+        let (mut c, psx) = disc();
+        let before = files_of(&psx);
+        let open = std::fs::File::options()
+            .write(true)
+            .open(psx.join(name))
+            .unwrap();
+        let undone = undo(&mut c);
+        assert_eq!((undone.in_use.len(), undone.undone.len()), (1, 1), "{name}");
+        assert_eq!(files_of(&psx), before, "{name}");
+        drop(open);
+        let job = c.job_id();
+        assert_eq!(undo(&mut c).undone.len(), 1);
+        assert!(!psx.exists());
+        assert!(is_undone(&c, &job));
+    }
+}
+
+/// The card refuses to delete a file after others went: it is said, and the
+/// rest goes when it is asked again.
+#[test]
+fn a_game_left_in_part_is_told_and_can_be_undone_again() {
+    let (mut c, psx) = disc();
+    // The game of one file is the last one that was copied.
+    let w = once_at(Step::Deleted, 1, |_| {
+        Act::Fail(ErrorKind::InvalidInput.into())
+    });
+    let undone = undo(&mut c);
+    drop(w);
+    let kept = (undone.partly.len(), undone.changed.len());
+    assert_eq!((kept, undone.undone.len()), ((1, 0), 1), "{undone:?}");
+    assert!(undone.paused.is_none());
+    assert_eq!(files_of(&psx).len(), 2);
+    // What is left of it changed: it stays, and it is still not whole.
+    let track = psx.join("Disc (Track 1).bin");
+    spoil(&track);
+    let undone = undo(&mut c);
+    assert_eq!((undone.partly.len(), undone.changed.len()), (1, 0));
+    spoil(&track);
+    assert_eq!(undo(&mut c).undone.len(), 1);
+    assert!(!psx.exists());
+}
+
+/// It is over, and not a copy that stopped: others can be made, and nothing
+/// goes back to the card by «Continuar».
+#[test]
+fn an_undo_that_keeps_a_game_does_not_reopen_the_job() {
+    for cut in [false, true] {
+        let mut c = Copying::new(&borrowed(&small(3)), &there());
+        match cut {
+            true => assert!(c.cut(Step::Opened, 2)),
+            false => assert_eq!(c.copy().done.len(), 3),
+        }
+        let (job, storage) = (c.job_id(), c.storage());
+        spoil(&c.card().join("roms/snes/Game 000.sfc"));
+        assert_eq!(undo(&mut c).changed.len(), 1);
+        assert_eq!(paused_job(&c.data(), &storage).unwrap(), None);
+        assert!(!is_undone(&c, &job));
+        assert!(!c.plan().games.is_empty());
+        c.copy();
+    }
+}
+
+/// A later copy to the same card, whose device was forgotten in between.
+#[test]
+fn what_a_later_job_copied_stays_also_after_forgetting_the_device() {
+    for cut in [None, Some(Step::Named)] {
+        let (mut c, path) = one();
+        let first = c.job_id();
+        std::fs::remove_file(&path).unwrap();
+        c.p.f.db.forget_device(&c.d.id).unwrap();
+        c.p.f.fake.unmount(&c.card());
+        c.d = c.p.compared("console");
+        take_all(&mut c.p.f.db, &c.d.id, true).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        match cut {
+            None => assert_eq!(c.copy().done.len(), 1),
+            Some(step) => assert!(c.cut(step, 0)),
+        }
+        assert_ne!(c.job_id(), first);
+        let rows = c.count("SELECT count(*) FROM device_left");
+        let undone = undo_as(&mut c, &first, true, false).unwrap();
+        assert_eq!((undone.gone.len(), undone.undone.len()), (1, 0));
+        assert!(path.is_file(), "{cut:?}");
+        assert_eq!(c.count("SELECT count(*) FROM device_left"), rows);
+        assert_eq!(undo(&mut c).undone.len(), 1);
+        assert!(!path.exists());
+    }
+}
+
+/// Whole, and still with temporary names: the library may have lost it since.
+#[test]
+fn the_only_copy_stays_also_before_it_has_its_name() {
+    let mut files = each_kind();
+    files.remove(3);
+    for (kind, lost) in [
+        (&files[..3], "ps3/Game.ps3/PS3_DISC.SFB"),
+        (&files[3..], "psx/Disc (Track 2).bin"),
+    ] {
+        for (step, n) in [(Step::Ready, 0), (Step::Named, 0)] {
+            let mut c = Copying::new(kind, &there());
+            assert!(c.cut(step, n));
+            let own = c.p.root().join(lost);
+            let bytes_of = std::fs::read(&own).unwrap();
+            std::fs::remove_file(&own).unwrap();
+            let undone = undo(&mut c);
+            assert_eq!((undone.only_copy.len(), undone.undone.len()), (1, 0));
+            // It has its names, so that the console sees it.
+            let names: Vec<String> = files_of(&c.card()).into_keys().collect();
+            assert_eq!(names.len(), 3 + there().len(), "{names:?}");
+            assert!(names.iter().all(|n| !n.contains(".coverly-")), "{names:?}");
+            put(&c.p.root(), lost, &bytes_of, T);
+            assert_eq!(undo(&mut c).undone.len(), 1);
+            assert_eq!(files_of(&c.card()).len(), there().len());
+        }
+    }
+}
+
+/// Somebody has its name by now: its files stay as they are.
+#[test]
+fn the_only_copy_without_a_free_name_stays_too() {
+    let mut c = Copying::new(&[("snes/A.sfc", noise(900))], &there());
+    assert!(c.cut(Step::Ready, 0));
+    std::fs::remove_file(c.p.root().join("snes/A.sfc")).unwrap();
+    put(&c.card(), "roms/snes/A.sfc", b"mine", T);
+    let before = files_of(&c.card());
+    assert_eq!(undo(&mut c).only_copy.len(), 1);
+    assert_eq!(files_of(&c.card()), before);
+    put(&c.p.root(), "snes/A.sfc", &noise(900), T);
+    assert_eq!(undo(&mut c).undone.len(), 1);
+    let left = std::fs::read(c.card().join("roms/snes/A.sfc")).unwrap();
+    assert_eq!(left, b"mine");
 }

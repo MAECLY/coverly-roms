@@ -2,7 +2,7 @@
 //! the computer, each line is on the disk before the next step, and it is
 //! the one that counts: the database is made again from it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::OptionalExtension;
@@ -247,6 +247,39 @@ pub fn paused_job(data_dir: &Path, storage: &str) -> Result<Option<String>, Writ
         !j.undone && !j.complete && j.device.as_ref().is_some_and(|d| d.storage == storage)
     });
     Ok(paused.map(|j| j.job))
+}
+
+/// The places of the card that jobs after `job` have, or were about to have,
+/// in lower case as a card compares them. `storage`: the one that the card is
+/// now, when its device was forgotten and added again.
+pub(super) fn later_places(
+    data_dir: &Path,
+    job: &DeviceJob,
+    storage: &str,
+) -> Result<HashSet<String>, WriteError> {
+    let mine = &job.tag;
+    let same_card = |t: &DeviceTag| {
+        t.storage == mine.storage
+            || t.storage == storage
+            || (t.volume_id == mine.volume_id
+                && t.serial == mine.serial
+                && t.rel_path == mine.rel_path)
+    };
+    let mut places = HashSet::new();
+    let newest_first = list_jobs(data_dir)?.into_iter();
+    for later in newest_first.take_while(|j| j.job != job.job) {
+        if later.undone || !later.device.as_ref().is_some_and(same_card) {
+            continue;
+        }
+        let has = |g: &&JobGame| {
+            use GameState::{Done, Ready, Undoing};
+            matches!(g.state, Ready | Done | Undoing)
+        };
+        let read = device_job(data_dir, &later.job)?;
+        let files = read.games.iter().filter(has).flat_map(|g| &g.open);
+        places.extend(files.flat_map(|o| &o.files).map(|f| f.to.to_lowercase()));
+    }
+    Ok(places)
 }
 
 /// The journal of a copy, open to be written.

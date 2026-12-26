@@ -356,6 +356,16 @@ impl Card<'_> {
         }
     }
 
+    /// The folders of a new game that has its name. While it has the temporary
+    /// one, what is at the final one is of somebody.
+    pub fn own_dirs(&self, open: &OpenGame) -> Vec<String> {
+        let is_temp = |folder: &OpenFolder| real_dir(&self.root, &folder.temp).is_ok();
+        match open.folder.as_ref().is_some_and(is_temp) {
+            true => Vec::new(),
+            false => open.inner_dirs(),
+        }
+    }
+
     /// Gives `temp` its name, unless something has it: `false` then.
     pub fn give(&self, temp: &str, to: &str, is_dir: bool) -> Result<bool, Stop> {
         self.there()?;
@@ -1095,12 +1105,9 @@ impl<'a, 'e> Run<'a, 'e> {
                 }
             }
         }
-        let is_named = |folder: &OpenFolder| real_dir(&card.root, &folder.temp).is_err();
-        let named = open.folder.as_ref().is_some_and(is_named);
+        let own = card.own_dirs(open);
         card.delete_temps(open)?;
-        if named {
-            card.delete_empty(&open.inner_dirs())?;
-        }
+        card.delete_empty(&own)?;
         card.delete_empty(&open.dirs)?;
         card.save_gone(open.names())
     }
@@ -1118,7 +1125,7 @@ fn is_taken(e: &io::Error) -> bool {
 }
 
 /// Notes in the database the files that Coverly left, whole.
-fn store_rows(
+pub(super) fn store_rows(
     db: &mut LibraryDb,
     storage: &str,
     job: &str,

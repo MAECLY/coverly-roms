@@ -2,7 +2,7 @@
 //! Coverly left and that are still the same, byte for byte, and only while
 //! the library has them. One changed file keeps its whole game.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,9 +12,11 @@ use serde::Serialize;
 
 use super::card_io::{pour, Broke, Sums};
 use super::copy::{
-    act, journal_full, may_begin, Act, Card, CopyEnv, CopyProgress, Paused, Step, Stop,
+    act, journal_full, may_begin, store_rows, Act, Card, CopyEnv, CopyProgress, Paused, Step, Stop,
 };
-use super::journal::{device_job, DeviceJournal, GameState, JobGame, OpenFile, ReadyFile};
+use super::journal::{
+    device_job, later_places, DeviceJournal, GameState, JobGame, OpenFile, OpenGame, ReadyFile,
+};
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
 use super::resume::is_its_card;
@@ -22,7 +24,7 @@ use super::{inside, DeviceError};
 use crate::archive::{file_entries, open_archive, ArchiveError, Budget, Limits};
 use crate::library::LibraryDb;
 use crate::organize::inspect::is_metadata_entry;
-use crate::write::Known;
+use crate::write::{any_open, Known};
 
 /// What became of the games of a job, by their ids in the library.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -38,6 +40,10 @@ pub struct DeviceUndo {
     pub gone: Vec<String>,
     /// The disk of the library that has it is not connected.
     pub waiting: Vec<String>,
+    /// A program has some file of it open: the game stays whole.
+    pub in_use: Vec<String>,
+    /// Some of its files were deleted and the others could not be.
+    pub partly: Vec<String>,
     pub paused: Option<Paused>,
 }
 
@@ -47,6 +53,8 @@ enum Fate {
     OnlyCopy,
     Gone,
     Waiting,
+    InUse,
+    Partly,
 }
 
 /// Whether the library has some bytes.
@@ -58,7 +66,8 @@ enum Has {
 }
 
 /// Takes out of the card what `job` left on it. With `only_what_matches`,
-/// also when most of it is not there.
+/// also when most of it is not there. The job is over with that, also when
+/// some game stays: it is not one that stopped, and it can be undone again.
 pub fn undo_copy(
     db: &mut LibraryDb,
     leave: WriteLeave,
@@ -75,20 +84,29 @@ pub fn undo_copy(
         root: leave.path().to_path_buf(),
         watch: leave.watch(&env.write),
     };
-    let storage = &read.tag.storage;
+    // Its device may have been forgotten: the rows are of the one of now.
+    let undoing = Undoing {
+        env,
+        card: &card,
+        job,
+        storage: leave.storage(),
+        later: later_places(env.data_dir, &read, leave.storage())?,
+    };
+    let mut stays = false;
     let mut out = DeviceUndo {
         job: job.to_string(),
         ..DeviceUndo::default()
     };
     for g in &read.games {
         if g.state == GameState::Undone {
-            forget_rows(db, storage, job, g)?;
+            undoing.forget_rows(db, g)?;
         }
     }
     let todo: Vec<&JobGame> = (read.games.iter().rev())
         .filter(|g| !matches!(g.state, GameState::Undone | GameState::Dropped(_)))
         .collect();
     for (n, g) in todo.iter().enumerate() {
+        let mut gone = false;
         let title = g.open.as_ref().map_or("", |o| &o.title);
         (env.progress)(CopyProgress {
             game: n + 1,
@@ -97,18 +115,12 @@ pub fn undo_copy(
             bytes: 0,
             total: 0,
         });
-        let fate = (Undoing {
-            db,
-            env,
-            card: &card,
-            job,
-            storage,
-        })
-        .game(g, &mut journal);
-        let list = match fate {
+        let list = match undoing.game(db, g, &mut journal) {
             Ok(Fate::Changed) => &mut out.changed,
             Ok(Fate::OnlyCopy) => &mut out.only_copy,
             Ok(Fate::Waiting) => &mut out.waiting,
+            Ok(Fate::InUse) => &mut out.in_use,
+            Ok(Fate::Partly) => &mut out.partly,
             Ok(fate @ (Fate::Undone | Fate::Gone)) => {
                 if let Err(Stop::Pause(why)) = journal.undone(g.item).map_err(journal_full) {
                     out.paused = Some(why);
@@ -117,7 +129,8 @@ pub fn undo_copy(
                 if matches!(act(Step::Done, &card.root), Act::Kill) {
                     return Err(DeviceError::Cancelled);
                 }
-                forget_rows(db, storage, job, g)?;
+                undoing.forget_rows(db, g)?;
+                gone = true;
                 match fate {
                     Fate::Gone => &mut out.gone,
                     _ => &mut out.undone,
@@ -131,14 +144,18 @@ pub fn undo_copy(
             // Something else has a name of it, or is in its way.
             Err(Stop::Drop(_)) => &mut out.changed,
         };
+        stays |= !gone;
         // One that never got to be whole was never said to be there.
         if g.ready.is_some() {
             list.extend(g.open.iter().map(|o| o.game.clone()));
         }
     }
-    let stays = !(out.changed.is_empty() && out.only_copy.is_empty() && out.waiting.is_empty());
-    if out.paused.is_none() && !stays {
-        journal.finish_undone()?;
+    match (&out.paused, stays) {
+        (Some(_), _) => {}
+        (None, true) => {
+            journal.finish()?;
+        }
+        (None, false) => journal.finish_undone()?,
     }
     Ok(out)
 }
@@ -154,58 +171,31 @@ pub fn close_job(library_dir: &Path, data_dir: &Path, job: &str) -> Result<(), D
     Ok(())
 }
 
-/// The rows of a game that is not there any more. Without them it was not
-/// removed by the user: it is to be copied again if it is still chosen.
-fn forget_rows(db: &LibraryDb, storage: &str, job: &str, g: &JobGame) -> Result<(), DeviceError> {
-    for f in g.open.iter().flat_map(|o| &o.files) {
-        db.conn().execute(
-            "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2 AND job = ?3",
-            params![storage, f.to, job],
-        )?;
-    }
-    // What the last read said of it goes with it, or the next one would say
-    // that the user removed it. Not a game that has files of its own there.
-    let of_job: BTreeSet<&str> = (g.open.iter().flat_map(|o| &o.files))
-        .map(|f| f.to.as_str())
-        .collect();
-    let all = serde_json::to_string(&of_job).map_err(io::Error::from)?;
-    for path in &of_job {
-        db.conn().execute(
-            "DELETE FROM device_games WHERE storage_id = ?1
-               AND id IN (SELECT device_game_id FROM device_files WHERE rel_path = ?2)
-               AND NOT EXISTS (SELECT 1 FROM device_files f WHERE f.device_game_id = device_games.id
-                                 AND f.rel_path NOT IN (SELECT value FROM json_each(?3)))",
-            params![storage, path, all],
-        )?;
-    }
-    // Nor is the card known by them any more.
-    let mut sample = match db.device_storage(storage) {
-        Ok(s) => s.sample,
-        Err(DeviceError::NotFound) => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    let before = sample.len();
-    sample.retain(|f| !of_job.contains(f.rel_path.as_str()));
-    if sample.len() < before {
-        let json = serde_json::to_string(&sample).map_err(io::Error::from)?;
-        db.conn().execute(
-            "UPDATE device_storages SET sample_json = ?2 WHERE id = ?1",
-            params![storage, json],
-        )?;
-    }
-    Ok(())
-}
-
 struct Undoing<'a, 'e> {
-    db: &'a LibraryDb,
     env: &'a CopyEnv<'e>,
     card: &'a Card<'e>,
     job: &'a str,
+    /// The one that the card is now.
     storage: &'a str,
+    /// What jobs after this one have on it.
+    later: HashSet<String>,
+}
+
+/// A file that the job left: where it is now, and what it is.
+struct Found<'a> {
+    path: PathBuf,
+    file: &'a OpenFile,
+    ready: &'a ReadyFile,
+    known: Known,
 }
 
 impl Undoing<'_, '_> {
-    fn game(&self, g: &JobGame, journal: &mut DeviceJournal) -> Result<Fate, Stop> {
+    fn game(
+        &self,
+        db: &mut LibraryDb,
+        g: &JobGame,
+        journal: &mut DeviceJournal,
+    ) -> Result<Fate, Stop> {
         let card = self.card;
         card.there()?;
         let Some(open) = &g.open else {
@@ -218,72 +208,236 @@ impl Undoing<'_, '_> {
             return Ok(Fate::Undone);
         };
         card.asides_back(self.job, open);
+        card.clear_stub(open)?;
 
-        let mut there: Vec<(PathBuf, &OpenFile, &ReadyFile, Known)> = Vec::new();
-        for (f, r) in open.files.iter().zip(ready) {
-            if !card.is_taken(&f.to)? || self.is_of_another_job(&f.to) {
+        // With their names, and still with the temporary ones.
+        let (mut named, mut temps): (Vec<Found>, Vec<Found>) = (Vec::new(), Vec::new());
+        let (mut changed, mut missing) = (false, false);
+        for (file, r) in open.files.iter().zip(ready) {
+            // While it has its temporary name, the other one is of somebody.
+            let is_temp = card.is_taken(&file.temp)?;
+            let rel = match is_temp {
+                true => &file.temp,
+                false => &file.to,
+            };
+            if !is_temp && (!card.is_taken(rel)? || self.is_of_another_job(db, rel)) {
+                missing = true;
                 continue;
             }
-            let path = card.path(&f.to).map_err(|e| card.no_way(e))?;
-            match card.prove(&path, f, r, self.env.cancel)? {
-                Some(known) => there.push((path, f, r, known)),
-                None => {
-                    card.there()?;
-                    return Ok(Fate::Changed);
-                }
+            // One is enough to keep the game: the others are not read.
+            if changed {
+                continue;
+            }
+            let path = card.path(rel).map_err(|e| card.no_way(e))?;
+            let known = card.prove(&path, file, r, self.env.cancel)?;
+            let into = match is_temp {
+                true => &mut temps,
+                false => &mut named,
+            };
+            match known {
+                Some(known) => into.push(Found {
+                    path,
+                    file,
+                    ready: r,
+                    known,
+                }),
+                // Nobody was told that a temporary file is there.
+                None if is_temp => missing = true,
+                None => changed = true,
             }
         }
         // What was read, or not found, was of this card.
         card.there()?;
+        // An undo before this one deleted some of it.
+        let in_part = g.state == GameState::Undoing && missing;
+        let kept = |fate| match in_part {
+            true => Fate::Partly,
+            false => fate,
+        };
+        if changed {
+            return Ok(kept(Fate::Changed));
+        }
         let mut away = false;
-        for (path, f, r, _) in &there {
-            match self.has(&open.game, path, f, r)? {
+        for f in named.iter().chain(&temps) {
+            match self.has(db, &open.game, f)? {
                 Has::Yes => {}
                 Has::Away => away = true,
-                Has::No => return Ok(Fate::OnlyCopy),
+                Has::No => {
+                    if !missing && !temps.is_empty() {
+                        self.keep(db, g, (open, ready), journal)?;
+                    }
+                    return Ok(kept(Fate::OnlyCopy));
+                }
             }
         }
         if away {
-            return Ok(Fate::Waiting);
+            if !missing && !temps.is_empty() {
+                self.keep(db, g, (open, ready), journal)?;
+            }
+            return Ok(kept(Fate::Waiting));
+        }
+        // Before the first one goes, all of them have to be free.
+        if any_open(named.iter().chain(&temps).map(|f| &*f.path)) {
+            return Ok(kept(Fate::InUse));
         }
         journal.undoing(g.item).map_err(journal_full)?;
         // The sheet first, so that nobody sees half a game.
-        for (path, _, _, known) in there.iter().rev() {
-            if !card.take_out(path, known, self.job)? {
-                return Ok(Fate::Changed);
+        let mut some_went = in_part;
+        for f in named.iter().rev() {
+            let gone = match card.take_out(&f.path, &f.known, self.job) {
+                Ok(gone) => gone,
+                Err(Stop::Drop(_)) => {
+                    some_went |= !card.is_taken(&f.file.to)?;
+                    false
+                }
+                Err(stop) => return Err(stop),
+            };
+            if !gone {
+                return Ok(match some_went {
+                    true => Fate::Partly,
+                    false if any_open([&*f.path]) => Fate::InUse,
+                    false => Fate::Changed,
+                });
             }
+            some_went = true;
         }
-        card.delete_temps(open)?;
-        card.delete_empty(&open.inner_dirs())?;
-        card.delete_empty(&open.dirs)?;
-        card.save_gone(open.names())?;
-        card.there()?;
-        Ok(match there.is_empty() && g.state == GameState::Done {
+        match self.take_the_rest(open) {
+            Err(Stop::Drop(_)) if some_went => return Ok(Fate::Partly),
+            rest => rest?,
+        }
+        let none = named.is_empty() && temps.is_empty();
+        Ok(match none && g.state == GameState::Done {
             true => Fate::Gone,
             false => Fate::Undone,
         })
     }
 
-    /// The user removed it, and a later job copied it again.
-    fn is_of_another_job(&self, rel: &str) -> bool {
-        let by: Result<String, _> = self.db.conn().query_row(
+    /// What is left of a game whose files with final names are not there.
+    fn take_the_rest(&self, open: &OpenGame) -> Result<(), Stop> {
+        let card = self.card;
+        let own = card.own_dirs(open);
+        card.delete_temps(open)?;
+        card.delete_empty(&own)?;
+        card.delete_empty(&open.dirs)?;
+        card.save_gone(open.names())?;
+        card.there()
+    }
+
+    /// Gives a game that is whole and stays the names that it did not get to
+    /// have: nobody finds it by the temporary ones. One that cannot have them
+    /// stays as it is.
+    fn keep(
+        &self,
+        db: &mut LibraryDb,
+        g: &JobGame,
+        (open, ready): (&OpenGame, &[ReadyFile]),
+        journal: &mut DeviceJournal,
+    ) -> Result<(), Stop> {
+        if g.state != GameState::Ready {
+            return Ok(());
+        }
+        match self.give_names(open) {
+            Ok(true) => {}
+            Ok(false) | Err(Stop::Drop(_)) => return Ok(()),
+            Err(stop) => return Err(stop),
+        }
+        journal.done(g.item).map_err(journal_full)?;
+        // They are made again from the journal if this fails.
+        let _ = store_rows(db, self.storage, self.job, &[(open, ready)]);
+        Ok(())
+    }
+
+    fn give_names(&self, open: &OpenGame) -> Result<bool, Stop> {
+        let card = self.card;
+        for f in &open.files {
+            let to = match &open.folder {
+                Some(folder) => &folder.to,
+                None => &f.to,
+            };
+            // All of them, or none.
+            if card.is_taken(&f.temp)? && card.is_taken(to)? {
+                return Ok(false);
+            }
+        }
+        if let Some(folder) = &open.folder {
+            if !card.give(&folder.temp, &folder.to, true)? {
+                return Ok(false);
+            }
+        } else {
+            for f in &open.files {
+                if card.is_taken(&f.temp)? && !card.give(&f.temp, &f.to, false)? {
+                    return Ok(false);
+                }
+            }
+        }
+        card.save_given(open)?;
+        card.there()?;
+        Ok(true)
+    }
+
+    /// A later job copied it again, after the user removed it.
+    fn is_of_another_job(&self, db: &LibraryDb, rel: &str) -> bool {
+        let by: Result<String, _> = db.conn().query_row(
             "SELECT job FROM device_left WHERE storage_id = ?1 AND rel_path = ?2",
             [self.storage, rel],
             |r| r.get(0),
         );
-        by.is_ok_and(|by| by != self.job)
+        by.is_ok_and(|by| by != self.job) || self.later.contains(&rel.to_lowercase())
+    }
+
+    /// The rows of a game that is not there any more. Without them it was not
+    /// removed by the user: it is to be copied again if it is still chosen.
+    fn forget_rows(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
+        // What the last read said of it goes with it, or the next one would
+        // say that the user removed it. Not a game that has files of its own
+        // there, nor what a later job has at the same place.
+        let of_job: BTreeSet<&str> = (g.open.iter().flat_map(|o| &o.files))
+            .map(|f| f.to.as_str())
+            .filter(|rel| !self.is_of_another_job(db, rel))
+            .collect();
+        let all = serde_json::to_string(&of_job).map_err(io::Error::from)?;
+        for path in &of_job {
+            db.conn().execute(
+                "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2 AND job = ?3",
+                params![self.storage, path, self.job],
+            )?;
+            db.conn().execute(
+                "DELETE FROM device_games WHERE storage_id = ?1
+                   AND id IN (SELECT device_game_id FROM device_files WHERE rel_path = ?2)
+                   AND NOT EXISTS (SELECT 1 FROM device_files f WHERE f.device_game_id = device_games.id
+                                     AND f.rel_path NOT IN (SELECT value FROM json_each(?3)))",
+                params![self.storage, path, all],
+            )?;
+        }
+        // Nor is the card known by them any more.
+        let mut sample = match db.device_storage(self.storage) {
+            Ok(s) => s.sample,
+            Err(DeviceError::NotFound) => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let before = sample.len();
+        sample.retain(|f| !of_job.contains(f.rel_path.as_str()));
+        if sample.len() < before {
+            let json = serde_json::to_string(&sample).map_err(io::Error::from)?;
+            db.conn().execute(
+                "UPDATE device_storages SET sample_json = ?2 WHERE id = ?1",
+                params![self.storage, json],
+            )?;
+        }
+        Ok(())
     }
 
     /// Whether the library has the bytes of the file at `there`, wherever
     /// the game is now and whatever it is called: as a file, inside an
     /// archive, or taken out of one.
-    fn has(&self, game: &str, there: &Path, f: &OpenFile, r: &ReadyFile) -> Result<Has, Stop> {
+    fn has(&self, db: &LibraryDb, game: &str, found: &Found) -> Result<Has, Stop> {
+        let (there, f, r) = (&*found.path, found.file, found.ready);
         let wanted = Sums {
             size: f.size,
             crc32: r.crc32.clone(),
             sha1: r.sha1.clone(),
         };
-        let places = self.places(game, f, r).map_err(|_| Stop::Kill)?;
+        let places = places(db, game, f, r).map_err(|_| Stop::Kill)?;
         let mut away = false;
         let mut here: Vec<(PathBuf, u64)> = Vec::new();
         for (root_id, rel) in &places {
@@ -338,26 +492,6 @@ impl Undoing<'_, '_> {
             true => Has::Away,
             false => Has::No,
         })
-    }
-
-    /// Where the library may have a file: the ones of its game, any with its
-    /// checksum, and where it was.
-    fn places(
-        &self,
-        game: &str,
-        f: &OpenFile,
-        r: &ReadyFile,
-    ) -> Result<Vec<(String, String)>, DeviceError> {
-        let mut query = self.db.conn().prepare_cached(
-            "SELECT root_id, rel_path FROM files WHERE game_id = ?1
-             UNION SELECT root_id, rel_path FROM files WHERE size = ?2 AND crc32 = ?3 COLLATE NOCASE
-             UNION SELECT id, ?5 FROM roots WHERE id = ?4",
-        )?;
-        let size = i64::try_from(f.size).unwrap_or(i64::MAX);
-        let rows = query.query_map(params![game, size, r.crc32, f.root_id, f.from], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// A folder of the library that leads to the card would be the same file.
@@ -421,4 +555,24 @@ impl Undoing<'_, '_> {
 fn is_archive(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     ["zip", "7z"].iter().any(|a| ext.eq_ignore_ascii_case(a))
+}
+
+/// Where the library may have a file: the ones of its game, any with its
+/// checksum, and where it was.
+fn places(
+    db: &LibraryDb,
+    game: &str,
+    f: &OpenFile,
+    r: &ReadyFile,
+) -> Result<Vec<(String, String)>, DeviceError> {
+    let mut query = db.conn().prepare_cached(
+        "SELECT root_id, rel_path FROM files WHERE game_id = ?1
+         UNION SELECT root_id, rel_path FROM files WHERE size = ?2 AND crc32 = ?3 COLLATE NOCASE
+         UNION SELECT id, ?5 FROM roots WHERE id = ?4",
+    )?;
+    let size = i64::try_from(f.size).unwrap_or(i64::MAX);
+    let rows = query.query_map(params![game, size, r.crc32, f.root_id, f.from], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }

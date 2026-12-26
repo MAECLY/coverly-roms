@@ -197,7 +197,7 @@ pub fn resume_copy(
                     Now::Same => report.done.push(planned.game.clone()),
                     Now::Gone => report.gone.push(planned.game.clone()),
                     Now::Changed => {
-                        unchecked(db, &read.tag.storage, g)?;
+                        unchecked(db, leave.storage(), g)?;
                         (report.failed).push((planned.game.clone(), CopyWhy::ReadBack));
                     }
                 }
