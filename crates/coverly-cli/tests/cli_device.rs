@@ -1124,15 +1124,230 @@ fn sync_lists_and_writes_nothing() {
     c.device(&["sync", &id]).assert().code(3);
 }
 
+/// Runs what may write on a card, with the journals beside the library.
+impl Cards {
+    fn writes(&self, args: &[&str]) -> Command {
+        let mut cmd = self.run(args);
+        cmd.arg("--data-dir").arg(self.base.join("app/data"));
+        cmd
+    }
+
+    fn apply(&self, id: &str, more: &[&str]) -> Command {
+        self.writes(&[&["device", "sync", id, "--apply"], more].concat())
+    }
+
+    /// The report of a copy that ends well.
+    fn applied(&self, id: &str, more: &[&str]) -> Value {
+        let out = (self.apply(id, &["--json"]).args(more)).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+
+    /// `Uno`, with four games of its own, and `A` and `B` chosen for it.
+    fn two_chosen(&self) -> String {
+        self.card("Uno", 4);
+        let id = self.add("Uno", &[]);
+        self.json(&["pick", &id, "--system", "gba"]);
+        id
+    }
+
+    /// Copies to `id` and is killed in the middle of its second game.
+    fn killed(&self, id: &str) -> String {
+        let args = ["device", "sync", id, "--apply", "--yes-this-card"];
+        let mut child = common::coverly_child()
+            .env("COVERLY_TEST_VOLUMES", self.base.join("volumes"))
+            .args(args)
+            .arg("--library-dir")
+            .arg(self.base.join("app/library"))
+            .arg("--cache-dir")
+            .arg(self.base.join("app/cache"))
+            .arg("--data-dir")
+            .arg(self.base.join("app/data"))
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let games = self.path("Uno").join("roms/gba");
+        let since = std::time::Instant::now();
+        let writing = || {
+            let files = std::fs::read_dir(&games).unwrap().flatten();
+            files
+                .filter(|e| e.file_name().to_string_lossy().starts_with(".coverly-"))
+                .any(|e| e.metadata().is_ok_and(|m| m.len() > 1 << 20))
+        };
+        while !writing() {
+            assert!(child.try_wait().unwrap().is_none(), "it ended before");
+            assert!(since.elapsed().as_secs() < 60, "it never got there");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        self.last_job()
+    }
+
+    fn last_job(&self) -> String {
+        let jobs = std::fs::read_dir(self.base.join("app/data/jobs")).unwrap();
+        let names = jobs.map(|e| e.unwrap().file_name().into_string().unwrap());
+        let mut jobs: Vec<String> = names
+            .filter_map(|n| Some(n.strip_suffix(".jsonl")?.to_string()))
+            .collect();
+        jobs.sort();
+        jobs.pop().unwrap()
+    }
+}
+
 #[test]
-fn there_is_no_apply_yet() {
+fn without_apply_nothing_is_written() {
     let c = Cards::new();
-    let id = c.choice();
-    c.device(&["sync", &id, "--apply"]).assert().code(2);
-    c.device(&["sync", "--help"])
+    let id = c.two_chosen();
+    let before = tree(&c.path("Uno"));
+    (c.device(&["sync", &id]).assert().success())
+        .stdout(contains("2 games would be copied to Uno").and(contains("use --apply")));
+    for option in ["--yes-this-card", "--large", "--resume=x"] {
+        c.device(&["sync", &id, option]).assert().code(2);
+    }
+    assert_eq!(tree(&c.path("Uno")), before);
+    assert!(!c.base.join("app/data").exists());
+}
+
+#[test]
+fn a_card_not_proven_needs_the_option_each_time() {
+    let c = Cards::new();
+    let id = c.two_chosen();
+    let before = tree(&c.path("Uno"));
+    let refused = |c: &Cards| {
+        (c.apply(&id, &[]).assert().code(1)).stderr(
+            contains("nothing was written")
+                .and(contains(". It has "))
+                .and(contains("if it is Uno, use --yes-this-card")),
+        );
+    };
+    refused(&c);
+    assert_eq!(tree(&c.path("Uno")), before);
+    let done = c.applied(&id, &["--yes-this-card"]);
+    assert_eq!(done["written"], true);
+    assert_eq!(done["done"].as_array().unwrap().len(), 2);
+    assert_eq!((&done["left"], &done["paused"]), (&0.into(), &Value::Null));
+    assert_eq!(done["kept"], true);
+    for name in ["A.gba", "B.gba"] {
+        let read = |p: PathBuf| std::fs::read(p).unwrap();
+        assert_eq!(
+            read(c.path("Uno").join("roms/gba").join(name)),
+            read(c.path("Library").join("gba").join(name))
+        );
+    }
+    // That yes was of that command.
+    c.put("Library", "gba/C.gba", 650);
+    c.run(&["library", "scan"]).assert().success();
+    c.json(&["compare", &id]);
+    c.json(&["pick", &id, "--system", "gba"]);
+    refused(&c);
+    assert!(!c.path("Uno").join("roms/gba/C.gba").exists());
+}
+
+/// The program is killed while it writes.
+#[test]
+fn resume_and_undo_ask_again() {
+    let c = Cards::new();
+    c.put("Library", "gba/C.gba", 48 << 20);
+    c.run(&["library", "scan"]).assert().success();
+    let id = c.two_chosen();
+    let before = others(&c, "Uno");
+    let job = c.killed(&id);
+    (c.apply(&id, &["--yes-this-card"]).assert().code(1))
+        .stderr(contains(format!("--resume {job}")).and(contains("coverly undo --job")));
+    let on = ["--resume", &job];
+    (c.apply(&id, &on).assert().code(1)).stderr(contains("--yes-this-card"));
+    assert!(!c.path("Uno").join("roms/gba/C.gba").exists());
+    let done = c.applied(&id, &["--resume", &job, "--yes-this-card"]);
+    assert_eq!(done["job"], job.as_str());
+    assert_eq!(done["done"].as_array().unwrap().len(), 3);
+    let undo = ["undo", "--job", &job];
+    (c.writes(&undo).assert().code(1)).stderr(contains("--yes-this-card"));
+    assert!(c.path("Uno").join("roms/gba/C.gba").exists());
+    // The last job of the library is another thing.
+    (c.writes(&["undo"]).assert().code(1)).stderr(contains("nothing to undo"));
+    (c.writes(&[&undo[..], &["--yes-this-card"]].concat())
         .assert()
-        .success()
-        .stdout(contains("--apply").not());
+        .success())
+    .stdout(contains("3 games removed from Uno"));
+    let names = |t: std::collections::BTreeMap<String, devices_fx::Entry>| {
+        t.into_keys().collect::<Vec<_>>()
+    };
+    assert_eq!(names(others(&c, "Uno")), names(before));
+    (c.writes(&undo).assert().code(1)).stderr(contains("nothing to undo"));
+    (c.writes(&["undo", "--list"]).assert().success())
+        .stdout(contains("device").and(contains("undone")));
+}
+
+#[test]
+fn the_other_program_is_working() {
+    let c = Cards::new();
+    let id = c.two_chosen();
+    let before = tree(&c.path("Uno"));
+    let dir = c.base.join("app/library");
+    let storage = coverly_core::library::LibraryDb::open(&dir)
+        .unwrap()
+        .device(&id)
+        .unwrap()
+        .storages[0]
+        .id
+        .clone();
+    let lease = coverly_core::devices::lease::StorageLease::take(&dir, &storage).unwrap();
+    c.apply(&id, &["--yes-this-card"]).assert().code(1);
+    assert_eq!(tree(&c.path("Uno")), before);
+    drop(lease);
+    c.applied(&id, &["--yes-this-card"]);
+}
+
+#[test]
+fn it_never_removes_nor_changes() {
+    let c = Cards::new();
+    let id = two_versions(&c);
+    c.put("Uno", "roms/gba/B.sav", 40);
+    c.put("Uno", "prod.keys", 41);
+    let before = others(&c, "Uno");
+    let library = tree(&c.path("Library"));
+    c.json(&["pick", &id, "--search", "aurora"]);
+    c.applied(&id, &["--yes-this-card"]);
+    let after = others(&c, "Uno");
+    assert!(after.len() > before.len());
+    for (name, entry) in &before {
+        if matches!(entry, devices_fx::Entry::File { .. }) {
+            assert_eq!(after.get(name), Some(entry), "{name}");
+        }
+    }
+    assert_eq!(tree(&c.path("Library")), library);
+}
+
+#[test]
+fn exit_codes() {
+    let c = Cards::new();
+    let id = c.two_chosen();
+    let yes = "--yes-this-card";
+    // Of another device, or of none.
+    c.apply("nope", &[yes]).assert().code(2);
+    c.apply(&id, &["--resume", "nope", yes]).assert().code(2);
+    // A copy that large is asked twice.
+    (c.apply(&id, &[yes])
+        .env("COVERLY_TEST_LARGE_TRANSFER", "100")
+        .assert()
+        .code(1))
+    .stderr(contains("--large"));
+    let large = c
+        .apply(&id, &[yes, "--large"])
+        .env("COVERLY_TEST_LARGE_TRANSFER", "100")
+        .assert();
+    large.success().stdout(contains("Copied 2 games to Uno"));
+    // There is nothing left to copy.
+    (c.apply(&id, &[yes]).assert().success()).stdout(contains("Nothing would be copied"));
+    let job = c.last_job();
+    c.unplug("Uno");
+    c.apply(&id, &[yes]).assert().code(3);
+    let undo = ["undo", "--job", &job, yes];
+    c.writes(&undo).assert().code(3);
+    // Forgotten: it has to be added again.
+    c.device(&["forget", &id]).assert().success();
+    (c.writes(&undo).assert().code(3)).stderr(contains("coverly device add"));
 }
 
 #[test]
@@ -1145,7 +1360,7 @@ fn the_reasons_are_said() {
     c.json(&["compare", &id]);
     std::fs::remove_file(c.path("Uno").join("roms/switch/Bravo.nsp")).unwrap();
     c.device(&["sync", &id]).assert().success().stdout(
-        contains("Chosen, and would not be copied:")
+        contains("Chosen, and not to be copied:")
             .and(contains("B (gba): what the device has is another version"))
             .and(contains("Bravo (switch): you removed it there")),
     );

@@ -20,6 +20,14 @@ pub fn coverly() -> Command {
     coverly_at(&coverly_exe())
 }
 
+/// `coverly` for a test that stops it halfway.
+pub fn coverly_child() -> std::process::Command {
+    let mut cmd = std::process::Command::new(coverly_exe());
+    cmd.env("COVERLY_SETTINGS", "")
+        .env("COVERLY_NO_KEYCHAIN", "1");
+    cmd
+}
+
 /// A copy of `coverly` at `exe` (the update tests), opted out the same way.
 pub fn coverly_at(exe: &Path) -> Command {
     let mut cmd = Command::new(exe);

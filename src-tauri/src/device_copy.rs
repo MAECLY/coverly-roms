@@ -12,11 +12,11 @@ use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{copy_games, CopyEnv, CopyProgress, CopyReport, CopyWhy, Paused};
 use coverly_core::devices::detect::device_profiles;
 use coverly_core::devices::finish::{finish_job, look_again, look_waits, FinishEnv, SecondLook};
-use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, DeviceTag, GameState};
+use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameState};
 use coverly_core::devices::leave::{ask_to_write, Asked, CardFace, WriteLeave, WriteProof};
 use coverly_core::devices::plan::{plan_sync, DevicePlan, PlanQuery};
 use coverly_core::devices::read::ReadEnv;
-use coverly_core::devices::resume::{looks_as_left, resume_copy, LeftSays};
+use coverly_core::devices::resume::{looks_as_left, resume_copy, storage_of, LeftSays};
 use coverly_core::devices::store::{DevicePatch, SystemPatch};
 use coverly_core::devices::undo::{close_job, undo_copy, DeviceUndo};
 use coverly_core::devices::{Device, DeviceError, DeviceStorage};
@@ -388,28 +388,11 @@ impl AppState {
         Ok(leave)
     }
 
-    /// The device that is now the card of `job`. One that was forgotten and
-    /// added again is another one, on the same place of the same volume.
-    fn storage_of(&self, db: &LibraryDb, tag: &DeviceTag) -> Result<(Device, String), IpcError> {
-        let mut same = None;
-        for device in db.devices()? {
-            for s in &device.storages {
-                if s.id == tag.storage {
-                    return Ok((device.clone(), s.id.clone()));
-                }
-                if s.volume_id == tag.volume_id && s.rel_path == tag.rel_path {
-                    same = Some((device.clone(), s.id.clone()));
-                }
-            }
-        }
-        same.ok_or(IpcError::DeviceNotConnected)
-    }
-
     /// Of a job of the history, the device that it copied to.
     pub(crate) fn copied_to(&self, db: &LibraryDb, job: &JobSummary) -> Option<DeviceHistoryView> {
         let tag = job.device.as_ref()?;
         let read = device_job(self.base_dirs().1, &job.job).ok();
-        let now = self.storage_of(db, tag).ok();
+        let now = storage_of(db, tag).ok();
         Some(DeviceHistoryView {
             nickname: tag.nickname.clone(),
             id: now.map(|(device, _)| device.id),
@@ -676,7 +659,7 @@ pub fn go_on<H: StateHost + Clone>(
     let said = question.filter(|q| request.token.as_ref() == Some(&q.token) && q.of == of);
     let job = device_job(state.base_dirs().1, &request.job)?;
     let (mut db, _) = state.require_library_db()?;
-    let (device, storage_id) = state.storage_of(&db, &job.tag)?;
+    let (device, storage_id) = storage_of(&db, &job.tag)?;
     let stored = db.device_storage(&storage_id)?;
     let said_yes = said.is_some();
     let asked = match said {

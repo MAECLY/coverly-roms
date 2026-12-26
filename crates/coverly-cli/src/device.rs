@@ -1,6 +1,7 @@
 //! `coverly device`: the user's consoles and cards, and what each one has
 //! beside the library (devices spec §13). It writes only in
 //! Coverly's own database and, when it is told to, its own file on a card.
+//! The copies are in `device_copy`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -52,10 +53,10 @@ use crate::settings::load_cli_settings;
 use crate::table::{human_bytes, one_line};
 use crate::{print_stdout, table, Failure};
 
-/// Consoles and cards: what each one has, compared with the library. A
-/// device is only read: these commands change Coverly's database, and on the
-/// device nothing but Coverly's own file, with `card-file --apply` or
-/// `compare --update-card-file`.
+/// Consoles and cards: what each one has, compared with the library. These
+/// commands change Coverly's database. On the device, `sync --apply` adds
+/// games and never replaces nor deletes any, and Coverly's own file is
+/// written with `card-file --apply` or `compare --update-card-file`.
 #[derive(Debug, Args)]
 pub struct DeviceArgs {
     /// Folder of the library database (default: the app's).
@@ -85,7 +86,7 @@ enum DeviceCommand {
     /// Choose which games go on a device, and what goes with them. Nothing
     /// is copied.
     Pick(PickArgs),
-    /// Show what a copy to a device would write. It cannot copy yet.
+    /// Show what a copy to a device would write, and copy it with --apply.
     Sync(SyncArgs),
     /// What the games of a device lack, and choose it for all or for some.
     Missing(MissingArgs),
@@ -283,7 +284,7 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
         DeviceCommand::Compare(a) => compare(&mut db, &dir, &cache()?, a),
         DeviceCommand::CardFile(a) => card_file(&mut db, &dir, &cache()?, a),
         DeviceCommand::Pick(a) => device_choice::pick(&mut db, &cache()?, a),
-        DeviceCommand::Sync(a) => device_sync::sync(&mut db, &cache()?, a),
+        DeviceCommand::Sync(a) => device_sync::sync(&mut db, &dir, &cache()?, a),
         DeviceCommand::Missing(a) => device_choice::missing(&mut db, &cache()?, a),
         DeviceCommand::Rules(a) => device_choice::rules(&mut db, &cache()?, a),
         DeviceCommand::Pair(a) => pair(&mut db, &cache()?, &a.id, &a.game, Some(&a.library_game)),
@@ -729,7 +730,7 @@ fn why(q: &Question) -> String {
 }
 
 /// Answers the question of the connected card, as the command says.
-fn answer(
+pub(crate) fn answer(
     db: &LibraryDb,
     target: &DeviceStorage,
     same_as: Option<&str>,

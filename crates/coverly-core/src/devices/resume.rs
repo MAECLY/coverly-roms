@@ -10,11 +10,12 @@ use super::copy::{
     CopyWhy, Run, Stop, Todo,
 };
 use super::journal::{
-    device_job, DeviceJob, DeviceJournal, GameState, JobGame, OpenFile, OpenGame, ReadyFile,
+    device_job, DeviceJob, DeviceJournal, DeviceTag, GameState, JobGame, OpenFile, OpenGame,
+    ReadyFile,
 };
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
-use super::{real_file, DeviceError};
+use super::{real_file, Device, DeviceError};
 use crate::library::LibraryDb;
 
 /// Of so many files or more, the ones that are there say which card it is.
@@ -64,6 +65,24 @@ pub fn looks_as_left(card: &Path, job: &DeviceJob) -> Left {
         }
     }
     left
+}
+
+/// The device and the storage that are now the card of `tag`. One that was
+/// forgotten and added again is another one, on the same place of the same
+/// volume. [`DeviceError::NotConnected`]: it was not added again.
+pub fn storage_of(db: &LibraryDb, tag: &DeviceTag) -> Result<(Device, String), DeviceError> {
+    let mut same = None;
+    for device in db.devices()? {
+        for s in &device.storages {
+            if s.id == tag.storage {
+                return Ok((device.clone(), s.id.clone()));
+            }
+            if s.volume_id == tag.volume_id && s.rel_path == tag.rel_path {
+                same = Some((device.clone(), s.id.clone()));
+            }
+        }
+    }
+    same.ok_or(DeviceError::NotConnected)
 }
 
 /// The card of `leave` is the one of `job`, at the same path. With

@@ -1,8 +1,8 @@
 //! `coverly device sync`: what a copy to a device would write (devices spec
-//! §8 and §13). It reads the device and lists it; it cannot copy yet.
+//! §8 and §13), and with `--apply` the copy. Without it, it only lists.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use clap::Args;
@@ -16,15 +16,18 @@ use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
 use serde_json::json;
 
-use crate::device::{ask, device, failure, locations, print_json, read_through, storage, Reading};
+use crate::device::{
+    answer, ask, device, failure, locations, print_json, read_through, storage, Reading,
+};
 use crate::device_choice::games_text;
-use crate::library::library_failure;
+use crate::device_copy::{connected, copy, resume, Writing};
+use crate::settings::load_cli_settings;
 use crate::table::{human_bytes, one_line};
 use crate::{print_stdout, table, Failure};
 
 /// Reads the device, and lists each file that a copy would write on it and
-/// the chosen games that would stay out, with the reason. Coverly cannot
-/// copy to a device yet: nothing is written on it.
+/// the chosen games that would stay out, with the reason. With --apply, it
+/// copies them. It only adds: nothing on the device is replaced or deleted.
 #[derive(Debug, Args)]
 pub struct SyncArgs {
     /// The device id (see `coverly device list`).
@@ -38,14 +41,58 @@ pub struct SyncArgs {
     /// Many games are gone, and that is right.
     #[arg(long)]
     accept_missing: bool,
+    /// Copy. Without it, only what would be copied is told.
+    #[arg(long)]
+    apply: bool,
+    /// The card that is connected is this device, and may be written on
+    /// (only for this command). Without it, a card that does not prove which
+    /// one it is gets nothing.
+    #[arg(long, requires = "apply")]
+    yes_this_card: bool,
+    /// Go on with this copy, that stopped before its end (see
+    /// `coverly undo --list`).
+    #[arg(long, value_name = "JOB", requires = "apply")]
+    resume: Option<String>,
+    /// Copy also if it is a lot.
+    #[arg(long, requires = "apply")]
+    large: bool,
+    /// Data folder (job journals; default: the backup location setting, else
+    /// the app data folder).
+    #[arg(long, value_name = "DIR")]
+    data_dir: Option<PathBuf>,
     /// Print JSON.
     #[arg(long)]
     json: bool,
 }
 
-pub fn sync(db: &mut LibraryDb, cache: &Cache, args: &SyncArgs) -> Result<(), Failure> {
+fn data_dir(args: &SyncArgs) -> Result<PathBuf, Failure> {
+    let cli = load_cli_settings();
+    crate::settings::data_dir(args.data_dir.as_deref(), &cli.settings).ok_or_else(|| Failure {
+        code: 1,
+        message: "cannot find the app data folder; pass --data-dir".into(),
+    })
+}
+
+pub fn sync(db: &mut LibraryDb, dir: &Path, cache: &Cache, args: &SyncArgs) -> Result<(), Failure> {
     let r = OsVolumeResolver;
     let target = device(db, &args.id)?;
+    let writing = |answers, data_dir| Writing {
+        library_dir: dir,
+        data_dir,
+        cache,
+        answers,
+        yes: args.yes_this_card,
+        json: args.json,
+    };
+    if let Some(job) = &args.resume {
+        let answers = answer(
+            db,
+            storage(&target)?,
+            args.same_as.as_deref(),
+            args.not_same,
+        )?;
+        return resume(db, &target, job, &writing(answers, &data_dir(args)?));
+    }
     let reading = Reading {
         same_as: args.same_as.as_deref(),
         not_same: args.not_same,
@@ -59,9 +106,7 @@ pub fn sync(db: &mut LibraryDb, cache: &Cache, args: &SyncArgs) -> Result<(), Fa
         StorageMatch::Ask(q) => return Err(ask(db, DeviceError::NeedsAnswer(q))),
         StorageMatch::Offline => return Err(failure(DeviceError::NotConnected)),
     };
-    let roots: HashMap<_, _> = (db.roots(&r).map_err(library_failure)?.into_iter())
-        .filter_map(|root| Some((root.id, root.path?)))
-        .collect();
+    let roots = connected(db)?;
     let (_, base) = locations(db, &target.id)?;
     let query = PlanQuery {
         systems: &SystemDb::builtin(),
@@ -73,6 +118,19 @@ pub fn sync(db: &mut LibraryDb, cache: &Cache, args: &SyncArgs) -> Result<(), Fa
     // As it was just read.
     let target = device(db, &args.id)?;
     let plan = plan_sync(db, &target, &card, &query).map_err(failure)?;
+    if args.apply && !plan.games.is_empty() {
+        let done = copy(
+            db,
+            &target,
+            &plan,
+            args.large,
+            &writing(answers, &data_dir(args)?),
+        );
+        if !args.json {
+            print_stdout(&left_out(&plan))?;
+        }
+        return done;
+    }
     if args.json {
         return print_json(&json!({
             "device": target.id,
@@ -119,8 +177,16 @@ fn text(name: &str, plan: &DevicePlan) -> String {
         }
         out.push_str(&space(plan));
     }
+    out.push_str(&left_out(plan));
+    out.push_str("\nNothing was written on the device; use --apply to copy.\n");
+    out
+}
+
+/// The chosen games that stay out, and what never travels.
+fn left_out(plan: &DevicePlan) -> String {
+    let mut out = String::new();
     if !plan.left.is_empty() {
-        let _ = writeln!(out, "\nChosen, and would not be copied:");
+        let _ = writeln!(out, "\nChosen, and not to be copied:");
         for l in &plan.left {
             let _ = writeln!(
                 out,
@@ -146,7 +212,6 @@ fn text(name: &str, plan: &DevicePlan) -> String {
             never.join(", ")
         );
     }
-    out.push_str("\nNothing was written on the device: Coverly cannot copy to it yet.\n");
     out
 }
 

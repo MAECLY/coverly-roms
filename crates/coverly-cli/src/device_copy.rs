@@ -1,0 +1,435 @@
+//! Copies to a device from the command line, going on with one and undoing
+//! it (devices spec §8 and §13). A card that does not prove which one it is
+//! gets nothing until the command says that it is that one, each time.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use coverly_core::cache::Cache;
+use coverly_core::dedupe::source::CacheDats;
+use coverly_core::devices::card_file::WriteEnv;
+use coverly_core::devices::copy::{copy_games, CopyEnv, CopyProgress, CopyReport, CopyWhy, Paused};
+use coverly_core::devices::finish::{finish_job, FinishEnv, SecondLook};
+use coverly_core::devices::identity::Answers;
+use coverly_core::devices::journal::{device_job, DeviceJob};
+use coverly_core::devices::leave::{ask_to_write, Asked, WriteLeave, WriteProof};
+use coverly_core::devices::plan::DevicePlan;
+use coverly_core::devices::read::ReadEnv;
+use coverly_core::devices::resume::{looks_as_left, resume_copy, storage_of, LeftSays};
+use coverly_core::devices::undo::{undo_copy, DeviceUndo};
+use coverly_core::devices::{Device, DeviceError};
+use coverly_core::library::LibraryDb;
+use coverly_core::organize::large_transfer_threshold;
+use coverly_core::systems::SystemDb;
+use coverly_core::volumes::OsVolumeResolver;
+use coverly_core::write::{list_jobs, JobKind};
+use serde_json::json;
+
+use crate::device::{ask, failure, print_json, storage};
+use crate::device_choice::games_text;
+use crate::library::{forbidden, library_failure};
+use crate::table::{human_bytes, one_line};
+use crate::{print_stdout, Failure};
+
+/// What a command that writes on a card was told, and where Coverly's own
+/// folders are.
+pub(crate) struct Writing<'a> {
+    pub library_dir: &'a Path,
+    pub data_dir: &'a Path,
+    pub cache: &'a Cache,
+    pub answers: Answers,
+    /// `--yes-this-card`.
+    pub yes: bool,
+    pub json: bool,
+}
+
+fn fail(message: impl Into<String>) -> Failure {
+    Failure {
+        code: 1,
+        message: message.into(),
+    }
+}
+
+/// The errors of a copy, and what to do.
+fn stopped(db: &LibraryDb, e: DeviceError) -> Failure {
+    match e {
+        DeviceError::NeedsAnswer(_) => ask(db, e),
+        DeviceError::Busy { job } => fail(format!(
+            "a copy to this device stopped before its end: go on with it with \
+             `coverly device sync ID --apply --resume {job}`, or undo it with \
+             `coverly undo --job {job}`"
+        )),
+        DeviceError::NotDoneHere { there, of } => fail(format!(
+            "this does not look like the card of that copy: {there} of its {of} files are there. \
+             To undo only what is there, use `coverly undo` with --only-what-matches"
+        )),
+        e => failure(e),
+    }
+}
+
+/// The locations of the library that are connected, by id.
+pub(crate) fn connected(db: &LibraryDb) -> Result<HashMap<String, PathBuf>, Failure> {
+    let roots = db.roots(&OsVolumeResolver).map_err(library_failure)?;
+    Ok(roots
+        .into_iter()
+        .filter_map(|root| Some((root.id, root.path?)))
+        .collect())
+}
+
+/// Lets a job write on the card that is there. Without the proof of the card
+/// or the option, an error that shows the card.
+fn leave(
+    db: &mut LibraryDb,
+    device: &Device,
+    id: &str,
+    w: &Writing,
+    is_sure: impl FnOnce(&Asked) -> Result<bool, DeviceError>,
+) -> Result<WriteLeave, Failure> {
+    let env = WriteEnv {
+        resolver: &OsVolumeResolver,
+        answers: &w.answers,
+        forbidden: &forbidden(w.library_dir),
+    };
+    let asked = ask_to_write(db, id, &env).map_err(|e| stopped(db, e))?;
+    let sure = is_sure(&asked).map_err(|e| stopped(db, e))?;
+    if !w.yes && !(sure && asked.proof() == WriteProof::Proven) {
+        return Err(fail(which_card(&one_line(&device.nickname), &asked)));
+    }
+    asked.accept(db, &env, w.yes).map_err(|e| stopped(db, e))
+}
+
+fn which_card(name: &str, asked: &Asked) -> String {
+    let face = asked.face();
+    let mut out = format!(
+        "nothing was written. This would write on the card at {}",
+        one_line(&asked.path().display().to_string())
+    );
+    if let Some(total) = face.total {
+        let _ = write!(out, ", of {}", human_bytes(total));
+    }
+    if let Some(free) = face.free {
+        let _ = write!(out, " with {} free", human_bytes(free));
+    }
+    if !face.games.is_empty() {
+        let games: Vec<String> = face.games.iter().map(|g| one_line(g)).collect();
+        let _ = write!(out, ". It has {}", games.join(", "));
+    }
+    let _ = write!(
+        out,
+        ".\n  if it is {name}, use --yes-this-card (only for this command)"
+    );
+    out
+}
+
+fn with_env<T>(
+    db: &mut LibraryDb,
+    w: &Writing,
+    f: impl FnOnce(&mut LibraryDb, &CopyEnv) -> Result<T, DeviceError>,
+) -> Result<T, Failure> {
+    let roots = connected(db)?;
+    let shows = std::io::stderr().is_terminal();
+    let last = std::cell::Cell::new(0);
+    let progress = |p: CopyProgress| {
+        if shows && last.replace(p.game) != p.game {
+            eprintln!("{} of {}: {}", p.game, p.games, one_line(&p.title));
+        }
+    };
+    let env = CopyEnv {
+        write: WriteEnv {
+            resolver: &OsVolumeResolver,
+            answers: &w.answers,
+            forbidden: &forbidden(w.library_dir),
+        },
+        library_dir: w.library_dir,
+        data_dir: w.data_dir,
+        roots: &roots,
+        cancel: &AtomicBool::new(false),
+        progress: &progress,
+    };
+    f(db, &env).map_err(|e| stopped(db, e))
+}
+
+/// Copies `plan` to `device`.
+pub(crate) fn copy(
+    db: &mut LibraryDb,
+    device: &Device,
+    plan: &DevicePlan,
+    large: bool,
+    w: &Writing,
+) -> Result<(), Failure> {
+    if plan.space.short_by > 0 {
+        return Err(fail(format!(
+            "the chosen games do not fit: {} short. Nothing was written; choose fewer with \
+             `coverly device pick`",
+            human_bytes(plan.space.short_by)
+        )));
+    }
+    if plan.space.adds >= large_transfer_threshold() && !large {
+        return Err(fail(format!(
+            "this would copy {}. Nothing was written; if that is right, use --large",
+            human_bytes(plan.space.adds)
+        )));
+    }
+    let id = storage(device)?.id.clone();
+    let leave = leave(db, device, &id, w, |_| Ok(true))?;
+    let report = with_env(db, w, |db, env| copy_games(db, leave, plan, env))?;
+    tell_copy(db, device, &id, &report, w)
+}
+
+fn job_of(w: &Writing, job: &str) -> Result<DeviceJob, Failure> {
+    let jobs = list_jobs(w.data_dir).map_err(|e| fail(e.to_string()))?;
+    if !(jobs.iter()).any(|j| j.job == job && j.kind == JobKind::Device) {
+        return Err(Failure::usage(format!(
+            "no copy to a device {}; see `coverly undo --list`",
+            one_line(job)
+        )));
+    }
+    device_job(w.data_dir, job).map_err(|e| fail(e.to_string()))
+}
+
+/// The card is the one of `job` without asking.
+fn is_of(job: &DeviceJob, id: &str, asked: &Asked, only: bool) -> Result<bool, DeviceError> {
+    let left = looks_as_left(asked.path(), job);
+    match left.says() {
+        LeftSays::NotDoneHere if !only => Err(DeviceError::NotDoneHere {
+            there: left.there,
+            of: left.of,
+        }),
+        says => Ok(says == LeftSays::Same && id == job.tag.storage),
+    }
+}
+
+/// Goes on with `job`, that is of `device`.
+pub(crate) fn resume(
+    db: &mut LibraryDb,
+    device: &Device,
+    job: &str,
+    w: &Writing,
+) -> Result<(), Failure> {
+    let read = job_of(w, job)?;
+    let (of, id) = storage_of(db, &read.tag).map_err(failure)?;
+    if of.id != device.id {
+        return Err(Failure::usage(format!(
+            "that copy is of another device, {}",
+            one_line(&of.nickname)
+        )));
+    }
+    let leave = leave(db, device, &id, w, |a| is_of(&read, &id, a, false))?;
+    let report = with_env(db, w, |db, env| resume_copy(db, leave, job, env))?;
+    tell_copy(db, device, &id, &report, w)
+}
+
+/// Takes back what `job` copied. `only`: what is there of it, on a card that
+/// does not seem to be the one.
+pub(crate) fn undo(db: &mut LibraryDb, job: &str, only: bool, w: &Writing) -> Result<(), Failure> {
+    let read = job_of(w, job)?;
+    let (device, id) = storage_of(db, &read.tag).map_err(|e| match e {
+        DeviceError::NotConnected => Failure {
+            code: 3,
+            message: format!(
+                "{} is not in Coverly any more; add it again with `coverly device add` to undo \
+                 this copy",
+                one_line(&read.tag.nickname)
+            ),
+        },
+        e => failure(e),
+    })?;
+    let leave = leave(db, &device, &id, w, |a| is_of(&read, &id, a, only))?;
+    let undone = with_env(db, w, |db, env| undo_copy(db, leave, job, only, env))?;
+    let look = finish(db, &id, &read, undone.paused.as_ref(), w);
+    let name = one_line(&device.nickname);
+    print_stdout(&undo_text(&name, &read, &undone))?;
+    warn(&name, look);
+    match &undone.paused {
+        None => Ok(()),
+        Some(p) => Err(paused(p, &name, "undoing")),
+    }
+}
+
+/// Reads again what the job touched, as the app does.
+fn finish(
+    db: &mut LibraryDb,
+    id: &str,
+    job: &DeviceJob,
+    paused: Option<&Paused>,
+    w: &Writing,
+) -> SecondLook {
+    if paused == Some(&Paused::Card) {
+        return SecondLook::None;
+    }
+    let Ok(roots) = connected(db) else {
+        return SecondLook::None;
+    };
+    let systems = SystemDb::builtin();
+    let seed = (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |d| d.as_nanos() as u64);
+    let done = finish_job(
+        db,
+        id,
+        job,
+        &FinishEnv {
+            read: ReadEnv {
+                resolver: &OsVolumeResolver,
+                systems: &systems,
+                answers: &w.answers,
+                cancel: &AtomicBool::new(false),
+            },
+            forbidden: &forbidden(w.library_dir),
+            dats: &CacheDats::new(w.cache, &systems),
+            seed,
+            library_dir: w.library_dir,
+            data_dir: w.data_dir,
+            roots: &roots,
+        },
+    );
+    match done {
+        Ok(done) => {
+            if let Some(e) = done.card_file {
+                eprintln!("Coverly's file on the card was not updated: {e}");
+            }
+            done.look
+        }
+        Err(e) => {
+            eprintln!("the device was not read afterwards: {e}");
+            SecondLook::None
+        }
+    }
+}
+
+fn warn(name: &str, look: SecondLook) {
+    if look == SecondLook::Bad {
+        eprintln!(
+            "{name} does not keep what is written on it: what was copied came back different. \
+             The card may be failing, or be smaller than it says."
+        );
+    }
+}
+
+/// Of a job, the title of a game.
+fn titles(job: &DeviceJob) -> HashMap<&str, String> {
+    (job.planned.iter())
+        .map(|g| (&*g.game, one_line(&g.title)))
+        .collect()
+}
+
+fn tell_copy(
+    db: &mut LibraryDb,
+    device: &Device,
+    id: &str,
+    report: &CopyReport,
+    w: &Writing,
+) -> Result<(), Failure> {
+    let job = job_of(w, &report.job)?;
+    let look = finish(db, id, &job, report.paused.as_ref(), w);
+    let (name, titles) = (one_line(&device.nickname), titles(&job));
+    let title = |id: &String| titles.get(&**id).unwrap_or(id).clone();
+    if w.json {
+        print_json(&json!({
+            "device": device.id,
+            "written": true,
+            "job": report.job,
+            "done": report.done,
+            "failed": report.failed.iter()
+                .map(|(game, why)| json!({ "game": game, "why": why })).collect::<Vec<_>>(),
+            "gone": report.gone,
+            "left": report.left,
+            "paused": report.paused,
+            "kept": look != SecondLook::Bad,
+        }))?;
+    } else {
+        let mut out = format!(
+            "Copied {} to {name}. Job {}.\n",
+            games_text(report.done.len()),
+            report.job
+        );
+        for (game, why) in &report.failed {
+            let _ = writeln!(out, "  not copied: {}: {}", title(game), not_copied(*why));
+        }
+        for game in &report.gone {
+            let _ = writeln!(
+                out,
+                "  not on the device any more, and not copied again: {}",
+                title(game)
+            );
+        }
+        let _ = writeln!(out, "To undo it: coverly undo --job {}", report.job);
+        print_stdout(&out)?;
+    }
+    warn(&name, look);
+    if let Some(p) = &report.paused {
+        let mut e = paused(p, &name, "copying");
+        let _ = write!(
+            e.message,
+            ". {} left; go on with `coverly device sync {} --apply --resume {}`",
+            games_text(report.left),
+            device.id,
+            report.job
+        );
+        return Err(e);
+    }
+    match report.failed.len() {
+        0 if look != SecondLook::Bad => Ok(()),
+        0 => Err(fail("the card does not keep what is written on it")),
+        n => Err(fail(format!("{} not copied", games_text(n)))),
+    }
+}
+
+fn not_copied(why: CopyWhy) -> &'static str {
+    match why {
+        CopyWhy::Missing => "it is not in the library's folder any more",
+        CopyWhy::Changed => "its file in the library changed meanwhile",
+        CopyWhy::Unreadable => "its file in the library cannot be read",
+        CopyWhy::NameTaken => "something else took its name on the device",
+        CopyWhy::BadName => "a card cannot keep its name",
+        CopyWhy::TooBig => "it is too big for this card",
+        CopyWhy::FolderFull => "its folder on the card has no room for more names",
+        CopyWhy::ReadBack => "the card has something else than what was written",
+    }
+}
+
+fn paused(why: &Paused, name: &str, doing: &str) -> Failure {
+    let why_text = match why {
+        Paused::Card => format!("{name} is not there any more, or another card is in its place"),
+        Paused::CardFailed => format!("{name} gives errors or does not keep what is written"),
+        Paused::Full => format!("{name} is full"),
+        Paused::ReadOnly => format!("nothing can be written on {name}: it is locked"),
+        Paused::ComputerFull => "the disk of this computer is full".into(),
+        Paused::Library { .. } => "a disk of the library is not connected".into(),
+        Paused::Stopped => "it was stopped".into(),
+    };
+    Failure {
+        code: if *why == Paused::Card { 3 } else { 1 },
+        message: format!("{doing} stopped: {why_text}"),
+    }
+}
+
+fn undo_text(name: &str, job: &DeviceJob, undone: &DeviceUndo) -> String {
+    let titles = titles(job);
+    let mut out = format!(
+        "Undid device job {}: {} removed from {name}\n",
+        undone.job,
+        games_text(undone.undone.len())
+    );
+    let kept = [
+        (&undone.changed, "it changed on the device since"),
+        (&undone.only_copy, "it is the only copy"),
+        (
+            &undone.waiting,
+            "its disk of the library is not connected, so it cannot be compared",
+        ),
+    ];
+    for (games, why) in kept {
+        for game in games {
+            let title = titles.get(&**game).unwrap_or(game);
+            let _ = writeln!(out, "  kept {title}: {why}");
+        }
+    }
+    for game in &undone.gone {
+        let title = titles.get(&**game).unwrap_or(game);
+        let _ = writeln!(out, "  {title} was not there any more");
+    }
+    out
+}
