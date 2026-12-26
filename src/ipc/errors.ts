@@ -2,7 +2,7 @@
 
 import type { LargeTransferDetail, LibraryBackup } from './types';
 
-/** The newest backup a `library-corrupt` error offers to restore. */
+/** The backup a `library-corrupt` or `library-newer` error offers. */
 export type LibraryBackupRef = Pick<LibraryBackup, 'name' | 'created_at'>;
 
 export const ERROR_CODES = [
@@ -140,7 +140,8 @@ export class BackendError extends Error {
   readonly detail: string | undefined;
   /** `large-transfer` only: what the decided plan would write (spec D23). */
   readonly largeTransfer: LargeTransferDetail | undefined;
-  /** `library-corrupt` only: the newest backup, when there is one. */
+  /** `library-corrupt` and `library-newer` only: the newest backup this
+   * version can open, when there is one. */
   readonly backup: LibraryBackupRef | undefined;
   /** `location-matches`: the location whose path to update;
    * `disk-has-location`: the one its disk already has. */
@@ -210,7 +211,7 @@ export function toBackendError(e: unknown): BackendError {
           : undefined,
       );
     }
-    if (code === 'library-corrupt') {
+    if (code === 'library-corrupt' || code === 'library-newer') {
       // A struct variant: the backup «Restaurar copia» offers.
       const backup =
         typeof detail === 'object' && detail !== null

@@ -88,14 +88,18 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [0.6.3] - 2026-12-26
 
-One small fix, to what Coverly shows about a new version.
+Two small fixes: a way back when a newer Coverly opened your library, and a
+readable list of what's new.
 
-**When you update from 0.6.2 or earlier** you may still see the signs, such as
-`**`, one last time: the version you have draws these notes. From 0.6.3 on they
-show as they should.
+**When you update from 0.6.2 or earlier** you may still see signs such as `**`
+in these notes one last time: the version you have draws them. From 0.6.3 on
+they show as they should.
 
 ### Fixed
 
+- If a newer Coverly opened your library, this version offers to go back to the
+  last copy that it can read, instead of only asking you to update. Your games
+  are not touched, and the newer library is kept aside.
 - What's new in a version, in Settings, shows its titles, lists and bold text
   instead of the signs they are written with.
 

@@ -5522,7 +5522,19 @@
       }
     },
     {
-      "code": "library-newer"
+      "code": "library-newer",
+      "detail": {
+        "backup": {
+          "created_at": 1766052900,
+          "name": "library-20261218-101500.sqlite3"
+        }
+      }
+    },
+    {
+      "code": "library-newer",
+      "detail": {
+        "backup": null
+      }
     },
     {
       "code": "library-busy"
