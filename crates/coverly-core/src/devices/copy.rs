@@ -16,6 +16,7 @@ use serde::Serialize;
 use super::card_file::{forget_in_card_file, WriteEnv};
 use super::card_io::{create_new, pour, read_back, sync_names, sync_renamed, Broke};
 use super::card_store::CardFileError;
+use super::identity::Held;
 use super::journal::{
     paused_job, DeviceJournal, DeviceTag, JobGame, OpenFile, OpenFolder, OpenGame, ReadyFile,
 };
@@ -728,6 +729,8 @@ pub(super) struct Run<'a, 'e> {
     library: Library<'a>,
     /// The bytes of the picture that is about to be written.
     picture: Vec<u8>,
+    /// What the user said of the card.
+    said: Held,
     /// Of the next temporary name.
     temps: u32,
     cluster: u64,
@@ -760,6 +763,7 @@ impl<'a, 'e> Run<'a, 'e> {
             journal,
             library: Library::of(env.roots, env.library_dir),
             picture: Vec::new(),
+            said: env.write.answers.holding(leave.path()),
             temps,
             cluster: cluster_size(leave.path()).unwrap_or(1),
             rows_lack: false,
@@ -859,8 +863,13 @@ impl<'a, 'e> Run<'a, 'e> {
             journal,
             report,
             rows_lack,
+            card,
+            said,
             ..
         } = self;
+        if card.there().is_ok() {
+            said.renew();
+        }
         if report.paused.is_none() {
             journal.finish()?;
         }

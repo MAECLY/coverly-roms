@@ -85,6 +85,7 @@ pub fn undo_copy(
     let read = device_job(env.data_dir, job)?;
     is_its_card(db, &leave, &read, only_what_matches)?;
     may_begin(&leave, env)?;
+    let said = env.write.answers.holding(leave.path());
     let mut journal = DeviceJournal::resume(leave.path(), env.data_dir, job)?;
     let card = Card {
         root: leave.path().to_path_buf(),
@@ -176,6 +177,9 @@ pub fn undo_copy(
         if g.ready.is_some() {
             list.extend(g.open.iter().map(|o| o.game.clone()));
         }
+    }
+    if card.there().is_ok() {
+        said.renew();
     }
     match (&out.paused, stays) {
         (Some(_), _) => {}
