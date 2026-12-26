@@ -64,6 +64,7 @@ fn planned(n: usize) -> PlannedGame {
 fn open(j: &DeviceJournal, n: usize) -> OpenGame {
     let g = planned(n);
     OpenGame {
+        of: Default::default(),
         game: g.game,
         title: g.title,
         system: g.system,

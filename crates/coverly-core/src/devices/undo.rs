@@ -44,6 +44,12 @@ pub struct DeviceUndo {
     pub in_use: Vec<String>,
     /// Some of its files were deleted and the others could not be.
     pub partly: Vec<String>,
+    /// The games whose pictures went, one for each picture. The lists above
+    /// are of games alone.
+    pub pictures: Vec<String>,
+    /// The picture stays, and its game went: it is another one by now, or
+    /// something has it open.
+    pub pictures_kept: Vec<String>,
     pub paused: Option<Paused>,
 }
 
@@ -102,15 +108,22 @@ pub fn undo_copy(
             undoing.forget_rows(db, g)?;
         }
     }
-    let todo: Vec<&JobGame> = (read.games.iter().rev())
+    let todo: Vec<&JobGame> = (in_order(&read.games).into_iter())
         .filter(|g| !matches!(g.state, GameState::Undone | GameState::Dropped(_)))
         .collect();
+    let of_pictures = read.is_of_pictures();
+    let is_counted = |g: &JobGame| g.ready.is_some() && g.is_picture() == of_pictures;
     // One that never got to be whole was never said to be there.
-    let whole = todo.iter().filter(|g| g.ready.is_some()).count();
+    let whole = todo.iter().filter(|g| is_counted(g)).count();
     let mut at = 0;
+    let mut kept: HashSet<&str> = HashSet::new();
     for g in todo {
         let mut gone = false;
-        if g.ready.is_some() {
+        let id = g.open.as_ref().map_or("", |o| &o.game);
+        if g.is_picture() && kept.contains(id) {
+            continue;
+        }
+        if is_counted(g) {
             at += 1;
             let title = g.open.as_ref().map_or("", |o| &o.title);
             (env.progress)(CopyProgress {
@@ -121,12 +134,7 @@ pub fn undo_copy(
                 total: 0,
             });
         }
-        let list = match undoing.game(db, g, &mut journal) {
-            Ok(Fate::Changed) => &mut out.changed,
-            Ok(Fate::OnlyCopy) => &mut out.only_copy,
-            Ok(Fate::Waiting) => &mut out.waiting,
-            Ok(Fate::InUse) => &mut out.in_use,
-            Ok(Fate::Partly) => &mut out.partly,
+        let fate = match undoing.game(db, g, &mut journal) {
             Ok(fate @ (Fate::Undone | Fate::Gone)) => {
                 if let Err(Stop::Pause(why)) = journal.undone(g.item).map_err(journal_full) {
                     out.paused = Some(why);
@@ -137,20 +145,31 @@ pub fn undo_copy(
                 }
                 undoing.forget_rows(db, g)?;
                 gone = true;
-                match fate {
-                    Fate::Gone => &mut out.gone,
-                    _ => &mut out.undone,
-                }
+                fate
             }
+            Ok(fate) => fate,
             Err(Stop::Kill) => return Err(DeviceError::Cancelled),
             Err(Stop::Pause(why)) => {
                 out.paused = Some(why);
                 break;
             }
             // Something else has a name of it, or is in its way.
-            Err(Stop::Drop(_)) => &mut out.changed,
+            Err(Stop::Drop(_)) => Fate::Changed,
         };
-        stays |= !gone;
+        let list = match fate {
+            _ if g.is_picture() && gone => &mut out.pictures,
+            _ if g.is_picture() => &mut out.pictures_kept,
+            Fate::Undone => &mut out.undone,
+            Fate::Gone => &mut out.gone,
+            Fate::Changed => &mut out.changed,
+            Fate::OnlyCopy => &mut out.only_copy,
+            Fate::Waiting => &mut out.waiting,
+            Fate::InUse => &mut out.in_use,
+            Fate::Partly => &mut out.partly,
+        };
+        if !gone {
+            (stays, _) = (true, kept.insert(id));
+        }
         if g.ready.is_some() {
             list.extend(g.open.iter().map(|o| o.game.clone()));
         }
@@ -163,6 +182,25 @@ pub fn undo_copy(
         (None, false) => journal.finish_undone()?,
     }
     Ok(out)
+}
+
+/// The last one first, and the pictures of each game after it: they go only
+/// if it does.
+fn in_order(games: &[JobGame]) -> Vec<&JobGame> {
+    let id = |g: &JobGame| g.open.as_ref().map(|o| o.game.clone());
+    let mut of: HashMap<Option<String>, Vec<&JobGame>> = HashMap::new();
+    for g in games.iter().rev().filter(|g| g.is_picture()) {
+        of.entry(id(g)).or_default().push(g);
+    }
+    let mut out = Vec::with_capacity(games.len());
+    for g in games.iter().rev().filter(|g| !g.is_picture()) {
+        out.push(g);
+        out.extend(of.remove(&id(g)).into_iter().flatten());
+    }
+    // Of games that were there before the job.
+    let alone = |g: &&JobGame| g.is_picture() && of.contains_key(&id(g));
+    out.extend(games.iter().rev().filter(alone));
+    out
 }
 
 /// «Darlo por terminado»: the job is no longer waiting. Nothing is looked
@@ -265,7 +303,10 @@ impl Undoing<'_, '_> {
             return Ok(kept(Fate::Changed));
         }
         let mut away = false;
-        for f in named.iter().chain(&temps) {
+        // The library never had the bytes of a picture: it is written again
+        // for the console. It is still the one that was left, and that is all.
+        let of_game = open.of.is_game();
+        for f in named.iter().chain(&temps).filter(|_| of_game) {
             match self.has(db, &open.game, f)? {
                 Has::Yes => {}
                 Has::Away => away = true,
