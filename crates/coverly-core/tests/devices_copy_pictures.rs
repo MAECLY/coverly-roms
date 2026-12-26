@@ -154,6 +154,59 @@ fn an_undo_keeps_a_picture_that_changed() {
     assert_eq!(c.there(), ["ROMS", "ROMS/GBA", "ROMS/GBA/Imgs", COVER]);
 }
 
+/// Also the folders that were made, of games and of pictures, and when the
+/// undo is killed at each deletion.
+#[test]
+fn an_undo_leaves_no_folder() {
+    let disc = "FILE \"Disc.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n";
+    let own: Vec<File> = vec![
+        ("gba/A.gba", noise(3000)),
+        ("gba/.media/A.png", png(60, 60)),
+        ("psx/Disc.cue", disc.into()),
+        ("psx/Disc.bin", noise(2352)),
+        ("psx/.media/Disc.png", png(60, 60)),
+    ];
+    for (profile, roms) in [
+        ("anbernic-stock", "ROMS"),
+        ("minui", "Roms"),
+        ("muos", "ROMS"),
+    ] {
+        let mut c = Copying::of(profile, roms, &own, &[]);
+        let before = bytes(&c);
+        assert_eq!(c.copy().pictures.len(), 2, "{profile}");
+        undo(&mut c);
+        assert_eq!(bytes(&c), before, "{profile}");
+        for n in 0..5 {
+            for step in [Step::Deleted, Step::Done] {
+                let mut c = Copying::of(profile, roms, &own, &[]);
+                c.copy();
+                let (job, leave) = (c.job_id(), c.leave());
+                let watching = once_at(step, n, |_| Act::Kill);
+                let cut = c.with(|db, env| undo_copy(db, leave, &job, false, env));
+                drop(watching);
+                if cut.is_err() {
+                    // The next time it is opened, the user says it again.
+                    let (card, stored) = (c.card(), c.d.storages[0].clone());
+                    c.p.answers.say(&c.p.f.fake, &card, &stored);
+                    undo(&mut c);
+                }
+                assert_eq!(bytes(&c), before, "{profile} {step:?} {n}");
+            }
+        }
+    }
+}
+
+/// It was not the undo that took it.
+#[test]
+fn a_cover_that_was_gone_is_not_counted_as_taken_out() {
+    let mut c = two(&[]);
+    c.copy();
+    std::fs::remove_file(c.card().join(COVER)).unwrap();
+    let u = undo(&mut c);
+    assert_eq!((u.undone.len(), u.pictures.len()), (2, 1));
+    assert!(u.pictures_kept.is_empty());
+}
+
 /// One that stays says nothing of the others of its game.
 #[test]
 fn a_picture_that_stays_does_not_keep_the_others() {

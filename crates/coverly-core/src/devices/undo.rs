@@ -116,6 +116,10 @@ pub fn undo_copy(
     let is_counted = |g: &JobGame| g.ready.is_some() && g.is_picture() == of_pictures;
     // One that never got to be whole was never said to be there.
     let whole = todo.iter().filter(|g| is_counted(g)).count();
+    let of_game: HashMap<&str, &OpenGame> = (read.games.iter())
+        .filter(|g| !g.is_picture())
+        .filter_map(|g| Some((&*g.open.as_ref()?.game, g.open.as_ref()?)))
+        .collect();
     let mut at = 0;
     let mut kept: HashSet<&str> = HashSet::new();
     for g in todo {
@@ -135,7 +139,18 @@ pub fn undo_copy(
                 total: 0,
             });
         }
-        let fate = match undoing.game(db, g, &mut journal) {
+        let mut fate = undoing.game(db, g, &mut journal);
+        // The folders of its game were not empty while it was there.
+        if let (true, Ok(Fate::Undone | Fate::Gone), Some(open)) =
+            (g.is_picture(), &fate, of_game.get(id))
+        {
+            match undoing.take_the_rest(open) {
+                Ok(()) | Err(Stop::Drop(_)) => {}
+                Err(stop) => fate = Err(stop),
+            }
+        }
+        let was_gone = g.is_picture() && matches!(fate, Ok(Fate::Gone));
+        let fate = match fate {
             Ok(fate @ (Fate::Undone | Fate::Gone)) => {
                 if let Err(Stop::Pause(why)) = journal.undone(g.item).map_err(journal_full) {
                     out.paused = Some(why);
@@ -174,7 +189,7 @@ pub fn undo_copy(
         if !gone && !g.is_picture() {
             kept.insert(id);
         }
-        if g.ready.is_some() {
+        if g.ready.is_some() && !was_gone {
             list.extend(g.open.iter().map(|o| o.game.clone()));
         }
     }
