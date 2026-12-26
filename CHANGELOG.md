@@ -8,6 +8,12 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+
+- **ScreenScraper works.** The published versions now carry the credential that
+  ScreenScraper asks each app for. Add your own free account in Integrations,
+  test it and turn it on.
+
 ### Changed
 
 - Wikidata and x360db are on by default. Whoever turned them off keeps them

@@ -18,9 +18,9 @@ the optional ones, and turn the online services on or off:
 | x360db                | Name, studio and genres of Xbox 360 games                 | Nothing; on by default, and you can turn it off |
 | Coverly updates       | Checks GitHub for a new version of Coverly ROMs           | Nothing; turn it off in Settings → General                                                              |
 
-ScreenScraper also needs developer credentials built into the app, and the
-published versions do not carry them yet: its card shows "Not available", and
-you can save your account for when it arrives.
+ScreenScraper also needs a credential of the app, which the published versions
+carry since 0.6.4: you only add your account. If you build Coverly yourself,
+its card shows "Not available".
 
 **Getting a key.** "How to get the key" on each card opens the service's own
 account page, never a third-party site. SteamGridDB: sign in with Steam, open

@@ -93,7 +93,6 @@ middle of a job. The command line uses `coverly update`.
 
 ## What it doesn't do yet
 
-- ScreenScraper: the published builds do not include it yet.
 - Videos and mixed images.
 - Syncing the library with a handheld.
 - Running on the handheld itself.
