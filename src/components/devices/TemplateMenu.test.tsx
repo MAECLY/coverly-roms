@@ -77,7 +77,8 @@ describe('the templates of what goes', () => {
     const lines = within(changes).getAllByRole('listitem');
     expect(lines.map((l) => l.textContent)).toEqual(['DLCantes sí, ahora no']);
     expect(seen).toHaveTextContent('no solo la carátula');
-    expect(seen).toHaveTextContent('Los juegos que van son los mismos');
+    expect(seen).toHaveTextContent('Los juegos que elegiste son los mismos');
+    expect(seen).not.toHaveTextContent('Las demos');
     expect(await said('dlc')).toBe('all');
     await press(seen, 'Aplicar');
     await closed();
@@ -151,6 +152,28 @@ describe('the templates of what goes', () => {
     await user.click(menu());
     await screen.findByRole('menuitem', { name: 'Completo' });
     expect(screen.queryByRole('menuitem', { name: 'Para el tren' })).toBeNull();
+  });
+
+  it('says that the demos go, or stop going, with their game', async () => {
+    await open();
+    let seen = await choose('Completo');
+    expect(seen).toHaveTextContent('Las demos irán con su juego.');
+    await press(seen, 'Aplicar');
+    await closed();
+    seen = await choose('Mínimo');
+    expect(seen).toHaveTextContent('Las demos dejarán de ir con su juego.');
+  });
+
+  it('the names of the menu are not for another one', async () => {
+    await open();
+    const seen = await choose('Guardar como plantilla…');
+    const name = within(seen).getByRole('textbox', { name: 'Nombre' });
+    for (const taken of ['mínimo', 'POCA tarjeta', 'Completo']) {
+      await user.clear(name);
+      await user.type(name, `${taken}{Enter}`);
+      expect(await within(seen).findByRole('alert')).toBeVisible();
+    }
+    expect((await b.deviceTemplates('dev-1')).templates).toHaveLength(3);
   });
 
   it('says what went wrong and stays', async () => {

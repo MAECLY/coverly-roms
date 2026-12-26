@@ -203,7 +203,8 @@ and tells what changed; nothing ties them after. What systems, games and single
 files say apart stays, unless you add `--drop-exceptions`. `small-card` leaves
 out the DLC and the demos, and takes every picture the console shows, not only
 the cover. `save ID NAME` keeps what a device says now, and `delete NAME`
-forgets one of yours. Which games go never changes.
+forgets one of yours. The games you chose are the same; if the answer on demos
+changes, they go, or stop going, with their game.
 `pick`, `missing`, `rules` and `template` only change Coverly's list. What you say of mods,
 cheats and extras is kept, but they are not copied yet.
 

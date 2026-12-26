@@ -20,8 +20,8 @@ use crate::{print_stdout, table, Failure};
 pub enum TemplateCommand {
     /// Coverly's templates and yours, and what each one says.
     List(ListArgs),
-    /// Copy what a template says to a device, at once. Which games go does
-    /// not change.
+    /// Copy what a template says to a device, at once. The games you
+    /// chose are the same.
     Apply(ApplyArgs),
     /// Keep what a device says now of its updates, DLC, pictures and demos.
     Save(SaveArgs),
@@ -194,9 +194,14 @@ fn apply_it(db: &LibraryDb, args: &ApplyArgs) -> Result<(), Failure> {
             ),
         };
     }
-    out.push_str(
-        "Which games go did not change. Changed in Coverly: nothing was written on the device.\n",
-    );
+    out.push_str("The games you chose are the same.");
+    // A demo is a game of its own, so with them other games go.
+    match (done.changes.iter()).find(|c| c.part == ChoicePart::Demo) {
+        Some(c) if c.after == Take::No => out.push_str(" Demos no longer go with their game."),
+        Some(_) => out.push_str(" Demos go now with their game."),
+        None => {}
+    }
+    out.push_str("\nChanged in Coverly: nothing was written on the device.\n");
     print_stdout(&out)
 }
 

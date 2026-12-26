@@ -807,7 +807,7 @@ fn a_template_is_copied_at_once_and_says_so() {
         contains("Uno says now what small-card does:")
             .and(contains("DLC: no, before all"))
             .and(contains("Kept: the answers of"))
-            .and(contains("Which games go did not change")),
+            .and(contains("The games you chose are the same.").and(contains("emos").not())),
     );
     assert_eq!(c.will(&id, "Aurora"), will);
     (template(&["apply", &id, "SMALL card"]).assert().success())
@@ -816,6 +816,12 @@ fn a_template_is_copied_at_once_and_says_so() {
     (template(&["save", &id, "Para el tren"]).assert().success())
         .stdout(contains("DLC: no").and(contains("Updates: the latest")));
     (template(&["save", &id, "para el TREN"]).assert().code(2)).stderr(contains("taken"));
+    (template(&["apply", &id, "Completo"]).assert().success())
+        .stdout(contains("are the same. Demos go now with their game."));
+    (template(&["apply", &id, "minimal"]).assert().success()).stdout(contains(
+        "are the same. Demos no longer go with their game.",
+    ));
+    c.json(&["template", "apply", &id, "small-card"]);
     let full = c.json(&["template", "apply", &id, "full", "--drop-exceptions"]);
     assert_eq!(
         (&full["exceptions_dropped"], &full["template"]["id"]),

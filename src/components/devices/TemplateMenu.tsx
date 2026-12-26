@@ -1,7 +1,7 @@
 /**
  * «Plantilla» (devices spec V26 and §11.5): a few answers with a name, to
- * start from. What changes is seen before it is applied, and which games go
- * never does.
+ * start from. What changes is seen before it is applied, and the games that
+ * were chosen are the same.
  */
 import { ChevronDown } from 'lucide-react';
 import { useContext, useId, useState, type JSX } from 'react';
@@ -129,6 +129,7 @@ function ApplyDialog({
   const title = nameOf(t, template);
   const { changes } = template;
   const who = whoText(t, exceptions.systems.length, exceptions.games, locale);
+  const demos = changes.find((c) => c.part === 'demo');
   const take = (part: string, value: DeviceTake) =>
     t(
       `devices.goes.take.${part === 'updates' && value === 'all' ? 'every' : value}`,
@@ -191,7 +192,11 @@ function ApplyDialog({
                   </span>
                 </label>
               )}
-              <p className="device-note">{say('safe', { name })}</p>
+              <p className="device-note">
+                {say('safe', { name })}
+                {demos &&
+                  ` ${say(demos.after === 'no' ? 'demosStop' : 'demosGo')}`}
+              </p>
             </>
           )}
           <Wrong error={error} />

@@ -209,7 +209,8 @@ después nada los une. Lo que digan aparte los sistemas, los juegos y los
 archivos sueltos se queda, salvo con `--drop-exceptions`. `small-card` deja
 fuera los DLC y las demos, y lleva todas las imágenes que muestra la consola, no
 solo la carátula. `save ID NOMBRE` guarda lo que el dispositivo dice ahora, y
-`delete NOMBRE` olvida una tuya. Los juegos que van no cambian nunca.
+`delete NOMBRE` olvida una tuya. Los juegos que elegiste son los mismos; si cambia lo
+de las demos, irán con su juego o dejarán de ir.
 `pick`, `missing`, `rules` y `template` solo cambian la lista de Coverly. Lo que digas de
 mods, trucos y extras se guarda, pero todavía no se copian.
 
