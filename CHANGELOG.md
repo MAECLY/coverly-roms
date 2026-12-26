@@ -34,7 +34,7 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     and see what will happen to each one and whether it all fits, with their
     updates, DLC and covers. The choice is kept, also with the card away. The
     games that were already there stay as they are, and Coverly says which
-    ones lack an update or a DLC. Nothing is copied yet.
+    ones lack an update or a DLC.
   - **Say what goes with each game.** For all the games you chose at once, or
     one by one: which updates, which DLC. «What goes» keeps the answers of a
     device: only what you choose or the whole library, which collections it
@@ -49,10 +49,22 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     by one or all at once. If both cannot be there, Coverly says why.
   - **What you removed on the console is not offered again.** It is listed
     apart, as «You removed it», until you ask for it or say no.
+  - **Copy them.** «See and copy» shows every file that will be written and
+    every game that stays out, with the reason. Coverly only adds: it never
+    replaces or deletes a file that was on the card. Each game goes whole or
+    not at all, and is read back from the card. Licences, keys, BIOS files and
+    saves are never copied. Covers and game lists do not go yet.
+  - **It asks which card it is before writing on it,** the first time always,
+    and in each copy unless the card carries Coverly's own file.
+  - **It can stop at any point.** Pull the card out, fill it, or close Coverly:
+    the copy goes on from there, or is undone. Undoing leaves the games that
+    you changed on the console, and the ones that your library no longer has.
+    The history of jobs has a line for each copy.
+  - **Eject** from Coverly when it ends.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
     `split`, `set`, `card-file`, `forget`, `pick`, `missing`, `rules`
     and `sync`, which lists what a copy would write and what would stay out,
-    and why. It does not copy yet.
+    and why, and copies it with `--apply`.
 - **Formats a frontend does not show.** When you organize for ES-DE, Batocera
   or Knulli, Coverly says which games will not appear in its list because of
   their format, like a `.cia` in ES-DE. They still go.
