@@ -12,6 +12,7 @@ import type {
   DeviceSpace,
   DeviceSystemAnswers,
   DeviceTake,
+  DeviceTemplates,
 } from '@/ipc/types';
 
 import { useDevicesStore } from './devicesStore';
@@ -20,6 +21,7 @@ interface DeviceAnswersState {
   /** The device whose screen is open. */
   id: string | null;
   answers: DeviceAnswers | null;
+  templates: DeviceTemplates | null;
   /** Something is being stored; what is said meanwhile waits for it. */
   saving: boolean;
   /** The space with the whole library, while it is being asked. */
@@ -44,6 +46,9 @@ interface DeviceAnswersState {
   cancelWhole(): void;
   takeWhole(on: boolean): Promise<boolean>;
   follow(collections: string[]): Promise<boolean>;
+  applyTemplate(template: string, dropExceptions: boolean): Promise<boolean>;
+  saveTemplate(name: string): Promise<boolean>;
+  deleteTemplate(template: string): Promise<boolean>;
   sayEmulator(
     device: DeviceCard,
     system: string,
@@ -54,12 +59,23 @@ interface DeviceAnswersState {
 const INITIAL = {
   id: null as string | null,
   answers: null as DeviceAnswers | null,
+  templates: null as DeviceTemplates | null,
   saving: false,
   whole: null as DeviceSpace | null,
   error: null as BackendError | null,
 };
 
 let seq = 0;
+/** What the device says, and what each template would do to it. */
+async function read(id: string) {
+  const b = await getBackend();
+  const [answers, templates] = await Promise.all([
+    b.deviceAnswers(id),
+    b.deviceTemplates(id),
+  ]);
+  return { answers, templates };
+}
+
 /** What is stored, one after another: no click is lost. */
 let tail: Promise<unknown> = Promise.resolve();
 let waiting = 0;
@@ -100,8 +116,8 @@ export const useDeviceAnswersStore = create<DeviceAnswersState>()((
     // What is drawn meanwhile is what was said, and the last one reads it.
     if (waiting > 0) return done;
     try {
-      const answers = await (await getBackend()).deviceAnswers(id);
-      if (mine === seq && waiting === 0) set({ answers });
+      const now = await read(id);
+      if (mine === seq && waiting === 0) set(now);
     } catch (e) {
       if (mine === seq) set({ error: toBackendError(e) });
     }
@@ -130,8 +146,8 @@ export const useDeviceAnswersStore = create<DeviceAnswersState>()((
       const mine = (seq += 1);
       set({ ...INITIAL, id });
       try {
-        const answers = await (await getBackend()).deviceAnswers(id);
-        if (mine === seq) set({ answers });
+        const now = await read(id);
+        if (mine === seq) set(now);
       } catch (e) {
         if (mine === seq) set({ error: toBackendError(e) });
       }
@@ -192,6 +208,10 @@ export const useDeviceAnswersStore = create<DeviceAnswersState>()((
     },
     follow: (collections) =>
       run((b, id) => b.followDeviceCollections(id, collections)),
+    applyTemplate: (template, dropExceptions) =>
+      run((b, id) => b.applyDeviceTemplate(id, template, dropExceptions)),
+    saveTemplate: (name) => run((b, id) => b.saveDeviceTemplate(id, name)),
+    deleteTemplate: (template) => run((b) => b.deleteDeviceTemplate(template)),
     sayEmulator: (device, system, emulator) =>
       run(async () => {
         const was = device.systems.find((s) => s.system_id === system);

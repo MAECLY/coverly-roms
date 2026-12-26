@@ -270,6 +270,21 @@ export function ownText(
   ].join('. ');
 }
 
+/** «1 sistema y 2 juegos»: who answers by itself. */
+export function whoText(
+  t: TFunction,
+  systems: number,
+  games: number,
+  locale: string,
+): string {
+  const some = (key: string, n: number) =>
+    n > 0 ? [counted(t, `devices.goes.${key}`, n, locale)] : [];
+  return new Intl.ListFormat(locale).format([
+    ...some('ownSystems', systems),
+    ...some('ownGames', games),
+  ]);
+}
+
 /** What will happen to the games that were just taken: only the ones that
  * will be copied are said to be. */
 export function takenText(
