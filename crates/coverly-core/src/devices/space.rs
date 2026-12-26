@@ -18,6 +18,7 @@ use crate::library::snapshot::FileRole;
 use crate::organize::SPACE_RESERVE;
 use crate::profiles::Profile;
 use crate::settings::{same_rel, Settings};
+use crate::systems::SystemDb;
 
 /// A block of a card whose own is not known yet: the largest a card of up
 /// to 2 TB has from the factory.
@@ -187,13 +188,15 @@ impl Going {
 
     /// Whether it is only an archive that `profile` does not open, and that
     /// is taken out of it.
-    pub(super) fn is_taken_out(&self, profile: &Profile) -> bool {
+    pub(super) fn is_taken_out(&self, profile: &Profile, systems: &SystemDb) -> bool {
         let [(rel, _)] = &self.files[..] else {
             return false;
         };
+        let system = systems.get(&self.system);
         let kinds = profile.container_overrides.get(&self.system);
         let kinds = kinds.unwrap_or(&profile.accepts_containers);
-        let takes = |kind| kinds.contains(&kind);
+        // The discs are always taken out of theirs.
+        let takes = |kind| !system.is_some_and(|s| s.multi_file) && kinds.contains(&kind);
         match &*extension(rel) {
             ext @ "zip" => profile.hides(&self.system, ext) || !takes(ContainerKind::Zip),
             ext @ "7z" => profile.hides(&self.system, ext) || !takes(ContainerKind::SevenZip),

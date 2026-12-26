@@ -36,6 +36,8 @@ pub struct Fx {
     pub quarantine: Option<QuarantineChoice>,
     /// All is in location A: what is of another one is in a folder of it.
     pub one: bool,
+    /// The copies the user says that stay.
+    pub keep: Vec<PathBuf>,
 }
 /// A file that macOS writes beside each one on FAT.
 pub fn is_sidecar(path: &std::path::Path) -> bool {
@@ -61,6 +63,7 @@ pub fn fx_new() -> Fx {
         follow: false,
         quarantine: None,
         one: false,
+        keep: Vec::new(),
     }
 }
 /// With the copies in one location, or each in its own.
@@ -119,6 +122,7 @@ impl Fx {
         if let Some(choice) = &self.quarantine {
             opts.quarantine = choice.clone();
         }
+        opts.forced_keepers = self.keep.clone();
         if trash {
             opts.quarantine = QuarantineChoice::Trash;
         }

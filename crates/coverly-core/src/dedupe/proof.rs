@@ -42,7 +42,7 @@ use crate::write::name_key;
 use super::archive::ArchiveEntryListing;
 use super::keys::{catalogue_crcs, sheet_layout};
 use super::source::EntryListing;
-use super::units::UnitKind;
+use super::units::{Unit, UnitKind};
 use super::{Relation, UnitRef};
 
 /// Bytes compared at a time.
@@ -235,10 +235,44 @@ pub(crate) fn comparable(keeper: &UnitRef, extra: &UnitRef, relation: Relation) 
             // The dumps of these consoles are containers of their own: only
             // their title id says that two of them are one game.
             let title = |u: &UnitRef| TITLE_CONTAINERS.contains(&ext_of(&u.primary).as_str());
-            rom(keeper.kind) && rom(extra.kind) && !title(keeper) && !title(extra)
+            let both = rom(keeper.kind) && rom(extra.kind);
+            (both || one_is_zipped(keeper, extra)) && !title(keeper) && !title(extra)
+        }
+        // One of the library would be offered and then refused. Organizing
+        // says it of an archive that arrives, and it stays where it is.
+        _ if [keeper, extra]
+            .iter()
+            .any(|u| u.in_library && is_packed_disc(u)) =>
+        {
+            false
         }
         _ => one_data_track(extra).is_some() && first_track(keeper).is_some(),
     }
+}
+
+/// A disc with its tracks in an archive, or several.
+pub(super) fn is_packed_set(u: &Unit) -> bool {
+    u.kind == UnitKind::Image && by_extension(&u.ext.to_lowercase()).is_some()
+}
+
+/// A disc in an archive, which is not read sector by sector.
+fn is_packed_disc(u: &UnitRef) -> bool {
+    u.kind != UnitKind::Chd && by_extension(&ext_of(&u.primary)).is_some()
+}
+
+/// One is a disc image, and the other an archive with one inside.
+fn one_is_zipped(a: &UnitRef, b: &UnitRef) -> bool {
+    matches!(
+        (a.kind, b.kind),
+        (UnitKind::Image, UnitKind::Zip) | (UnitKind::Zip, UnitKind::Image)
+    ) && [a, b]
+        .iter()
+        .all(|u| u.kind == UnitKind::Zip || is_loose_image(u))
+}
+
+/// A disc image that is one file, and no archive.
+fn is_loose_image(u: &UnitRef) -> bool {
+    u.kind == UnitKind::Image && u.files.len() == 1 && by_extension(&ext_of(&u.primary)).is_none()
 }
 
 /// The disc `extra` has a sheet that finds all its tracks, and `keeper` is
@@ -395,6 +429,7 @@ impl Look<'_> {
             {
                 Ok(true)
             }
+            _ if one_is_zipped(keeper, extra) => self.same_rom(keeper, extra),
             _ => self.same_disc(keeper, extra),
         }
     }
@@ -509,7 +544,7 @@ impl Look<'_> {
     fn roms(&self, u: &UnitRef) -> io::Result<Vec<String>> {
         self.go_on()?;
         let path = &u.primary;
-        if u.kind == UnitKind::Single {
+        if u.kind == UnitKind::Single || is_loose_image(u) {
             let len = fs::metadata(path)?.len();
             let sums = hash_stream(open_rom(path)?, len, self.rule)?;
             let sum = sums.payload_sha1;
@@ -581,6 +616,9 @@ impl Look<'_> {
     /// What the keeper's format has no room for (the video and sound of a
     /// Mode 2 disc, in an ISO) is not in it.
     fn same_disc(&self, keeper: &UnitRef, extra: &UnitRef) -> io::Result<bool> {
+        if is_packed_disc(keeper) || is_packed_disc(extra) {
+            return Ok(false);
+        }
         let (Some(a), Some(b)) = (first_track(keeper), one_data_track(extra)) else {
             return Ok(false);
         };

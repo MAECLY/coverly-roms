@@ -33,6 +33,8 @@
 #   no_emulator  no public emulator runs it: the UI says so (default false)
 #   pc_only     runs only on PC hardware: the UI says it does not run on
 #               ARM handhelds; names no loader (default false)
+#   packed      a .zip or .7z in its folder is listed when it holds one game
+#               of the system, by the list of the archive (default false)
 #
 # Users can extend or override entries by id with a file in the same format.
 
@@ -159,6 +161,7 @@ aliases = ["DREAMCAST", "dc"]
 extensions = ["cdi", "gdi", "chd", "cue", "m3u", "iso"]
 libretro = "Sega - Dreamcast"
 multi_file = true
+packed = true
 screenscraper = 23
 
 [[system]]
@@ -293,6 +296,7 @@ aliases = ["MDCD", "segacd", "megacd", "Mega CD"]
 extensions = ["cue", "chd", "iso", "m3u"]
 libretro = "Sega - Mega-CD - Sega CD"
 multi_file = true
+packed = true
 screenscraper = 20
 
 [[system]]
@@ -446,6 +450,7 @@ aliases = ["PS", "psx", "ps1", "playstation"]
 extensions = ["cue", "bin", "chd", "pbp", "m3u", "iso", "img", "ccd"]
 libretro = "Sony - PlayStation"
 multi_file = true
+packed = true
 screenscraper = 57
 
 [[system]]
@@ -455,6 +460,7 @@ family = "handheld"
 aliases = ["PSP"]
 extensions = ["iso", "cso", "pbp", "chd"]
 libretro = "Sony - PlayStation Portable"
+packed = true
 screenscraper = 61
 
 [[system]]
@@ -465,6 +471,7 @@ aliases = ["SATURN", "segasaturn"]
 extensions = ["cue", "chd", "iso", "ccd", "m3u", "mds"]
 libretro = "Sega - Saturn"
 multi_file = true
+packed = true
 screenscraper = 22
 
 [[system]]
@@ -567,6 +574,7 @@ extensions = ["zso", "iso", "chd", "cue", "bin", "m3u"]
 weak_extensions = ["cso"]
 libretro = "Sony - PlayStation 2"
 multi_file = true
+packed = true
 screenscraper = 58
 
 [[system]]

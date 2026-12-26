@@ -354,6 +354,52 @@ fn what_was_not_compared_yet_counts_and_is_not_sure() {
     assert_eq!((after.games, after.sure), (1, true));
 }
 
+/// A console gets the disc, whose size the library does not know yet: the
+/// one of the archive is not given for it.
+#[test]
+fn the_size_of_a_disc_in_an_archive_is_about() {
+    let body = devices_fx::zip_of("A.iso", &vec![0; 2048 * 1000]);
+    assert!(body.len() < 100_000);
+    let (p, d) = card(&[("ps2/A.zip", &body)]);
+    let said = space(&p, &d);
+    assert_eq!((said.games, said.sure), (1, false));
+}
+
+/// What is known of the archives of a card is not looked at again.
+#[test]
+fn an_archive_of_a_card_that_did_not_change_is_not_opened_again() {
+    let body = devices_fx::zip_of("A.iso", &noise(4096));
+    let mut p = Pair::new(&[("ps2/B.iso", &noise(2048))]);
+    put(&p.path("console"), "roms/ps2/A.zip", &body, T);
+    for n in 1..9 {
+        let rel = format!("roms/ps2/Other {n}.iso");
+        put(&p.path("console"), &rel, &noise(4096 + n), T);
+    }
+    let d = p.compared("console");
+    let there = |p: &Pair| {
+        let mut rows = p.rows(&d).rows.into_iter().filter_map(|r| r.device);
+        rows.any(|g| g.rel_path.ends_with("A.zip"))
+    };
+    assert!(there(&p));
+    // The same size and date, and nothing that opens.
+    put(
+        &p.path("console"),
+        "roms/ps2/A.zip",
+        &vec![7; body.len()],
+        T,
+    );
+    p.read(&d);
+    assert!(there(&p));
+    put(
+        &p.path("console"),
+        "roms/ps2/A.zip",
+        &vec![7; body.len()],
+        T + 60,
+    );
+    p.read(&d);
+    assert!(!there(&p));
+}
+
 #[test]
 fn unknown_free_space_is_said() {
     let (p, d) = card(&[("gba/A.gba", &noise(5000))]);

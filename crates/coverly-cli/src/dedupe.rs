@@ -37,7 +37,7 @@ use coverly_core::net::{PoliteHttp, UreqHttp};
 use coverly_core::organize::apply::ApplyError;
 use coverly_core::paths::AppDirs;
 use coverly_core::profiles::{fit_art, fit_to_root, Profile};
-use coverly_core::scan::{scan_library, LibraryScan};
+use coverly_core::scan::{scan_library, LibraryScan, ScanOptions};
 use coverly_core::settings::{DedupeLevel, ExternalTools, KeepRule, RuleToggle};
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
@@ -437,6 +437,10 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
         }
     };
     let cancel = AtomicBool::new(false);
+    let looks = ScanOptions {
+        archive_notes: Some(dirs.cache.join(CACHE_FILE)),
+        ..s.scan_options()
+    };
     let scans: Vec<(Profile, LibraryScan)> = roots
         .iter()
         .map(|root| {
@@ -446,7 +450,7 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
                 Some(_) => fit_to_root(profile, root, &db),
                 None => fit_art(profile, root),
             };
-            let scan = scan_library(root, &here, &db, &s.scan_options());
+            let scan = scan_library(root, &here, &db, &looks);
             (here, scan)
         })
         .collect();
