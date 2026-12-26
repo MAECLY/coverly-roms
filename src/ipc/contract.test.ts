@@ -85,6 +85,9 @@ import {
   LEFT_OUT,
   type DeviceCopyAnswer,
   type DeviceCopyEnd,
+  type DeviceCopyQuestion,
+  type DeviceHistory,
+  type DeviceJob,
   type DeviceCopyPlan,
   type DeviceCopyView,
   type DeviceJobRequest,
@@ -1530,6 +1533,26 @@ describe('wire contract', () => {
       'name',
       'total',
     ]);
+    expect(keys(copy.plan.question!)).toEqual([
+      'face',
+      'nickname',
+      'sure',
+      'undo',
+    ] satisfies (keyof DeviceCopyQuestion)[]);
+    expect(keys(sample.devices_view.devices[0]!.job!)).toEqual([
+      'done',
+      'job',
+      'of',
+      'undoing',
+    ] satisfies (keyof DeviceJob)[]);
+    expect(keys(sample.history_device)).toEqual([
+      'games',
+      'id',
+      'nickname',
+      'not_kept',
+      'of',
+      'undoing',
+    ] satisfies (keyof DeviceHistory)[]);
     expect(copy.answers.map((a) => a.kind)).toEqual([
       'started',
       'expired',
@@ -1565,6 +1588,7 @@ describe('wire contract', () => {
       'left',
       'library',
       'not_kept',
+      'not_kept_games',
       'of',
       'only_copy',
       'partly',

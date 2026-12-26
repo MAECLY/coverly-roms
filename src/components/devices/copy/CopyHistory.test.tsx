@@ -60,7 +60,9 @@ async function line(
     </I18nProvider>,
   );
   await user.click(await screen.findByRole('button', { name: /^Trabajos/ }));
-  const text = await screen.findByText(/juegos a Mi Anbernic$/);
+  const text = await screen.findByText(
+    /juegos a Mi Anbernic$|^Deshacer la copia/,
+  );
   return within(text.closest('li')!);
 }
 
@@ -76,11 +78,47 @@ it('a job of a device is undone from its card', async () => {
   const press = row.getByRole('button', { name: /^Deshacer/ });
   await waitFor(() => expect(press).toBeEnabled());
   await user.click(press);
-  await user.click(await screen.findByRole('button', { name: 'Sí, es esta' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Sí, quitarlos' }),
+  );
   expect(undo).toHaveBeenCalledTimes(2);
   expect(
     await screen.findByText('Deshecho. 7 juegos ya no están en Mi Anbernic.'),
   ).toBeVisible();
+});
+
+it('an undo that stopped is not one to continue', async () => {
+  const row = await line('copy-paused', async (b) => {
+    const history = await b.jobHistory();
+    b.jobHistory = () =>
+      Promise.resolve(
+        history.map((h) =>
+          h.device
+            ? {
+                ...h,
+                device: {
+                  ...h.device,
+                  games: 3,
+                  of: 7,
+                  undoing: true,
+                  not_kept: true,
+                },
+              }
+            : h,
+        ),
+      );
+  });
+  expect(
+    row.getByText(
+      'Deshacer la copia a Mi Anbernic se quedó a medias: 3 de 7 juegos',
+    ),
+  ).toBeVisible();
+  expect(row.getAllByRole('button').map((x) => x.textContent)).toEqual([
+    'Terminar de deshacer',
+    'Darlo por terminado',
+  ]);
+  // What the card did not keep is told here too.
+  expect(row.getByText(/^Esta tarjeta no guarda bien/)).toBeVisible();
 });
 
 it('one of a forgotten device says how it can be undone', async () => {

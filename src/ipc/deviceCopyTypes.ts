@@ -7,9 +7,11 @@ import type { DeviceSpace, WireError } from './deviceTypes';
 /** A copy that stopped before its end. */
 export interface DeviceJob {
   job: string;
+  /** Games copied; or undone, of an undo that stopped. */
   done: number;
   /** 0: its list cannot be read, and it cannot go on. */
   of: number;
+  undoing: boolean;
 }
 
 /** «Is it this card?», with what is on it now. */
@@ -22,6 +24,10 @@ export interface DeviceCopyQuestion {
     /** Up to three. */
     games: string[];
   };
+  /** How many games an undo would take out; null: it is not one. */
+  undo: number | null;
+  /** The card says by itself which one it is. */
+  sure: boolean;
 }
 
 export type DeviceCopyWarn =
@@ -163,6 +169,8 @@ export interface DeviceCopyEnd {
   library: string | null;
   /** The card does not keep what is written on it. */
   not_kept: boolean;
+  /** What the card has of the job, then. */
+  not_kept_games: string[];
 }
 
 export interface DeviceCopyView {
@@ -188,7 +196,12 @@ export interface DeviceHistory {
   nickname: string;
   /** The device that has that card now; null for a forgotten one. */
   id: string | null;
+  /** The ones that were copied; of an undo that stopped, undone. */
   games: number;
   /** 0: its list cannot be read, and it cannot go on. */
   of: number;
+  /** It is an undo of a copy that stopped before its end. */
+  undoing: boolean;
+  /** The card did not keep what was written on it. */
+  not_kept: boolean;
 }

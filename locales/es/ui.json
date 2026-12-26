@@ -1627,6 +1627,7 @@
     "copied": "{n} juegos a {name}",
     "copiedOne": "1 juego a {name}",
     "copiedPartly": "{done} de {of} juegos a {name}",
+    "copiedUndoing": "Deshacer la copia a {name} se quedó a medias: {done} de {of} juegos",
     "copiedAway": "Conecta {name} para continuar o deshacer.",
     "copiedForgotten": "Quitaste {name} de Coverly. Para deshacerlo, vuelve a añadirla."
   },
@@ -4533,7 +4534,14 @@
         "hasGames": "Tiene {games}.",
         "hasFree": "No tiene ningún juego que conozcamos. Quedan {free} libres.",
         "is": "¿Es {name}?",
+        "labelUndo": "¿Deshacer la copia?",
+        "take": "¿Quitar de {name} los {n} juegos que se copiaron?",
+        "takeOne": "¿Quitar de {name} el juego que se copió?",
+        "takeNone": "¿Deshacer la copia en {name}? No llegó a copiarse ningún juego entero.",
         "yes": "Sí, es esta",
+        "yesTake": "Sí, quitarlos",
+        "yesTakeOne": "Sí, quitarlo",
+        "yesUndo": "Sí, deshacer",
         "no": "No",
         "said": "Has dicho que es {name}.",
         "first": "Antes, di si es esta tarjeta."
@@ -4586,6 +4594,7 @@
         "library": "Vuelve a conectarlo y continúa."
       },
       "waiting": "Una copia se quedó a medias: {done} de {of} juegos.",
+      "waitingUndo": "Deshacer una copia se quedó a medias: {done} de {of} juegos.",
       "waitingUnread": "Una copia se quedó a medias y no puede continuar, porque su lista no se puede leer. Deshazla o dala por terminada.",
       "resume": "Continuar",
       "undo": "Deshacer",
@@ -4614,6 +4623,7 @@
         "system": "No se expulsa: en ese mismo disco están el sistema, tu carpeta personal o los datos de Coverly.",
         "unknown": "No se expulsa desde aquí: no pudimos saber si en ese mismo disco hay algo de tu biblioteca o del sistema. Expúlsala desde tu sistema."
       },
+      "undoRest": "Terminar de deshacer",
       "undoAgain": "Volver a deshacer",
       "retry": "Reintentar",
       "eject": "Expulsar",

@@ -324,7 +324,6 @@ describe('how a copy ends', () => {
     await copy('copy-full');
     await said('No queda sitio. Se copiaron 7 de 12 juegos.');
     await press('Continuar');
-    await press('Sí, es esta');
     await said('12 juegos copiados.');
   });
 
@@ -347,12 +346,15 @@ describe('how a copy ends', () => {
     await copy();
     await said('12 juegos copiados.');
     const view = useDeviceCopyStore.getState().view!;
-    act(() => tell({ ...view, end: { ...view.end!, not_kept: true } }));
+    const bad = { not_kept: true, not_kept_games: ['Copper Fields'] };
+    act(() => tell({ ...view, end: { ...view.end!, ...bad } }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No borres esos juegos de tu biblioteca.',
     );
     expect(await panel()).not.toHaveTextContent('Ya puedes expulsar');
     await press('Ver qué juegos');
+    const games = screen.getByRole('list', { name: 'Ver qué juegos' });
+    expect(within(games).getAllByRole('listitem')).toHaveLength(1);
   });
 
   it.each([
@@ -434,14 +436,17 @@ describe('how a copy ends', () => {
     );
   });
 
-  it('an undo asks for the card, and says what stayed', async () => {
+  it('an undo always asks, and says what stayed', async () => {
     await copy('copy-undone-partly');
     await said('12 juegos copiados.');
     await press('Deshacer');
+    // The card says which one it is: only the deleting is asked.
     expect(
-      (await button('Sí, es esta')).closest('[role=group]'),
-    ).toHaveTextContent('Vas a deshacer una copia en esta tarjeta de 64 GB.');
-    await press('Sí, es esta');
+      (await button('Sí, quitarlos')).closest('[role=group]'),
+    ).toHaveTextContent(
+      /^¿Quitar de Mi Anbernic los 12 juegos que se copiaron\?Sí, quitarlos/,
+    );
+    await press('Sí, quitarlos');
     await said('Deshecho en 9 de 12 juegos.');
     expect(await panel()).toHaveTextContent('3 ya no estaban en la tarjeta.');
     // It is over: there is nothing to be done with it.
@@ -457,7 +462,7 @@ describe('how a copy ends', () => {
     await copy('copy-undone-in-use');
     await said('12 juegos copiados.');
     await press('Deshacer');
-    await press('Sí, es esta');
+    await press('Sí, quitarlos');
     await said('Deshecho en 9 de 12 juegos.');
     expect(await panel()).toHaveTextContent(
       '2 se quedan enteros: un programa tiene abierto alguno de sus archivos.',
@@ -466,8 +471,55 @@ describe('how a copy ends', () => {
       '1 se queda a medias: se borró una parte de sus archivos',
     );
     await press('Volver a deshacer');
-    await press('Sí, es esta');
+    await press('Sí, quitarlos');
     await said('Deshecho. 3 juegos ya no están en Mi Anbernic.');
+  });
+
+  it('an undo that finds nothing leaves only the card to eject', async () => {
+    await copy('copy-undone-gone');
+    await said('12 juegos copiados.');
+    await press('Deshacer');
+    await press('Sí, quitarlos');
+    await said('Deshecho en 0 de 12 juegos.');
+    expect(
+      screen.queryByRole('button', { name: 'Darlo por terminado' }),
+    ).toBeNull();
+    await press('Expulsar');
+    expect(
+      await screen.findByText('Ya puedes sacar la tarjeta.'),
+    ).toBeVisible();
+  });
+
+  it('an undo that stops is of the games that were copied', async () => {
+    await open('copy-paused');
+    await press('Deshacer');
+    const ask = (await button('Sí, quitarlos')).closest('[role=group]')!;
+    expect(ask).toHaveTextContent(
+      'Vas a deshacer una copia en esta tarjeta de 64 GB.',
+    );
+    expect(ask).toHaveTextContent(
+      '¿Es Mi Anbernic? ¿Quitar de Mi Anbernic los 7 juegos que se copiaron?',
+    );
+    let stopped = false;
+    const listen = useDeviceCopyStore.subscribe(({ view }) => {
+      if (view?.kind === 'undo' && view.game === 3 && !stopped) {
+        stopped = true;
+        void useDeviceCopyStore.getState().stop();
+      }
+    });
+    await press('Sí, quitarlos');
+    await said('Paraste antes de terminar. Deshecho en 3 de 7 juegos.');
+    listen();
+    expect(screen.queryByRole('button', { name: 'Continuar' })).toBeNull();
+    // On the screen of the device it is still an undo.
+    await press('Cerrar');
+    expect(
+      await screen.findByText(/^Deshacer una copia se quedó a medias: 3 de 7/),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Continuar' })).toBeNull();
+    await press('Terminar de deshacer');
+    await press('Sí, quitarlos');
+    await said('Deshecho. 4 juegos ya no están en Mi Anbernic.');
   });
 });
 
@@ -522,7 +574,7 @@ describe('a copy that was left halfway', () => {
     expect(says).toHaveTextContent('Este trabajo no se hizo en esta tarjeta');
     expect(within(says).getAllByRole('button')).toHaveLength(3);
     await press('Deshacer solo lo que sigue igual');
-    await press('Sí, es esta');
+    await press('Sí, quitarlos');
     await said('Deshecho.');
   });
 

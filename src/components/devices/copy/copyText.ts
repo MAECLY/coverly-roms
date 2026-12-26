@@ -66,14 +66,18 @@ export function copyText(
   return undoing || ejected ? how : `${how} ${say('canEject')}`;
 }
 
-/** «12 juegos a Mi Anbernic». */
+/** «12 juegos a Mi Anbernic»; of an undo that stopped, how far it got. */
 export function copiedText(
   t: TFunction,
-  { nickname: name, games, of }: DeviceHistory,
+  { nickname: name, games, of, undoing }: DeviceHistory,
   locale: string,
 ): string {
   const n = new Intl.NumberFormat(locale);
-  return games < of
-    ? t('jobs.copiedPartly', { name, done: n.format(games), of: n.format(of) })
+  return undoing || games < of
+    ? t(`jobs.${undoing ? 'copiedUndoing' : 'copiedPartly'}`, {
+        name,
+        done: n.format(games),
+        of: n.format(of),
+      })
     : counted(t, 'jobs.copied', games, locale, { name });
 }

@@ -116,10 +116,9 @@ function Ask({
     return (
       <CopyQuestion
         ask={ask.question.ask}
-        undoing={ask.goes === 'back'}
         busy={busy}
         onYes={() => void store().goSure()}
-        onNo={() => itIsNot(device)}
+        onNo={() => itIsNot(device, ask.question?.ask.sure)}
       />
     );
   if (!ask.notHere) return null;
@@ -158,10 +157,11 @@ function Ask({
   );
 }
 
-/** «No»: the card is let go, and an answer that said it was is taken back. */
-function itIsNot(device: DeviceCard): void {
+/** «No»: the card is let go, and an answer that said it was is taken back;
+ * unless the card says which one it is, and the «No» is to an undo. */
+function itIsNot(device: DeviceCard, sure = false): void {
   store().close();
-  if (device.answered)
+  if (device.answered && !sure)
     void useDevicesStore.getState().answer(device.id, 'it-was-not');
 }
 

@@ -4746,6 +4746,7 @@ fn device_samples() -> Value {
                     job: "20261225-101500-000000000".into(),
                     done: 7,
                     of: 12,
+                    undoing: false,
                 }),
                 not_kept: vec!["Copper Fields".into()],
                 unread_files: vec!["Roms/GBA/A.gba".into()],
@@ -5151,6 +5152,8 @@ fn device_samples() -> Value {
             id: Some("d1".into()),
             games: 7,
             of: 12,
+            undoing: false,
+            not_kept: false,
         },
         "device_copy": device_copy_samples(),
     })
@@ -5176,6 +5179,8 @@ fn device_copy_samples() -> Value {
             free: Some(18_200_000_000),
             games: vec!["Aurora Tales".into()],
         },
+        undo: None,
+        sure: false,
     };
     let file = |text: &str| text.to_string();
     let left = [
@@ -5276,7 +5281,10 @@ fn device_copy_samples() -> Value {
         "answers": [
             CopyAnswer::Started,
             CopyAnswer::Expired { plan: Box::new(plan.clone()) },
-            CopyAnswer::Ask { token: "2".into(), question },
+            CopyAnswer::Ask {
+                token: "2".into(),
+                question: CopyQuestion { undo: Some(7), sure: true, ..question },
+            },
             CopyAnswer::NotDoneHere { there: 1, of: 6 },
         ],
         "views": [

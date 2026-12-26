@@ -105,16 +105,22 @@ pub fn undo_copy(
     let todo: Vec<&JobGame> = (read.games.iter().rev())
         .filter(|g| !matches!(g.state, GameState::Undone | GameState::Dropped(_)))
         .collect();
-    for (n, g) in todo.iter().enumerate() {
+    // One that never got to be whole was never said to be there.
+    let whole = todo.iter().filter(|g| g.ready.is_some()).count();
+    let mut at = 0;
+    for g in todo {
         let mut gone = false;
-        let title = g.open.as_ref().map_or("", |o| &o.title);
-        (env.progress)(CopyProgress {
-            game: n + 1,
-            games: todo.len(),
-            title: title.to_string(),
-            bytes: 0,
-            total: 0,
-        });
+        if g.ready.is_some() {
+            at += 1;
+            let title = g.open.as_ref().map_or("", |o| &o.title);
+            (env.progress)(CopyProgress {
+                game: at,
+                games: whole,
+                title: title.to_string(),
+                bytes: 0,
+                total: 0,
+            });
+        }
         let list = match undoing.game(db, g, &mut journal) {
             Ok(Fate::Changed) => &mut out.changed,
             Ok(Fate::OnlyCopy) => &mut out.only_copy,
@@ -145,7 +151,6 @@ pub fn undo_copy(
             Err(Stop::Drop(_)) => &mut out.changed,
         };
         stays |= !gone;
-        // One that never got to be whole was never said to be there.
         if g.ready.is_some() {
             list.extend(g.open.iter().map(|o| o.game.clone()));
         }

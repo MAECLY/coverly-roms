@@ -26,7 +26,7 @@ export function CopyHistory({
 }): JSX.Element | null {
   const t = useT();
   const locale = useContext(LocaleContext);
-  const { id, nickname: name, of } = h.device;
+  const { id, nickname: name, of, undoing, not_kept: bad } = h.device;
   const there = useDevicesStore(
     (s) => s.view?.devices.find((d) => d.id === id)?.state === 'connected',
   );
@@ -47,12 +47,13 @@ export function CopyHistory({
     useNavStore.getState().openDevice(id!);
     void useDeviceCopyStore.getState().go(id!, goes, h.job);
   };
+  const undo = undoing ? 'undoRest' : 'undo';
   const off = disabled || busy || running;
   const can = there && !off;
   return (
     <span className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="flex flex-wrap gap-1">
-        {of > 0 && !h.complete && (
+        {of > 0 && !h.complete && !undoing && (
           <Button
             size="sm"
             disabled={!can}
@@ -65,10 +66,10 @@ export function CopyHistory({
         <Button
           size="sm"
           disabled={!can}
-          aria-label={label('undo')}
+          aria-label={label(undo)}
           onClick={() => go('back')}
         >
-          {t('devices.copy.undo')}
+          {t(`devices.copy.${undo}`)}
         </Button>
         {!h.complete && (
           <Button
@@ -83,6 +84,11 @@ export function CopyHistory({
           </Button>
         )}
       </span>
+      {bad && (
+        <span className="text-caption text-cr-danger">
+          {t('devices.copy.notKept')}
+        </span>
+      )}
       {known && !there && !running && (
         <span className="text-caption text-cr-text-secondary">
           {t(`jobs.${id === null ? 'copiedForgotten' : 'copiedAway'}`, {

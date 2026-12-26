@@ -336,8 +336,10 @@ fn a_card_not_proven_is_asked_in_each_job() {
         job,
         ..JobRequest::default()
     };
-    let asked = f.go(JobGoes::Back, &request).unwrap();
-    assert!(matches!(asked, CopyAnswer::Ask { .. }), "{asked:?}");
+    let CopyAnswer::Ask { question, .. } = f.go(JobGoes::Back, &request).unwrap() else {
+        panic!("it is asked");
+    };
+    assert_eq!((question.undo, question.sure), (Some(1), false));
 }
 
 /// With Coverly's file on the card, after the first copy it is not asked.
@@ -346,14 +348,19 @@ fn a_card_that_proves_itself_is_asked_once() {
     let f = Fx::new(2, true);
     assert!(f.plan().question.is_some());
     let end = f.copy();
-    let back = f.go(
-        JobGoes::Back,
-        &JobRequest {
-            job: end.job,
-            ..JobRequest::default()
-        },
-    );
-    assert_eq!(back, Ok(CopyAnswer::Started));
+    // An undo deletes: it is asked, and not which card it is.
+    let mut request = JobRequest {
+        job: end.job,
+        ..JobRequest::default()
+    };
+    let there = names(&f.card());
+    let Ok(CopyAnswer::Ask { token, question }) = f.go(JobGoes::Back, &request) else {
+        panic!("it is asked");
+    };
+    assert_eq!((question.undo, question.sure), (Some(2), true));
+    assert_eq!(names(&f.card()), there);
+    request.token = Some(token);
+    assert_eq!(f.go(JobGoes::Back, &request), Ok(CopyAnswer::Started));
     assert_eq!(f.end().end.unwrap().done.len(), 2);
     let plan = f.plan();
     assert_eq!((plan.question.clone(), plan.plan.games.len()), (None, 2));
@@ -624,6 +631,121 @@ fn a_job_of_a_device_is_undone_from_its_card() {
     f.go_with_yes(JobGoes::Back, &line.job);
     assert_eq!(names(&f.card()), before);
     assert!(f.st.job_history().unwrap()[0].undone);
+}
+
+/// The mock answers the same (`mockDeviceCopy.test.ts`): change both.
+#[test]
+fn an_undo_that_stops_is_told_as_an_undo() {
+    let f = Fx::new(6, true);
+    let before = names(&f.card());
+    f.stop_at(5);
+    let copied = f.copy();
+    let left = copied.done.len();
+    assert!(left > 2 && left < 6, "{copied:?}");
+    let card = f.device().job.unwrap();
+    assert_eq!((card.undoing, card.done, card.of), (false, left, 6));
+
+    f.stop_at(2);
+    let end = f.go_with_yes(JobGoes::Back, &copied.job);
+    assert_eq!(end.paused, Some(Paused::Stopped));
+    let gone = end.done.len();
+    assert!(gone > 0 && gone < left, "{end:?}");
+    // Of the games that were copied, and not of the ones that were to be.
+    assert_eq!(end.of, left);
+    let card = f.device().job.unwrap();
+    assert_eq!((card.undoing, card.done, card.of), (true, gone, left));
+    let line = f.st.job_history().unwrap().remove(0);
+    let device = line.device.unwrap();
+    assert!(!line.complete && !line.undone && device.undoing);
+    assert_eq!((device.games, device.of), (gone, left));
+
+    f.during(|_| {});
+    let end = f.go_with_yes(JobGoes::Back, &copied.job);
+    assert_eq!((end.paused, end.done.len()), (None, left - gone));
+    assert_eq!(end.of, left - gone);
+    assert_eq!(names(&f.card()), before);
+    assert_eq!(f.device().job, None);
+}
+
+/// One that ended with games that stay is over: it does not wait.
+#[test]
+fn an_undo_that_keeps_games_does_not_wait() {
+    let f = Fx::new(5, true);
+    let job = f.copy().job;
+    fs::write(f.card().join("roms/snes/Game 000.sfc"), b"mine now").unwrap();
+    let end = f.go_with_yes(JobGoes::Back, &job);
+    assert_eq!((end.done.len(), end.changed.len()), (4, 1));
+    assert_eq!((end.paused, f.device().job), (None, None));
+    let line = f.st.job_history().unwrap().remove(0);
+    assert!(line.complete && !line.undone && !line.device.unwrap().undoing);
+}
+
+/// With nothing of it on the card, there is no job to close any more.
+#[test]
+fn an_undo_that_finds_nothing_is_over() {
+    let f = Fx::new(4, true);
+    let job = f.copy().job;
+    for i in 0..4 {
+        let name = format!("roms/snes/Game {i:03}.sfc");
+        fs::remove_file(f.card().join(name)).unwrap();
+    }
+    let mut request = JobRequest {
+        job: job.clone(),
+        only_what_matches: true,
+        ..JobRequest::default()
+    };
+    let CopyAnswer::Ask { token, .. } = f.go(JobGoes::Back, &request).unwrap() else {
+        panic!("it is asked");
+    };
+    request.token = Some(token);
+    assert_eq!(f.go(JobGoes::Back, &request), Ok(CopyAnswer::Started));
+    let end = f.end().end.unwrap();
+    assert_eq!((end.done.len(), end.gone.len(), end.paused), (0, 4, None));
+    assert_eq!(f.device().job, None);
+    let none = Some(IpcError::NothingToUndo);
+    assert_eq!(f.st.close_device_job(&job).err(), none);
+    assert_eq!(f.go(JobGoes::Back, &request).err(), none);
+}
+
+/// What the card did not keep is told of the games that it still has.
+#[test]
+fn after_an_undo_the_bad_card_names_what_it_still_has() {
+    let f = Fx::new(4, true);
+    let card = f.card();
+    f.during(move |v| {
+        let file = card.join("roms/snes/Game 000.sfc");
+        if v.state == CopyState::Finishing && v.kind == CopyKind::Copy {
+            let size = fs::metadata(&file).unwrap().len() as usize;
+            fs::write(&file, vec![7; size]).unwrap();
+        }
+    });
+    let end = f.copy();
+    assert!(end.not_kept);
+    assert_eq!(end.not_kept_games, end.done);
+    assert_eq!(f.device().not_kept.len(), 4);
+    let history = || f.st.job_history().unwrap().remove(0).device.unwrap();
+    assert!(history().not_kept);
+
+    let end = f.go_with_yes(JobGoes::Back, &end.job);
+    assert_eq!((end.done.len(), end.changed.len()), (3, 1));
+    assert_eq!(f.device().not_kept, end.changed);
+    assert!(end.not_kept);
+    assert_eq!(end.not_kept_games, end.changed);
+
+    // With the last one gone there is nothing to be told.
+    fs::remove_file(f.card().join("roms/snes/Game 000.sfc")).unwrap();
+    let mut request = JobRequest {
+        job: end.job,
+        only_what_matches: true,
+        ..JobRequest::default()
+    };
+    if let CopyAnswer::Ask { token, .. } = f.go(JobGoes::Back, &request).unwrap() {
+        request.token = Some(token);
+        f.go(JobGoes::Back, &request).unwrap();
+    }
+    let end = f.end().end.unwrap();
+    assert!(!end.not_kept);
+    assert_eq!(f.device().not_kept, Vec::<String>::new());
 }
 
 /// It is on the card, and not in the library's list of devices.

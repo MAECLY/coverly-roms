@@ -77,16 +77,15 @@ export function NotKept({ games }: { games: readonly string[] }): JSX.Element {
   );
 }
 
-/** «Continuar», «Deshacer» and «Darlo por terminado», of a job that waits. */
+/** «Continuar», «Deshacer» and «Darlo por terminado», of a job that waits.
+ * An undo that stopped goes on, and nothing more is copied by it. */
 export function JobButtons({
   device,
   job,
-  resume = true,
   primary = false,
 }: {
   device: DeviceCard;
   job: DeviceJob;
-  resume?: boolean;
   primary?: boolean;
 }): JSX.Element {
   const t = useT();
@@ -95,7 +94,7 @@ export function JobButtons({
   const can = device.state === 'connected' && !busy;
   return (
     <div className="device-question__answers">
-      {resume && job.of > 0 && (
+      {!job.undoing && job.of > 0 && (
         <Button
           size="sm"
           variant={primary ? 'primary' : 'outline'}
@@ -107,10 +106,11 @@ export function JobButtons({
       )}
       <Button
         size="sm"
+        variant={primary && job.undoing ? 'primary' : 'outline'}
         disabled={!can}
         onClick={() => void store().go(device.id, 'back', job.job)}
       >
-        {say('undo')}
+        {say(job.undoing ? 'undoRest' : 'undo')}
       </Button>
       <Button
         size="sm"
@@ -123,7 +123,7 @@ export function JobButtons({
   );
 }
 
-/** A copy that was left halfway, said on the device's own screen. */
+/** A copy, or an undo, that was left halfway, said on the device's own screen. */
 export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
@@ -134,7 +134,7 @@ export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
       <p>
         {job.of === 0
           ? t('devices.copy.waitingUnread')
-          : t('devices.copy.waiting', {
+          : t(`devices.copy.${job.undoing ? 'waitingUndo' : 'waiting'}`, {
               done: n(job.done),
               of: n(job.of),
             })}{' '}
@@ -170,7 +170,12 @@ export function CopyEnd({
     counted(t, `devices.copy.${key}`, games.length, locale);
   const kind = end.paused?.kind;
   const there = device.state === 'connected';
-  const job = { job: end.job, done: end.done.length, of: end.of };
+  const job = {
+    job: end.job,
+    done: end.done.length,
+    of: end.of,
+    undoing,
+  };
   // What changed, or is the only copy, would stay the same.
   const again = [...end.waiting, ...end.in_use, ...end.partly].length > 0;
   const step = ['anbernic-stock', 'knulli'].find(
@@ -180,12 +185,7 @@ export function CopyEnd({
   if (kind)
     buttons = (
       <>
-        <JobButtons
-          device={device}
-          job={job}
-          resume={!undoing}
-          primary={!undoing}
-        />
+        <JobButtons device={device} job={job} primary />
         <p className="device-note">{say('closeHint')}</p>
       </>
     );
@@ -247,7 +247,7 @@ export function CopyEnd({
       {kind && kind !== 'stopped' && (
         <p className="m-0">{say(`next.${kind}`)}</p>
       )}
-      {end.not_kept && <NotKept games={end.done} />}
+      {end.not_kept && <NotKept games={end.not_kept_games} />}
       {end.failed.length > 0 && (
         <Listed
           title={<strong>{say('failedTitle')}</strong>}

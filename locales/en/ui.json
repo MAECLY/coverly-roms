@@ -1627,6 +1627,7 @@
     "copied": "{n} games to {name}",
     "copiedOne": "1 game to {name}",
     "copiedPartly": "{done} of {of} games to {name}",
+    "copiedUndoing": "Undoing the copy to {name} was left halfway: {done} of {of} games",
     "copiedAway": "Connect {name} to continue or undo.",
     "copiedForgotten": "You removed {name} from Coverly. To undo this, add it again."
   },
@@ -4533,7 +4534,14 @@
         "hasGames": "It has {games}.",
         "hasFree": "It has no game that we know. {free} are free.",
         "is": "Is it {name}?",
+        "labelUndo": "Undo the copy?",
+        "take": "Remove from {name} the {n} games that were copied?",
+        "takeOne": "Remove from {name} the game that was copied?",
+        "takeNone": "Undo the copy on {name}? No game got to be copied whole.",
         "yes": "Yes, it is this one",
+        "yesTake": "Yes, remove them",
+        "yesTakeOne": "Yes, remove it",
+        "yesUndo": "Yes, undo it",
         "no": "No",
         "said": "You said that it is {name}.",
         "first": "First, say whether it is this card."
@@ -4586,6 +4594,7 @@
         "library": "Connect it again and continue."
       },
       "waiting": "A copy was left halfway: {done} of {of} games.",
+      "waitingUndo": "Undoing a copy was left halfway: {done} of {of} games.",
       "waitingUnread": "A copy was left halfway and cannot continue, because its list cannot be read. Undo it or consider it finished.",
       "resume": "Continue",
       "undo": "Undo",
@@ -4614,6 +4623,7 @@
         "system": "It is not ejected: the system, your home folder or Coverly's data are on that same disk.",
         "unknown": "It is not ejected from here: we could not tell whether that same disk has something of your library or of the system. Eject it from your system."
       },
+      "undoRest": "Finish undoing",
       "undoAgain": "Undo again",
       "retry": "Try again",
       "eject": "Eject",

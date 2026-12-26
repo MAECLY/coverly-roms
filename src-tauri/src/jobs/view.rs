@@ -538,9 +538,14 @@ pub struct DeviceHistoryView {
     pub nickname: String,
     /// The device that has that card now; `None` for a forgotten one.
     pub id: Option<String>,
+    /// The ones that were copied; of an undo that stopped, undone.
     pub games: usize,
-    /// 0: its list cannot be read, and it can only be closed.
+    /// 0: its list cannot be read, and it cannot go on.
     pub of: usize,
+    /// It is an undo of a copy that stopped before its end.
+    pub undoing: bool,
+    /// The card did not keep what was written on it.
+    pub not_kept: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

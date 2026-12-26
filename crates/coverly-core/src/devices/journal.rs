@@ -182,6 +182,21 @@ impl DeviceJob {
         }
     }
 
+    /// An undo of it began, and did not get to its end.
+    pub fn is_undoing(&self) -> bool {
+        use GameState::{Undoing, Undone};
+        !self.complete && (self.games.iter()).any(|g| matches!(g.state, Undoing | Undone))
+    }
+
+    /// Of the games that it left whole on the card, how many were undone, and
+    /// how many there were.
+    pub fn undone(&self) -> (usize, usize) {
+        let left = |g: &&JobGame| g.ready.is_some() && !matches!(g.state, GameState::Dropped(_));
+        let left = self.games.iter().filter(left);
+        let undone = left.clone().filter(|g| g.state == GameState::Undone);
+        (undone.count(), left.count())
+    }
+
     /// The titles of its games, by their ids.
     pub fn titles(&self) -> HashMap<&str, &str> {
         let opens = self.games.iter().filter_map(|g| g.open.as_ref());

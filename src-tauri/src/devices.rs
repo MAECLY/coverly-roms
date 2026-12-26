@@ -329,7 +329,14 @@ pub(crate) struct Inner {
     /// Why the file of a card was not written the last time.
     card_problems: HashMap<String, &'static str>,
     /// What a card did not keep of its last copy, by its games.
-    pub(crate) not_kept: HashMap<String, Vec<String>>,
+    pub(crate) not_kept: HashMap<String, NotKept>,
+}
+
+/// What a card has of a copy, and is not what was written.
+pub(crate) struct NotKept {
+    pub job: String,
+    /// Their titles.
+    pub games: Vec<String>,
 }
 
 /// What the app keeps about devices while it is open.
@@ -679,7 +686,7 @@ impl AppState {
             systems: db.device_systems(&device.id)?,
             card_file,
             job,
-            not_kept: inner.not_kept.get(&device.id).cloned().unwrap_or_default(),
+            not_kept: (inner.not_kept.get(&device.id)).map_or(vec![], |bad| bad.games.clone()),
         };
         Ok((card, path))
     }

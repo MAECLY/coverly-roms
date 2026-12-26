@@ -35,6 +35,7 @@ export const MOCK_COPY_SCENARIOS = [
   'copy-other-card',
   'copy-undone-partly',
   'copy-undone-in-use',
+  'copy-undone-gone',
 ] as const;
 export type MockCopyScenario = (typeof MOCK_COPY_SCENARIOS)[number];
 
@@ -70,8 +71,11 @@ export interface MockCopyHost {
 
 interface Doing {
   id: string;
+  /** What the card has of it. */
   done: string[];
   left: string[];
+  /** What an undo that stopped took out. */
+  undone: string[];
 }
 
 const GB = 1_000_000_000;
@@ -119,7 +123,12 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
 
   if (scenario.startsWith('copy-paused') || scenario === 'copy-other-card') {
     const titles = wanted('dev-1').map((r) => r.library!.title);
-    job = { id: 'dev-1', done: titles.slice(0, 7), left: titles.slice(7) };
+    job = {
+      id: 'dev-1',
+      done: titles.slice(0, 7),
+      left: titles.slice(7),
+      undone: [],
+    };
     settle();
   }
   if (scenario === 'copy-not-kept')
@@ -133,15 +142,22 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
   function settle() {
     for (const id of ['dev-1'])
       host.set(id, {
-        job: job && {
-          job: MOCK_COPY_JOB,
-          done: job.done.length,
-          of: job.done.length + job.left.length,
-        },
+        job: job && { job: MOCK_COPY_JOB, ...howFar(job) },
       });
   }
 
-  function ask(id: string): DeviceCopyQuestion {
+  /** As Rust counts them: an undo is of the games that were copied. */
+  function howFar({ done, left, undone }: Doing) {
+    return undone.length > 0
+      ? {
+          undoing: true,
+          done: undone.length,
+          of: undone.length + done.length,
+        }
+      : { undoing: false, done: done.length, of: done.length + left.length };
+  }
+
+  function ask(id: string, undo: number | null = null): DeviceCopyQuestion {
     const d = find(id);
     return {
       nickname: d.nickname,
@@ -155,6 +171,8 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
           .slice(0, 3)
           .map((r) => r.device!.title),
       },
+      undo,
+      sure: proven.has(id),
     };
   }
 
@@ -275,6 +293,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     paused: null,
     library: null,
     not_kept: false,
+    not_kept_games: [],
   };
 
   /** Copies `titles`, one after another, as the scenario says. */
@@ -335,7 +354,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       ),
     );
     const left = titles.filter((t) => !now.has(t) && !failed.includes(t));
-    job = paused ? { id, done, left } : { id, done, left: [] };
+    job = { id, done, left: paused ? left : [], undone: [] };
     if (paused?.kind === 'card')
       host.set(id, { state: 'offline', path: null, connected_since: null });
     settleIf(paused !== null);
@@ -364,17 +383,28 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     job = now;
   }
 
-  async function undo(id: string, titles: string[]) {
-    const base = blank(id, 'undo', titles.length);
-    for (const [at, title] of titles.entries()) {
-      say({ ...base, game: at + 1, title, bytes: at, total: titles.length });
+  async function undo(id: string, all: string[]) {
+    const base = blank(id, 'undo', all.length);
+    const before = job!;
+    let titles = all;
+    for (const [at, title] of all.entries()) {
+      say({ ...base, game: at + 1, title });
       await host.tick();
+      if (stopped && at + 1 < all.length) {
+        titles = all.slice(0, at + 1);
+        break;
+      }
     }
-    const partly = scenario === 'copy-undone-partly';
-    const gone = partly ? titles.slice(-3) : [];
+    const cut = titles.length < all.length;
+    const gone =
+      scenario === 'copy-undone-gone'
+        ? titles
+        : scenario === 'copy-undone-partly'
+          ? titles.slice(-3)
+          : [];
     // They go when it is undone again.
     const holds =
-      scenario === 'copy-undone-in-use' && titles.length > 3
+      scenario === 'copy-undone-in-use' && !cut && titles.length > 3
         ? { in_use: titles.slice(0, 2), partly: titles.slice(2, 3) }
         : { in_use: [], partly: [] };
     const stay = [...holds.in_use, ...holds.partly];
@@ -389,15 +419,31 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
             : r,
         ),
     );
-    past = job && { ...job, done: stay.length > 0 ? stay : job.done };
-    undone = stay.length === 0;
-    job = null;
+    if (cut)
+      job = {
+        ...before,
+        done: all.slice(titles.length),
+        undone: [...before.undone, ...titles],
+      };
+    else {
+      // One that ended is over, also with games that stay.
+      past = { ...before, done: stay.length > 0 ? stay : before.done };
+      undone = stay.length === 0;
+      job = null;
+    }
     settle();
     say({
       ...base,
       game: titles.length,
       state: 'ended',
-      end: { ...NO_END, of: titles.length, done: [...back], gone, ...holds },
+      end: {
+        ...NO_END,
+        of: all.length,
+        done: [...back],
+        gone,
+        ...holds,
+        paused: cut ? { kind: 'stopped' } : null,
+      },
     });
     host.tell();
   }
@@ -409,22 +455,31 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
   ): Promise<DeviceCopyAnswer> {
     await host.tick();
     idle();
-    if (back && !undone) job ??= past;
-    if (!job || request.job !== MOCK_COPY_JOB)
-      throw new BackendError('bad-request', 'no such job');
+    mine(request.job);
+    if (back) job ??= past;
+    if (!job) throw new BackendError('bad-request', 'nothing to go on with');
     const { id } = job;
     connected(id);
     if (scenario === 'copy-other-card' && !(back && request.only_what_matches))
       return { kind: 'not-done-here', there: 1, of: 7 };
-    if (question === null || request.token !== question) {
+    const said = question !== null && request.token === question;
+    question = null;
+    // An undo deletes: it is asked also of a card that says which one it is.
+    if (!said && (back || !proven.has(id))) {
       token += 1;
       question = String(token);
-      return { kind: 'ask', token: question, question: ask(id) };
+      const games = back ? job.done.length : null;
+      return { kind: 'ask', token: question, question: ask(id, games) };
     }
-    question = null;
     stopped = false;
     run(id);
     return { kind: 'started' };
+  }
+
+  /** An undo that left nothing of it there took its journal too. */
+  function mine(asked: string) {
+    if (asked !== MOCK_COPY_JOB || !(job ?? (undone ? null : past)))
+      throw new BackendError('nothing-to-undo');
   }
 
   return {
@@ -432,6 +487,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       const of = job ?? past;
       if (!of) return [];
       const d = host.devices().find((x) => x.id === of.id);
+      const { undoing, done: games, of: all } = howFar(of);
       return [
         {
           job: MOCK_COPY_JOB,
@@ -445,8 +501,10 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
           device: {
             nickname: 'Mi Anbernic',
             id: d?.id ?? null,
-            games: of.done.length,
-            of: of.done.length + of.left.length,
+            games,
+            of: all,
+            undoing,
+            not_kept: (d?.not_kept.length ?? 0) > 0,
           },
         },
       ];
@@ -527,8 +585,9 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
         },
         true,
       ),
-    async closeDeviceJob() {
+    async closeDeviceJob(asked) {
       await host.tick();
+      mine(asked);
       past = job ?? past;
       job = null;
       settle();

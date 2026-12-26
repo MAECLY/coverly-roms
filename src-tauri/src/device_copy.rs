@@ -29,7 +29,7 @@ use coverly_core::volumes::physical::{disks_of, is_apart, system_root, Disks, Sh
 use coverly_core::write::JobSummary;
 use serde::{Deserialize, Serialize};
 
-use crate::devices::{code, start, storage, tell, DeviceEvents, DevicesView, Work, EVERY};
+use crate::devices::{code, start, storage, tell, DeviceEvents, DevicesView, NotKept, Work, EVERY};
 use crate::error::IpcError;
 use crate::jobs::view::DeviceHistoryView;
 use crate::jobs::OwnedManualWrite;
@@ -42,8 +42,10 @@ const WAIT: Duration = Duration::from_millis(50);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DeviceJobCard {
     pub job: String,
+    /// Games copied; or undone, of an undo that stopped.
     pub done: usize,
     pub of: usize,
+    pub undoing: bool,
 }
 
 /// «Is it this card?», with what is on it now.
@@ -51,6 +53,10 @@ pub struct DeviceJobCard {
 pub struct CopyQuestion {
     pub nickname: String,
     pub face: CardFace,
+    /// How many games an undo would take out; `None`: it is not one.
+    pub undo: Option<usize>,
+    /// The card says by itself which one it is.
+    pub sure: bool,
 }
 
 /// What would be copied, and what it needs before.
@@ -153,6 +159,8 @@ pub struct CopyEnd {
     pub library: Option<String>,
     /// The card does not keep what is written on it.
     pub not_kept: bool,
+    /// What the card has of the job, then.
+    pub not_kept_games: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -273,11 +281,12 @@ impl AppState {
         // One whose list cannot be read is still there, to be undone or
         // closed.
         let read = device_job(data_dir, &job).ok();
-        let is_done = |g: &&coverly_core::devices::journal::JobGame| g.state == GameState::Done;
+        let (undoing, done, of) = read.as_ref().map_or((false, 0, 0), how_far);
         Ok(Some(DeviceJobCard {
             job,
-            done: (read.iter()).flat_map(|j| &j.games).filter(is_done).count(),
-            of: read.map_or(0, |j| j.planned.len()),
+            done,
+            of,
+            undoing,
         }))
     }
 
@@ -332,6 +341,8 @@ impl AppState {
             question: (!proven).then(|| CopyQuestion {
                 nickname: device.nickname.clone(),
                 face: asked.face().clone(),
+                undo: None,
+                sure: false,
             }),
             large: plan.space.adds >= large_transfer_threshold(),
             tried,
@@ -398,12 +409,20 @@ impl AppState {
     pub(crate) fn copied_to(&self, db: &LibraryDb, job: &JobSummary) -> Option<DeviceHistoryView> {
         let tag = job.device.as_ref()?;
         let read = device_job(self.base_dirs().1, &job.job).ok();
-        let now = storage_of(db, tag).ok();
+        let id = storage_of(db, tag).ok().map(|(device, _)| device.id);
+        let (undoing, games, of) = match &read {
+            Some(j) if j.is_undoing() => how_far(j),
+            _ => (false, job.entries, read.map_or(0, |j| j.planned.len())),
+        };
+        let inner = self.devices.lock();
+        let bad = id.as_ref().and_then(|id| inner.not_kept.get(id));
         Some(DeviceHistoryView {
             nickname: tag.nickname.clone(),
-            id: now.map(|(device, _)| device.id),
-            games: job.entries,
-            of: read.map_or(0, |j| j.planned.len()),
+            not_kept: bad.is_some_and(|b| b.job == job.job),
+            id,
+            games,
+            of,
+            undoing,
         })
     }
 
@@ -547,7 +566,8 @@ impl AppState {
         let job = self.last_job(stored);
         let look = self.with_finish(db, &device.id, cancel, |env| look_again(db, stored, env))?;
         if look == Some(SecondLook::Bad) {
-            self.not_kept(&device.id, job.map(|j| copied(&j)).unwrap_or_default());
+            let (id, games) = job.map(|j| (j.job.clone(), copied(&j))).unwrap_or_default();
+            self.not_kept(&device.id, &id, games);
         }
         Ok(())
     }
@@ -561,9 +581,11 @@ impl AppState {
         device_job(data_dir, &last.job).ok()
     }
 
-    fn not_kept(&self, id: &str, games: Vec<String>) {
+    fn not_kept(&self, id: &str, job: &str, games: Vec<String>) {
         log::warn!("device {id}: the card does not keep what is written on it");
-        self.devices.lock().not_kept.insert(id.into(), games);
+        let job = job.to_string();
+        let bad = NotKept { job, games };
+        self.devices.lock().not_kept.insert(id.into(), bad);
     }
 
     fn with_finish<T>(
@@ -597,10 +619,21 @@ impl AppState {
     }
 }
 
-/// The titles of what a job has on the card.
+/// Whether it is an undo that stopped; how many of its games are copied, or
+/// undone; and of how many.
+fn how_far(job: &DeviceJob) -> (bool, usize, usize) {
+    if job.is_undoing() {
+        let (undone, of) = job.undone();
+        return (true, undone, of);
+    }
+    let done = (job.games.iter()).filter(|g| g.state == GameState::Done);
+    (false, done.count(), job.planned.len())
+}
+
+/// The titles of what a job has on the card, also only in part.
 fn copied(job: &DeviceJob) -> Vec<String> {
     (job.games.iter())
-        .filter(|g| g.state == GameState::Done)
+        .filter(|g| matches!(g.state, GameState::Done | GameState::Undoing))
         .filter_map(|g| g.open.as_ref().map(|o| o.title.clone()))
         .collect()
 }
@@ -661,7 +694,8 @@ pub fn apply_device_sync<H: StateHost + Clone>(
 }
 
 /// Goes on with a job, or undoes it, asking which card it is when the card
-/// does not say so by itself: in each job, and not once for all.
+/// does not say so by itself: in each job, and not once for all. An undo
+/// deletes, so it is always asked.
 pub fn go_on<H: StateHost + Clone>(
     host: &H,
     goes: JobGoes,
@@ -686,7 +720,7 @@ pub fn go_on<H: StateHost + Clone>(
     let (mut db, _) = state.require_library_db()?;
     let (device, storage_id) = storage_of(&db, &job.tag)?;
     let stored = db.device_storage(&storage_id)?;
-    let said_yes = said.is_some();
+    let answered = said.is_some();
     let asked = match said {
         Some(q) => q.asked,
         None => state.ask(&db, &storage_id)?,
@@ -702,11 +736,15 @@ pub fn go_on<H: StateHost + Clone>(
     let sure = asked.proof() == WriteProof::Proven
         && says == LeftSays::Same
         && storage_id == job.tag.storage;
-    if !said_yes && !sure {
+    let (undone, whole) = job.undone();
+    let to_undo = whole - undone;
+    if !answered && (goes == JobGoes::Back || !sure) {
         let token = state.devices.copying.token();
         let question = CopyQuestion {
             nickname: device.nickname.clone(),
             face: asked.face().clone(),
+            undo: (goes == JobGoes::Back).then_some(to_undo),
+            sure,
         };
         state.devices.copying.lock().question = Some(Question {
             token: token.clone(),
@@ -715,14 +753,16 @@ pub fn go_on<H: StateHost + Clone>(
         });
         return Ok(CopyAnswer::Ask { token, question });
     }
-    let (kind, what) = match goes {
-        JobGoes::On => (CopyKind::Copy, Job::On(request.job.clone())),
+    // A yes to deleting them says nothing of the card, that said it itself.
+    let said_yes = answered && !sure;
+    let (kind, games, what) = match goes {
+        JobGoes::On => (CopyKind::Copy, job.count(), Job::On(request.job.clone())),
         JobGoes::Back => {
             let (job, only) = (request.job.clone(), request.only_what_matches);
-            (CopyKind::Undo, Job::Back { job, only })
+            (CopyKind::Undo, to_undo, Job::Back { job, only })
         }
     };
-    let running = begin(host, &device, kind, job.count())?;
+    let running = begin(host, &device, kind, games)?;
     let leave = state.accept(&mut db, asked, &stored, said_yes);
     let leave = leave.inspect_err(|_| forget_view(state))?;
     run(running, device, leave, what, events);
@@ -925,6 +965,8 @@ fn finish(
         Done::Undo(u) => {
             log::info!("copy {} undone: {} games", u.job, u.undone.len());
             (end.done, end.gone) = (named(&u.undone), named(&u.gone));
+            let (undone, whole) = job.undone();
+            end.of = whole - undone;
             (end.changed, end.only_copy) = (named(&u.changed), named(&u.only_copy));
             (end.waiting, end.in_use) = (named(&u.waiting), named(&u.in_use));
             (end.partly, end.paused) = (named(&u.partly), u.paused.clone());
@@ -943,12 +985,23 @@ fn finish(
         }
     }
     end.not_kept |= end.paused == Some(Paused::CardFailed);
-    match &done {
-        _ if end.not_kept => state.not_kept(&device.id, end.done.clone()),
-        Done::Copy(_) => {
-            state.devices.lock().not_kept.remove(&device.id);
-        }
-        Done::Undo(_) => {}
+    let is_undo = matches!(done, Done::Undo(_));
+    let still = match is_undo {
+        // One that was undone whole has no journal any more.
+        true => device_job(state.base_dirs().1, &job.job).map_or(vec![], |j| copied(&j)),
+        false => end.done.clone(),
+    };
+    let known = (state.devices.lock().not_kept.get(&device.id)).is_some_and(|b| b.job == job.job);
+    if is_undo && still.is_empty() {
+        end.not_kept = false;
+    }
+    if end.not_kept || (is_undo && known && !still.is_empty()) {
+        state.not_kept(&device.id, &job.job, still.clone());
+    } else if !is_undo || known {
+        state.devices.lock().not_kept.remove(&device.id);
+    }
+    if end.not_kept {
+        end.not_kept_games = still;
     }
     end
 }
