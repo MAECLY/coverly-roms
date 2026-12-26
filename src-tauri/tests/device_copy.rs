@@ -22,8 +22,8 @@ use coverly_roms_lib::device_copy::{
     JobGoes, JobRequest,
 };
 use coverly_roms_lib::devices::{
-    self, AddDevice, DecideGames, DeviceCard, DeviceEvents, DeviceReadEvent, DevicesView,
-    PickGames, Step,
+    self, AddDevice, Answer, DecideGames, DeviceCard, DeviceEvents, DeviceReadEvent, DeviceState,
+    DevicesView, PickGames, Step,
 };
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::FillConfig;
@@ -82,6 +82,11 @@ impl Fx {
     /// A library with `games` of SNES, all chosen for a card with twenty
     /// games of its own; `own_file`: with Coverly's file on it.
     fn new(games: usize, own_file: bool) -> Fx {
+        Fx::with_stock(games, own_file, 20)
+    }
+
+    /// The same, with `stock` games on the card.
+    fn with_stock(games: usize, own_file: bool, stock: usize) -> Fx {
         let tmp = TempDir::new().unwrap();
         let base = tmp.path().canonicalize().unwrap();
         let resolver = Arc::new(FakeResolver::new([(base.as_path(), "uuid:HOME")]));
@@ -89,7 +94,7 @@ impl Fx {
             let name = format!("snes/Game {i:03}.sfc");
             put(&base.join("Library"), &name, &noise(200_000 + i), T);
         }
-        for i in 0..20 {
+        for i in 0..stock {
             let name = format!("roms/gba/Stock {i:02}.gba");
             put(&base.join("Card"), &name, &noise(700 + i), T);
         }
@@ -631,6 +636,40 @@ fn a_job_of_a_device_is_undone_from_its_card() {
     f.go_with_yes(JobGoes::Back, &line.job);
     assert_eq!(names(&f.card()), before);
     assert!(f.st.job_history().unwrap()[0].undone);
+}
+
+/// Coverly asks which card it is each time that it opens, with so few games.
+#[test]
+fn a_card_with_one_or_two_games_can_be_undone() {
+    for known in [1, 2] {
+        let mut f = Fx::with_stock(1, false, known);
+        let before = names(&f.card());
+        assert_eq!(f.copy().done.len(), 1);
+        let job = f.st.job_history().unwrap().remove(0).job;
+
+        f.st = app(&f.base, &f.resolver);
+        f.st.open_my_library(&mut |_| {}).unwrap();
+        let request = JobRequest {
+            job: job.clone(),
+            ..JobRequest::default()
+        };
+        if f.device().state == DeviceState::NeedsAnswer {
+            let copied = names(&f.card());
+            let refused = f.go(JobGoes::Back, &request);
+            assert_eq!(refused, Err(IpcError::DeviceNeedsAnswer));
+            assert_eq!(names(&f.card()), copied);
+            devices::answer_device(&f.st, &f.id, Answer::ItIs, &f.events).unwrap();
+        } else {
+            assert_eq!(known, 2, "three files are enough");
+        }
+        // It is still asked before it deletes.
+        assert!(matches!(
+            f.go(JobGoes::Back, &request).unwrap(),
+            CopyAnswer::Ask { .. }
+        ));
+        assert_eq!(f.go_with_yes(JobGoes::Back, &job).done.len(), 1);
+        assert_eq!(names(&f.card()), before);
+    }
 }
 
 /// The mock answers the same (`mockDeviceCopy.test.ts`): change both.

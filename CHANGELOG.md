@@ -66,7 +66,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
     `split`, `set`, `card-file`, `forget`, `pick`, `missing`, `rules`
     and `sync`, which lists what a copy would write and what would stay out,
-    and why, and copies it with `--apply`.
+    and why, and copies it with `--apply`. `coverly undo --job` takes a copy
+    back, with `--same-as` when Coverly cannot tell which card is there.
 - **Formats a frontend does not show.** When you organize for ES-DE, Batocera
   or Knulli, Coverly says which games will not appear in its list because of
   their format, like a `.cia` in ES-DE. They still go.

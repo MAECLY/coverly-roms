@@ -192,7 +192,7 @@ read -r -p '   Pulsa Intro para deshacer la copia. '
 
 echo
 echo '6. Deshacer'
-if ! "$coverly" undo --job "$job" --yes-this-card "${own[@]}"; then
+if ! "$coverly" undo --job "$job" --same-as "$id" --yes-this-card "${own[@]}"; then
   echo
   echo 'No se ha podido deshacer. Lo que hay en la tarjeta y no estaba al principio:'
   diff "$tmp/before" <(there) | sed -n 's/^> /  /p'

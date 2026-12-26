@@ -1279,6 +1279,109 @@ fn resume_and_undo_ask_again() {
         .stdout(contains("device").and(contains("undone")));
 }
 
+/// A card with so few games is asked in every command, so an undo needs a way
+/// to answer.
+#[test]
+fn a_card_with_one_game_can_be_undone() {
+    let c = Cards::new();
+    c.card("Uno", 1);
+    let id = c.add("Uno", &[]);
+    let a = c.game(&id, "A");
+    c.json(&["compare", &id, "--same-as", &id]);
+    c.json(&["pick", &id, "--game", &a]);
+    let before = others(&c, "Uno").into_keys().collect::<Vec<_>>();
+    let same = ["--same-as", &id];
+    c.applied(&id, &[&same[..], &["--yes-this-card"]].concat());
+    let copied = tree(&c.path("Uno"));
+    let job = c.last_job();
+    let undo = |more: &[&str]| c.writes(&[&["undo", "--job", &job], more].concat());
+    // Which card it is, and that it may be written on, are two questions.
+    (undo(&["--yes-this-card"]).assert().code(1)).stderr(
+        contains(format!("if it is Uno, use --same-as {id}")).and(contains("--not-same").not()),
+    );
+    (undo(&same).assert().code(1)).stderr(contains("--yes-this-card"));
+    undo(&["--same-as", "nope", "--yes-this-card"])
+        .assert()
+        .code(2);
+    assert_eq!(tree(&c.path("Uno")), copied);
+    (undo(&["--same-as", &id, "--yes-this-card"])
+        .assert()
+        .success())
+    .stdout(contains("1 game removed from Uno"));
+    assert_eq!(others(&c, "Uno").into_keys().collect::<Vec<_>>(), before);
+}
+
+/// The answer is wrong: what is there now is another card.
+#[test]
+fn a_wrong_answer_undoes_nothing_on_another_card() {
+    let c = Cards::new();
+    c.card("Uno", 1);
+    let id = c.add("Uno", &[]);
+    let a = c.game(&id, "A");
+    c.json(&["compare", &id, "--same-as", &id]);
+    c.json(&["pick", &id, "--game", &a]);
+    let yes = ["--same-as", &id, "--yes-this-card"];
+    c.applied(&id, &yes);
+    let job = c.last_job();
+    let right = c.base.join("Right");
+    std::fs::rename(c.path("Uno"), &right).unwrap();
+    let undo = [&["undo", "--job", &job][..], &yes].concat();
+    let only = [&undo[..], &["--only-what-matches"]].concat();
+    // Its game has the name of the one that was copied, and is another.
+    c.card("Uno", 1);
+    c.put("Uno", "roms/gba/A.gba", 501);
+    let before = tree(&c.path("Uno"));
+    for undo in [&undo, &only] {
+        (c.writes(undo).assert().success())
+            .stdout(contains("0 games removed").and(contains("kept A")));
+        assert_eq!(tree(&c.path("Uno")), before);
+    }
+    // The right one can still be undone.
+    c.unplug("Uno");
+    std::fs::rename(&right, c.path("Uno")).unwrap();
+    (c.writes(&undo).assert().success()).stdout(contains("1 game removed from Uno"));
+}
+
+/// The same, with nothing of the copy there.
+#[test]
+fn a_wrong_answer_on_a_card_without_the_copy_changes_nothing() {
+    let c = Cards::new();
+    c.card("Uno", 1);
+    let id = c.add("Uno", &[]);
+    c.json(&["compare", &id, "--same-as", &id]);
+    c.json(&["pick", &id, "--system", "gba"]);
+    let yes = ["--same-as", &id, "--yes-this-card"];
+    c.applied(&id, &yes);
+    let job = c.last_job();
+    c.unplug("Uno");
+    c.card("Uno", 1);
+    let before = tree(&c.path("Uno"));
+    let undo = [&["undo", "--job", &job][..], &yes].concat();
+    (c.writes(&undo).assert().success())
+        .stdout(contains("0 games removed").and(contains("A was not there any more")));
+    assert_eq!(tree(&c.path("Uno")), before);
+}
+
+/// The id of another device is not an answer to whose copy it was.
+#[test]
+fn same_as_is_only_for_the_copy_of_that_device() {
+    let c = Cards::new();
+    let id = c.two_chosen();
+    c.applied(&id, &["--yes-this-card"]);
+    let job = c.last_job();
+    c.card("Dos", 9);
+    let other = c.add("Dos", &[]);
+    let before = (tree(&c.path("Uno")), tree(&c.path("Dos")));
+    let undo = |more: &[&str]| c.writes(&[&["undo"], more].concat());
+    let wrong = ["--job", &job, "--same-as", &other, "--yes-this-card"];
+    (undo(&wrong).assert().code(2)).stderr(contains("Uno").and(contains(&*id)));
+    (undo(&["--job", "nope", "--same-as", &id]).assert().code(2))
+        .stderr(contains("--same-as is only for a copy to a device"));
+    // Without the job, there is none that it could be of.
+    undo(&["--same-as", &id]).assert().code(2);
+    assert_eq!((tree(&c.path("Uno")), tree(&c.path("Dos"))), before);
+}
+
 #[test]
 fn the_other_program_is_working() {
     let c = Cards::new();

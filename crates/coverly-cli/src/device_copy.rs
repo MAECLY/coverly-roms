@@ -14,7 +14,7 @@ use coverly_core::dedupe::source::CacheDats;
 use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{copy_games, CopyEnv, CopyProgress, CopyReport, CopyWhy, Paused};
 use coverly_core::devices::finish::{finish_job, FinishEnv, SecondLook};
-use coverly_core::devices::identity::Answers;
+use coverly_core::devices::identity::{resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::journal::{device_job, DeviceJob};
 use coverly_core::devices::leave::{ask_to_write, Asked, WriteLeave, WriteProof};
 use coverly_core::devices::plan::DevicePlan;
@@ -29,7 +29,7 @@ use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::{list_jobs, JobKind};
 use serde_json::json;
 
-use crate::device::{ask, failure, print_json, storage};
+use crate::device::{ask, failure, is_option, print_json, storage, try_answer, uncertain};
 use crate::device_choice::games_text;
 use crate::library::{forbidden, library_failure};
 use crate::table::{human_bytes, one_line};
@@ -228,9 +228,15 @@ pub(crate) fn resume(
 }
 
 /// Takes back what `job` copied. `only`: what is there of it, on a card that
-/// does not seem to be the one.
-pub(crate) fn undo(db: &mut LibraryDb, job: &str, only: bool, w: &Writing) -> Result<(), Failure> {
-    let read = job_of(w, job)?;
+/// does not seem to be the one. `same_as`: the device whose card is there.
+pub(crate) fn undo(
+    db: &mut LibraryDb,
+    job: &str,
+    only: bool,
+    same_as: Option<&str>,
+    mut w: Writing,
+) -> Result<(), Failure> {
+    let read = job_of(&w, job)?;
     let (device, id) = storage_of(db, &read.tag).map_err(|e| match e {
         DeviceError::NotConnected => Failure {
             code: 3,
@@ -242,6 +248,8 @@ pub(crate) fn undo(db: &mut LibraryDb, job: &str, only: bool, w: &Writing) -> Re
         },
         e => failure(e),
     })?;
+    w.answers = answer_undo(db, &device, &id, same_as)?;
+    let w = &w;
     let leave = leave(db, &device, &id, w, |a| is_of(&read, &id, a, only))?;
     let undone = with_env(db, w, |db, env| undo_copy(db, leave, job, only, env))?;
     let look = finish(db, &id, &read, undone.paused.as_ref(), w);
@@ -252,6 +260,40 @@ pub(crate) fn undo(db: &mut LibraryDb, job: &str, only: bool, w: &Writing) -> Re
         None => Ok(()),
         Some(p) => Err(paused(p, &name, "undoing")),
     }
+}
+
+/// The answer to which card is there. An undo is only for the one of its
+/// copy, so another one is not an answer.
+fn answer_undo(
+    db: &LibraryDb,
+    device: &Device,
+    id: &str,
+    same_as: Option<&str>,
+) -> Result<Answers, Failure> {
+    let name = one_line(&device.nickname);
+    if same_as.is_some_and(|said| said != device.id) {
+        return Err(Failure::usage(format!(
+            "that copy is of {name}: here --same-as can only be {}",
+            device.id
+        )));
+    }
+    let stored = db.device_storage(id).map_err(failure)?;
+    let (answers, mut left) = try_answer(db, &stored, same_as, false)?;
+    if left.is_none() {
+        let found = resolve_storage(db, &OsVolumeResolver, id, &answers).map_err(failure)?;
+        if let StorageMatch::Ask(q) = found {
+            left = Some(q);
+        }
+    }
+    let Some(q) = left else { return Ok(answers) };
+    let mut out = uncertain(&q);
+    if same_as.is_none() && is_option(device, &q) {
+        let _ = write!(out, "\n  if it is {name}, use --same-as {}", device.id);
+        out.push_str("\n  if it is another one, connect the card of that copy");
+    } else {
+        let _ = write!(out, "\n  connect the card of that copy, of {name}");
+    }
+    Err(fail(out))
 }
 
 /// Reads again what the job touched, as the app does.

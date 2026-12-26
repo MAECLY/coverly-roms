@@ -172,7 +172,9 @@ the command shows it and ends, and `--yes-this-card` says that it is that one,
 for that command only. `--large` allows a very large copy. A copy that stopped
 goes on with `--apply --resume JOB_ID`, and is undone with `coverly undo --job
 JOB_ID --yes-this-card`: a game that changed on the card since, or that the
-library no longer has, stays. If the card does not seem to be the one of that
+library no longer has, stays. When Coverly cannot tell which card is there, as
+with one of fewer than three known files, both take `--same-as DEVICE_ID` too.
+If the card does not seem to be the one of that
 copy, `--only-what-matches` undoes only what is there of it. `coverly undo`
 alone never picks a copy to a device. It ends with 1 if something was not
 copied, and with 3 if the device is not there.

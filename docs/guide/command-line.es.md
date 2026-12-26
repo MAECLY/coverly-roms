@@ -177,7 +177,9 @@ la orden la enseña y termina, y `--yes-this-card` dice que es esa, solo para es
 orden. `--large` permite una copia muy grande. Una copia que se paró sigue con
 `--apply --resume ID_TRABAJO`, y se deshace con `coverly undo --job ID_TRABAJO
 --yes-this-card`: un juego que cambió en la tarjeta, o que la biblioteca ya no
-tiene, se queda. Si la tarjeta no parece la de esa copia, `--only-what-matches`
+tiene, se queda. Si Coverly no puede saber qué tarjeta es, como con menos de
+tres archivos conocidos, las dos órdenes necesitan también `--same-as
+ID_DISPOSITIVO`. Si la tarjeta no parece la de esa copia, `--only-what-matches`
 deshace solo lo que haya de ella. `coverly undo` a secas nunca elige una copia a
 un dispositivo. Termina con 1 si algo no se copió, y con 3 si el dispositivo no
 está.
