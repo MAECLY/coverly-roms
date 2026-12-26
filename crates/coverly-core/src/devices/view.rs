@@ -913,10 +913,17 @@ fn decide(
             })
         })
         .collect();
-    let images = (device_profiles().into_iter())
-        .find(|p| p.profile.id == device.profile_id)
-        .map_or(0, |p| p.profile.slots.len());
-    let going = going(db.conn(), rules, parts, &wanted)?;
+    let profile = (device_profiles().into_iter())
+        .map(|p| p.profile)
+        .find(|p| p.id == device.profile_id);
+    let images = profile.as_ref().map_or(0, |p| p.slots.len());
+    let mut going = going(db.conn(), rules, parts, &wanted)?;
+    for g in &mut going {
+        if profile.as_ref().is_some_and(|p| g.is_taken_out(p)) {
+            let listed = library.get(&g.game).and_then(|s| s.content.packed());
+            g.take_out(listed.map(|(_, size)| size));
+        }
+    }
     let mut space = device_space_needed(device, &going, images);
     space.sure &= !q.followed.is_unsure();
     space.waiting = rows.iter().filter(|r| r.will == Will::Decide).count();

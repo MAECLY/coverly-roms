@@ -234,7 +234,8 @@ fn is_piece_kept(
         fs::metadata(path).is_ok_and(|m| m.len() == f.size && date(&m) == f.mtime_ns)
     };
     let small = f.size <= PIECE;
-    let own = own.filter(|path| !small && same(path));
+    // What came out of an archive has no file there to compare it with.
+    let own = own.filter(|path| !small && f.entry.is_none() && same(path));
     if !small && own.is_none() {
         return Ok(None);
     }

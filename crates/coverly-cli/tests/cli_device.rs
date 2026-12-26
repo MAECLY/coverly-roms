@@ -1126,6 +1126,41 @@ fn sync_lists_and_writes_nothing() {
     c.device(&["sync", &id]).assert().code(3);
 }
 
+/// Batocera does not show the archives of PC-88.
+#[test]
+fn sync_takes_a_game_out_of_its_archive() {
+    let c = Cards::new();
+    let zip = |names: &[&str]| {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for name in names {
+            let options = zip::write::SimpleFileOptions::default();
+            zip.start_file(*name, options).unwrap();
+            std::io::Write::write_all(&mut zip, &noise(3000)).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    };
+    let library = c.path("Library");
+    put(&library, "pc88/One.zip", &zip(&["a.d88"]), T);
+    put(&library, "pc88/Two.zip", &zip(&["a.d88", "b.d88"]), T);
+    c.run(&["library", "scan"]).assert().success();
+    let before = tree(&library);
+    c.card("Uno", 4);
+    let id = c.add("Uno", &[]);
+    c.json(&["pick", &id, "--system", "pc88"]);
+    c.device(&["sync", &id]).assert().success().stdout(
+        contains("One: it is taken out of its archive, that the device does not open.")
+            .and(contains("there is more than one file inside")),
+    );
+    c.applied(&id, &["--yes-this-card"]);
+    let there = std::fs::read(c.path("Uno").join("roms/pc88/One.d88")).unwrap();
+    assert!(there == noise(3000));
+    assert_eq!(tree(&library), before);
+    // Nor does it ask what to do with it the next time.
+    let plan = c.json(&["sync", &id]);
+    assert_eq!(plan["games"].as_array().unwrap().len(), 0);
+    assert_eq!(plan["left"].as_array().unwrap().len(), 1, "{plan}");
+}
+
 /// Runs what may write on a card, with the journals beside the library.
 impl Cards {
     fn writes(&self, args: &[&str]) -> Command {

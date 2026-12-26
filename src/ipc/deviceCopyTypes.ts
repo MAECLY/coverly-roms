@@ -38,7 +38,10 @@ export interface DeviceCopyQuestion {
 }
 
 export type DeviceCopyWarn =
-  { kind: 'shows-not-known' } | { kind: 'not-on-android'; ext: string };
+  | { kind: 'shows-not-known' }
+  | { kind: 'not-on-android'; ext: string }
+  /** It is taken out of its archive. */
+  | { kind: 'extracted' };
 
 export interface PlannedGame {
   game: string;
@@ -48,8 +51,16 @@ export interface PlannedGame {
     root_id: string;
     from: string;
     to: string;
+    /** On the card. */
     size: number;
     mtime_ns: number;
+    /** What is taken out, when `from` is an archive. */
+    entry?: {
+      index: number;
+      name: string;
+      crc32: number | null;
+      packed: number;
+    };
   }[];
   new_folder: string | null;
   /** The name it gets there, when it cannot keep its own. */
@@ -70,6 +81,8 @@ export const LEFT_OUT = [
   'incomplete',
   'licence',
   'needs-extracting',
+  'encrypted',
+  'not-one-game',
   'unreadable',
   'offline',
   'missing',

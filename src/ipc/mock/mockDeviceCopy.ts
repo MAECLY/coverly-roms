@@ -91,7 +91,7 @@ const LEFT: LeftGame['why'][] = [
   { kind: 'too-big', file: 'Glass Harbor.iso' },
   { kind: 'incomplete', file: null },
   { kind: 'incomplete', file: 'Iron Harbor (Disc 2).chd' },
-  { kind: 'needs-extracting' },
+  { kind: 'not-one-game' },
   { kind: 'name-taken', path: 'Roms/GBA/Lunar Harbor.gba' },
   { kind: 'offline', root_id: 'root-2' },
   { kind: 'ask-folder', proposed: 'PSP' },
@@ -265,7 +265,10 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
               : null,
           warn:
             scenario === 'copy-left' && at < 2
-              ? [{ kind: 'shows-not-known' as const }]
+              ? [
+                  { kind: 'shows-not-known' as const },
+                  { kind: 'extracted' as const },
+                ]
               : [],
         })),
         left: rows.flatMap((r, at) => {

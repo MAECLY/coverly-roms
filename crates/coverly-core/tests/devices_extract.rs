@@ -316,6 +316,23 @@ fn one_of_4_gb_does_not_go_to_a_fat32_card() {
     assert_eq!(left, LeftOut::TooBig { file });
 }
 
+/// The table opens no file: it has the size of the game only if a comparison
+/// saw the list of its archive.
+#[test]
+fn the_table_says_when_the_space_is_about() {
+    let disk = vec![7; 900_000];
+    let own = [("pc88/Game (USA).zip", zipped(&[("x.d88", &disk)]))];
+    let c = Copying::of("esde", "ROMs", &own, &[]);
+    let space = c.p.rows(&c.d).space;
+    assert_eq!((space.games, space.sure), (1, false));
+
+    let there = [("ROMs/pc88/Other.d88", noise(700))];
+    let c = Copying::of("esde", "ROMs", &own, &there);
+    let space = c.p.rows(&c.d).space;
+    assert_eq!((space.games, space.sure), (1, true));
+    assert!(space.adds >= disk.len() as u64, "{space:?}");
+}
+
 /// A name that the card has is not taken over.
 #[test]
 fn a_file_of_that_name_there_stays() {
