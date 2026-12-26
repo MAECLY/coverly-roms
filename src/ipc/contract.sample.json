@@ -6829,7 +6829,7 @@
       "code": "device-list-lost"
     },
     {
-      "code": "device-other-place"
+      "code": "device-was-undoing"
     },
     {
       "code": "device-in-use",

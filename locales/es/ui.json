@@ -787,7 +787,7 @@
     "device-read-only": "La tarjeta está protegida contra escritura. No se ha cambiado nada.",
     "device-job-waiting": "Hay una copia a medias en este dispositivo. Continúala, deshazla o dala por terminada.",
     "device-list-lost": "La lista de esa copia no se puede leer, así que no puede continuar. Deshazla o dala por terminada.",
-    "device-other-place": "La tarjeta ya no es la misma o está en otro sitio. No se ha escrito nada.",
+    "device-was-undoing": "Esa copia se estaba deshaciendo. Termina de deshacerla o dala por terminada.",
     "device-in-use": "Otro programa está usando la tarjeta. Ciérralo y vuelve a expulsarla.",
     "device-not-ejected": "No se pudo expulsar desde aquí. Expúlsala desde tu sistema.",
     "device-disk-stays": "No se expulsa desde aquí, porque su disco no es solo de la tarjeta. Expúlsala desde tu sistema.",

@@ -126,7 +126,7 @@ export const ERROR_CODES = [
   'device-read-only',
   'device-job-waiting',
   'device-list-lost',
-  'device-other-place',
+  'device-was-undoing',
   'device-in-use',
   'device-not-ejected',
   'device-disk-stays',

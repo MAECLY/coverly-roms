@@ -767,6 +767,9 @@ pub fn go_on<H: StateHost + Clone>(
     if goes == JobGoes::On && job.is_list_lost() {
         return Err(IpcError::DeviceListLost);
     }
+    if goes == JobGoes::On && job.is_undoing() {
+        return Err(IpcError::DeviceWasUndoing);
+    }
     let (mut db, _) = state.require_library_db()?;
     let (device, storage_id) = storage_of(&db, &job.tag)?;
     let stored = db.device_storage(&storage_id)?;

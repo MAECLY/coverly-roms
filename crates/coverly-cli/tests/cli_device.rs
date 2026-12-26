@@ -1614,3 +1614,30 @@ fn the_covers_that_lack_are_asked_for() {
     );
     assert!(c.path("Uno").join("Roms/GBA/Imgs/A.png").is_file());
 }
+
+/// The undo began to delete the first game and was killed; the card has
+/// another name now.
+#[test]
+fn an_undo_that_stopped_is_only_undone() {
+    let c = Cards::new();
+    c.put("Library", "gba/C.gba", 48 << 20);
+    c.run(&["library", "scan"]).assert().success();
+    let id = c.two_chosen();
+    let before = others(&c, "Uno");
+    let job = c.killed(&id);
+    let journal = c.base.join(format!("app/data/jobs/{job}.jsonl"));
+    let mut lines = std::fs::read_to_string(&journal).unwrap();
+    let done = (lines.lines().find(|l| l.contains("\"game-done\""))).unwrap();
+    let undoing = done.replace("\"game-done\"", "\"game-undoing\"");
+    lines.truncate(lines.rfind('\n').unwrap() + 1);
+    std::fs::write(&journal, format!("{lines}{undoing}\n")).unwrap();
+    std::fs::rename(c.path("Uno"), c.path("Uno 1")).unwrap();
+    let there = tree(&c.path("Uno 1"));
+    let on = ["--resume", &job, "--yes-this-card"];
+    (c.apply(&id, &on).assert().code(1)).stderr(contains(format!("coverly undo --job {job}")));
+    assert_eq!(tree(&c.path("Uno 1")), there);
+    let undo = ["undo", "--job", &job, "--yes-this-card"];
+    c.writes(&undo).assert().success();
+    let names = |card| others(&c, card).into_keys().collect::<Vec<_>>();
+    assert_eq!(names("Uno 1"), before.into_keys().collect::<Vec<_>>());
+}

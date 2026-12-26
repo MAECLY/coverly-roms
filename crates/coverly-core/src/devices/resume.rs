@@ -84,8 +84,8 @@ pub fn storage_of(db: &LibraryDb, tag: &DeviceTag) -> Result<(Device, String), D
     same.ok_or(DeviceError::NotConnected)
 }
 
-/// The card of `leave` is the one of `job`, at the same path. With
-/// `only_what_matches` the user knows that most of it is not there.
+/// The card of `leave` is the one of `job`, wherever it is now: which card it
+/// is has been proven or said, and never comes from its path. With `only_what_matches` the user knows that most of it is not there.
 pub(super) fn is_its_card(
     db: &LibraryDb,
     leave: &WriteLeave,
@@ -108,9 +108,6 @@ pub(super) fn is_its_card(
         if !leave.said_yes() {
             return Err(DeviceError::AskAgain);
         }
-    }
-    if leave.path() != job.root {
-        return Err(DeviceError::OtherPath);
     }
     let left = looks_as_left(leave.path(), job);
     match left.says() {
@@ -144,6 +141,10 @@ pub fn resume_copy(
     let read = device_job(env.data_dir, job)?;
     if read.is_list_lost() {
         return Err(DeviceError::ListLost);
+    }
+    // It would copy again what the user is taking out.
+    if read.is_undoing() {
+        return Err(DeviceError::WasUndoing { job: job.into() });
     }
     is_its_card(db, &leave, &read, false)?;
     may_begin(&leave, env)?;

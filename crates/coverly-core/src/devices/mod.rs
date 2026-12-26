@@ -379,9 +379,9 @@ pub enum DeviceError {
     /// What a copy was going to copy cannot be read.
     #[error("the list of that copy cannot be read, so it cannot go on")]
     ListLost,
-    /// The card of a job is at another path now.
-    #[error("the card is at another path")]
-    OtherPath,
+    /// To go on with a copy whose undo stopped would copy it again.
+    #[error("that copy was being undone")]
+    WasUndoing { job: String },
     /// Another program, or another window of this one, is writing on it.
     #[error("something else is copying to that card")]
     Working,

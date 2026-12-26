@@ -76,6 +76,13 @@ fn fail(message: impl Into<String>) -> Failure {
     }
 }
 
+fn was_undoing(job: &str) -> String {
+    format!(
+        "that copy was being undone, so it is not copied again; finish undoing it with \
+         `coverly undo --job {job}`"
+    )
+}
+
 /// The errors of a copy, and what to do.
 fn stopped(db: &LibraryDb, e: DeviceError) -> Failure {
     match e {
@@ -89,6 +96,7 @@ fn stopped(db: &LibraryDb, e: DeviceError) -> Failure {
             "the list of that copy cannot be read, so it cannot go on; undo it with \
              `coverly undo --job JOB`, or consider it finished in the app",
         ),
+        DeviceError::WasUndoing { job } => fail(was_undoing(&job)),
         DeviceError::NotDoneHere { there, of } => fail(format!(
             "this does not look like the card of that copy: {there} of its {of} files are there. \
              To undo only what is there, use `coverly undo` with --only-what-matches"
@@ -243,6 +251,9 @@ pub(crate) fn resume(
             "that copy is of another device, {}",
             one_line(&of.nickname)
         )));
+    }
+    if read.is_undoing() {
+        return Err(fail(was_undoing(job)));
     }
     let leave = leave(db, device, &id, w, |a| is_of(&read, &id, a, false))?;
     let report = with_env(db, w, |db, env| resume_copy(db, leave, job, env))?;

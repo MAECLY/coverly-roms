@@ -787,7 +787,7 @@
     "device-read-only": "The card is write-protected. Nothing was changed.",
     "device-job-waiting": "A copy was left halfway on this device. Continue it, undo it or consider it finished.",
     "device-list-lost": "The list of that copy cannot be read, so it cannot continue. Undo it or consider it finished.",
-    "device-other-place": "The card is not the same any more, or it is in another place. Nothing was written.",
+    "device-was-undoing": "That copy was being undone. Finish undoing it or consider it finished.",
     "device-in-use": "Another program is using the card. Close it and eject the card again.",
     "device-not-ejected": "It could not be ejected from here. Eject it from your system.",
     "device-disk-stays": "It is not ejected from here, because its disk is not only of the card. Eject it from your system.",

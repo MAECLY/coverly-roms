@@ -1027,6 +1027,25 @@ impl Writer {
     /// reverts every run of it (D21). The journal must exist, not be
     /// undone and belong to `root`. A torn last line is cut off first.
     pub fn resume(root: &Path, data_dir: &Path, job: &str) -> Result<Writer, WriteError> {
+        Writer::resume_at(root, data_dir, job, false)
+    }
+
+    /// The same for a copy to a card, that may be at another path now:
+    /// whoever calls has proven that it is that card.
+    pub(crate) fn resume_device(
+        root: &Path,
+        data_dir: &Path,
+        job: &str,
+    ) -> Result<Writer, WriteError> {
+        Writer::resume_at(root, data_dir, job, true)
+    }
+
+    fn resume_at(
+        root: &Path,
+        data_dir: &Path,
+        job: &str,
+        moves: bool,
+    ) -> Result<Writer, WriteError> {
         if !valid_job_id(job) {
             return Err(WriteError::Journal(format!("not a job id: {job}")));
         }
@@ -1054,7 +1073,7 @@ impl Writer {
         else {
             unreachable!("parse returns a header first")
         };
-        if journal_root != root {
+        if journal_root != root && !(moves && kind == JobKind::Device) {
             return Err(WriteError::Journal(format!(
                 "{} belongs to {}",
                 path.display(),

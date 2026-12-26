@@ -5142,7 +5142,7 @@ fn device_samples() -> Value {
             IpcError::DeviceReadOnly,
             IpcError::DeviceJobWaiting,
             IpcError::DeviceListLost,
-            IpcError::DeviceOtherPlace,
+            IpcError::DeviceWasUndoing,
             IpcError::DeviceInUse { by: Some("Finder".into()) },
             IpcError::DeviceNotEjected,
             IpcError::DeviceDiskStays { why: "library".into() },

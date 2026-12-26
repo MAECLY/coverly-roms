@@ -735,6 +735,12 @@ fn an_undo_that_stops_is_told_as_an_undo() {
     assert_eq!(end.of, left);
     let card = f.device().job.unwrap();
     assert_eq!((card.undoing, card.done, card.of), (true, gone, left));
+    let request = JobRequest {
+        job: copied.job.clone(),
+        ..JobRequest::default()
+    };
+    let on = f.go(JobGoes::On, &request);
+    assert_eq!(on, Err(IpcError::DeviceWasUndoing));
     let line = f.st.job_history().unwrap().remove(0);
     let device = line.device.unwrap();
     assert!(!line.complete && !line.undone && device.undoing);

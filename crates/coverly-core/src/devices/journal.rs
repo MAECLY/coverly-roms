@@ -373,10 +373,10 @@ impl DeviceJournal {
         Ok(DeviceJournal { writer })
     }
 
-    /// Goes on with `job`, on the same folder.
+    /// Goes on with `job`, on its card, that is at `root` now.
     pub fn resume(root: &Path, data_dir: &Path, job: &str) -> Result<DeviceJournal, WriteError> {
         device_lines(data_dir, job)?;
-        let writer = Writer::resume(root, data_dir, job)?;
+        let writer = Writer::resume_device(root, data_dir, job)?;
         Ok(DeviceJournal { writer })
     }
 

@@ -516,28 +516,43 @@ fn a_folder_game_goes_whole() {
     assert_eq!(bytes(&c), start);
 }
 
-/// «Continuar» after an undo that was cut in the middle of a game: that one
-/// is copied whole again, and the undone ones stay out.
+/// «Continuar» would copy again what the user is taking out.
 #[test]
-fn going_on_after_a_cut_undo_leaves_no_half_game() {
+fn an_undo_that_stopped_is_not_copied_again() {
     let mut c = Copying::new(&each_kind(), &there());
+    let start = bytes(&c);
     assert!(c.cut(Step::Opened, 2));
     let job = c.job_id();
     set_copy_cut(Some((Step::Deleted, 1)));
     undo_as(&mut c, &job, true, false).unwrap_err();
     set_copy_cut(None);
-    let report = resume(&mut c);
+    let before = bytes(&c);
+    let leave = c.leave();
+    let on = c.with(|db, env| resume_copy(db, leave, &job, env));
     assert!(
-        report.paused.is_none() && report.failed.is_empty(),
-        "{report:?}"
+        matches!(&on, Err(DeviceError::WasUndoing { job: j }) if *j == job),
+        "{on:?}"
     );
-    let of = |system: &str| {
-        let files = files_of(&c.card()).into_keys();
-        files.filter(|n| n.contains(system)).count()
-    };
-    assert!([0, 3].contains(&of("ps3")), "{}", of("ps3"));
-    assert!([0, 3].contains(&of("psx")), "{}", of("psx"));
-    assert!(of(".coverly-") == 0 && report.gone.is_empty());
+    assert_eq!(bytes(&c), before);
+    undo(&mut c);
+    assert_eq!(bytes(&c), start);
+}
+
+#[test]
+fn it_is_undone_at_another_path() {
+    let stock = stock();
+    let stock = borrowed(&stock);
+    let mut c = Copying::new(&each_kind(), &stock);
+    let start = bytes(&c);
+    c.copy();
+    let (card, away) = (c.card(), c.p.path("elsewhere"));
+    std::fs::rename(&card, &away).unwrap();
+    c.p.f.fake.unmount(&card);
+    c.p.f.fake.mount(&away, "uuid:console");
+    undo(&mut c);
+    assert!(!card.exists());
+    std::fs::rename(&away, &card).unwrap();
+    assert_eq!(bytes(&c), start);
 }
 
 fn disc() -> (Copying, PathBuf) {

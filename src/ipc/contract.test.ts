@@ -1917,7 +1917,7 @@ describe('wire contract', () => {
       ['device-read-only', undefined],
       ['device-job-waiting', undefined],
       ['device-list-lost', undefined],
-      ['device-other-place', undefined],
+      ['device-was-undoing', undefined],
       ['device-in-use', 'Finder'],
       ['device-not-ejected', undefined],
       ['device-disk-stays', 'library'],
