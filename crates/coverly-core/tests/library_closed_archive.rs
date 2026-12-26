@@ -37,7 +37,7 @@ fn it_protects_itself_and_not_its_folder() {
     let all = ["PS1/Gone.chd", "PS1/Packed.zip", "PS1/Stays.chd"];
     assert_eq!(there(&f), all);
 
-    std::fs::set_permissions(&zip, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&zip, std::fs::Permissions::from_mode(0o000)).unwrap();
     std::fs::remove_file(root.join("PS1/Gone.chd")).unwrap();
     let as_root = std::fs::File::open(&zip).is_ok();
     rescan(&mut f, 2);
