@@ -167,8 +167,11 @@ pub fn undo_copy(
             Fate::InUse => &mut out.in_use,
             Fate::Partly => &mut out.partly,
         };
-        if !gone {
-            (stays, _) = (true, kept.insert(id));
+        stays |= !gone;
+        // Its pictures stay with a game. One that stays says nothing of the
+        // others.
+        if !gone && !g.is_picture() {
+            kept.insert(id);
         }
         if g.ready.is_some() {
             list.extend(g.open.iter().map(|o| o.game.clone()));

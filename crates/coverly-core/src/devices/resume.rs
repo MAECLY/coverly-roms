@@ -85,7 +85,8 @@ pub fn storage_of(db: &LibraryDb, tag: &DeviceTag) -> Result<(Device, String), D
 }
 
 /// The card of `leave` is the one of `job`, wherever it is now: which card it
-/// is has been proven or said, and never comes from its path. With `only_what_matches` the user knows that most of it is not there.
+/// is has been proven or said, and never comes from its path. With
+/// `only_what_matches` the user knows that most of it is not there.
 pub(super) fn is_its_card(
     db: &LibraryDb,
     leave: &WriteLeave,

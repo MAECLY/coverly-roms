@@ -154,6 +154,36 @@ fn an_undo_keeps_a_picture_that_changed() {
     assert_eq!(c.there(), ["ROMS", "ROMS/GBA", "ROMS/GBA/Imgs", COVER]);
 }
 
+/// One that stays says nothing of the others of its game.
+#[test]
+fn a_picture_that_stays_does_not_keep_the_others() {
+    let own: Vec<File> = vec![
+        ("gba/A.gba", noise(3000)),
+        ("gba/.media/A.png", png(60, 60)),
+        ("gba/.media/A-screenshot.png", png(80, 60)),
+        ("gba/.media/A-logo.png", png(90, 60)),
+    ];
+    for changed in 0..3 {
+        let mut c = Copying::of(
+            "esde",
+            "ROMs",
+            &own,
+            &[("downloaded_media/x.txt", noise(9))],
+        );
+        assert_eq!(c.copy().pictures.len(), 3);
+        let pictures: Vec<String> = (c.there().into_iter())
+            .filter(|f| f.ends_with(".png"))
+            .collect();
+        std::fs::write(c.card().join(&pictures[changed]), b"of the console").unwrap();
+        let u = undo(&mut c);
+        assert_eq!((u.undone.len(), u.pictures.len()), (1, 2), "{changed}");
+        assert_eq!(u.pictures_kept.len(), 1);
+        let left: Vec<String> = c.there();
+        let left = left.iter().filter(|f| f.ends_with(".png"));
+        assert_eq!(left.collect::<Vec<_>>(), [&pictures[changed]]);
+    }
+}
+
 #[test]
 fn a_game_that_stays_keeps_its_picture() {
     let mut c = two(&[]);
