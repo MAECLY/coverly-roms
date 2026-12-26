@@ -874,7 +874,9 @@ fn json_has_a_pinned_shape() {
     ];
     assert_eq!(keys(&done["space"]), space);
     let plan = c.json(&["sync", &id]);
-    let all = ["device", "games", "left", "never", "space", "written"];
+    let all = [
+        "art", "device", "games", "left", "never", "pictures", "space", "written",
+    ];
     assert_eq!(keys(&plan), all);
     let game = [
         "files",
@@ -1542,4 +1544,73 @@ fn a_decision_is_said_of_one_or_of_all() {
     ] {
         c.device(args).assert().code(2);
     }
+}
+
+/// The smallest picture there is.
+const PNG: [u8; 70] = [
+    137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0,
+    0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 16, 80, 48, 248, 15, 0, 2,
+    4, 1, 96, 141, 188, 187, 113, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+];
+
+impl Cards {
+    /// `Uno`, an Onion card with `A` on it, and `B` chosen: the library has a
+    /// cover of both.
+    fn with_covers(&self) -> String {
+        self.put("Uno", "Roms/GBA/A.gba", 500);
+        for i in 0..6 {
+            self.put("Uno", &format!("Roms/GBA/Game {i:02}.gba"), 700 + i);
+        }
+        std::fs::create_dir_all(self.path("Uno").join(".tmp_update")).unwrap();
+        for name in ["A", "B"] {
+            put(
+                &self.path("Library"),
+                &format!("gba/.media/{name}.png"),
+                &PNG,
+                T,
+            );
+        }
+        self.run(&["library", "scan"]).assert().success();
+        let id = self.add("Uno", &["--profile", "onion"]);
+        self.json(&["compare", &id]);
+        self.json(&["pick", &id, "--search", "B"]);
+        id
+    }
+}
+
+#[test]
+fn the_covers_go_with_the_games() {
+    let c = Cards::new();
+    let id = c.with_covers();
+    let before = tree(&c.path("Uno"));
+    (c.device(&["sync", &id]).assert().success()).stdout(
+        contains("Pictures: 1 cover.")
+            .and(contains("1 game there already without a cover"))
+            .and(contains("--missing-covers")),
+    );
+    assert_eq!(tree(&c.path("Uno")), before);
+    (c.apply(&id, &["--yes-this-card"]).assert().success())
+        .stdout(contains("Copied 1 game and 1 picture to Uno"));
+    let cover = |name: &str| c.path("Uno").join(format!("Roms/GBA/Imgs/{name}.png"));
+    assert!(cover("B").is_file() && !cover("A").exists());
+    let undo = ["undo", "--job", &c.last_job(), "--yes-this-card"];
+    (c.writes(&undo).assert().success()).stdout(contains("1 game and 1 picture removed"));
+    assert!(!cover("B").exists());
+}
+
+#[test]
+fn the_covers_that_lack_are_asked_for() {
+    let c = Cards::new();
+    let id = c.with_covers();
+    c.json(&["pick", &id, "--search", "B", "--no"]);
+    (c.device(&["sync", &id, "--missing-covers"])
+        .assert()
+        .success())
+    .stdout(contains("only pictures").and(contains("Pictures: 1 cover.")));
+    let done = c.applied(&id, &["--yes-this-card", "--missing-covers"]);
+    assert_eq!(
+        (&done["done"], &done["pictures"]),
+        (&serde_json::json!([]), &1.into())
+    );
+    assert!(c.path("Uno").join("Roms/GBA/Imgs/A.png").is_file());
 }

@@ -47,6 +47,28 @@ pub(crate) struct Writing<'a> {
     pub json: bool,
 }
 
+/// A number of covers, and of other pictures.
+pub(crate) fn pictures_text(covers: usize, others: usize) -> String {
+    let some = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let both = [
+        some(covers, "cover", "covers"),
+        some(others, "other picture", "other pictures"),
+    ];
+    both.into_iter().flatten().collect::<Vec<_>>().join(" and ")
+}
+
+/// A number of pictures of any kind.
+fn count_pictures(n: usize) -> String {
+    match n {
+        1 => "1 picture".into(),
+        n => format!("{n} pictures"),
+    }
+}
+
 fn fail(message: impl Into<String>) -> Failure {
     Failure {
         code: 1,
@@ -399,13 +421,25 @@ fn tell_copy(
                 .map(|(game, why)| json!({ "game": game, "why": why })).collect::<Vec<_>>(),
             "gone": report.gone,
             "left": report.left,
+            "pictures": report.pictures.len(),
+            "pictures_failed": report.pictures_failed.iter()
+                .map(|(game, why)| json!({ "game": game, "why": why })).collect::<Vec<_>>(),
+            "pictures_left": report.pictures_left,
             "paused": report.paused,
             "kept": look != SecondLook::Bad,
         }))?;
     } else {
-        let mut out = copied_line(report.done.len(), &name, &report.job, look);
+        let (games, pictures) = (report.done.len(), report.pictures.len());
+        let mut out = copied_line(games, pictures, &name, &report.job, look);
         for (game, why) in &report.failed {
             let _ = writeln!(out, "  not copied: {}: {}", title(game), not_copied(*why));
+        }
+        for (game, why) in &report.pictures_failed {
+            let why = match why {
+                CopyWhy::NameTaken => "there is another one there, and it stays",
+                why => not_copied(*why),
+            };
+            let _ = writeln!(out, "  picture not copied: {}: {why}", title(game));
         }
         for game in &report.gone {
             let _ = writeln!(
@@ -423,7 +457,7 @@ fn tell_copy(
         let _ = write!(
             e.message,
             ". {} left; go on with `coverly device sync {} --apply --resume {}`",
-            games_text(report.left),
+            left_text(report),
             device.id,
             report.job
         );
@@ -436,9 +470,21 @@ fn tell_copy(
     }
 }
 
+/// What a copy that stopped has not copied.
+fn left_text(report: &CopyReport) -> String {
+    match (report.left, report.pictures_left) {
+        (0, n) if n > 0 => count_pictures(n),
+        (games, _) => games_text(games),
+    }
+}
+
 /// A card that does not keep what is written has no games to be told of.
-fn copied_line(games: usize, name: &str, job: &str, look: SecondLook) -> String {
-    let games = games_text(games);
+fn copied_line(games: usize, pictures: usize, name: &str, job: &str, look: SecondLook) -> String {
+    let games = match (games, pictures) {
+        (games, 0) => games_text(games),
+        (0, n) => count_pictures(n),
+        (games, n) => format!("{} and {}", games_text(games), count_pictures(n)),
+    };
     match look {
         SecondLook::Bad => format!(
             "Wrote {games} to {name}, and it does not keep them well: do not delete them from \
@@ -479,10 +525,14 @@ fn paused(why: &Paused, name: &str, doing: &str) -> Failure {
 
 fn undo_text(name: &str, job: &DeviceJob, undone: &DeviceUndo) -> String {
     let titles = titles(job);
+    let gone = match (undone.undone.len(), undone.pictures.len()) {
+        (games, 0) => games_text(games),
+        (0, n) => count_pictures(n),
+        (games, n) => format!("{} and {}", games_text(games), count_pictures(n)),
+    };
     let mut out = format!(
-        "Undid device job {}: {} removed from {name}\n",
-        undone.job,
-        games_text(undone.undone.len())
+        "Undid device job {}: {gone} removed from {name}\n",
+        undone.job
     );
     let kept = [
         (&undone.changed, "it changed on the device since"),
@@ -506,6 +556,13 @@ fn undo_text(name: &str, job: &DeviceJob, undone: &DeviceUndo) -> String {
             let _ = writeln!(out, "  kept {title}: {why}");
         }
     }
+    for game in &undone.pictures_kept {
+        let title = titles.get(&**game).unwrap_or(game);
+        let _ = writeln!(
+            out,
+            "  kept the picture of {title}: it is another one by now"
+        );
+    }
     for game in &undone.gone {
         let title = titles.get(&**game).unwrap_or(game);
         let _ = writeln!(out, "  {title} was not there any more");
@@ -519,11 +576,11 @@ mod tests {
 
     #[test]
     fn a_card_that_keeps_nothing_is_not_told_as_copied() {
-        let bad = copied_line(12, "Uno", "j1", SecondLook::Bad);
+        let bad = copied_line(12, 0, "Uno", "j1", SecondLook::Bad);
         assert!(!bad.contains("Copied"), "{bad}");
         assert!(bad.contains("do not delete them"), "{bad}");
         for look in [SecondLook::Good, SecondLook::None] {
-            let good = copied_line(12, "Uno", "j1", look);
+            let good = copied_line(12, 0, "Uno", "j1", look);
             assert_eq!(good, "Copied 12 games to Uno. Job j1.\n");
         }
     }
