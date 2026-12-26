@@ -95,7 +95,7 @@ coverly device pick DEVICE_ID --system gba                   # choose what goes 
 coverly device pick DEVICE_ID --collection "For the train"    # follow a collection: its games go, also the ones added later
 coverly device pick DEVICE_ID --search zelda --keep-theirs     # where it has another version, leave that one; --both has the two
 coverly device sync DEVICE_ID                                 # read it and list what a copy would write; nothing is copied
-coverly device sync DEVICE_ID --apply --yes-this-card          # copy it: only new files, nothing there is changed or deleted
+coverly device sync DEVICE_ID --apply --yes-this-card          # copy it, with its covers: only new files, nothing there is changed or deleted
 coverly device missing DEVICE_ID --take updates,dlc          # choose the updates and DLC that its games lack
 coverly device rules DEVICE_ID --skip dlc                    # what goes with every game; with --game, with one
 coverly undo --list
@@ -170,7 +170,8 @@ that is taken, a disc that lacks a track, a game you removed there… `--same-as
 a file on the card. A card that does not prove which one it is gets nothing:
 the command shows it and ends, and `--yes-this-card` says that it is that one,
 for that command only. `--large` allows a very large copy. A copy that stopped
-goes on with `--apply --resume JOB_ID`, and is undone with `coverly undo --job
+goes on with `--apply --resume JOB_ID`, also if the system connects the card
+under another name, and is undone with `coverly undo --job
 JOB_ID --yes-this-card`: a game that changed on the card since, or that the
 library no longer has, stays. When Coverly cannot tell which card is there, as
 with one of fewer than three known files, both take `--same-as DEVICE_ID` too.
@@ -178,14 +179,20 @@ If the card does not seem to be the one of that
 copy, `--only-what-matches` undoes only what is there of it. `coverly undo`
 alone never picks a copy to a device. It ends with 1 if something was not
 copied, and with 3 if the device is not there.
+The covers go with the games, where the console looks for them, and so do the
+other pictures that it shows and your library has. One that is on the card
+stays, and none is downloaded. `--missing-covers` also copies those of the games
+that were there before, or whose cover you removed on the console. On Batocera
+and Knulli they do not go yet, and Coverly says so for the consoles that keep
+them in their own memory.
 **`device missing`:** without `--take` it only lists, also what is
 already chosen; `--game ID` for some.
 **`device rules`:** without options it shows what goes and who said it;
 `--games all|chosen` (the whole library, or what you choose), `--take`,
 `--skip` and `--inherit` (go back to what the device says) with `updates`,
 `updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` or `extras:manuals`.
-`pick`, `missing` and `rules` only change Coverly's list. What you say of
-covers, mods, cheats and extras is kept, but they are not copied yet.
+`pick`, `missing` and `rules` only change Coverly's list. What you say of mods,
+cheats and extras is kept, but they are not copied yet.
 
 **`dedupe`:** `--system gb,psx`, `--level exact,format,version`,
 `--one-game-one-rom`, `--keep PATH` (this copy stays; repeatable),

@@ -922,13 +922,15 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **C1a: «lo quitaste» (V29) para los juegos que ya estaban en la tarjeta.** Hecho en C1a-1. Antes salían en «Solo en la biblioteca». Todo lo que hace falta está guardado: la elección `as_is` de `device_picks`, que ninguna lectura borra, y la fila de `device_games` con su juego y su `missing_since`. Hay que mirarlas antes de ofrecer un juego, también con «toda la biblioteca», y pasarlo a `device_held`.
 - [x] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
 - [x] **C1a: resolver los juegos «Por decidir».** Hecho en C1a-1. Si en el dispositivo hay otra versión u otro formato de un juego elegido, el juego espera una decisión y no se añade nada. C1a solo añade: deja quedarse con el que hay allí y, si caben los dos con sus nombres, tener los dos. Cambiarlo llega con C2, porque quita un archivo de la tarjeta.
-- [ ] **C1b:** poner el arte y las listas en las carpetas propias del dispositivo, que pueden estar en otra raíz (V18).
-- [ ] **C1b:** «Expulsar» también en la pantalla del dispositivo, no solo en el panel con el que acaba una copia: una vez cerrado, hoy hay que expulsar la tarjeta desde el sistema.
+- [x] **C1b: las carátulas van con los juegos** (V18). Hecho en C1b-1, donde la consola las busca por su nombre.
+- [ ] **C1b-2: Batocera y Knulli.** Solo enseñan la carátula que diga su lista de juegos, que es un archivo del usuario. Falta que Miguel diga si Coverly puede añadir líneas en él.
+- [ ] **C1b-2:** extraer al copiar los archivos comprimidos que la consola no abre.
+- [x] **C1b: «Expulsar» también en la pantalla del dispositivo.** Hecho en C1b-1: en su menú.
 
 ### Límites conocidos de la tanda B2a
 
-- Mods, trucos y extras: `device rules` guarda lo que se diga, pero no cuentan en el espacio y nada los usa todavía (B3 y C1b).
-- Qué carátulas le faltan a un dispositivo no se sabe hasta C1b. En el espacio cuentan con un máximo de 512 KB por imagen, y solo si van en la tarjeta.
+- Mods, trucos y extras: `device rules` guarda lo que se diga, pero no cuentan en el espacio y nada los usa todavía (B3).
+- Qué carátulas le faltan a un dispositivo se dice al ver qué se copiaría, no en la tabla. En el espacio cuentan con un máximo de 512 KB por imagen, y solo si van en la tarjeta.
 - Un disco que comparten dos listas `.m3u` se cuenta una vez. Si solo se elige la segunda lista, el espacio sale corto en ese disco.
 - Solo se sabe cuál es la última actualización en Switch, 3DS, Wii U y PS4. En los demás sistemas van todas.
 - Marcar un juego y ver el espacio nuevo tarda 163 ms con 12.000 juegos si todos tienen una actualización y un DLC (objetivo, 100 ms). Con 600 que los tengan, la lectura baja a 78 ms. Si se nota, guardar los totales por juego en memoria (diseño §15).
@@ -958,8 +960,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 
 ### Límites conocidos de la tanda C1a-2
 
-- Las portadas y las listas de juegos no se copian todavía (C1b), ni los mods, trucos y extras.
-- Una copia que se paró solo sigue con la tarjeta en la misma ruta. Si el sistema la conecta en otra (`TARJETA 1`), se dice y no se escribe (C1b).
+- Los mods, trucos y extras no se copian todavía (B3).
 - Una carpeta de la biblioteca en red que sea en realidad la propia tarjeta no se reconoce: al deshacer, sus archivos contarían como los de la biblioteca. Las que están en un disco del ordenador sí se reconocen.
 - Con miles de archivos pequeños la copia es lenta: cada uno se asegura en el disco y se relee antes del siguiente (26 ms por archivo en el disco del ordenador). Con archivos grandes no se nota.
 - En Linux con FAT32, si la tarjeta se saca justo entre que un archivo recibe su nombre y se guarda dónde empieza (milésimas de segundo), queda vacío en ella. Al continuar se dice que no es lo que se copió, y ese juego no se copia otra vez solo. El resto de Coverly (organizar una biblioteca que está en una tarjeta FAT32 en Linux) no guarda el archivo después de renombrarlo, y ahí la ventana es de segundos.
@@ -971,6 +972,15 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - El historial con las copias está en la ventana de trabajos de la biblioteca. La pantalla del dispositivo solo enseña la copia que se paró.
 - En la línea de comandos, la tarjeta se enseña en una orden y se confirma en la siguiente: si se cambia entre las dos por otra con el mismo identificador y casi los mismos juegos, no se nota.
 - Al continuar en la línea de comandos no se puede parar con orden: Ctrl+C corta el programa, y la copia queda en pausa.
+
+### Límites conocidos de la tanda C1b-1
+
+- Nada se ha probado en una consola: ni que las carátulas salgan, ni qué hace la RG SP con dos tarjetas (diseño §16.2, puntos 5 y 10).
+- Coverly nunca cambia una carátula que ya está en la tarjeta, aunque la de la biblioteca sea otra.
+- Un juego de varios discos sin lista `.m3u` recibe la carátula solo con el nombre del último disco.
+- Una carátula que no cabe en una carpeta llena, o cuyo nombre no vale en la tarjeta, no va y no se dice aparte.
+- Con uno o dos archivos copiados, decir que sí a otra tarjeta con el mismo identificador basta para seguir en ella. Solo se añade, como siempre.
+- `undo --same-as` se para si no hay nada de la copia en esa tarjeta. En la ventana no se ha comprobado un caso igual.
 
 ### Límites conocidos de la tanda B1b
 

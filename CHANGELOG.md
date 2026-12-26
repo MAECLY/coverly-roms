@@ -53,15 +53,20 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     every game that stays out, with the reason. Coverly only adds: it never
     replaces or deletes a file that was on the card. Each game goes whole or
     not at all, and is read back from the card. Licences, keys, BIOS files and
-    saves are never copied. Covers and game lists do not go yet.
+    saves are never copied.
+  - **With their covers.** Each game arrives with its cover, and the other
+    pictures that the console shows, where the console looks for them. A cover
+    that is on the card already stays. «Copy missing covers» does it for the
+    games that were there before. On Batocera and Knulli they do not go yet.
   - **It asks which card it is before writing on it,** the first time always,
     and in each copy unless the card carries Coverly's own file.
   - **It can stop at any point.** Pull the card out, fill it, or close Coverly:
-    the copy goes on from there, or is undone. Undoing always asks first, and
+    the copy goes on from there, or is undone, also when the computer gives
+    the card another name. Undoing always asks first, and
     leaves the games that you changed on the console, the ones that a program
     has open, and the ones that your library no longer has.
     The history of jobs has a line for each copy.
-  - **Eject** from Coverly when it ends, unless the same disk also has part of
+  - **Eject** from Coverly when it ends, or from the menu of the device, unless the same disk also has part of
     your library or your system.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
     `split`, `set`, `card-file`, `forget`, `pick`, `missing`, `rules`

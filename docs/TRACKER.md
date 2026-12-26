@@ -1253,3 +1253,16 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 
 - **Encontrado por las imágenes de disco en CI, y corregido:** en Linux con FAT32, una tarjeta sacada segundos después de decir que un juego estaba copiado podía tenerlo vacío, y la copia no reconocía su tarjeta al continuar. Faltaba asegurar el archivo después de darle su nombre, y las carpetas nuevas antes de anotarlo como entero.
 - **Sin verificar:** ninguna consola ni tarjeta real. Para Miguel, con una tarjeta de repuesto: `scripts/dev/check-device-copy.sh`. Límites conocidos: TODO §4.
+
+### 2026-12-26 — Bloque 4, tanda C1b-1: las carátulas van con los juegos
+
+- **Rama:** `feat/devices-c1b` (worktree `../coverly-roms-devices-b2`). [Plan](superpowers/plans/2026-12-26-devices-c1b.md) (tareas 1 a 6), [arquitectura](04-architecture/devices.md#the-pictures-that-go).
+- **Hecho:**
+  - Cada juego llega con su carátula, y con las demás imágenes que la consola muestre. La que ya está en la tarjeta se queda, y no se descarga ninguna.
+  - La vista previa dice cuántas van, cuántas ya están y cuántas faltan, con una casilla para las de los juegos que ya estaban.
+  - Una copia parada sigue, o se deshace, aunque el sistema conecte la tarjeta con otro nombre. Lo que se estaba deshaciendo no se vuelve a copiar.
+  - «Expulsar tarjeta» y «Copiar carátulas que faltan» en el menú del dispositivo; `--missing-covers` en `coverly device sync`.
+  - `coverly undo --same-as` se para si en esa tarjeta no hay nada de la copia.
+- **Escala (versión release, disco del ordenador):** la lista de una copia de 12.000 juegos con 12.000 carátulas, 0,95 s (objetivo, 2 s); copiar 500 juegos con su carátula, 28,6 s.
+- **Sin verificar:** ninguna consola ni tarjeta real. Para Miguel, con una tarjeta de repuesto: `scripts/dev/check-device-copy.sh`. Límites conocidos: TODO §4.
+- **Falta (C1b-2):** Batocera y Knulli, que necesitan una respuesta de Miguel, y extraer comprimidos al copiar.
