@@ -780,6 +780,7 @@
     "device-needs-answer": "First we need to know which card this is.",
     "device-incomplete": "We could not read the whole card. Nothing was changed.",
     "device-changed": "The card changed while we were reading it. Try again.",
+    "device-template-exists": "A template with that name already exists",
     "device-choice-changed": "The games of this filter have changed. None was chosen: look at them and choose again.",
     "device-is-library": "This folder is part of your library.",
     "device-not-allowed": "This folder cannot be a device.",
@@ -4471,6 +4472,39 @@
         "title": "Collections {name} follows",
         "hint": "The games in these collections are chosen by themselves, and so are the ones you add later. If one leaves the collection it is no longer chosen, but it is not deleted from {name}.",
         "nothing": "You have no collections yet."
+      },
+      "template": {
+        "open": "Template",
+        "minimal": {
+          "name": "Minimal",
+          "hint": "Only the games: no updates, DLC, covers or demos."
+        },
+        "small-card": {
+          "name": "Small card",
+          "hint": "The games with their latest update and every picture the console shows, not only the cover. No DLC or demos."
+        },
+        "full": {
+          "name": "Full",
+          "hint": "The games with their latest update, their DLC, their demos and every picture the console shows."
+        },
+        "title": "Template “{title}”",
+        "ownHint": "You saved this one.",
+        "changes": "What changes on {name}",
+        "change": "{before} before, {after} now",
+        "same": "{name} already says the same as this template.",
+        "drop": "Also remove the exceptions",
+        "kept": "With their own choice: {who}. It stays as it is.",
+        "dropped": "With their own choice: {who}. That choice is removed.",
+        "safe": "The games you chose are the same, and nothing is deleted from {name}. Mods, cheats and extras stay as they were.",
+        "apply": "Apply",
+        "save": "Save as a template…",
+        "saveTitle": "Save as a template",
+        "demosGo": "Demos will go with their game.",
+        "demosStop": "Demos will no longer go with their game.",
+        "saveHint": "Keeps what {name} says now about updates, DLC, covers and demos, to use it on another device. It does not keep which games go.",
+        "delete": "Delete template",
+        "deleteTitle": "Delete “{title}”?",
+        "deleteHint": "The devices where you used it stay as they are."
       },
       "later": "Not copied yet",
       "ownOf": "{who} with their own choice",

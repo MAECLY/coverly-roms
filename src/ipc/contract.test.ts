@@ -62,6 +62,8 @@ import {
   type DeviceDraftSpace,
   type DeviceSpace,
   type DeviceAnswers,
+  type DeviceTemplate,
+  type DeviceTemplates,
   type GameOnDevice,
   type DeviceChoice,
   type DeviceOwnAnswer,
@@ -1904,6 +1906,15 @@ describe('wire contract', () => {
       may_be: [['eden', 'Eden']],
       games: 3,
     });
+    const offers = sample.device_templates as unknown as DeviceTemplates;
+    expect(offers.exceptions).toEqual({ systems: ['gba'], games: 2 });
+    expect(offers.templates[0] satisfies DeviceTemplate | undefined).toEqual({
+      id: 'small-card',
+      name: 'Small card',
+      built_in: true,
+      parts: [['dlc', 'no']],
+      changes: [{ part: 'dlc', before: 'all', after: 'no' }],
+    });
     const panel = sample.device_choice as unknown as DeviceChoice;
     expect(keys(panel)).toEqual([
       'art_place',
@@ -1973,6 +1984,7 @@ describe('wire contract', () => {
       ['device-many-missing', undefined],
       ['device-card-file', 'read-only'],
       ['device-choice-changed', undefined],
+      ['device-template-exists', undefined],
       ['device-read-only', undefined],
       ['device-job-waiting', undefined],
       ['device-list-lost', undefined],

@@ -116,14 +116,16 @@ pub const KNOWN_TABLES: &[&str] = &[
     "device_left_game",
     "device_held",
     "device_held_game",
+    "device_templates",
     "file_evidence",
 ];
 
 /// The rows that never leave this computer nor come from another: the
 /// user's devices hold nicknames, volume ids and paths, and `file_evidence`
-/// is worked out again (devices spec V43). The rest of the device tables go
-/// with `devices`.
-const DEVICE_ROWS: &str = "DELETE FROM devices; DELETE FROM file_evidence;";
+/// is worked out again (devices spec V43). The templates are for those devices
+/// and stay too. The rest of the device tables go with `devices`.
+const DEVICE_ROWS: &str =
+    "DELETE FROM devices; DELETE FROM device_templates; DELETE FROM file_evidence;";
 
 /// The manifest's library identity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

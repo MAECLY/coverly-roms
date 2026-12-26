@@ -478,6 +478,12 @@
 .goes h2 {
   font: var(--cr-type-app-title);
 }
+.goes__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
 .goes h3 {
   font-weight: 600;
   font-size: inherit;
@@ -566,6 +572,40 @@
   gap: 0.625rem;
   min-height: 36px;
   padding: 0 2px;
+}
+.goes-template {
+  display: grid;
+  gap: 1rem;
+  font: var(--cr-type-app-base);
+}
+.goes-template :is(h3, p) {
+  margin: 0;
+  font-weight: inherit;
+  font-size: inherit;
+}
+.goes-template h3 {
+  font-weight: 600;
+}
+.goes-template__changes {
+  margin: 0.375rem 0 0;
+  padding: 0;
+  border-bottom: 1px solid var(--cr-border);
+  list-style: none;
+}
+.goes-template__changes li {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  align-items: center;
+  min-height: 36px;
+  border-top: 1px solid var(--cr-border);
+}
+.goes-template__drop {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.625rem;
+}
+.goes-template__drop .goes__why {
+  display: block;
 }
 .goes-foot .device-space {
   flex: 1;

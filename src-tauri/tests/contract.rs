@@ -4645,6 +4645,7 @@ fn device_samples() -> Value {
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
     use coverly_core::devices::store::SystemPatch;
+    use coverly_core::devices::template::{Change, Exceptions, Offer, Offers, Template};
     use coverly_core::devices::view::{
         Both, Decided, Decision, DeviceRow, DeviceRows, RowSide, Status, Tally, Will,
     };
@@ -5145,6 +5146,25 @@ fn device_samples() -> Value {
                 ..read
             },
         ],
+        "device_templates": Offers {
+            templates: vec![Offer {
+                template: Template {
+                    id: "small-card".into(),
+                    name: "Small card".into(),
+                    built_in: true,
+                    parts: vec![(ChoicePart::Dlc, Take::No)],
+                },
+                changes: vec![Change {
+                    part: ChoicePart::Dlc,
+                    before: Take::All,
+                    after: Take::No,
+                }],
+            }],
+            exceptions: Exceptions {
+                systems: vec!["gba".into()],
+                games: 2,
+            },
+        },
         "device_steps": [
             Step::Waiting, Step::Listing, Step::Games, Step::Contents, Step::Checking,
         ],
@@ -5166,6 +5186,7 @@ fn device_samples() -> Value {
             IpcError::DeviceManyMissing { missing: 60, before: 220 },
             IpcError::DeviceCardFile { why: "read-only".into() },
             IpcError::DeviceChoiceChanged,
+            IpcError::DeviceTemplateExists,
             IpcError::DeviceReadOnly,
             IpcError::DeviceJobWaiting,
             IpcError::DeviceListLost,

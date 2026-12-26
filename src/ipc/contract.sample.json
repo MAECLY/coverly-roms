@@ -6832,6 +6832,9 @@
       "code": "device-choice-changed"
     },
     {
+      "code": "device-template-exists"
+    },
+    {
       "code": "device-read-only"
     },
     {
@@ -8616,5 +8619,26 @@
     "of": 12,
     "pictures": false,
     "undoing": false
+  },
+  "device_templates": {
+    "exceptions": {
+      "games": 2,
+      "systems": ["gba"]
+    },
+    "templates": [
+      {
+        "built_in": true,
+        "changes": [
+          {
+            "after": "no",
+            "before": "all",
+            "part": "dlc"
+          }
+        ],
+        "id": "small-card",
+        "name": "Small card",
+        "parts": [["dlc", "no"]]
+      }
+    ]
   }
 }

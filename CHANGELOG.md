@@ -44,6 +44,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     games do not go, or go without their DLC. A table shows the device and its
     systems, and where each value comes from. `coverly device rules --system`
     does the same.
+  - **Start from a template.** «Minimal», «Small card», «Full», or one you save
+    from a device. You see what changes before you apply it. The games you
+    chose are the same; demos go, or stop going, with their game if the
+    template says so. What systems and games say apart stays unless you ask to
+    remove it too. `coverly device template` does the same.
   - **From the library too.** «Take to…» in the menu of a game and with
     several selected, also with the disks away, and a block in the sheet of
     each game that says whether it goes on each device, and why.

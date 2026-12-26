@@ -13,6 +13,7 @@ use coverly_core::devices::draft::{
     choice, draft_space, on_device, take_draft, Choice, Draft, DraftSpace, GameOn, Which,
 };
 use coverly_core::devices::space::Space;
+use coverly_core::devices::template::{self, Offers};
 use coverly_core::devices::view::{outcome, RowsQuery, Shown};
 use coverly_core::library::collections::SystemKey;
 use coverly_core::library::LibraryDb;
@@ -195,6 +196,37 @@ impl AppState {
     pub fn forget_device_answers(&self, id: &str, game: &str) -> Result<(), IpcError> {
         let (db, _) = self.require_library_db()?;
         Ok(forget_answers(&db, id, game)?)
+    }
+
+    /// The templates, and what each one would do to `id`.
+    pub fn device_templates(&self, id: &str) -> Result<Offers, IpcError> {
+        let (db, _) = self.require_library_db()?;
+        Ok(template::offers(&db, id)?)
+    }
+
+    /// Copies what a template says to `id`. Which games go does not change.
+    pub fn apply_device_template(
+        &self,
+        id: &str,
+        template: &str,
+        drop_exceptions: bool,
+    ) -> Result<(), IpcError> {
+        let (db, _) = self.require_library_db()?;
+        template::apply(&db, id, template, drop_exceptions)?;
+        Ok(())
+    }
+
+    /// Keeps what `id` says now with a name.
+    pub fn save_device_template(&self, id: &str, name: &str) -> Result<(), IpcError> {
+        let (db, _) = self.require_library_db()?;
+        template::save(&db, id, name)?;
+        Ok(())
+    }
+
+    pub fn delete_device_template(&self, template: &str) -> Result<(), IpcError> {
+        let (db, _) = self.require_library_db()?;
+        template::delete(&db, template)?;
+        Ok(())
     }
 
     /// The space of everything, with the whole library.

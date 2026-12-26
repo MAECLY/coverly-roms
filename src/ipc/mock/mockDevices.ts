@@ -58,6 +58,7 @@ import {
   wouldChange,
   type MockRules,
 } from './mockDeviceRules';
+import { MockTemplates } from './mockDeviceTemplates';
 import {
   createMockDeviceCopy,
   MOCK_COPY_SCENARIOS,
@@ -157,6 +158,10 @@ export type MockDevicesApi = Pick<
   | 'forgetDeviceAnswers'
   | 'wholeLibrarySpace'
   | 'takeWholeLibrary'
+  | 'deviceTemplates'
+  | 'applyDeviceTemplate'
+  | 'saveDeviceTemplate'
+  | 'deleteDeviceTemplate'
   | 'followDeviceCollections'
   | 'onDevices'
   | 'onDeviceRead'
@@ -545,6 +550,7 @@ export function createMockDevices(
   const added: AddDevice[] = [];
   /** What each device says of what goes, and what each row may bring. */
   const ruled = new Map<string, MockRules>();
+  const templates = new MockTemplates();
   const brought = new Map<string, DeviceItem[]>();
   const systems = new Map<string, string>();
   const rulesOf = (id: string): MockRules => {
@@ -1699,6 +1705,24 @@ export function createMockDevices(
       rulesOf(id).all = before;
       rows.set(id, was);
       return then;
+    },
+    async deviceTemplates(id) {
+      await host.tick();
+      const here = (rows.get(id) ?? []).flatMap((r) => r.library?.id ?? []);
+      return clone(templates.offers(rulesOf(id), new Set(here)));
+    },
+    async applyDeviceTemplate(id, template, dropExceptions) {
+      await host.tick();
+      templates.apply(rulesOf(id), template, dropExceptions);
+      settleAll(id);
+    },
+    async saveDeviceTemplate(id, name) {
+      await host.tick();
+      templates.save(rulesOf(id), name);
+    },
+    async deleteDeviceTemplate(template) {
+      await host.tick();
+      templates.delete(template);
     },
     async takeWholeLibrary(id, on) {
       await host.tick();

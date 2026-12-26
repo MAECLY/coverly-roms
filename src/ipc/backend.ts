@@ -21,6 +21,7 @@ import type {
   DeviceRows,
   DeviceRowsQuery,
   DeviceAnswers,
+  DeviceTemplates,
   GameOnDevice,
   DeviceChoice,
   DeviceChoiceOf,
@@ -308,6 +309,16 @@ export interface Backend {
   forgetDeviceAnswers(id: string, game: string): Promise<void>;
   /** The space of everything with the whole library; nothing is stored. */
   wholeLibrarySpace(id: string): Promise<DeviceSpace>;
+  /** The templates, and what each one would do to a device. */
+  deviceTemplates(id: string): Promise<DeviceTemplates>;
+  applyDeviceTemplate(
+    id: string,
+    template: string,
+    dropExceptions: boolean,
+  ): Promise<void>;
+  /** Keeps what the device says now with a name. */
+  saveDeviceTemplate(id: string, name: string): Promise<void>;
+  deleteDeviceTemplate(template: string): Promise<void>;
   takeWholeLibrary(id: string, on: boolean): Promise<void>;
   /** The device follows these collections and no other. */
   followDeviceCollections(id: string, collections: string[]): Promise<void>;

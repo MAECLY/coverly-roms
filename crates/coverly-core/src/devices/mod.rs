@@ -37,6 +37,7 @@ pub mod resume;
 pub mod shows;
 pub mod space;
 pub mod store;
+pub mod template;
 pub mod twins;
 pub mod undo;
 pub mod view;
@@ -360,6 +361,10 @@ pub enum DeviceError {
     NotAllowed(NotAllowedWhy),
     #[error("invalid device name")]
     BadName,
+    #[error("that name is taken")]
+    NameTaken,
+    #[error("no such template")]
+    NoTemplate,
     #[error("unknown frontend")]
     BadProfile,
     /// The folder as it was given.
