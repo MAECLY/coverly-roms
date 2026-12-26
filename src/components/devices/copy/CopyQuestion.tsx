@@ -7,6 +7,8 @@ import type { DeviceCopyQuestion } from '@/ipc/types';
 import { formatDecimalSize } from '@/lib/format';
 import { counted } from '@/lib/storage';
 
+import { picturesText } from './copyText';
+
 /** «¿Es Mi Anbernic?», with what is on the card now. Neither answer is the
  * default, and neither has the focus: only the user knows. An undo asks
  * also whether to take its games out, and only that of a card that says by
@@ -29,7 +31,7 @@ export function CopyQuestion({
   const locale = useContext(LocaleContext);
   const say = (key: string, vars = {}) => t(`devices.copy.ask.${key}`, vars);
   const size = (n: number) => formatDecimalSize(n, locale);
-  const { nickname: name, face, undo, sure } = ask;
+  const { nickname: name, face, undo, pictures, sure } = ask;
   const games = new Intl.ListFormat(locale).format(face.games);
   const card = undo === null ? 'card' : 'undo';
   const has =
@@ -40,13 +42,37 @@ export function CopyQuestion({
       : face.free === null
         ? null
         : say('hasFree', { free: size(face.free) });
+  const what = picturesText(
+    t,
+    ask.only_covers
+      ? { covers: pictures, others: 0 }
+      : { covers: 0, others: pictures },
+    locale,
+  );
   const take =
     undo === null
       ? null
-      : undo === 0
-        ? say('takeNone', { name })
-        : counted(t, 'devices.copy.ask.take', undo, locale, { name });
-  const yes = take === null ? 'yes' : undo === 0 ? 'yesUndo' : 'yesTake';
+      : pictures > 0
+        ? say(undo > 0 ? 'takeWith' : 'takeOnly', {
+            name,
+            games: counted(t, 'devices.copy.ask.games', undo, locale),
+            pictures: what,
+          })
+        : undo === 0
+          ? say('takeNone', { name })
+          : counted(t, 'devices.copy.ask.take', undo, locale, { name });
+  const yes =
+    take === null
+      ? 'yes'
+      : pictures > 0
+        ? undo === 0
+          ? 'yesTakePictures'
+          : 'yesTake'
+        : undo === 0
+          ? 'yesUndo'
+          : undo === 1
+            ? 'yesTakeOne'
+            : 'yesTake';
   return (
     <div
       role="group"
@@ -69,7 +95,7 @@ export function CopyQuestion({
       ) : (
         <div className="device-question__answers">
           <Button size="sm" disabled={busy} onClick={onYes}>
-            {undo === 1 ? say('yesTakeOne') : say(yes)}
+            {say(yes)}
           </Button>
           <Button size="sm" disabled={busy} onClick={onNo}>
             {say('no')}

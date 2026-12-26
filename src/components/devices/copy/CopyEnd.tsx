@@ -134,10 +134,13 @@ export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
       <p>
         {job.of === 0
           ? t('devices.copy.waitingUnread')
-          : t(`devices.copy.${job.undoing ? 'waitingUndo' : 'waiting'}`, {
-              done: n(job.done),
-              of: n(job.of),
-            })}{' '}
+          : t(
+              `devices.copy.${job.undoing ? 'waitingUndo' : 'waiting'}${job.pictures ? 'Pictures' : ''}`,
+              {
+                done: n(job.done),
+                of: n(job.of),
+              },
+            )}{' '}
         {device.path === null && t('devices.copy.next.card')}
       </p>
       <JobButtons device={device} job={job} />
@@ -175,7 +178,9 @@ export function CopyEnd({
     done: end.done.length,
     of: end.of,
     undoing,
+    pictures: end.only_pictures,
   };
+  const any = end.done.length + end.pictures > 0;
   // What changed, or is the only copy, would stay the same.
   const again = [...end.waiting, ...end.in_use, ...end.partly].length > 0;
   const step = ['anbernic-stock', 'knulli'].find(
@@ -223,7 +228,7 @@ export function CopyEnd({
             {say(busy ? 'ejecting' : 'eject')}
           </Button>
         )}
-        {!undoing && !ejected && end.done.length > 0 && (
+        {!undoing && !ejected && any && (
           <Button
             disabled={busy || !there}
             onClick={() => void store().go(device.id, 'back', end.job)}
@@ -262,6 +267,28 @@ export function CopyEnd({
           )}
         />
       )}
+      {end.pictures_failed.length > 0 && (
+        <Listed
+          title={
+            <strong>
+              {say(`covers.failed${end.only_covers ? '' : 'Images'}`)}
+            </strong>
+          }
+          label={say(`covers.failed${end.only_covers ? '' : 'Images'}`)}
+          open
+          items={end.pictures_failed}
+          row={(f) => (
+            <>
+              <span className="truncate">{f.title}</span>
+              <span className="copy-list__why">
+                {say(
+                  f.why === 'name-taken' ? 'covers.isTaken' : `failed.${f.why}`,
+                )}
+              </span>
+            </>
+          )}
+        />
+      )}
       <Titles
         title={count(undoing ? 'undoneGone' : 'gone', end.gone)}
         games={end.gone}
@@ -274,6 +301,10 @@ export function CopyEnd({
       <Titles title={count('undoneWaiting', end.waiting)} games={end.waiting} />
       <Titles title={count('undoneInUse', end.in_use)} games={end.in_use} />
       <Titles title={count('undoneHalf', end.partly)} games={end.partly} />
+      <Titles
+        title={count('covers.kept', end.pictures_kept)}
+        games={end.pictures_kept}
+      />
       {ejected ? (
         <Alert variant="success">{say('ejected')}</Alert>
       ) : (

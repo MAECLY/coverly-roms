@@ -123,6 +123,7 @@ export function DeviceScreen(): JSX.Element {
   );
   const copying = useDeviceCopyStore((s) => s.view?.id === id) && running;
   const copyView = useDeviceCopyStore((s) => s.view !== null);
+  const asking = useDeviceCopyStore((s) => s.busy);
   const copyPanel = copyOpen && device !== undefined && !panel;
   const says =
     saysOf !== null && saysOf === id && device && !panel && !copyPanel;
@@ -239,8 +240,30 @@ export function DeviceScreen(): JSX.Element {
                     >
                       {t('devices.menuItem.readAll')}
                     </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={
+                        device.state !== 'connected' ||
+                        reading !== undefined ||
+                        running ||
+                        asking ||
+                        device.job !== null
+                      }
+                      onSelect={() =>
+                        void useDeviceCopyStore.getState().open(device.id, true)
+                      }
+                    >
+                      {t('devices.menuItem.covers')}
+                    </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setDialog('card-file')}>
                       {t('devices.menuItem.cardFile')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={device.path === null || copying || asking}
+                      onSelect={() =>
+                        void useDeviceCopyStore.getState().eject(device.id)
+                      }
+                    >
+                      {t('devices.menuItem.eject')}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     {SECTIONS.map((s) => (
@@ -263,6 +286,7 @@ export function DeviceScreen(): JSX.Element {
         </header>
         <div className="storage-body" ref={setScroller}>
           <div className="device-page">
+            {device && !copyPanel && <Ejecting device={device} />}
             {listError && dialog === null && <Refusal error={listError} />}
             {panel && rowsError && <Refusal error={rowsError} />}
             {device && panel ? (
@@ -350,6 +374,23 @@ export function DeviceScreen(): JSX.Element {
           )}
       </main>
     </TooltipProvider>
+  );
+}
+
+/** How «Expulsar tarjeta» goes, when the panel of the copy is not there. */
+function Ejecting({ device }: { device: DeviceCard }): JSX.Element | null {
+  const t = useT();
+  const ejecting = useDeviceCopyStore((s) => s.ejecting === device.id);
+  const ejected = useDeviceCopyStore((s) => s.ejected === device.id);
+  const error = useDeviceCopyStore((s) =>
+    s.ejectFailed === device.id ? s.error : null,
+  );
+  if (error) return <CopyRefusal error={error} />;
+  if (!ejecting && !ejected) return null;
+  return (
+    <Alert variant={ejected ? 'success' : 'info'} role="status">
+      {t(`devices.copy.${ejected ? 'ejected' : 'ejecting'}`)}
+    </Alert>
   );
 }
 
@@ -568,7 +609,10 @@ function Notices({
   const t = useT();
   const locale = useContext(LocaleContext);
   const [listed, setListed] = useState(false);
-  const copyError = useDeviceCopyStore((s) => s.error);
+  // The one of an eject has its own place.
+  const copyError = useDeviceCopyStore((s) =>
+    s.ejectFailed === null ? s.error : null,
+  );
   const store = useDevicesStore.getState;
   const folders = unreadFolders(d.problem);
   const links = unreadFolders(d.problem, 'links');

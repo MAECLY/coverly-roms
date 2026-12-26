@@ -8152,7 +8152,8 @@
               "total": 64000000000
             },
             "nickname": "RG Rotate",
-            "pictures": false,
+            "only_covers": true,
+            "pictures": 0,
             "sure": false,
             "undo": null
           },
@@ -8170,7 +8171,8 @@
             "total": 64000000000
           },
           "nickname": "RG Rotate",
-          "pictures": false,
+          "only_covers": true,
+          "pictures": 5,
           "sure": true,
           "undo": 7
         },
@@ -8411,7 +8413,8 @@
           "total": 64000000000
         },
         "nickname": "RG Rotate",
-        "pictures": false,
+        "only_covers": true,
+        "pictures": 0,
         "sure": false,
         "undo": null
       },
@@ -8465,6 +8468,7 @@
           "not_kept_games": [],
           "of": 12,
           "only_copy": [],
+          "only_covers": false,
           "only_pictures": false,
           "partly": [],
           "paused": {

@@ -29,7 +29,7 @@ async function card(scenario: MockCopyScenario) {
     (await b.jobHistory()).find((h) => h.job === MOCK_COPY_JOB)!;
   const copy = async () => {
     const end = new Promise<DeviceCopyEnd>((done) => (ended = done));
-    const plan = await b.planDeviceSync('dev-1');
+    const plan = await b.planDeviceSync('dev-1', false);
     await b.applyDeviceSync('dev-1', plan.token, true, false);
     return end;
   };

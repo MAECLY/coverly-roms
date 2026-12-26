@@ -306,9 +306,10 @@ export interface Backend {
   pairDeviceGame(game: string, libraryGame: string | null): Promise<void>;
   onDevices(cb: (view: DevicesView) => void): Promise<() => void>;
   onDeviceRead(cb: (event: DeviceReadEvent) => void): Promise<() => void>;
-  /** What the device would get now. The card is held until it is applied
+  /** What the device would get now; `allCovers`: also the covers that lack
+   * the games that were there before. The card is held until it is applied
    * or `closeDeviceSync` lets go of it. */
-  planDeviceSync(id: string): Promise<DeviceCopyPlan>;
+  planDeviceSync(id: string, allCovers: boolean): Promise<DeviceCopyPlan>;
   /** Copies that list (`onDeviceCopy`); `large`: it was asked twice. */
   applyDeviceSync(
     id: string,

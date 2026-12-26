@@ -314,7 +314,8 @@ export function createTauriBackend(): Backend {
     onDevices: (cb) => listen<DevicesView>(DEVICES_EVENT, (e) => cb(e.payload)),
     onDeviceRead: (cb) =>
       listen<DeviceReadEvent>(DEVICE_READ_EVENT, (e) => cb(e.payload)),
-    planDeviceSync: (id) => call<DeviceCopyPlan>('plan_device_sync', { id }),
+    planDeviceSync: (id, allCovers) =>
+      call<DeviceCopyPlan>('plan_device_sync', { id, allCovers }),
     applyDeviceSync: (id, token, saidYes, large) =>
       call<DeviceCopyAnswer>('apply_device_sync', {
         id,

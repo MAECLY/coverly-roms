@@ -910,7 +910,7 @@ fn a_copy_of_covers_alone_is_counted_by_them() {
     let CopyAnswer::Ask { question, .. } = f.go(JobGoes::Back, &request).unwrap() else {
         panic!("an undo is asked");
     };
-    assert!(question.pictures && question.undo == Some(1));
+    assert!(question.pictures == 1 && question.undo == Some(0));
     f.go_with_yes(JobGoes::Back, &end.job);
     assert!(!cover.exists() && f.card().join("Roms/GBA/Game 0.gba").is_file());
 }

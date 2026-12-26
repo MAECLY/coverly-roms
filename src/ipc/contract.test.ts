@@ -88,6 +88,7 @@ import {
   type DeviceCopyQuestion,
   type DeviceHistory,
   type DeviceJob,
+  type PictureTally,
   type DeviceCopyPlan,
   type DeviceCopyView,
   type DeviceJobRequest,
@@ -1504,7 +1505,16 @@ describe('wire contract', () => {
       'tried',
     ] satisfies (keyof DeviceCopyPlan)[]);
     const { plan } = copy.plan;
+    expect(keys(plan.art)).toEqual([
+      'covers',
+      'none',
+      'offered',
+      'others',
+      'taken',
+      'without',
+    ] satisfies (keyof PictureTally)[]);
     expect(keys(plan)).toEqual([
+      'art',
       'games',
       'left',
       'never',
@@ -1536,6 +1546,8 @@ describe('wire contract', () => {
     expect(keys(copy.plan.question!)).toEqual([
       'face',
       'nickname',
+      'only_covers',
+      'pictures',
       'sure',
       'undo',
     ] satisfies (keyof DeviceCopyQuestion)[]);
@@ -1543,6 +1555,7 @@ describe('wire contract', () => {
       'done',
       'job',
       'of',
+      'pictures',
       'undoing',
     ] satisfies (keyof DeviceJob)[]);
     expect(keys(sample.history_device)).toEqual([
@@ -1551,6 +1564,7 @@ describe('wire contract', () => {
       'nickname',
       'not_kept',
       'of',
+      'pictures',
       'undoing',
     ] satisfies (keyof DeviceHistory)[]);
     expect(copy.answers.map((a) => a.kind)).toEqual([
@@ -1591,8 +1605,14 @@ describe('wire contract', () => {
       'not_kept_games',
       'of',
       'only_copy',
+      'only_covers',
+      'only_pictures',
       'partly',
       'paused',
+      'pictures',
+      'pictures_failed',
+      'pictures_kept',
+      'pictures_left',
       'waiting',
     ] satisfies (keyof DeviceCopyEnd)[]);
     expect(copy.pauses.map((p) => p.kind)).toEqual([...COPY_PAUSES]);

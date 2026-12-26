@@ -83,7 +83,9 @@ it('a job of a device is undone from its card', async () => {
   );
   expect(undo).toHaveBeenCalledTimes(2);
   expect(
-    await screen.findByText('Deshecho. 7 juegos ya no están en Mi Anbernic.'),
+    await screen.findByText(
+      /^Deshecho\. 7 juegos ya no están en Mi Anbernic\./,
+    ),
   ).toBeVisible();
 });
 

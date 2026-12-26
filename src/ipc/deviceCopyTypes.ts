@@ -12,6 +12,8 @@ export interface DeviceJob {
   /** 0: its list cannot be read, and it cannot go on. */
   of: number;
   undoing: boolean;
+  /** Of pictures alone: they are what is counted. */
+  pictures: boolean;
 }
 
 /** «Is it this card?», with what is on it now. */
@@ -26,6 +28,9 @@ export interface DeviceCopyQuestion {
   };
   /** How many games an undo would take out; null: it is not one. */
   undo: number | null;
+  /** And how many pictures. */
+  pictures: number;
+  only_covers: boolean;
   /** The card says by itself which one it is. */
   sure: boolean;
 }
@@ -85,6 +90,21 @@ export interface LeftGame {
   };
 }
 
+/** What happens with the pictures. `covers` and `others` go; the rest are
+ * games. */
+export interface PictureTally {
+  covers: number;
+  others: number;
+  /** They have a cover there already, and it stays. */
+  taken: number;
+  /** The library has no cover of them. */
+  without: number;
+  /** They were there before, without a cover: it goes only if it is asked. */
+  offered: number;
+  /** Why this console gets none. */
+  none: 'memory' | 'unknown' | 'list' | null;
+}
+
 export interface DeviceCopyPlan {
   /** To copy this list, and no other. */
   token: string;
@@ -92,6 +112,7 @@ export interface DeviceCopyPlan {
     storage: string;
     games: PlannedGame[];
     left: LeftGame[];
+    art: PictureTally;
     /** Files that never leave the library, told by their names. */
     never: { licences: number; bios: number; saves: number };
     space: DeviceSpace;
@@ -171,6 +192,15 @@ export interface DeviceCopyEnd {
   not_kept: boolean;
   /** What the card has of the job, then. */
   not_kept_games: string[];
+  /** Copied, or taken out. The lists above are of games alone. */
+  pictures: number;
+  pictures_failed: { title: string; why: CopyWhy }[];
+  pictures_left: number;
+  /** Of games that were taken out: these stay on the card. */
+  pictures_kept: string[];
+  /** It was of pictures alone, and `of` is of them. */
+  only_pictures: boolean;
+  only_covers: boolean;
 }
 
 export interface DeviceCopyView {
@@ -202,6 +232,8 @@ export interface DeviceHistory {
   of: number;
   /** It is an undo of a copy that stopped before its end. */
   undoing: boolean;
+  /** Of pictures alone: they are what is counted. */
+  pictures: boolean;
   /** The card did not keep what was written on it. */
   not_kept: boolean;
 }

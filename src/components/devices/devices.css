@@ -650,6 +650,30 @@ p.on-device__item {
 .copy-panel__sum p {
   margin: 0;
 }
+/* The covers, that are what the user will see on the console. */
+.copy-covers {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0 0.625rem;
+  padding: 0.625rem 0;
+  border-top: 1px solid var(--cr-border);
+}
+.copy-covers > svg {
+  margin-top: 0.0625rem;
+  color: var(--cr-text-secondary);
+}
+.copy-covers > div {
+  display: grid;
+  gap: 0.25rem;
+}
+.copy-covers h3,
+.copy-covers p {
+  margin: 0;
+  max-width: 70ch;
+}
+.copy-covers .device-check {
+  margin-top: 0.375rem;
+}
 .copy-list {
   padding: 0.25rem 0;
   border-top: 1px solid var(--cr-border);

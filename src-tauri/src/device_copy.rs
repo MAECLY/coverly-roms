@@ -12,7 +12,7 @@ use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{copy_games, CopyEnv, CopyProgress, CopyReport, CopyWhy, Paused};
 use coverly_core::devices::detect::device_profiles;
 use coverly_core::devices::finish::{finish_job, look_again, look_waits, FinishEnv, SecondLook};
-use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameState};
+use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameState, JobGame};
 use coverly_core::devices::leave::{ask_to_write, Asked, CardFace, WriteLeave, WriteProof};
 use coverly_core::devices::plan::{plan_sync, ArtQuery, DevicePlan, PlanQuery};
 use coverly_core::devices::read::ReadEnv;
@@ -23,6 +23,7 @@ use coverly_core::devices::{Device, DeviceError, DeviceStorage};
 use coverly_core::library::roots::is_within;
 use coverly_core::library::LibraryDb;
 use coverly_core::organize::large_transfer_threshold;
+use coverly_core::profiles::Media;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::eject::{eject, EjectError};
 use coverly_core::volumes::physical::{disks_of, is_apart, system_root, Disks, Shared};
@@ -57,8 +58,10 @@ pub struct CopyQuestion {
     pub face: CardFace,
     /// How many games an undo would take out; `None`: it is not one.
     pub undo: Option<usize>,
-    /// They are pictures alone.
-    pub pictures: bool,
+    /// And how many pictures.
+    pub pictures: usize,
+    /// All of them are covers.
+    pub only_covers: bool,
     /// The card says by itself which one it is.
     pub sure: bool,
 }
@@ -174,6 +177,8 @@ pub struct CopyEnd {
     pub pictures_kept: Vec<String>,
     /// It was of pictures alone, and `of` is of them.
     pub only_pictures: bool,
+    /// All its pictures are covers.
+    pub only_covers: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -365,7 +370,8 @@ impl AppState {
                 nickname: device.nickname.clone(),
                 face: asked.face().clone(),
                 undo: None,
-                pictures: false,
+                pictures: 0,
+                only_covers: true,
                 sure: false,
             }),
             large: plan.space.adds >= large_transfer_threshold(),
@@ -670,6 +676,22 @@ fn how_far(job: &DeviceJob) -> (bool, usize, usize) {
     (false, done.count(), count(job))
 }
 
+/// How many of its games, or of its pictures, an undo has yet to take out.
+fn there(job: &DeviceJob, pictures: bool) -> usize {
+    let over = |g: &JobGame| matches!(g.state, GameState::Undone | GameState::Dropped(_));
+    (job.games.iter())
+        .filter(|g| g.ready.is_some() && g.is_picture() == pictures && !over(g))
+        .count()
+}
+
+fn only_covers(job: &DeviceJob) -> bool {
+    let mut of = job
+        .games
+        .iter()
+        .filter_map(|g| g.open.as_ref()?.of.picture());
+    of.all(|p| p.media == Media::Cover)
+}
+
 /// 0: its list cannot be read.
 fn count(job: &DeviceJob) -> usize {
     match job.is_list_lost() {
@@ -796,8 +818,9 @@ pub fn go_on<H: StateHost + Clone>(
         let question = CopyQuestion {
             nickname: device.nickname.clone(),
             face: asked.face().clone(),
-            undo: (goes == JobGoes::Back).then_some(to_undo),
-            pictures: job.is_of_pictures(),
+            undo: (goes == JobGoes::Back).then(|| there(&job, false)),
+            pictures: there(&job, true),
+            only_covers: only_covers(&job),
             sure,
         };
         state.devices.copying.lock().question = Some(Question {
@@ -1003,6 +1026,7 @@ fn finish(
         job: job.job.clone(),
         of: job.count(),
         only_pictures: job.is_of_pictures(),
+        only_covers: only_covers(&job),
         ..CopyEnd::default()
     };
     let not_copied = |failed: &[(String, CopyWhy)]| {

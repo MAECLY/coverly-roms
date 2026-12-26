@@ -5183,7 +5183,8 @@ fn device_copy_samples() -> Value {
             games: vec!["Aurora Tales".into()],
         },
         undo: None,
-        pictures: false,
+        pictures: 0,
+        only_covers: true,
         sure: false,
     };
     let file = |text: &str| text.to_string();
@@ -5297,7 +5298,7 @@ fn device_copy_samples() -> Value {
             CopyAnswer::Expired { plan: Box::new(plan.clone()) },
             CopyAnswer::Ask {
                 token: "2".into(),
-                question: CopyQuestion { undo: Some(7), sure: true, ..question },
+                question: CopyQuestion { undo: Some(7), pictures: 5, sure: true, ..question },
             },
             CopyAnswer::NotDoneHere { there: 1, of: 6 },
         ],
