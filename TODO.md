@@ -982,6 +982,9 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - La tabla enseña el juego extraído como «Otro formato», no como «Al día».
 - La segunda mirada a trozos de lo copiado no mira los juegos extraídos de más de 4 MB. Todos se releen enteros al copiarse.
 - Un `.7z` que diga un tamaño enorme y falso cuenta con ese tamaño en el espacio. No llega a copiarse.
+- Un `.7z` con un diccionario muy grande (256 MB, `-mx=9` con un juego de 300 MB) se queda con «no se pudo leer», aunque está bien.
+- Un `.7z` que no trae suma de comprobación solo se compara por tamaño con lo que dice el archivo. Lo escrito sí se relee.
+- Un juego de arcade en un formato que la consola no enseña puede hacer que el espacio de la tabla salga «aproximado» sin motivo.
 
 ### Límites conocidos de la tanda C1b-1
 
