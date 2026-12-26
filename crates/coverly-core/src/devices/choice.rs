@@ -110,6 +110,11 @@ impl Take {
         }
     }
 
+    /// That part may have this answer.
+    pub(super) fn fits(self, part: &ChoicePart) -> bool {
+        self.stored(part).is_some()
+    }
+
     /// `None`: that part has no such answer.
     fn stored(self, part: &ChoicePart) -> Option<i64> {
         match (self, part) {
