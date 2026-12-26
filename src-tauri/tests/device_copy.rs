@@ -952,3 +952,36 @@ fn the_first_cover_of_an_empty_card_does_not_make_it_another() {
     assert!(f.card().join("MUOS").is_dir());
     assert_eq!(f.device().state, devices::DeviceState::Connected);
 }
+
+/// The user's answer is all that says that it is this card, and nothing on it
+/// agrees: the undo would find nothing, and the copy would be over.
+#[test]
+fn an_undo_on_a_card_with_nothing_of_the_copy_keeps_it() {
+    let mut f = Fx::with_stock(1, false, 1);
+    f.copy();
+    let job = f.st.job_history().unwrap().remove(0).job;
+    let copied = f.card().join("roms/snes/Game 000.sfc");
+    let aside = f.base.join("aside.sfc");
+    fs::rename(&copied, &aside).unwrap();
+
+    f.st = app(&f.base, &f.resolver);
+    f.st.open_my_library(&mut |_| {}).unwrap();
+    assert_eq!(f.device().state, DeviceState::NeedsAnswer);
+    devices::answer_device(&f.st, &f.id, Answer::ItIs, &f.events).unwrap();
+    for only_what_matches in [false, true] {
+        let request = JobRequest {
+            job: job.clone(),
+            only_what_matches,
+            ..JobRequest::default()
+        };
+        let not_here = CopyAnswer::NotDoneHere { there: 0, of: 1 };
+        assert_eq!(f.go(JobGoes::Back, &request).unwrap(), not_here);
+    }
+    // On its own card it is undone.
+    fs::rename(&aside, &copied).unwrap();
+    if f.device().state == DeviceState::NeedsAnswer {
+        devices::answer_device(&f.st, &f.id, Answer::ItIs, &f.events).unwrap();
+    }
+    assert_eq!(f.go_with_yes(JobGoes::Back, &job).done.len(), 1);
+    assert!(!copied.exists());
+}
