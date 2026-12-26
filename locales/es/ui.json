@@ -453,7 +453,7 @@
   },
   "about": {
     "license": "Licencia: AGPL-3.0-only. Coverly ROMs es software libre; su nombre y su logotipo son marcas (ver Marcas).",
-    "noTelemetry": "Sin telemetría: Coverly ROMs solo contacta con las fuentes de arte y de datos que actives (incluido el catálogo de Switch y su respaldo en línea) y, salvo que lo desactives, con el servidor de actualizaciones.",
+    "noTelemetry": "Sin telemetría: Coverly ROMs solo contacta con las fuentes de arte y de datos que estén activadas (incluido el catálogo de Switch y su respaldo en línea) y, salvo que lo desactives, con el servidor de actualizaciones.",
     "updates": "Canal de actualizaciones: {channel}.",
     "link": {
       "repo": "Código fuente",
@@ -770,7 +770,7 @@
     "bad-variant": "Esa variante no existe",
     "library-not-empty": "Tu biblioteca ya tiene juegos. Exporta una copia antes; solo se importa en una biblioteca nueva o vacía.",
     "no-ra-account": "Falta la cuenta de RetroAchievements",
-    "bad-key": "El servicio no acepta ese usuario o esa clave.",
+    "bad-key": "RetroAchievements no acepta ese usuario o esa clave. La clave es la «Web API Key» de su web (Settings → Keys), no tu contraseña.",
     "offline": "No se ha podido conectar con el servicio. Revisa la conexión e inténtalo de nuevo.",
     "rate-limited": "El servicio pide ir más despacio. Inténtalo en unos minutos.",
     "busy": "Ya hay una comprobación en curso.",
@@ -2470,7 +2470,7 @@
       "connectedAs": "Conectado como {name}",
       "showBadges": "Mostrar los iconos de los logros",
       "enable": "Activar logros",
-      "keyLabel": "Clave web",
+      "keyLabel": "Web API Key (no es tu contraseña)",
       "saveAndTest": "Guardar y probar",
       "testKey": "Probar clave"
     },

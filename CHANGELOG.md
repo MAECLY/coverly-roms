@@ -91,9 +91,16 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   the archive. With anything else inside, like a second disk, the archive goes as
   it is, and Coverly says that it will not appear. Arcade games are never
   extracted for this.
+- Wikidata and x360db are on by default. Whoever turned them off keeps them
+  off. Wikidata gets the game IDs of Switch and PlayStation games, and GitHub the
+  title ID of Xbox 360 games; never file names or paths.
 
 ### Fixed
 
+- IGDB can be turned on from its own card in Integrations, right after its keys.
+  Its switch was only in Sources.
+- The RetroAchievements card says that it asks for the Web API Key, not for the
+  password.
 - Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
   for the systems where they do not list it, like Neo Geo CD.
 - Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
