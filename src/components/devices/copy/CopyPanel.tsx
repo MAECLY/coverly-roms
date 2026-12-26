@@ -2,7 +2,14 @@
  * «Copiar a Mi Anbernic» (devices spec §11.4): the list, how the copy goes
  * and how it ended, in the place of the table. Closing it stops nothing.
  */
-import { useContext, useEffect, useRef, useState, type JSX } from 'react';
+import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type JSX,
+  type MouseEvent,
+} from 'react';
 
 import {
   AlertDialog,
@@ -63,6 +70,15 @@ export function CopyPanel({
     title.current?.focus({ preventScroll: true });
     scroller?.scrollTo({ top: 0 });
   }, [phase, scroller]);
+  // Nor is the button that was pressed always there after its answer.
+  const said = useDeviceCopyStore((s) => s.saidYes);
+  const token = ask?.question?.token;
+  useEffect(() => {
+    if (busy) return;
+    const at = document.activeElement;
+    if (at === null || at === document.body)
+      title.current?.focus({ preventScroll: true });
+  }, [busy, said, ejected, token]);
 
   const heading = t('devices.copy.title', { name: device.nickname });
   return (
@@ -225,6 +241,12 @@ function Preview({
   );
 }
 
+/** The second click of a double click on «Ver y copiar» falls on what took
+ * its place. */
+const closeOnce = (e: MouseEvent) => {
+  if (e.detail < 2) store().close();
+};
+
 /** The bar of the card, and the only main button. */
 export function CopyPanelFoot({
   device,
@@ -246,7 +268,7 @@ export function CopyPanelFoot({
   if (!plan || view || ask)
     return (
       <div className="device-foot">
-        <Button className="ml-auto" onClick={() => store().close()}>
+        <Button className="ml-auto" onClick={closeOnce}>
           {say('closePanel')}
         </Button>
       </div>
@@ -264,10 +286,11 @@ export function CopyPanelFoot({
             {say('ask.first')}
           </span>
         )}
-        <Button onClick={() => store().close()}>{say('cancel')}</Button>
+        <Button onClick={closeOnce}>{say('cancel')}</Button>
         {short || games.length === 0 ? (
           <Button
-            onClick={() => {
+            onClick={(e) => {
+              if (e.detail > 1) return;
               store().close();
               onChange();
             }}

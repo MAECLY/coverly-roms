@@ -108,6 +108,11 @@ export function listChange(
 }
 
 export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
+  const letGo = () =>
+    void getBackend()
+      .then((b) => b.closeDeviceSync())
+      .catch(() => undefined);
+
   /** Asks the backend, and shows what it answers if nothing newer did. */
   async function run<T>(
     what: (b: Backend) => Promise<T>,
@@ -117,7 +122,11 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     set({ busy: true, error: null });
     try {
       const got = await what(await getBackend());
-      if (mine !== seq) return false;
+      if (mine !== seq) {
+        // A list or a question that nobody waits for holds its card.
+        if (get().id === null) letGo();
+        return false;
+      }
       set({ busy: false });
       then(got);
       return true;
@@ -215,7 +224,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     show: (id) => set({ id, error: null }),
     close() {
       seq += 1;
-      const { plan, ask, view } = get();
+      const { view } = get();
       const seen = view?.state === 'ended' && view.id === get().id;
       set({
         ...NO_LIST,
@@ -224,11 +233,8 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
         error: null,
         ...(seen && { view: null }),
       });
-      // The card is let go.
-      if (plan || ask)
-        void getBackend()
-          .then((b) => b.closeDeviceSync())
-          .catch(() => undefined);
+      // Also when the list or the question has not come yet.
+      letGo();
     },
     sayYes: () => set({ saidYes: true }),
     async apply(large) {

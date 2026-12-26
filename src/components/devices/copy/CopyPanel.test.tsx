@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -127,6 +134,42 @@ describe('the list of a copy', () => {
     await waitFor(() => expect(close).toHaveBeenCalled());
     expect(apply).not.toHaveBeenCalled();
     expect(screen.queryByRole('region', { name: /^Copiar a/ })).toBeNull();
+  });
+
+  it('the second click of a double click does not close it', async () => {
+    await open();
+    await press('Ver y copiar');
+    const cancel = await button('Cancelar');
+    fireEvent.click(cancel, { detail: 2 });
+    expect(await panel()).toBeVisible();
+    fireEvent.click(cancel, { detail: 1 });
+    expect(screen.queryByRole('region', { name: /^Copiar a/ })).toBeNull();
+  });
+
+  it('closed before the list arrives, the card is let go twice', async () => {
+    await open();
+    const close = vi.spyOn(b, 'closeDeviceSync');
+    const plan = await b.planDeviceSync('dev-1');
+    let arrive = () => {};
+    b.planDeviceSync = () => new Promise((done) => (arrive = () => done(plan)));
+    await press('Ver y copiar');
+    await press('Cerrar');
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    await act(async () => arrive());
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+    expect(useDeviceCopyStore.getState().plan).toBeNull();
+  });
+
+  it('after an answer the focus is on the title', async () => {
+    await list();
+    await press('Sí, es esta');
+    const title = within(await panel()).getByRole('heading', { level: 2 });
+    expect(title).toHaveFocus();
+    await press('Copiar 12 juegos');
+    await said('12 juegos copiados.');
+    await press('Expulsar');
+    await screen.findByText('Ya puedes sacar la tarjeta.');
+    expect(title).toHaveFocus();
   });
 
   it('what is not copied is told, with why', async () => {
@@ -574,6 +617,10 @@ describe('a copy that was left halfway', () => {
     expect(says).toHaveTextContent('Este trabajo no se hizo en esta tarjeta');
     expect(within(says).getAllByRole('button')).toHaveLength(3);
     await press('Deshacer solo lo que sigue igual');
+    await button('Sí, quitarlos');
+    expect(
+      within(await panel()).getByRole('heading', { level: 2 }),
+    ).toHaveFocus();
     await press('Sí, quitarlos');
     await said('Deshecho.');
   });
