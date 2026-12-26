@@ -286,6 +286,22 @@ describe('how a copy ends', () => {
     );
   });
 
+  it('a disk that is also of the library is not asked for twice', async () => {
+    await copy('copy');
+    await said('12 juegos copiados.');
+    b.ejectDevice = () =>
+      Promise.reject(new BackendError('device-disk-stays', 'library'));
+    await user.click(
+      within(await panel()).getByRole('button', { name: 'Expulsar' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'en ese mismo disco hay una ubicación de tu biblioteca',
+    );
+    expect(
+      within(await panel()).queryByRole('button', { name: 'Expulsar' }),
+    ).toBeNull();
+  });
+
   it('one that failed has its why, and can be tried again', async () => {
     await copy('copy-failed');
     await said('Se copiaron 11 de 12 juegos.');

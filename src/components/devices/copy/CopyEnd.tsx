@@ -159,6 +159,8 @@ export function CopyEnd({
   const busy = useDeviceCopyStore((s) => s.busy);
   const ejected = useDeviceCopyStore((s) => s.ejected === view.id);
   const error = useDeviceCopyStore((s) => s.error);
+  // Asked again, the answer would be the same.
+  const stays = error?.code === 'device-disk-stays';
   const [details, setDetails] = useState(false);
   const { end } = view;
   if (!end) return null;
@@ -208,7 +210,7 @@ export function CopyEnd({
             {say('undoAgain')}
           </Button>
         )}
-        {!ejected && (
+        {!ejected && !stays && (
           <Button
             variant={
               end.failed.length > 0 || undoing || end.not_kept
