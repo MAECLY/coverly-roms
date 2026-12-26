@@ -94,8 +94,7 @@ pub struct PictureTally {
     pub covers: usize,
     /// Screenshots, logos and the like.
     pub others: usize,
-    /// They have a cover on the card, or another game of the copy brings the
-    /// one they share.
+    /// They have a cover on the card.
     pub taken: usize,
     /// The library has no cover of them.
     pub without: usize,

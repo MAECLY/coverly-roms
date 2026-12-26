@@ -680,8 +680,10 @@ impl Planner<'_> {
             if rule.take == Take::No || row.alone {
                 continue;
             }
-            let shown = match (&row.device, copied.get(&*library.id)) {
-                (None, Some(game)) => match &game.new_folder {
+            let game = copied.get(&*library.id);
+            let shown = match (&row.device, game) {
+                // Also beside another version: the row is of that one.
+                (_, Some(game)) => match &game.new_folder {
                     Some(dir) => Shown::of(&self.folders, &row.system_id, dir, true),
                     None => (game.files.last())
                         .filter(|f| is_sheet(&extension(&f.to)))
@@ -692,9 +694,11 @@ impl Planner<'_> {
                         .or(game.files.last())
                         .and_then(|f| Shown::of(&self.folders, &row.system_id, &f.to, false)),
                 },
-                // Only one that is known to be the same game.
-                (Some(there), _)
+                // Only one that is known to be the same game, and that no
+                // other version is waiting to go beside.
+                (Some(there), None)
                     if row.goes.is_yes()
+                        && matches!(row.will, Will::Nothing | Will::Complete)
                         && matches!(
                             row.status,
                             Status::Same | Status::OtherFormat | Status::OtherVersion
@@ -707,7 +711,7 @@ impl Planner<'_> {
             };
             let Some(mut shown) = shown else { continue };
             (shown.game, shown.title) = (library.id.clone(), library.title.clone());
-            (shown.new, shown.as_is) = (row.device.is_none(), row.goes == Goes::AsIs);
+            (shown.new, shown.as_is) = (game.is_some(), row.goes == Goes::AsIs);
             let mut lacking = shown.places(&slots, self.q.systems);
             let covers = lacking.len();
             let mut has_cover = false;
@@ -769,10 +773,8 @@ impl Planner<'_> {
                 }];
                 let claimed =
                     (self.names).claim(&mut files, None, &[shown.system_dir()], self.fat32);
-                let Ok(dirs) = claimed else {
-                    tally.taken += usize::from(is_cover && shown.new);
-                    continue;
-                };
+                // Another game brings the same one, or its folder is full.
+                let Ok(dirs) = claimed else { continue };
                 let count = match is_cover {
                     true => &mut tally.covers,
                     false => &mut tally.others,

@@ -11,11 +11,14 @@ mod library_fx;
 mod pair;
 
 use copying::{png, Copying, File, CUE};
-use coverly_core::devices::choice::{set_rule, take_all, ChoicePart, Take};
+use coverly_core::dedupe::testing::FakeDats;
+use coverly_core::devices::choice::{set_rule, take_all, ChoicePart, GameAnswer, Take};
 use coverly_core::devices::plan::{DevicePlan, ItemOf, NoPictures, PlannedGame};
+use coverly_core::devices::view::{decide_games, Decide, Decision, RowsQuery, Status};
 use coverly_core::library::art_store::{self, KeptArt};
 use coverly_core::profiles::Media;
 use devices_fx::{noise, put, T};
+use pair::pick_games;
 
 /// A library with `own`, and a card with `there` of a console with `profile`,
 /// whose games are in `roms`.
@@ -116,6 +119,36 @@ fn each_frontend_has_its_place() {
     }
 }
 
+/// The card has another version of the game that the user wants: a cover is
+/// of the version that it goes with.
+#[test]
+fn a_cover_never_goes_to_another_version() {
+    let covers = [cover("gba", "Night (Japan)")];
+    let (japan, usa) = (noise(500), noise(600));
+    let own = with(vec![("gba/Night (Japan).gba", japan.clone())], &covers);
+    let there = [("ROMS/GBA/Night (USA).gba", usa.clone())];
+    let mut c = console("anbernic-stock", "ROMS", &own, &there);
+    let dats = FakeDats::new()
+        .with_crc("gba", crc32fast::hash(&japan), "Night (Japan)")
+        .with_crc("gba", crc32fast::hash(&usa), "Night (USA)");
+    let d = c.d.clone();
+    c.p.check(&d, &dats);
+    assert_eq!(c.p.only(&d).status, Status::OtherVersion);
+    let ids = library_fx::ids(&c.p.f, &["gba/Night (Japan).gba"]);
+    pick_games(&mut c.p.f.db, &d.id, &ids, true, &GameAnswer::default()).unwrap();
+    // Not while it waits for a decision.
+    let p = c.plan();
+    assert_eq!((p.games.len(), places(&p)), (0, vec![]), "{:?}", p.left);
+
+    let base = RowsQuery::default();
+    let of = Decide::Games(&ids, &base);
+    let done = decide_games(&c.p.f.db, &c.d.id, &c.p.offline, of, Decision::Both).unwrap();
+    assert_eq!(done.done, 1);
+    let p = c.plan();
+    assert_eq!(p.games.len(), 1, "{:?}", p.left);
+    assert_eq!(places(&p), ["ROMS/GBA/Imgs/Night (Japan).png"]);
+}
+
 /// muOS has one folder of pictures for each system, with a name of its own.
 #[test]
 fn muos_has_a_catalogue() {
@@ -166,7 +199,7 @@ fn two_games_that_share_a_picture_get_one() {
     );
     let p = console("retroarch", "roms", &own, &[("thumbnails/x", vec![1])]).plan();
     assert_eq!(p.games.len(), 2, "{:?}", p.left);
-    assert_eq!((p.pictures.len(), p.art.taken), (1, 1));
+    assert_eq!((p.pictures.len(), p.art.taken), (1, 0));
 }
 
 #[test]
