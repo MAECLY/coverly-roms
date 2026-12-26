@@ -342,6 +342,55 @@ impl Card<'_> {
         Ok(())
     }
 
+    /// Takes away the empty folder that a new game was about to have its name
+    /// from, where no other way of naming it was there and the program died in
+    /// between. Only while the game still has its temporary name, and only an
+    /// empty one: whatever is in it is of somebody.
+    pub fn clear_stub(&self, open: &OpenGame) -> Result<(), Stop> {
+        let Some(folder) = &open.folder else {
+            return Ok(());
+        };
+        match real_dir(&self.root, &folder.temp) {
+            Ok(_) => self.delete_empty(std::slice::from_ref(&folder.to)),
+            Err(_) => Ok(()),
+        }
+    }
+
+    /// Gives `temp` its name, unless something has it: `false` then.
+    pub fn give(&self, temp: &str, to: &str, is_dir: bool) -> Result<bool, Stop> {
+        self.there()?;
+        let temp = self.path(temp).map_err(|e| self.no_way(e))?;
+        let to = match self.path(to) {
+            Ok(to) => to,
+            Err(NoWay::Bad | NoWay::Link) => return Ok(false),
+            Err(e) => return Err(self.no_way(e)),
+        };
+        let double = Double::of(&to);
+        let done = match is_dir {
+            true => rename_dir_noclobber(&temp, &to),
+            false => rename_noclobber_indexed(&temp, &to),
+        };
+        match done {
+            Ok(()) => {
+                double.clean();
+                self.at(Step::Named, &to)?;
+                Ok(true)
+            }
+            Err(e) if is_taken(&e) => Ok(false),
+            Err(e) => Err(self.broke(e)),
+        }
+    }
+
+    /// Saves the names that a game was given.
+    pub fn save_given(&self, open: &OpenGame) -> Result<(), Stop> {
+        self.save_names(&open.holders())?;
+        let renamed: Vec<&str> = match &open.folder {
+            Some(folder) => vec![&folder.to],
+            None => open.files.iter().map(|f| &*f.to).collect(),
+        };
+        self.save_renamed(&renamed)
+    }
+
     /// Deletes what a game has with temporary names, and only that.
     pub fn delete_temps(&self, open: &OpenGame) -> Result<(), Stop> {
         let Some(folder) = &open.folder else {
@@ -436,7 +485,9 @@ impl Card<'_> {
                 dir = dir.rsplit_once('/').map_or("", |(dir, _)| dir);
                 match real_dir(&self.root, dir) {
                     Ok(path) => break path,
-                    Err(NoWay::Io(e)) if e.kind() == ErrorKind::NotFound && !dir.is_empty() => {}
+                    // Or somebody has something else there by now.
+                    Err(NoWay::Bad | NoWay::Link) if !dir.is_empty() => {}
+                    Err(NoWay::Io(e)) if is_no_dir(&e) && !dir.is_empty() => {}
                     Err(e) => return Err(self.no_way(e)),
                 }
             };
@@ -969,6 +1020,7 @@ impl<'a, 'e> Run<'a, 'e> {
 
     /// Gives the files of a game that are whole their names, the sheet last,
     /// and notes that it is there. `named`: which ones have theirs already.
+    /// One that cannot get them all is taken back: nothing of it stays.
     pub fn name(
         &mut self,
         item: usize,
@@ -976,52 +1028,15 @@ impl<'a, 'e> Run<'a, 'e> {
         ready: &[ReadyFile],
         named: &[bool],
     ) -> Result<(), Stop> {
+        match self.give_all(open, named) {
+            Ok(()) => {}
+            Err(Stop::Drop(why)) => {
+                self.take_back(open, ready)?;
+                return Err(Stop::Drop(why));
+            }
+            Err(stop) => return Err(stop),
+        }
         let card = &self.card;
-        let has = |n: usize| named.get(n).copied().unwrap_or(false);
-        let mut taken = false;
-        let mut given: Vec<usize> = Vec::new();
-        if let Some(folder) = &open.folder {
-            if !has(0) {
-                match self.give(&folder.temp, &folder.to, true)? {
-                    true => {}
-                    false => taken = true,
-                }
-            }
-        } else {
-            for (n, f) in open.files.iter().enumerate() {
-                if has(n) {
-                    given.push(n);
-                    continue;
-                }
-                if !self.give(&f.temp, &f.to, false)? {
-                    taken = true;
-                    break;
-                }
-                given.push(n);
-            }
-        }
-        if taken {
-            // Whoever took the name keeps it, and nobody sees half a game.
-            for n in given {
-                let (f, r) = (&open.files[n], &ready[n]);
-                let path = card.path(&f.to).map_err(|e| card.no_way(e))?;
-                if let Some(known) = card.prove(&path, f, r, self.env.cancel)? {
-                    card.take_out(&path, &known, self.journal.job())?;
-                }
-            }
-            card.delete_temps(open)?;
-            card.delete_empty(&open.dirs)?;
-            card.save_gone(open.names())?;
-            return Err(Stop::Drop(CopyWhy::NameTaken));
-        }
-        card.save_names(&open.holders())?;
-        let renamed: Vec<&str> = match &open.folder {
-            Some(folder) => vec![&folder.to],
-            None => open.files.iter().map(|f| &*f.to).collect(),
-        };
-        card.save_renamed(&renamed)?;
-        card.at(Step::NamesFlushed, &card.root)?;
-        card.there()?;
         self.journal.done(item).map_err(journal_full)?;
         card.at(Step::Done, &card.root)?;
         self.rows_lack |=
@@ -1029,31 +1044,69 @@ impl<'a, 'e> Run<'a, 'e> {
         self.card.at(Step::Stored, &self.card.root)
     }
 
-    /// Gives `temp` its name, unless something has it: `false` then.
-    fn give(&self, temp: &str, to: &str, is_dir: bool) -> Result<bool, Stop> {
+    fn give_all(&self, open: &OpenGame, named: &[bool]) -> Result<(), Stop> {
         let card = &self.card;
-        card.there()?;
-        let temp = card.path(temp).map_err(|e| card.no_way(e))?;
-        let to = match card.path(to) {
-            Ok(to) => to,
-            Err(NoWay::Bad | NoWay::Link) => return Ok(false),
-            Err(e) => return Err(card.no_way(e)),
-        };
-        let double = Double::of(&to);
-        let done = match is_dir {
-            true => rename_dir_noclobber(&temp, &to),
-            false => rename_noclobber_indexed(&temp, &to),
-        };
-        match done {
-            Ok(()) => {
-                double.clean();
-                card.at(Step::Named, &to)?;
-                Ok(true)
+        let has = |n: usize| named.get(n).copied().unwrap_or(false);
+        let given = match &open.folder {
+            Some(folder) => has(0) || card.give(&folder.temp, &folder.to, true)?,
+            None => {
+                let mut all = true;
+                for (n, f) in open.files.iter().enumerate() {
+                    all = all && (has(n) || card.give(&f.temp, &f.to, false)?);
+                }
+                all
             }
-            Err(e) if is_taken(&e) => Ok(false),
-            Err(e) => Err(card.broke(e)),
+        };
+        if !given {
+            // Whoever took the name keeps it, and nobody sees half a game.
+            return Err(Stop::Drop(CopyWhy::NameTaken));
         }
+        card.save_given(open)?;
+        card.at(Step::NamesFlushed, &card.root)?;
+        card.there()
     }
+
+    /// Deletes what a game that did not get to its end has on the card, if
+    /// it is as it was left. While something of it cannot be deleted the job
+    /// stops there: a game that is left out is not looked at again.
+    pub fn take_back(&self, open: &OpenGame, ready: &[ReadyFile]) -> Result<(), Stop> {
+        self.try_take_back(open, ready).map_err(|stop| match stop {
+            Stop::Drop(_) => Stop::Pause(Paused::CardFailed),
+            stop => stop,
+        })
+    }
+
+    fn try_take_back(&self, open: &OpenGame, ready: &[ReadyFile]) -> Result<(), Stop> {
+        let card = &self.card;
+        for (f, r) in open.files.iter().zip(ready).rev() {
+            // While it has its temporary name, the other one is of somebody,
+            // and so is what is where one of its folders would be.
+            match card.is_taken(&f.to) {
+                Ok(true) if !card.is_taken(&f.temp)? => {}
+                Ok(_) | Err(Stop::Drop(_)) => continue,
+                Err(stop) => return Err(stop),
+            }
+            let path = card.path(&f.to).map_err(|e| card.no_way(e))?;
+            if let Some(known) = card.prove(&path, f, r, self.env.cancel)? {
+                if !card.take_out(&path, &known, self.journal.job())? {
+                    return Err(Stop::Pause(Paused::CardFailed));
+                }
+            }
+        }
+        let is_named = |folder: &OpenFolder| real_dir(&card.root, &folder.temp).is_err();
+        let named = open.folder.as_ref().is_some_and(is_named);
+        card.delete_temps(open)?;
+        if named {
+            card.delete_empty(&open.inner_dirs())?;
+        }
+        card.delete_empty(&open.dirs)?;
+        card.save_gone(open.names())
+    }
+}
+
+/// There is no folder there.
+fn is_no_dir(e: &io::Error) -> bool {
+    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
 /// Something has the name already.

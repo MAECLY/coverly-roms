@@ -10,8 +10,7 @@ use super::copy::{
     CopyWhy, Run, Stop, Todo,
 };
 use super::journal::{
-    device_job, DeviceJob, DeviceJournal, DeviceTag, GameState, JobGame, OpenFile, OpenGame,
-    ReadyFile,
+    device_job, DeviceJob, DeviceJournal, DeviceTag, GameState, JobGame, OpenFile, ReadyFile,
 };
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
@@ -269,6 +268,7 @@ impl Run<'_, '_> {
         // A folder has its name with all that is in it, or not at all.
         let half = open.folder.is_some() && named.iter().any(|n| *n != named[0]);
         if whole && !half {
+            self.card.clear_stub(open)?;
             self.name(begun.item, open, ready, &named)?;
             return Ok(true);
         }
@@ -293,23 +293,5 @@ impl Run<'_, '_> {
         }
         let path = self.card.path(rel).map_err(|e| self.card.no_way(e))?;
         self.card.is_left(&path, f, r, self.env.cancel)
-    }
-
-    /// Deletes what a game that did not get to its end has on the card, if
-    /// it is as it was left.
-    fn take_back(&self, open: &OpenGame, ready: &[ReadyFile]) -> Result<(), Stop> {
-        for (f, r) in open.files.iter().zip(ready).rev() {
-            if !self.card.is_taken(&f.to)? {
-                continue;
-            }
-            let path = self.card.path(&f.to).map_err(|e| self.card.no_way(e))?;
-            if let Some(known) = self.card.prove(&path, f, r, self.env.cancel)? {
-                self.card.take_out(&path, &known, self.journal.job())?;
-            }
-        }
-        self.card.delete_temps(open)?;
-        self.card.delete_empty(&open.inner_dirs())?;
-        self.card.delete_empty(&open.dirs)?;
-        self.card.save_gone(open.names())
     }
 }

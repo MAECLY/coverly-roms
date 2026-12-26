@@ -14,8 +14,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use copying::{
-    borrowed, bytes, card_moves_at, each_kind, files_of, library_moves_at, once_at, small, spoil,
-    Copying,
+    borrowed, bytes, card_moves_at, each_kind, files_of, folder_game, library_moves_at, once_at,
+    small, spoil, Copying,
 };
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyReport, CopyWhy, Paused, Step};
 use coverly_core::devices::journal::{device_job, GameState};
@@ -419,4 +419,43 @@ fn it_goes_on_after_each_pause() {
     drop(w);
     let report = resume(&mut c);
     assert_eq!((report.done.len(), report.paused), (4, None));
+}
+
+/// Where there is no way to name a folder only if nothing has the name, an
+/// empty one is made first and the game takes its place. A program that dies
+/// in between leaves it empty.
+#[test]
+fn an_empty_folder_of_a_cut_rename_is_no_taken_name() {
+    let end = {
+        let mut c = Copying::new(&folder_game(), &[]);
+        c.copy();
+        bytes(&c)
+    };
+    let mut c = Copying::new(&folder_game(), &[]);
+    assert!(c.cut(Step::Ready, 0));
+    std::fs::create_dir(c.card().join("roms/ps3/Game.ps3")).unwrap();
+    let report = resume(&mut c);
+    assert_eq!(
+        (report.done.len(), report.failed.len()),
+        (1, 0),
+        "{report:?}"
+    );
+    assert_eq!(bytes(&c), end);
+}
+
+/// With anything in it, it is of somebody.
+#[test]
+fn a_folder_with_something_in_it_keeps_its_name() {
+    for what in [
+        "roms/ps3/Game.ps3/save.dat",
+        "roms/ps3/Game.ps3/saves/1.dat",
+    ] {
+        let mut c = Copying::new(&folder_game(), &[]);
+        assert!(c.cut(Step::Ready, 0));
+        put(&c.card(), what, b"mine", T);
+        let report = resume(&mut c);
+        assert_eq!(report.failed[0].1, CopyWhy::NameTaken);
+        let left: Vec<String> = files_of(&c.card()).into_keys().collect();
+        assert_eq!(left, [what]);
+    }
 }

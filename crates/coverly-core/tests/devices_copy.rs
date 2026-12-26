@@ -25,7 +25,7 @@ use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{
     copy_games, set_copy_cut, Act, CopyEnv, CopyReport, CopyWhy, Paused, Step,
 };
-use coverly_core::devices::journal::GameState;
+use coverly_core::devices::journal::{GameState, JobGame};
 use coverly_core::devices::lease::StorageLease;
 use coverly_core::devices::DeviceError;
 use coverly_core::library::LibraryDb;
@@ -736,4 +736,50 @@ impl VolumeResolver for Filling<'_> {
         };
         self.of.space(path).map(|s| DiskSpace { free, ..s })
     }
+}
+
+/// A game that is left out leaves nothing, wherever the card refused it: not
+/// the files that had their names already either.
+#[test]
+fn a_game_left_out_after_a_name_leaves_nothing() {
+    for (step, times) in [(Step::Named, 5), (Step::NamesFlushed, 3)] {
+        for n in 0..times {
+            let mut c = Copying::new(&each_kind(), &[("roms/snes/Mine.sfc", noise(9))]);
+            let before = c.there();
+            let w = once_at(step, n, |_| Act::Fail(ErrorKind::InvalidInput.into()));
+            let report = c.copy();
+            drop(w);
+            assert_eq!(report.failed.len(), 1, "{step:?} {n} {report:?}");
+            assert_eq!((report.done.len(), &report.paused), (2, &None));
+            no_temps(&c);
+            let job = c.job();
+            let out = |g: &&JobGame| matches!(g.state, GameState::Dropped(_));
+            let game = job.games.iter().find(out).unwrap();
+            for (f, _) in game.files() {
+                assert!(!c.card().join(&f.to).exists(), "{step:?} {n} {}", f.to);
+            }
+            for dir in ["roms/ps3/Game.ps3", "roms/psx"] {
+                let its = game.files().any(|(f, _)| f.to.starts_with(dir));
+                assert!(!its || !c.card().join(dir).exists(), "{step:?} {n} {dir}");
+            }
+            assert!(before.iter().all(|f| c.there().contains(f)));
+        }
+    }
+}
+
+/// An empty folder with its name is of somebody, and stays.
+#[test]
+fn an_empty_folder_that_was_there_stays() {
+    let mut c = Copying::new(&folder_game(), &[]);
+    let path = c.card().join("roms/ps3/Game.ps3");
+    let made = path.clone();
+    let w = once_at(Step::Ready, 0, move |_| {
+        std::fs::create_dir(&made).unwrap();
+        Act::Go
+    });
+    let report = c.copy();
+    drop(w);
+    assert_eq!(report.failed[0].1, CopyWhy::NameTaken);
+    assert!(path.is_dir());
+    no_temps(&c);
 }
