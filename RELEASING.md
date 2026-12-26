@@ -102,6 +102,16 @@ Rules:
   itself" (`update-no-key`) and `coverly update install` exits 6. That is the
   intended state of a development checkout.
 
+### ScreenScraper's credential of the app
+
+ScreenScraper gives each app one developer credential. The `app` and `cli` jobs
+bake it into the binary from two secrets, `COVERLY_SS_DEVID` and
+`COVERLY_SS_DEVPASSWORD`, seen only by the step that compiles; without them the
+release stops. It is masked in the binary, which is not encryption: whoever wants
+it can take it out, as from any app. If someone misuses it, ask ScreenScraper
+for a new password, replace the secret and publish a version. Never write it in
+the repository, an issue or a log.
+
 ## 3. One-time: make the repository public
 
 **Status: done.** `MAECLY/coverly-roms` is public, and its landing page

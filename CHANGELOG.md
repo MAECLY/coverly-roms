@@ -91,6 +91,27 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   the archive. With anything else inside, like a second disk, the archive goes as
   it is, and Coverly says that it will not appear. Arcade games are never
   extracted for this.
+
+### Fixed
+
+- Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
+  for the systems where they do not list it, like Neo Geo CD.
+- Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
+  already happened with loose discs.
+
+## [0.6.4] - 2026-12-26
+
+Integrations that could not be turned on, now can: ScreenScraper and IGDB.
+
+### Added
+
+- **ScreenScraper works.** The published versions now carry the credential that
+  ScreenScraper asks each app for. Add your own free account in Integrations,
+  test it and turn it on. Its searches can take a while when it is busy, and
+  Coverly waits for them.
+
+### Changed
+
 - Wikidata and x360db are on by default. Whoever turned them off keeps them
   off. Wikidata gets the game IDs of Switch and PlayStation games, and GitHub the
   title ID of Xbox 360 games; never file names or paths.
@@ -101,10 +122,6 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   Its switch was only in Sources.
 - The RetroAchievements card says that it asks for the Web API Key, not for the
   password.
-- Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
-  for the systems where they do not list it, like Neo Geo CD.
-- Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
-  already happened with loose discs.
 
 ## [0.6.3] - 2026-12-26
 

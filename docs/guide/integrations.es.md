@@ -18,9 +18,9 @@ las opcionales y activas o desactivas los servicios en línea:
 | x360db | Nombre, estudio y géneros de los juegos de Xbox 360 | Nada; viene activado y puedes apagarlo |
 | Actualizaciones de Coverly    | Comprueba si hay una versión nueva de Coverly ROMs en GitHub     | Nada; se desactiva en Configuración → General                                                                        |
 
-ScreenScraper necesita además unas credenciales de desarrollador incluidas en
-la app, y las versiones publicadas aún no las llevan: su tarjeta sale como «No
-disponible», y puedes guardar tu cuenta para cuando llegue.
+ScreenScraper necesita además una credencial de la app, que las versiones
+publicadas llevan desde la 0.6.4: tú solo pones tu cuenta. Si compilas Coverly
+por tu cuenta, su tarjeta sale como «No disponible».
 
 **Cómo conseguir una clave.** «Cómo conseguir la clave», en cada tarjeta, abre
 la página de cuenta del propio servicio, nunca una web de terceros.

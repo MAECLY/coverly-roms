@@ -55,8 +55,8 @@
       "name": "ScreenScraper",
       "url": "https://www.screenscraper.fr/",
       "use": {
-        "es": "Medios e identificación por hash en Organizar, con tu cuenta.",
-        "en": "Media and hash identification in Organise, with your account."
+        "es": "Imágenes, datos e identificación por hash, con tu cuenta. Gracias a su equipo por dar acceso a Coverly y a la comunidad que mantiene su base de datos desde hace años.",
+        "en": "Images, data and hash identification, with your account. Thanks to its team for giving Coverly access, and to the community that has kept its database going for years."
       },
       "license": {
         "spdx": "CC-BY-NC-SA-4.0",
