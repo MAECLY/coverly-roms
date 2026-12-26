@@ -207,7 +207,7 @@ Cada orden, opción y variable de entorno está en la
 ## Privacidad y seguridad
 
 - **Sin telemetría ni cuenta.** La app solo se conecta a las fuentes de
-  imágenes que actives, a los servicios que configures en Configuración →
+  imágenes y datos que estén activadas, a los servicios que configures en Configuración →
   Integraciones, al catálogo de nombres de Switch si lo activas y, si no lo
   desactivas, a la comprobación de actualizaciones. Cada tarjeta de
   Integraciones dice qué envía.
