@@ -16,6 +16,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::identify::dat::{DatGame, DatGameMeta};
 use crate::identify::hash::{HashOutcome, HASH_OUTCOME_VERSION};
+use crate::scan::Packed;
 
 /// A `quick_ids` row: the outcome tagged with its shape version. A v1 row
 /// (the bare outcome) has no `v` and so never reads back.
@@ -106,6 +107,26 @@ CREATE TABLE IF NOT EXISTS ra_hashes (volume_uuid TEXT NOT NULL, path TEXT NOT N
   PRIMARY KEY (volume_uuid, path));
 CREATE INDEX IF NOT EXISTS ra_hashes_hash ON ra_hashes (hash);
 ";
+
+/// The rows of [`ArchiveNote`]. The number goes up when the same list would
+/// be judged in another way.
+const ARCHIVES_NS: &str = "packed-1";
+
+/// What a scan saw in an archive in the folder of a disc system.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArchiveNote {
+    pub path: PathBuf,
+    pub system: String,
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub says: Packed,
+}
+
+impl ArchiveNote {
+    fn key(&self) -> String {
+        format!("{}:{}", self.system, self.path.display())
+    }
+}
 
 /// A memoised RetroAchievements hash (`outcome`: `hashed`, `unsupported`,
 /// `not-console-rom`, `unreadable`).
@@ -375,6 +396,31 @@ impl Cache {
             "INSERT OR REPLACE INTO kv (ns, key, value, etag, fetched_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![ns, key, serde_json::to_string(value)?, etag, now_unix()],
         )?;
+        Ok(())
+    }
+
+    /// What the archive of `note` held, if it is as it was then.
+    pub fn archive_note(&self, note: &ArchiveNote) -> Option<Packed> {
+        let kept = self.get_json(ARCHIVES_NS, &note.key()).ok()??;
+        let (size, mtime_ns, says): (u64, i64, Packed) = kept.value;
+        ((size, mtime_ns) == (note.size, note.mtime_ns)).then_some(says)
+    }
+
+    /// Writes down what archives hold, all at once.
+    pub fn put_archive_notes(&self, notes: &[ArchiveNote]) -> Result<(), CacheError> {
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        {
+            let mut put = tx.prepare(
+                "INSERT OR REPLACE INTO kv (ns, key, value, etag, fetched_at)
+                 VALUES (?1, ?2, ?3, NULL, ?4)",
+            )?;
+            for n in notes {
+                let value = serde_json::to_string(&(n.size, n.mtime_ns, n.says))?;
+                put.execute(params![ARCHIVES_NS, n.key(), value, now_unix()])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 

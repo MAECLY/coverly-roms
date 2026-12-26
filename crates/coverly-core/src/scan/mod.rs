@@ -10,8 +10,10 @@
 pub(crate) mod classify;
 mod links;
 pub(crate) mod multifile;
+pub(crate) mod packed;
 
 pub use classify::not_a_game;
+pub use packed::Packed;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -34,6 +36,8 @@ use crate::organize::walk::{
 };
 use crate::profiles::{builtin_art_dir_names, Profile};
 use crate::systems::{System, SystemDb};
+
+use packed::Archives;
 
 use classify::{extension, is_rom_extension, is_skipped_dir, is_skipped_entry};
 
@@ -170,7 +174,8 @@ pub struct ScanWarning {
     /// Human-readable description.
     pub message: String,
     /// The entry was read, but it names a file that is not there (a cue
-    /// without one of its tracks): nothing was left unread.
+    /// without one of its tracks), or it is an archive with no game to list:
+    /// nothing was left unread.
     #[serde(skip)]
     pub missing_reference: bool,
 }
@@ -229,6 +234,10 @@ pub struct ScanOptions {
     /// Look for these folders of the ROMs folder and do not list it: what
     /// else is there is none of Coverly's business (devices spec V11).
     pub only_folders: Option<Vec<String>>,
+    /// The cache database where a scan writes down what the archives of the
+    /// disc systems hold, so that the next one opens only the ones that
+    /// changed. Without it, each scan reads the list of every one.
+    pub archive_notes: Option<PathBuf>,
 }
 
 /// The quarantine folder names every scan skips by default: the two names
@@ -250,6 +259,7 @@ impl Default for ScanOptions {
             quarantine_names: strings(&QUARANTINE_NAMES),
             confine_references: false,
             only_folders: None,
+            archive_notes: None,
         }
     }
 }
@@ -263,6 +273,10 @@ pub trait ScanMemory {
     fn console_folder(&self, dir: &Path) -> Option<bool>;
     fn learned_sheet(&mut self, path: &Path, names: &[String]);
     fn learned_folder(&mut self, dir: &Path, is: bool);
+    /// Whether the archive `path` is known to hold one game.
+    fn is_packed_game(&self, _path: &Path) -> bool {
+        false
+    }
 }
 
 /// Remembers nothing: everything is read.
@@ -417,6 +431,7 @@ fn scan_filtered(
 
     let total = dirs.len();
     let mut found = 0;
+    let mut archives = Archives::new(opts);
     progress(ScanProgress {
         done: 0,
         total,
@@ -428,7 +443,10 @@ fn scan_filtered(
         let wanted = |s: &System| only.is_none_or(|ids| ids.contains(&s.id));
         let roms = system
             .filter(|s| wanted(s))
-            .map(|s| scan_system(&dir, s, profile, opts, memory, &mut scan.warnings))
+            .map(|s| {
+                let warnings = &mut scan.warnings;
+                scan_system(&dir, s, profile, opts, memory, &mut archives, warnings)
+            })
             .unwrap_or_default();
         found += roms.len();
         progress(ScanProgress {
@@ -444,6 +462,7 @@ fn scan_filtered(
             roms,
         });
     }
+    archives.keep();
     scan.systems.sort_by(|a, b| {
         a.folder_name
             .to_lowercase()
@@ -468,6 +487,7 @@ fn scan_system(
     profile: &Profile,
     opts: &ScanOptions,
     memory: &mut dyn ScanMemory,
+    archives: &mut Archives,
     warnings: &mut Vec<ScanWarning>,
 ) -> Vec<RomEntry> {
     let suffix = profile
@@ -577,6 +597,7 @@ fn scan_system(
         });
 
     let mut candidates = Vec::new();
+    let mut packed = Vec::new();
     for item in walker {
         let entry = match item {
             Ok(entry) => entry,
@@ -602,8 +623,12 @@ fn scan_system(
         }
         if is_candidate(dir, entry.path(), system, opts) {
             candidates.push(entry.into_path());
+        } else if may_be_packed(dir, entry.path(), system) {
+            packed.push(entry.into_path());
         }
     }
+    packed.retain(|path| archives.is_game(path, system, memory, warnings));
+    candidates.append(&mut packed);
 
     let within = opts.confine_references.then_some(dir);
     let mut roms: Vec<RomEntry> = multifile::group_sets(candidates, warnings, within, memory)
@@ -651,6 +676,15 @@ struct FolderGame {
     /// The folder-game suffix the name ends in, lowercase, without the dot.
     suffix: Option<String>,
     fixed: Vec<PathBuf>,
+}
+
+/// Whether the file `path` below the system folder `dir` is an archive that
+/// has to be looked into.
+fn may_be_packed(dir: &Path, path: &Path, system: &System) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    packed::is_looked_into(&extension(path), system)
+        && !classify::is_bios_name(&name)
+        && classify::not_a_game(path.strip_prefix(dir).unwrap_or(path)).is_none()
 }
 
 /// Whether the file `path` below the system folder `dir` is a ROM
@@ -710,7 +744,13 @@ fn game_folder_shape(
             && is_rom_extension(&ext, system, opts)
     };
     let sheet = |name: &str| SHEET_EXTS.contains(&ext_of(name).as_str());
-    classify_listing(&entries, &rom_like, &sheet, folder_game)
+    // An archive is the game only of a folder with no other.
+    let has_game = entries
+        .iter()
+        .any(|(name, is_dir)| !is_dir && rom_like(name));
+    let game =
+        |name: &str| rom_like(name) || (!has_game && packed::is_looked_into(&ext_of(name), system));
+    classify_listing(&entries, &game, &sheet, folder_game)
 }
 
 /// Lists each game folder's `Updates/`/`DLC/` and attaches what it holds
