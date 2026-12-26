@@ -67,12 +67,23 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Fixed
 
-- A save or a cover beside an archive that Coverly extracts now goes with the
-  game, with its name. It stayed behind, although the preview said it went.
 - Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
   for the systems where they do not list it, like Neo Geo CD.
 - Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
   already happened with loose discs.
+
+## [0.6.2] - 2026-12-25
+
+One fix, for games that Organize extracts from a `.zip` or `.7z`.
+
+**If you organized archives with an earlier version:** look in the folder they
+came from. A save or a cover with the name of the archive may still be there.
+Coverly deleted none of them; move them beside the game, with its name.
+
+### Fixed
+
+- A save or a cover beside an archive that Coverly extracts now goes with the
+  game, with its name. It stayed behind, although the preview said it went.
 
 ## [0.6.1] - 2026-12-25
 
