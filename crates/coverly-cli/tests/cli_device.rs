@@ -917,6 +917,8 @@ fn json_has_a_pinned_shape() {
         "goes",
         "items",
         "parts",
+        "system",
+        "systems",
         "with_own_answer",
     ];
     assert_eq!(keys(&v), all);
