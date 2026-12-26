@@ -101,7 +101,7 @@ use coverly_core::dedupe::{
     apply_dedupe, load_dedupe_plan, plan_dedupe, plan_dedupe_locations, regroup, resume_dedupe,
     set_keeper, DedupeEnv, DedupeOptions, DedupePart, QuarantineChoice,
 };
-use coverly_core::scan::scan_library;
+use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::write::trash::{OsTrash, TrashBackend};
 
 use crate::dedupe::view::{DedupeJobView, DedupePlanView, DedupeRequest};
@@ -744,6 +744,15 @@ impl AppState {
     /// The settings in use.
     pub fn settings(&self) -> Settings {
         lock(&self.prefs).settings.clone()
+    }
+
+    /// How a scan goes: with the settings in use, and what the cache knows of
+    /// the archives.
+    pub(crate) fn scan_options(&self) -> ScanOptions {
+        ScanOptions {
+            archive_notes: Some(self.base.cache_dir.join(CACHE_FILE)),
+            ..self.settings().scan_options()
+        }
     }
 
     /// The settings with what loading them had to do, and the external
@@ -2009,7 +2018,7 @@ impl AppState {
             .filter_map(|s| Some((s, Arc::clone(s.part.session().filter(|x| x.root.is_dir())?))))
             .collect();
         let systems = SystemDb::builtin();
-        let scan = self.settings().scan_options();
+        let scan = self.scan_options();
         // The columns the report shows (sources tanda 2 N18): the three
         // every view knows and the types that are on.
         let active = self.settings().art.media.clone();
@@ -2341,7 +2350,7 @@ impl AppState {
             &OpenRequest {
                 path,
                 profile_id,
-                scan: &settings.scan_options(),
+                scan: &self.scan_options(),
                 generation,
                 custom: &custom,
                 default_profile: settings.library.default_profile.as_deref(),
@@ -3817,7 +3826,7 @@ impl AppState {
         let progress = |p: coverly_core::dedupe::DedupeProgress| throttle.progress(&p);
         let scans: Vec<_> = places
             .iter()
-            .map(|(root, profile, _)| scan_library(root, profile, &db, &settings.scan_options()))
+            .map(|(root, profile, _)| scan_library(root, profile, &db, &self.scan_options()))
             .collect();
         let env = DedupeEnv {
             cache: &cache,
