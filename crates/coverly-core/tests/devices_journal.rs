@@ -249,6 +249,27 @@ fn a_torn_last_line_is_cut() {
     );
 }
 
+/// Cut right before its newline, a line reads as whole. Whoever reads the
+/// journal and whoever goes on with it say the same: it is not there.
+#[test]
+fn a_last_line_without_its_newline_is_torn_for_all() {
+    let (_tmp, card, data) = places();
+    let mut j = begin(&card, &data, None, 1);
+    let game = open(&j, 0);
+    j.open(0, game).unwrap();
+    j.ready(0, ready()).unwrap();
+    let job = j.job().to_string();
+    drop(j);
+    let path = journal(&data, &job);
+    let mut bytes = std::fs::read(&path).unwrap();
+    assert_eq!(bytes.pop(), Some(b'\n'));
+    std::fs::write(&path, bytes).unwrap();
+    let read = device_job(&data, &job).unwrap();
+    assert_eq!(read.games[0].state, GameState::Open);
+    drop(DeviceJournal::resume(&card, &data, &job).unwrap());
+    assert_eq!(device_job(&data, &job).unwrap(), read);
+}
+
 #[test]
 fn a_paused_job_is_never_pruned() {
     let (_tmp, card, data) = places();

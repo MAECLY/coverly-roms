@@ -2268,14 +2268,15 @@ pub(crate) fn valid_job_id(job: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Parses a journal. A torn last line (crash while appending, possibly
-/// inside a multi-byte character) is ignored; any other bad line is an
-/// error. `done` is whether the last run finished: an entry after a `done`
-/// line (a resumed run) clears it.
+/// Parses a journal. A last line without its newline is torn (crash while
+/// appending, possibly inside a multi-byte character) and is ignored, also
+/// when it reads as whole: [`Writer::resume`] cuts it, and nothing was done
+/// after it. Any other bad line is an error. `done` is whether the last run
+/// finished: an entry after a `done` line (a resumed run) clears it.
 fn parse(path: &Path) -> Result<(Line, Vec<Line>, bool), WriteError> {
     let bytes = fs::read(path).map_err(|e| map_io(e, path))?;
-    let torn = bytes.last().is_some_and(|&b| b != b'\n');
-    let lines: Vec<&[u8]> = bytes
+    let whole = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    let lines: Vec<&[u8]> = bytes[..whole]
         .split(|&b| b == b'\n')
         .filter(|l| !l.trim_ascii().is_empty())
         .collect();
@@ -2283,7 +2284,6 @@ fn parse(path: &Path) -> Result<(Line, Vec<Line>, bool), WriteError> {
     for (i, raw) in lines.iter().enumerate() {
         match serde_json::from_slice::<Line>(raw) {
             Ok(line) => parsed.push(line),
-            Err(_) if i + 1 == lines.len() && torn => {}
             Err(e) => {
                 return Err(WriteError::Journal(format!(
                     "{}: line {}: {e}",
