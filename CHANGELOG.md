@@ -40,7 +40,10 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     device: only what you choose or the whole library, which collections it
     follows, and what is normal for the next games. A game that enters a
     followed collection goes too; one that leaves it is no longer chosen, and
-    nothing is removed from the device.
+    nothing is removed from the device. Each system can say another thing: its
+    games do not go, or go without their DLC. A table shows the device and its
+    systems, and where each value comes from. `coverly device rules --system`
+    does the same.
   - **From the library too.** «Take to…» in the menu of a game and with
     several selected, also with the disks away, and a block in the sheet of
     each game that says whether it goes on each device, and why.

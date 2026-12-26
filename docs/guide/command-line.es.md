@@ -99,7 +99,8 @@ coverly device pick ID --search zelda --keep-theirs            # si tiene otra v
 coverly device sync ID                                        # lo lee y enseña qué escribiría una copia; no se copia nada
 coverly device sync ID --apply --yes-this-card                # lo copia, con sus carátulas: solo archivos nuevos, sin cambiar ni borrar nada de allí
 coverly device missing ID --take updates,dlc                  # elige las actualizaciones y los DLC que les faltan a sus juegos
-coverly device rules ID --skip dlc                            # qué va con cada juego; con --game, con uno
+coverly device rules ID --skip dlc                            # qué va con cada juego; con --system o --game, con esos
+coverly device rules ID --system ps2 --games no                # los juegos de PS2 no van, salvo los elegidos uno a uno
 coverly undo --list
 coverly undo                                  # deshace el último trabajo
 ```
@@ -196,6 +197,10 @@ está elegido; `--game ID` para algunos.
 `--games all|chosen` (toda la biblioteca, o lo que elijas), `--take`, `--skip`
 e `--inherit` (vuelve a lo que diga el dispositivo) con `updates`,
 `updates=all`, `dlc`, `demo`, `mods`, `cheats`, `art` o `extras:manuals`.
+`--system ID` lo dice para los juegos de un sistema: con `--games no` no van, ni
+por una colección, salvo los que elijas uno a uno; `--games inherit` lo quita.
+Lo del juego manda sobre lo de su sistema, y lo del sistema sobre lo del
+dispositivo.
 `pick`, `missing` y `rules` solo cambian la lista de Coverly. Lo que digas de
 mods, trucos y extras se guarda, pero todavía no se copian.
 

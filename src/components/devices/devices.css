@@ -645,6 +645,10 @@
   > [role='checkbox'] {
   opacity: 0;
 }
+/* Not under the line that stays in view. */
+.matrix__cell > * {
+  scroll-margin-block: 3.5rem;
+}
 .matrix__dash {
   width: 14px;
   padding: 0;
