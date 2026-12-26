@@ -60,6 +60,9 @@ describe('updates UI', () => {
     expect(
       within(panel).getByText('Faster scans, two new layouts and fixes.'),
     ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole('heading', { name: 'Fixed' }),
+    ).toBeInTheDocument();
     const notes = within(panel).getByRole('button', { name: "What's new" });
     expect(notes).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(notes);

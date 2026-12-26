@@ -17,6 +17,8 @@ import { formatSize } from '@/lib/format';
 import { blocksUpdate, useJobStore } from '@/stores/jobStore';
 import { useUpdateStore } from '@/stores/updateStore';
 
+import { ReleaseNotes } from './ReleaseNotes';
+
 const CAN_CHECK = ['idle', 'up-to-date', 'error'];
 
 /** Status and actions of the updater (About; `compact` in General). */
@@ -115,9 +117,7 @@ export function UpdatePanel({ compact = false }: { compact?: boolean }) {
               className="rounded-md border border-cr-border bg-cr-surface-sunken"
               viewportClassName="max-h-48"
             >
-              <p className="m-0 whitespace-pre-wrap px-3 py-2 text-ui text-cr-text-secondary [overflow-wrap:anywhere]">
-                {u.offer.notes}
-              </p>
+              <ReleaseNotes text={u.offer.notes} />
             </ScrollArea>
           </CollapsibleContent>
         </Collapsible>
