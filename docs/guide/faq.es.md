@@ -78,7 +78,7 @@ Porque las descargas aún no llevan certificados de Apple ni de Microsoft. La
 primera vez, en macOS quita la marca de cuarentena o pulsa **Abrir
 igualmente**; en Windows, elige **Más información** y **Ejecutar de todas
 formas**. Hazlo solo con archivos de las versiones de este proyecto. Los pasos
-están en [Descargar](../../README.es.md#descargar).
+están en [Descarga y primera apertura](install.es.md).
 
 ### ¿Envía datos a algún sitio?
 
