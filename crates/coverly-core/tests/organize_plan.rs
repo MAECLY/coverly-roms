@@ -2819,6 +2819,30 @@ mod duplicates {
         }
     }
 
+    /// One file in an archive of the library: only the same bytes are a copy.
+    #[test]
+    fn a_loose_image_is_compared_with_the_one_in_an_archive_of_the_library() {
+        let track = dt::psx_track(true, "cdrom:\\SLUS_008.62;1");
+        let mut other = track.clone();
+        *other.last_mut().unwrap() ^= 1;
+        for (arrives, same) in [(&track, true), (&other, false)] {
+            let (_tmp, pile, card) = pile_and_card();
+            let own = card.join("ROMS/PS/Next Tetris.7z");
+            write7z(&own, &[("Tetris.bin", &track)]);
+            put(&pile.join("Tetris.bin"), arrives);
+            let world = World::new();
+            let plan = plan(&world, &pile, into(&card, OrganizeDedupeMode::SetAside));
+            let item = by_name(&plan, "Tetris.bin");
+            if same {
+                let (keeper, relation, ..) = set_aside_of(item);
+                assert_eq!(keeper, PathBuf::from("ROMS/PS/Next Tetris.7z"));
+                assert_eq!(relation, Relation::Exact);
+            } else {
+                assert_eq!(item.action, OrganizeAction::Auto);
+            }
+        }
+    }
+
     #[test]
     fn pile_pair_headered_and_headerless_is_one_group() {
         let (_tmp, pile, card) = pile_and_card();
