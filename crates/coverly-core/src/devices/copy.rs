@@ -477,6 +477,20 @@ impl OpenGame {
         self.folders(|folder| &folder.to, |f| &f.to)
     }
 
+    /// The folders that have the names of the game, temporary or final, and
+    /// the ones that were made for it, the outer ones first.
+    fn holders(&self) -> Vec<String> {
+        let dir_of = |rel: &String| rel.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
+        let mut dirs: Vec<String> = match &self.folder {
+            Some(folder) => vec![dir_of(&folder.to)],
+            None => self.files.iter().map(|f| dir_of(&f.to)).collect(),
+        };
+        dirs.extend(self.dirs.iter().map(dir_of));
+        dirs.sort();
+        dirs.dedup();
+        dirs
+    }
+
     fn folders(
         &self,
         top: impl Fn(&OpenFolder) -> &String,
@@ -873,7 +887,10 @@ impl<'a, 'e> Run<'a, 'e> {
             }
             ready.push(self.file(f, progress)?);
         }
-        // Its names go with it, and nobody looks at them again.
+        // What is noted as whole has to be found there after a pull, also in
+        // a folder that is new. The names in a new folder go with it, and
+        // nobody looks at them again.
+        self.card.save_names(&open.holders())?;
         self.card.save_names(&open.temp_dirs())?;
         (self.journal.ready(item, ready.clone())).map_err(journal_full)?;
         self.card.at(Step::Ready, &self.card.root)?;
@@ -989,15 +1006,7 @@ impl<'a, 'e> Run<'a, 'e> {
             card.delete_empty(&open.dirs)?;
             return Err(Stop::Drop(CopyWhy::NameTaken));
         }
-        let dir_of = |rel: &str| rel.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
-        let mut dirs: Vec<String> = match &open.folder {
-            Some(folder) => vec![dir_of(&folder.to)],
-            None => open.files.iter().map(|f| dir_of(&f.to)).collect(),
-        };
-        dirs.extend(open.dirs.iter().map(|d| dir_of(d)));
-        dirs.sort();
-        dirs.dedup();
-        card.save_names(&dirs)?;
+        card.save_names(&open.holders())?;
         let renamed: Vec<&str> = match &open.folder {
             Some(folder) => vec![&folder.to],
             None => open.files.iter().map(|f| &*f.to).collect(),
