@@ -413,6 +413,7 @@ impl From<DeviceError> for IpcError {
         match e {
             DeviceError::NotFound => IpcError::BadRequest("unknown device or game".into()),
             DeviceError::NotConnected => IpcError::DeviceNotConnected,
+            DeviceError::ListLost => IpcError::DeviceListLost,
             DeviceError::OtherPath => IpcError::DeviceOtherPlace,
             DeviceError::NeedsAnswer(_) | DeviceError::AskAgain => IpcError::DeviceNeedsAnswer,
             DeviceError::NotTheSame | DeviceError::Changed | DeviceError::NotDoneHere { .. } => {

@@ -13,17 +13,20 @@ import { Games, Listed } from './Listed';
 
 const store = () => useDeviceCopyStore.getState();
 
-/** Of an eject, the program that has the card open when it is known. */
+/** What an eject was refused for, by the word that the backend gives. */
+const STAYS = ['library', 'system', 'unknown'];
+
+/** Of an eject, the program that has the card open when it is known, or what
+ * else is on its disk. */
 export function CopyRefusal({ error }: { error: BackendError }): JSX.Element {
   const t = useT();
-  const by = error.code === 'device-in-use' && error.detail;
-  return (
-    <Alert variant="danger">
-      {by
-        ? t('devices.copy.inUse', { by })
-        : t(errorKey(error.code), { detail: error.detail ?? '' })}
-    </Alert>
-  );
+  const { code, detail } = error;
+  let text = t(errorKey(code), { detail: detail ?? '' });
+  if (code === 'device-in-use' && detail)
+    text = t('devices.copy.inUse', { by: detail });
+  if (code === 'device-disk-stays' && STAYS.includes(detail ?? ''))
+    text = t(`devices.copy.diskStays.${detail}`);
+  return <Alert variant="danger">{text}</Alert>;
 }
 
 function Titles({
@@ -79,19 +82,17 @@ export function JobButtons({
   device,
   job,
   resume = true,
-  undo = true,
   primary = false,
 }: {
   device: DeviceCard;
   job: DeviceJob;
   resume?: boolean;
-  undo?: boolean;
   primary?: boolean;
 }): JSX.Element {
   const t = useT();
   const busy = useDeviceCopyStore((s) => s.busy);
   const say = (key: string) => t(`devices.copy.${key}`);
-  const can = device.state === 'connected' && !busy && job.of > 0;
+  const can = device.state === 'connected' && !busy;
   return (
     <div className="device-question__answers">
       {resume && job.of > 0 && (
@@ -104,15 +105,13 @@ export function JobButtons({
           {say('resume')}
         </Button>
       )}
-      {undo && job.of > 0 && (
-        <Button
-          size="sm"
-          disabled={!can}
-          onClick={() => void store().go(device.id, 'back', job.job)}
-        >
-          {say('undo')}
-        </Button>
-      )}
+      <Button
+        size="sm"
+        disabled={!can}
+        onClick={() => void store().go(device.id, 'back', job.job)}
+      >
+        {say('undo')}
+      </Button>
       <Button
         size="sm"
         disabled={busy}
@@ -170,20 +169,19 @@ export function CopyEnd({
   const kind = end.paused?.kind;
   const there = device.state === 'connected';
   const job = { job: end.job, done: end.done.length, of: end.of };
-  const stays = [...end.changed, ...end.only_copy, ...end.waiting, ...end.gone];
+  // What changed, or is the only copy, would stay the same.
+  const again = [...end.waiting, ...end.in_use, ...end.partly].length > 0;
   const step = ['anbernic-stock', 'knulli'].find(
     (p) => p === device.profile_id,
   );
   let buttons: ReactNode;
-  if (kind || (undoing && stays.length > 0))
+  if (kind)
     buttons = (
       <>
         <JobButtons
           device={device}
           job={job}
           resume={!undoing}
-          // What changed, or is not there, would stay the same.
-          undo={kind !== undefined || end.waiting.length > 0}
           primary={!undoing}
         />
         <p className="device-note">{say('closeHint')}</p>
@@ -199,6 +197,15 @@ export function CopyEnd({
             onClick={() => void store().open(device.id)}
           >
             {say('retry')}
+          </Button>
+        )}
+        {undoing && again && !ejected && (
+          <Button
+            variant="primary"
+            disabled={busy || !there}
+            onClick={() => void store().go(device.id, 'back', end.job)}
+          >
+            {say('undoAgain')}
           </Button>
         )}
         {!ejected && (
@@ -263,6 +270,8 @@ export function CopyEnd({
         games={end.only_copy}
       />
       <Titles title={count('undoneWaiting', end.waiting)} games={end.waiting} />
+      <Titles title={count('undoneInUse', end.in_use)} games={end.in_use} />
+      <Titles title={count('undoneHalf', end.partly)} games={end.partly} />
       {ejected ? (
         <Alert variant="success">{say('ejected')}</Alert>
       ) : (

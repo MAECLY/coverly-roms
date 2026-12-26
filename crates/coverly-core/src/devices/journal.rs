@@ -2,7 +2,7 @@
 //! the computer, each line is on the disk before the next step, and it is
 //! the one that counts: the database is made again from it.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use rusqlite::OptionalExtension;
@@ -159,6 +159,7 @@ pub struct DeviceJob {
     pub root: PathBuf,
     pub tag: DeviceTag,
     pub created_at: String,
+    /// Empty when it cannot be read: nothing is copied without games.
     pub planned: Vec<PlannedGame>,
     /// In the order they were begun.
     pub games: Vec<JobGame>,
@@ -167,6 +168,28 @@ pub struct DeviceJob {
 }
 
 impl DeviceJob {
+    /// What it was going to copy cannot be read. The journal says what it
+    /// did, so it can be undone or closed, and not go on.
+    pub fn is_list_lost(&self) -> bool {
+        self.planned.is_empty()
+    }
+
+    /// How many games it was of, as far as it is known.
+    pub fn count(&self) -> usize {
+        match self.is_list_lost() {
+            true => self.games.len(),
+            false => self.planned.len(),
+        }
+    }
+
+    /// The titles of its games, by their ids.
+    pub fn titles(&self) -> HashMap<&str, &str> {
+        let opens = self.games.iter().filter_map(|g| g.open.as_ref());
+        let begun = opens.map(|o| (&*o.game, &*o.title));
+        let planned = self.planned.iter().map(|g| (&*g.game, &*g.title));
+        begun.chain(planned).collect()
+    }
+
     /// The number of the first temporary name that it did not use.
     pub(super) fn next_temp(&self) -> u32 {
         let number = |temp: &str| {
@@ -189,9 +212,10 @@ impl DeviceJob {
 pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
     let lines = device_lines(data_dir, job)?;
     let plan = plan_path(&data_dir.join("jobs"), job);
-    let bad = |e: &dyn std::fmt::Display| WriteError::Journal(format!("{}: {e}", plan.display()));
-    let bytes = std::fs::read(&plan).map_err(|e| bad(&e))?;
-    let planned: Vec<PlannedGame> = serde_json::from_slice(&bytes).map_err(|e| bad(&e))?;
+    // Without it the job cannot go on, and there has to be a way out of it.
+    let planned: Vec<PlannedGame> = (std::fs::read(&plan).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
     let mut games: Vec<JobGame> = Vec::new();
     let mut at: BTreeMap<usize, usize> = BTreeMap::new();
     for (item, step) in lines.steps {

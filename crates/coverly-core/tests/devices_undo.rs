@@ -684,3 +684,41 @@ fn the_only_copy_without_a_free_name_stays_too() {
     let left = std::fs::read(c.card().join("roms/snes/A.sfc")).unwrap();
     assert_eq!(left, b"mine");
 }
+
+/// The computer died while the list of the copy was written, or it was
+/// deleted: what was done is in the journal, and there is a way out.
+#[test]
+fn a_job_without_its_list_is_closed_or_undone() {
+    let spoiled: [&dyn Fn(&Path); 3] = [
+        &|p| std::fs::write(p, b"").unwrap(),
+        &|p| std::fs::write(p, b"[{\"game\"").unwrap(),
+        &|p| std::fs::remove_file(p).unwrap(),
+    ];
+    for spoil_list in spoiled {
+        let mut c = Copying::new(&borrowed(&small(3)), &there());
+        let start = bytes(&c);
+        assert!(c.cut(Step::Part, 1));
+        let (job, storage) = (c.job_id(), c.storage());
+        spoil_list(&c.data().join(format!("jobs/{job}.plan.json")));
+        assert_eq!(
+            paused_job(&c.data(), &storage).unwrap().as_deref(),
+            Some(&*job)
+        );
+        let read = c.job();
+        assert!(read.is_list_lost() && read.count() == 2);
+        assert_eq!(read.titles().len(), 2);
+        // It cannot go on: nobody knows with what.
+        let before = files_of(&c.card());
+        let leave = c.leave();
+        let on = c.with(|db, env| resume_copy(db, leave, &job, env));
+        assert!(matches!(on, Err(DeviceError::ListLost)), "{on:?}");
+        close_job(&c.p.path("db"), &c.data(), &job).unwrap();
+        assert_eq!(files_of(&c.card()), before);
+        assert_eq!(paused_job(&c.data(), &storage).unwrap(), None);
+        let undone = undo(&mut c);
+        assert_eq!(undone.undone.len(), 1);
+        assert_eq!(bytes(&c), start);
+        assert!(is_undone(&c, &job));
+        c.copy();
+    }
+}

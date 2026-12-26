@@ -5139,9 +5139,11 @@ fn device_samples() -> Value {
             IpcError::DeviceChoiceChanged,
             IpcError::DeviceReadOnly,
             IpcError::DeviceJobWaiting,
+            IpcError::DeviceListLost,
             IpcError::DeviceOtherPlace,
             IpcError::DeviceInUse { by: Some("Finder".into()) },
             IpcError::DeviceNotEjected,
+            IpcError::DeviceDiskStays { why: "library".into() },
         ],
         "device_decisions": [Decision::KeepTheirs, Decision::Both, Decision::Anyway],
         "history_device": coverly_roms_lib::jobs::view::DeviceHistoryView {

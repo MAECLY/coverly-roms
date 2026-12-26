@@ -6826,6 +6826,9 @@
       "code": "device-job-waiting"
     },
     {
+      "code": "device-list-lost"
+    },
+    {
       "code": "device-other-place"
     },
     {
@@ -6836,6 +6839,12 @@
     },
     {
       "code": "device-not-ejected"
+    },
+    {
+      "code": "device-disk-stays",
+      "detail": {
+        "why": "library"
+      }
     }
   ],
   "device_markers": [
@@ -8421,12 +8430,14 @@
             }
           ],
           "gone": [],
+          "in_use": [],
           "job": "20261225-101500-000000000",
           "left": 4,
           "library": "Disco",
           "not_kept": false,
           "of": 12,
           "only_copy": [],
+          "partly": [],
           "paused": {
             "kind": "library",
             "root_id": "r1"

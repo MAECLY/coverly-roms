@@ -360,8 +360,30 @@ describe('how a copy ends', () => {
     await press('Sí, es esta');
     await said('Deshecho en 9 de 12 juegos.');
     expect(await panel()).toHaveTextContent('3 ya no estaban en la tarjeta.');
-    await press('Darlo por terminado');
-    await waitFor(() => expect(useDeviceCopyStore.getState().id).toBeNull());
+    // It is over: there is nothing to be done with it.
+    expect(
+      screen.queryByRole('button', { name: 'Darlo por terminado' }),
+    ).toBeNull();
+    expect(
+      within(await panel()).getByRole('button', { name: 'Expulsar' }),
+    ).toBeEnabled();
+  });
+
+  it('an undo says what stays whole and what in part, and does it again', async () => {
+    await copy('copy-undone-in-use');
+    await said('12 juegos copiados.');
+    await press('Deshacer');
+    await press('Sí, es esta');
+    await said('Deshecho en 9 de 12 juegos.');
+    expect(await panel()).toHaveTextContent(
+      '2 se quedan enteros: un programa tiene abierto alguno de sus archivos.',
+    );
+    expect(await panel()).toHaveTextContent(
+      '1 se queda a medias: se borró una parte de sus archivos',
+    );
+    await press('Volver a deshacer');
+    await press('Sí, es esta');
+    await said('Deshecho. 3 juegos ya no están en Mi Anbernic.');
   });
 });
 
@@ -382,6 +404,22 @@ describe('a copy that was left halfway', () => {
       only_what_matches: false,
     });
     await said('12 juegos copiados.');
+  });
+
+  it('one whose list is lost is undone or closed', async () => {
+    await open('copy-paused');
+    const view = useDevicesStore.getState().view!;
+    const devices = view.devices.map((d) => ({
+      ...d,
+      job: d.job && { ...d.job, done: 2, of: 0 },
+    }));
+    act(() => useDevicesStore.setState({ view: { ...view, devices } }));
+    expect(
+      await screen.findByText(/no puede continuar, porque su lista/),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Continuar' })).toBeNull();
+    expect(await button('Darlo por terminado')).toBeEnabled();
+    expect(await button('Deshacer')).toBeEnabled();
   });
 
   it('can only be closed without its card', async () => {

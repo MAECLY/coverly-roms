@@ -375,6 +375,9 @@ pub enum DeviceError {
     /// Few of the files that the job left are on it.
     #[error("that copy was not made on this card: {there} of {of} files are there")]
     NotDoneHere { there: usize, of: usize },
+    /// What a copy was going to copy cannot be read.
+    #[error("the list of that copy cannot be read, so it cannot go on")]
+    ListLost,
     /// The card of a job is at another path now.
     #[error("the card is at another path")]
     OtherPath,

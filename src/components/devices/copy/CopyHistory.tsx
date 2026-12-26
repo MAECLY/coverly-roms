@@ -62,16 +62,14 @@ export function CopyHistory({
             {t('devices.copy.resume')}
           </Button>
         )}
-        {of > 0 && (
-          <Button
-            size="sm"
-            disabled={!can}
-            aria-label={label('undo')}
-            onClick={() => go('back')}
-          >
-            {t('devices.copy.undo')}
-          </Button>
-        )}
+        <Button
+          size="sm"
+          disabled={!can}
+          aria-label={label('undo')}
+          onClick={() => go('back')}
+        >
+          {t('devices.copy.undo')}
+        </Button>
         {!h.complete && (
           <Button
             size="sm"
@@ -85,7 +83,7 @@ export function CopyHistory({
           </Button>
         )}
       </span>
-      {of > 0 && known && !there && !running && (
+      {known && !there && !running && (
         <span className="text-caption text-cr-text-secondary">
           {t(`jobs.${id === null ? 'copiedForgotten' : 'copiedAway'}`, {
             name,

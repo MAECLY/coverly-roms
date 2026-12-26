@@ -63,6 +63,10 @@ fn stopped(db: &LibraryDb, e: DeviceError) -> Failure {
              `coverly device sync ID --apply --resume {job}`, or undo it with \
              `coverly undo --job {job}`"
         )),
+        DeviceError::ListLost => fail(
+            "the list of that copy cannot be read, so it cannot go on; undo it with \
+             `coverly undo --job JOB`, or consider it finished in the app",
+        ),
         DeviceError::NotDoneHere { there, of } => fail(format!(
             "this does not look like the card of that copy: {there} of its {of} files are there. \
              To undo only what is there, use `coverly undo` with --only-what-matches"
@@ -310,9 +314,8 @@ fn warn(name: &str, look: SecondLook) {
 
 /// Of a job, the title of a game.
 fn titles(job: &DeviceJob) -> HashMap<&str, String> {
-    (job.planned.iter())
-        .map(|g| (&*g.game, one_line(&g.title)))
-        .collect()
+    let titles = job.titles().into_iter();
+    titles.map(|(game, t)| (game, one_line(t))).collect()
 }
 
 fn tell_copy(
@@ -419,6 +422,14 @@ fn undo_text(name: &str, job: &DeviceJob, undone: &DeviceUndo) -> String {
         (
             &undone.waiting,
             "its disk of the library is not connected, so it cannot be compared",
+        ),
+        (
+            &undone.in_use,
+            "a program has a file of it open; close it and undo again",
+        ),
+        (
+            &undone.partly,
+            "some of its files were deleted and the others could not be; undo again",
         ),
     ];
     for (games, why) in kept {

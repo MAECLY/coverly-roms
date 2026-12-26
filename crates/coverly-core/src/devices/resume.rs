@@ -142,6 +142,9 @@ pub fn resume_copy(
 ) -> Result<CopyReport, DeviceError> {
     let _lease = StorageLease::take(env.library_dir, leave.storage())?;
     let read = device_job(env.data_dir, job)?;
+    if read.is_list_lost() {
+        return Err(DeviceError::ListLost);
+    }
     is_its_card(db, &leave, &read, false)?;
     may_begin(&leave, env)?;
     if leave.storage() == read.tag.storage {

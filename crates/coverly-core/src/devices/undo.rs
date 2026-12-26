@@ -24,7 +24,7 @@ use super::{inside, DeviceError};
 use crate::archive::{file_entries, open_archive, ArchiveError, Budget, Limits};
 use crate::library::LibraryDb;
 use crate::organize::inspect::is_metadata_entry;
-use crate::write::{any_open, Known};
+use crate::write::{any_open, device_lines, Known};
 
 /// What became of the games of a job, by their ids in the library.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -161,11 +161,13 @@ pub fn undo_copy(
 }
 
 /// «Darlo por terminado»: the job is no longer waiting. Nothing is looked
-/// for on the card, that may be away, and nothing is deleted.
+/// for on the card, that may be away, and nothing is deleted: the games that
+/// were copied stay there, and so may a file that was being written, whose
+/// name begins with `.coverly-`. It needs only the journal.
 pub fn close_job(library_dir: &Path, data_dir: &Path, job: &str) -> Result<(), DeviceError> {
-    let read = device_job(data_dir, job)?;
+    let read = device_lines(data_dir, job)?;
     let _lease = StorageLease::take(library_dir, &read.tag.storage)?;
-    if !device_job(data_dir, job)?.complete {
+    if !device_lines(data_dir, job)?.complete {
         DeviceJournal::resume(&read.root, data_dir, job)?.finish()?;
     }
     Ok(())

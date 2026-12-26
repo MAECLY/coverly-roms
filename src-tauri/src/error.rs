@@ -340,6 +340,9 @@ pub enum IpcError {
     /// closed before another one.
     #[error("a copy to that device did not end")]
     DeviceJobWaiting,
+    /// What a copy was going to copy cannot be read: it is undone or closed.
+    #[error("the list of that copy cannot be read")]
+    DeviceListLost,
     /// The card of a job is at another place now.
     #[error("the card is at another place")]
     DeviceOtherPlace,
@@ -348,6 +351,10 @@ pub enum IpcError {
     DeviceInUse { by: Option<String> },
     #[error("the card could not be ejected")]
     DeviceNotEjected,
+    /// Its disk is not only of the card, or it is not known; `why` is the
+    /// kebab-case reason.
+    #[error("the disk of the card stays: {why}")]
+    DeviceDiskStays { why: String },
     /// A library check is already running (tanda D §7.1).
     #[error("a check is already running")]
     Busy,

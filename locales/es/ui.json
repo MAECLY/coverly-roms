@@ -786,9 +786,11 @@
     "device-card-file": "No se pudo borrar la ficha de la tarjeta. Tus juegos están bien.",
     "device-read-only": "La tarjeta está protegida contra escritura. No se ha cambiado nada.",
     "device-job-waiting": "Hay una copia a medias en este dispositivo. Continúala, deshazla o dala por terminada.",
+    "device-list-lost": "La lista de esa copia no se puede leer, así que no puede continuar. Deshazla o dala por terminada.",
     "device-other-place": "La tarjeta ya no es la misma o está en otro sitio. No se ha escrito nada.",
     "device-in-use": "Otro programa está usando la tarjeta. Ciérralo y vuelve a expulsarla.",
     "device-not-ejected": "No se pudo expulsar desde aquí. Expúlsala desde tu sistema.",
+    "device-disk-stays": "No se expulsa desde aquí, porque su disco no es solo de la tarjeta. Expúlsala desde tu sistema.",
     "device-many-missing": "Faltan muchos juegos de los que había. No hemos cambiado nada."
   },
   "sidebar": {
@@ -4584,11 +4586,11 @@
         "library": "Vuelve a conectarlo y continúa."
       },
       "waiting": "Una copia se quedó a medias: {done} de {of} juegos.",
-      "waitingUnread": "Una copia se quedó a medias, y no se puede leer qué juegos eran.",
+      "waitingUnread": "Una copia se quedó a medias y no puede continuar, porque su lista no se puede leer. Deshazla o dala por terminada.",
       "resume": "Continuar",
       "undo": "Deshacer",
       "close": "Darlo por terminado",
-      "closeHint": "Darlo por terminado no borra nada: lo que se copió se queda en la tarjeta.",
+      "closeHint": "Darlo por terminado no borra nada: lo que se copió se queda en la tarjeta, y puede quedar algún archivo a medias, que empieza por «.coverly-».",
       "notHere": "Este trabajo no se hizo en esta tarjeta, o ha cambiado mucho desde entonces. De sus {of} archivos, siguen igual {there}.",
       "seeFiles": "Ver los archivos",
       "onlyMatches": "Deshacer solo lo que sigue igual",
@@ -4603,6 +4605,16 @@
       "undoneOnlyCopyOne": "1 se queda: ya no está en tu biblioteca, y esta es la única copia.",
       "undoneWaiting": "{n} se quedan: su disco de la biblioteca no está conectado.",
       "undoneWaitingOne": "1 se queda: su disco de la biblioteca no está conectado.",
+      "undoneInUse": "{n} se quedan enteros: un programa tiene abierto alguno de sus archivos. Ciérralo y vuelve a deshacer.",
+      "undoneInUseOne": "1 se queda entero: un programa tiene abierto alguno de sus archivos. Ciérralo y vuelve a deshacer.",
+      "undoneHalf": "{n} se quedan a medias: se borró una parte de sus archivos y el resto no se pudo borrar. Vuelve a deshacer.",
+      "undoneHalfOne": "1 se queda a medias: se borró una parte de sus archivos y el resto no se pudo borrar. Vuelve a deshacer.",
+      "diskStays": {
+        "library": "No se expulsa: en ese mismo disco hay una ubicación de tu biblioteca, y también se desconectaría. Si quieres sacarlo, hazlo desde tu sistema.",
+        "system": "No se expulsa: en ese mismo disco están el sistema, tu carpeta personal o los datos de Coverly.",
+        "unknown": "No se expulsa desde aquí: no pudimos saber si en ese mismo disco hay algo de tu biblioteca o del sistema. Expúlsala desde tu sistema."
+      },
+      "undoAgain": "Volver a deshacer",
       "retry": "Reintentar",
       "eject": "Expulsar",
       "ejecting": "Expulsando…",

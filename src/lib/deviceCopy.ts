@@ -61,4 +61,6 @@ export const undoneOf = (e: DeviceCopyEnd): number =>
   e.gone.length +
   e.changed.length +
   e.only_copy.length +
-  e.waiting.length;
+  e.waiting.length +
+  e.in_use.length +
+  e.partly.length;

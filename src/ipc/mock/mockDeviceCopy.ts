@@ -34,6 +34,7 @@ export const MOCK_COPY_SCENARIOS = [
   'copy-paused-offline',
   'copy-other-card',
   'copy-undone-partly',
+  'copy-undone-in-use',
 ] as const;
 export type MockCopyScenario = (typeof MOCK_COPY_SCENARIOS)[number];
 
@@ -268,6 +269,8 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     changed: [],
     only_copy: [],
     waiting: [],
+    in_use: [],
+    partly: [],
     left: 0,
     paused: null,
     library: null,
@@ -369,7 +372,13 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     }
     const partly = scenario === 'copy-undone-partly';
     const gone = partly ? titles.slice(-3) : [];
-    const back = new Set(titles.filter((t) => !gone.includes(t)));
+    // They go when it is undone again.
+    const holds =
+      scenario === 'copy-undone-in-use' && titles.length > 3
+        ? { in_use: titles.slice(0, 2), partly: titles.slice(2, 3) }
+        : { in_use: [], partly: [] };
+    const stay = [...holds.in_use, ...holds.partly];
+    const back = new Set(titles.filter((t) => ![...gone, ...stay].includes(t)));
     host.setRows(
       id,
       host
@@ -380,15 +389,15 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
             : r,
         ),
     );
-    past = job;
-    undone = true;
+    past = job && { ...job, done: stay.length > 0 ? stay : job.done };
+    undone = stay.length === 0;
     job = null;
     settle();
     say({
       ...base,
       game: titles.length,
       state: 'ended',
-      end: { ...NO_END, of: titles.length, done: [...back], gone },
+      end: { ...NO_END, of: titles.length, done: [...back], gone, ...holds },
     });
     host.tell();
   }
@@ -400,6 +409,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
   ): Promise<DeviceCopyAnswer> {
     await host.tick();
     idle();
+    if (back && !undone) job ??= past;
     if (!job || request.job !== MOCK_COPY_JOB)
       throw new BackendError('bad-request', 'no such job');
     const { id } = job;

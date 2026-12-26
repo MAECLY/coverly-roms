@@ -8,7 +8,7 @@ import type { DeviceSpace, WireError } from './deviceTypes';
 export interface DeviceJob {
   job: string;
   done: number;
-  /** 0: its list cannot be read, and it can only be closed. */
+  /** 0: its list cannot be read, and it cannot go on. */
   of: number;
 }
 
@@ -152,6 +152,10 @@ export interface DeviceCopyEnd {
   changed: string[];
   only_copy: string[];
   waiting: string[];
+  /** Whole: a program has some file of them open. */
+  in_use: string[];
+  /** In part: some of their files were deleted. */
+  partly: string[];
   /** Not copied yet, of one that stopped. */
   left: number;
   paused: { kind: CopyPause; root_id?: string } | null;
@@ -185,6 +189,6 @@ export interface DeviceHistory {
   /** The device that has that card now; null for a forgotten one. */
   id: string | null;
   games: number;
-  /** 0: its list cannot be read, and it can only be closed. */
+  /** 0: its list cannot be read, and it cannot go on. */
   of: number;
 }

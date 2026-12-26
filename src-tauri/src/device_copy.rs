@@ -25,6 +25,7 @@ use coverly_core::library::LibraryDb;
 use coverly_core::organize::large_transfer_threshold;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::eject::{eject, EjectError};
+use coverly_core::volumes::physical::{disks_of, is_apart, system_root, Disks, Shared};
 use coverly_core::write::JobSummary;
 use serde::{Deserialize, Serialize};
 
@@ -141,6 +142,10 @@ pub struct CopyEnd {
     pub only_copy: Vec<String>,
     /// They stay on the card until their disk of the library is there.
     pub waiting: Vec<String>,
+    /// They stay whole on the card: a program has some file of them open.
+    pub in_use: Vec<String>,
+    /// Some of their files were deleted and the others could not be.
+    pub partly: Vec<String>,
     /// The ones that a copy that stopped has not copied.
     pub left: usize,
     pub paused: Option<Paused>,
@@ -265,7 +270,8 @@ impl AppState {
         let Some(job) = paused_job(data_dir, storage)? else {
             return Ok(None);
         };
-        // One whose plan cannot be read is still there, to be closed.
+        // One whose list cannot be read is still there, to be undone or
+        // closed.
         let read = device_job(data_dir, &job).ok();
         let is_done = |g: &&coverly_core::devices::journal::JobGame| g.state == GameState::Done;
         Ok(Some(DeviceJobCard {
@@ -443,12 +449,13 @@ impl AppState {
 
     /// Lets go of the card, and asks the system to eject it.
     pub fn eject_device(&self, id: &str) -> Result<(), IpcError> {
-        self.eject_with(id, &eject)
+        self.eject_with(id, &disks_of, &eject)
     }
 
     pub fn eject_with(
         &self,
         id: &str,
+        disks_of: &dyn Fn(&std::path::Path) -> Option<Disks>,
         eject: &dyn Fn(&std::path::Path) -> Result<(), EjectError>,
     ) -> Result<(), IpcError> {
         self.not_copying(id)?;
@@ -461,12 +468,27 @@ impl AppState {
             .filter(|m| is_within(&path, m))
             .max_by_key(|m| m.components().count())
             .ok_or(IpcError::DeviceNotEjected)?;
-        // The disk of the computer, or of its library.
+        // The whole disk goes, with every volume that is on it: not the one
+        // of the computer, nor one that has something of the library.
         let own = self.forbidden_dirs();
         let roots = self.connected_roots(&db)?;
-        let ours = own.home.iter().chain(&own.app).chain(roots.values());
-        if ours.into_iter().any(|p| is_within(p, &mount)) {
-            return Err(IpcError::DeviceNotEjected);
+        let computer = system_root();
+        let library: Vec<&std::path::Path> = roots.values().map(|p| &**p).collect();
+        let system: Vec<&std::path::Path> = (own.home.iter().chain(&own.app))
+            .chain([&computer])
+            .map(|p| &**p)
+            .collect();
+        let has = |paths: &[&std::path::Path]| paths.iter().any(|p| is_within(p, &mount));
+        let apart = match (has(&library), has(&system)) {
+            (true, _) => Err(Shared::Library),
+            (_, true) => Err(Shared::System),
+            _ => is_apart(&mount, &library, &system, disks_of),
+        };
+        if let Err(why) = apart {
+            log::info!("device {id} not ejected: its disk is shared: {}", why.key());
+            return Err(IpcError::DeviceDiskStays {
+                why: why.key().into(),
+            });
         }
         self.wait_for_reads(id);
         let done = eject(&mount);
@@ -658,6 +680,9 @@ pub fn go_on<H: StateHost + Clone>(
     let of = Of::Job(request.job.clone());
     let said = question.filter(|q| request.token.as_ref() == Some(&q.token) && q.of == of);
     let job = device_job(state.base_dirs().1, &request.job)?;
+    if goes == JobGoes::On && job.is_list_lost() {
+        return Err(IpcError::DeviceListLost);
+    }
     let (mut db, _) = state.require_library_db()?;
     let (device, storage_id) = storage_of(&db, &job.tag)?;
     let stored = db.device_storage(&storage_id)?;
@@ -697,7 +722,7 @@ pub fn go_on<H: StateHost + Clone>(
             (CopyKind::Undo, Job::Back { job, only })
         }
     };
-    let running = begin(host, &device, kind, job.planned.len())?;
+    let running = begin(host, &device, kind, job.count())?;
     let leave = state.accept(&mut db, asked, &stored, said_yes);
     let leave = leave.inspect_err(|_| forget_view(state))?;
     run(running, device, leave, what, events);
@@ -877,14 +902,12 @@ fn finish(
     let cancel = Arc::new(AtomicBool::new(false));
     state.devices.copying.lock().cancel = Arc::clone(&cancel);
     say(state, events, |v| v.state = CopyState::Finishing);
-    let titles: HashMap<&str, &str> = (job.planned.iter())
-        .map(|g| (&*g.game, &*g.title))
-        .collect();
+    let titles = job.titles();
     let title = |id: &String| titles.get(&**id).map_or(id.clone(), |t| t.to_string());
     let named = |ids: &[String]| ids.iter().map(title).collect::<Vec<String>>();
     let mut end = CopyEnd {
         job: job.job.clone(),
-        of: job.planned.len(),
+        of: job.count(),
         ..CopyEnd::default()
     };
     match &done {
@@ -903,7 +926,8 @@ fn finish(
             log::info!("copy {} undone: {} games", u.job, u.undone.len());
             (end.done, end.gone) = (named(&u.undone), named(&u.gone));
             (end.changed, end.only_copy) = (named(&u.changed), named(&u.only_copy));
-            (end.waiting, end.paused) = (named(&u.waiting), u.paused.clone());
+            (end.waiting, end.in_use) = (named(&u.waiting), named(&u.in_use));
+            (end.partly, end.paused) = (named(&u.partly), u.paused.clone());
         }
     }
     if let Some(Paused::Library { root_id }) = &end.paused {

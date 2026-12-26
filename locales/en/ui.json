@@ -786,9 +786,11 @@
     "device-card-file": "The card's file could not be deleted. Your games are fine.",
     "device-read-only": "The card is write-protected. Nothing was changed.",
     "device-job-waiting": "A copy was left halfway on this device. Continue it, undo it or consider it finished.",
+    "device-list-lost": "The list of that copy cannot be read, so it cannot continue. Undo it or consider it finished.",
     "device-other-place": "The card is not the same any more, or it is in another place. Nothing was written.",
     "device-in-use": "Another program is using the card. Close it and eject the card again.",
     "device-not-ejected": "It could not be ejected from here. Eject it from your system.",
+    "device-disk-stays": "It is not ejected from here, because its disk is not only of the card. Eject it from your system.",
     "device-many-missing": "Many of the games it had are missing. Nothing was changed."
   },
   "sidebar": {
@@ -4584,11 +4586,11 @@
         "library": "Connect it again and continue."
       },
       "waiting": "A copy was left halfway: {done} of {of} games.",
-      "waitingUnread": "A copy was left halfway, and which games it had cannot be read.",
+      "waitingUnread": "A copy was left halfway and cannot continue, because its list cannot be read. Undo it or consider it finished.",
       "resume": "Continue",
       "undo": "Undo",
       "close": "Consider it finished",
-      "closeHint": "Considering it finished deletes nothing: what was copied stays on the card.",
+      "closeHint": "Considering it finished deletes nothing: what was copied stays on the card, and so may an unfinished file, whose name starts with “.coverly-”.",
       "notHere": "This job was not done on this card, or it has changed a lot since then. Of its {of} files, {there} are still the same.",
       "seeFiles": "See the files",
       "onlyMatches": "Undo only what is still the same",
@@ -4603,6 +4605,16 @@
       "undoneOnlyCopyOne": "1 stays: it is no longer in your library, and this is the only copy.",
       "undoneWaiting": "{n} stay: their disk of the library is not connected.",
       "undoneWaitingOne": "1 stays: its disk of the library is not connected.",
+      "undoneInUse": "{n} stay whole: a program has one of their files open. Close it and undo again.",
+      "undoneInUseOne": "1 stays whole: a program has one of its files open. Close it and undo again.",
+      "undoneHalf": "{n} stay in part: some of their files were deleted and the rest could not be. Undo again.",
+      "undoneHalfOne": "1 stays in part: some of its files were deleted and the rest could not be. Undo again.",
+      "diskStays": {
+        "library": "It is not ejected: a location of your library is on that same disk, and it would be disconnected too. If you want to take it out, do it from your system.",
+        "system": "It is not ejected: the system, your home folder or Coverly's data are on that same disk.",
+        "unknown": "It is not ejected from here: we could not tell whether that same disk has something of your library or of the system. Eject it from your system."
+      },
+      "undoAgain": "Undo again",
       "retry": "Try again",
       "eject": "Eject",
       "ejecting": "Ejecting…",

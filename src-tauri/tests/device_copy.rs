@@ -15,6 +15,7 @@ use coverly_core::devices::copy::Paused;
 use coverly_core::devices::view::{Decision, RowsQuery, Will};
 use coverly_core::library::LibraryDb;
 use coverly_core::volumes::eject::EjectError;
+use coverly_core::volumes::physical::Disks;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_roms_lib::device_copy::{
     apply_device_sync, go_on, CopyAnswer, CopyEnd, CopyKind, CopyPlan, CopyState, DeviceCopyView,
@@ -162,6 +163,16 @@ impl Fx {
             ..RowsQuery::default()
         };
         self.st.device_comparison(&self.id, query).unwrap().rows
+    }
+
+    /// Each thing on a disk of its own, but for `on_card`.
+    fn disks<'a>(&'a self, on_card: &'a [&str]) -> impl Fn(&Path) -> Option<Disks> + 'a {
+        move |path| {
+            let on = |name: &&str| path == self.base.join(name);
+            let is_card = path == self.card() || on_card.iter().any(on);
+            let disk = if is_card { "disk4" } else { "disk0" };
+            Some(Disks::from([disk.to_string()]))
+        }
     }
 
     fn card(&self) -> PathBuf {
@@ -390,7 +401,8 @@ fn a_reading_waits_for_the_copy() {
             devices::read_device(&st, &id, false, &events).unwrap();
             let mut seen = seen.lock().unwrap();
             seen.push(st.forget_device(&id, true).unwrap_err());
-            seen.push(st.eject_with(&id, &|_| panic!("it copies")).unwrap_err());
+            let eject = st.eject_with(&id, &|_| None, &|_| panic!("it copies"));
+            seen.push(eject.unwrap_err());
             seen.push(st.plan_device_sync(&id).unwrap_err());
         }
     });
@@ -508,7 +520,7 @@ fn ejecting_lets_go_of_the_card_and_tells_a_refusal() {
         }),
         Err(EjectError::Unsupported),
     ] {
-        out.push(f.st.eject_with(&f.id, &|at| {
+        out.push(f.st.eject_with(&f.id, &f.disks(&[]), &|at| {
             assert_eq!(at, mount);
             answer.clone()
         }));
@@ -517,9 +529,59 @@ fn ejecting_lets_go_of_the_card_and_tells_a_refusal() {
         by: Some("Finder".into()),
     };
     assert_eq!(out, [Ok(()), Err(in_use), Err(IpcError::DeviceNotEjected)]);
-    // The disk of the library is not a card to take out.
     f.resolver.unmount(&f.card());
-    assert!(f.st.eject_with(&f.id, &|_| panic!("not that one")).is_err());
+    let away =
+        f.st.eject_with(&f.id, &f.disks(&[]), &|_| panic!("not that one"));
+    assert_eq!(away, Err(IpcError::DeviceNotConnected));
+}
+
+/// The system ejects the whole disk, not only the volume of the card.
+#[test]
+fn a_disk_with_something_else_of_ours_is_not_ejected() {
+    let f = Fx::new(1, false);
+    let stays = |why: &str| Err(IpcError::DeviceDiskStays { why: why.into() });
+    let refused = |disks: &dyn Fn(&Path) -> Option<Disks>| {
+        f.st.eject_with(&f.id, disks, &|_| panic!("it stays"))
+    };
+    assert_eq!(refused(&f.disks(&["Library"])), stays("library"));
+    // Coverly's own data.
+    assert_eq!(refused(&f.disks(&["data", "config"])), stays("system"));
+    assert_eq!(refused(&|_| None), stays("unknown"));
+    let library = f.base.join("Library");
+    let lost = |p: &Path| (p != library).then(|| f.disks(&[])(p)).flatten();
+    assert_eq!(refused(&lost), stays("unknown"));
+}
+
+/// The list of a copy that was cut is lost: it is undone, or closed.
+#[test]
+fn a_job_without_its_list_has_a_way_out() {
+    for back in [true, false] {
+        let f = Fx::new(5, true);
+        let before = names(&f.card());
+        f.stop_at(3);
+        let end = f.copy();
+        let list = format!("data/jobs/{}.plan.json", end.job);
+        fs::write(f.base.join(list), b"").unwrap();
+        let shown = f.st.list_devices().unwrap().devices[0].job.clone().unwrap();
+        assert_eq!((shown.done, shown.of), (end.done.len(), 0));
+        let request = JobRequest {
+            job: end.job.clone(),
+            ..JobRequest::default()
+        };
+        let on = f.go(JobGoes::On, &request);
+        assert_eq!(on, Err(IpcError::DeviceListLost));
+        if back {
+            let undone = f.go_with_yes(JobGoes::Back, &end.job);
+            assert_eq!(undone.done.len(), end.done.len());
+            assert_eq!(names(&f.card()), before);
+        } else {
+            let there = names(&f.card());
+            f.st.close_device_job(&end.job).unwrap();
+            assert_eq!(names(&f.card()), there);
+        }
+        assert_eq!(f.st.list_devices().unwrap().devices[0].job, None);
+        assert!(!f.plan().plan.games.is_empty());
+    }
 }
 
 /// A library that is on a disk that leaves, and the job goes on when it is

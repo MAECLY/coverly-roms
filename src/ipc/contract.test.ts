@@ -1560,12 +1560,14 @@ describe('wire contract', () => {
       'done',
       'failed',
       'gone',
+      'in_use',
       'job',
       'left',
       'library',
       'not_kept',
       'of',
       'only_copy',
+      'partly',
       'paused',
       'waiting',
     ] satisfies (keyof DeviceCopyEnd)[]);
@@ -1890,9 +1892,11 @@ describe('wire contract', () => {
       ['device-choice-changed', undefined],
       ['device-read-only', undefined],
       ['device-job-waiting', undefined],
+      ['device-list-lost', undefined],
       ['device-other-place', undefined],
       ['device-in-use', 'Finder'],
       ['device-not-ejected', undefined],
+      ['device-disk-stays', 'library'],
     ]);
     expect(sample.device_decisions).toEqual([...DEVICE_DECISIONS]);
     const files = sample.device_card_files as CardFile[];
