@@ -3,17 +3,26 @@
 # the console, and undo. Only on a spare card, never on the one of a console
 # in use.
 #
-#   scripts/dev/check-device-copy.sh CARD [GAMES]
+#   scripts/dev/check-device-copy.sh [--profile ID] CARD [GAMES]
 #
 # CARD already has the folders of a console. GAMES is a folder with games of
 # yours in one folder for each system (gba/, psx/…), to see them in the
 # console; without it, two invented files are copied that no console opens.
-# Coverly only adds files to the card, and at the end it takes them back.
+# With --profile, the format of the card; without it, it is asked if Coverly
+# cannot tell. Coverly only adds files to the card, and at the end it takes them back.
 # Everything else that it keeps goes to a temporary folder.
 set -euo pipefail
 
+profile=''
+if [[ "${1:-}" == --profile ]]; then
+  profile="${2:-}"
+  shift "$(($# < 2 ? $# : 2))"
+  if [[ -z "$profile" || "$profile" == -* ]]; then
+    set --
+  fi
+fi
 if [[ $# -lt 1 || $# -gt 2 || -z "$1" || "$1" == -* ]]; then
-  echo 'Uso: scripts/dev/check-device-copy.sh TARJETA [CARPETA_CON_JUEGOS]' >&2
+  echo 'Uso: scripts/dev/check-device-copy.sh [--profile FORMATO] TARJETA [CARPETA_CON_JUEGOS]' >&2
   exit 2
 fi
 for folder in "$@"; do
@@ -55,7 +64,8 @@ fi
 
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/coverly-check-copy.XXXXXX")"
-done_with=no
+# Until something is copied there is nothing to undo.
+done_with=yes
 cleanup() {
   if [[ "$done_with" == yes ]]; then
     rm -rf "${tmp:?}"
@@ -97,7 +107,26 @@ there() {
 
 "$coverly" library create --name Prueba --location "$games" --library-dir "$tmp/db" >/dev/null
 "$coverly" library scan --library-dir "$tmp/db" >/dev/null
-device add "$card" --name Prueba --json >"$tmp/add.json"
+add() {
+  if [[ -n "$profile" ]]; then
+    set -- --profile "$profile"
+  fi
+  device add "$card" --name Prueba --json "$@" >"$tmp/add.json" 2>"$tmp/add.txt"
+}
+until add; do
+  cat "$tmp/add.txt" >&2
+  if ! grep -q 'choose one with --profile' "$tmp/add.txt"; then
+    exit 1
+  fi
+  echo
+  echo 'Hay que decir qué formato tiene la tarjeta. Arriba están los posibles.'
+  read -r -p 'Escribe el identificador del suyo: ' profile
+  if [[ -z "$profile" ]]; then
+    echo 'No se ha escrito nada en la tarjeta.'
+    exit 1
+  fi
+done
+cat "$tmp/add.txt" >&2
 id="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["device"]["id"])' "$tmp/add.json")"
 there >"$tmp/before"
 
@@ -108,8 +137,14 @@ device rules "$id" --games all >/dev/null
 device sync "$id" --same-as "$id"
 
 echo
+done_with=no
 echo '2. Sin decir que es esta tarjeta, no debe escribir nada'
 if copy; then
+  if diff <(there) "$tmp/before" >/dev/null; then
+    done_with=yes
+    echo 'No hay nada que copiar: arriba dice por qué.'
+    exit 1
+  fi
   echo 'Ha copiado sin preguntar. Anótalo: no debería.'
   exit 1
 fi
@@ -157,7 +192,12 @@ read -r -p '   Pulsa Intro para deshacer la copia. '
 
 echo
 echo '6. Deshacer'
-"$coverly" undo --job "$job" --yes-this-card "${own[@]}"
+if ! "$coverly" undo --job "$job" --yes-this-card "${own[@]}"; then
+  echo
+  echo 'No se ha podido deshacer. Lo que hay en la tarjeta y no estaba al principio:'
+  diff "$tmp/before" <(there) | sed -n 's/^> /  /p'
+  exit 1
+fi
 done_with=yes
 if diff "$tmp/before" <(there); then
   echo 'La tarjeta tiene lo mismo que al principio.'

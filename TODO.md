@@ -970,6 +970,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Al olvidar un dispositivo, sus copias siguen en el historial. Para seguir o deshacer hay que volver a añadirlo; se reconoce por el volumen y la carpeta, no por la ficha.
 - El historial con las copias está en la ventana de trabajos de la biblioteca. La pantalla del dispositivo solo enseña la copia que se paró.
 - En la línea de comandos, la tarjeta se enseña en una orden y se confirma en la siguiente: si se cambia entre las dos por otra con el mismo identificador y casi los mismos juegos, no se nota.
+- En la línea de comandos no se puede deshacer una copia en una tarjeta con menos de tres archivos conocidos: siempre se pregunta cuál es, y `coverly undo` no tiene `--same-as` para responder. Con tres o más, sí.
 - Al continuar en la línea de comandos no se puede parar con orden: Ctrl+C corta el programa, y la copia queda en pausa.
 
 ### Límites conocidos de la tanda B1b
