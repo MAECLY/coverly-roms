@@ -52,6 +52,7 @@ export function CopyPanel({
   const view = useDeviceCopyStore((s) =>
     s.view?.id === device.id ? s.view : null,
   );
+  const ejected = useDeviceCopyStore((s) => s.ejected === device.id);
   const going = view !== null && view.state !== 'ended';
   // A question comes before how the last one ended.
   const shown = ask && !going ? 'ask' : view ? 'view' : plan ? 'plan' : 'none';
@@ -76,7 +77,7 @@ export function CopyPanel({
       {/* Always there, so that how it ends is said aloud. */}
       <p role="status" className="copy-panel__says">
         {shown === 'view'
-          ? copyText(t, view!, locale)
+          ? copyText(t, view!, locale, { boxed: true, ejected })
           : shown === 'none' && busy
             ? t('devices.copy.loading')
             : ''}

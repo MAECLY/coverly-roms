@@ -657,7 +657,7 @@
     "art-too-large": "Esta imagen es demasiado grande para mostrarla.",
     "io": "Algo ha fallado: {detail}",
     "settings": "No se han podido guardar los ajustes: {detail}",
-    "job-running": "Hay un trabajo de relleno en curso. Espera a que termine o cancélalo.",
+    "job-running": "Hay otro trabajo en curso. Espera a que termine.",
     "no-job": "No hay ningún trabajo de relleno.",
     "stale-job": "Ese trabajo de relleno se ha sustituido por otro más reciente.",
     "bad-request": "No se puede hacer: {detail}",
@@ -4638,7 +4638,8 @@
         "read-back": "La tarjeta no guardó lo mismo que se escribió"
       },
       "inUse": "{by} está usando la tarjeta. Ciérralo y vuelve a expulsarla.",
-      "broke": "La copia a {name} no pudo seguir."
+      "broke": "La copia a {name} no pudo seguir.",
+      "brokeUndo": "No se pudo terminar de deshacer."
     },
     "sheet": {
       "title": "En {name}",

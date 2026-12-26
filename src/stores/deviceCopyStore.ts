@@ -185,9 +185,22 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
         if (ended && useDevicesStore.getState().id === view.id)
           void useDevicesStore.getState().refresh();
       });
+      // One that is connected again is not to be taken out as it is.
+      const since = (s: ReturnType<typeof useDevicesStore.getState>) => {
+        const card = s.view?.devices.find((d) => d.id === get().ejected);
+        return card?.state === 'connected' ? card.connected_since : null;
+      };
+      const unwatch = useDevicesStore.subscribe((now, before) => {
+        if (get().ejected === null || now.view === before.view) return;
+        if (since(now) !== null && since(now) !== since(before))
+          set({ ejected: null });
+      });
       const view = await b.deviceCopy();
       if (view && get().view === null) set({ view });
-      return off;
+      return () => {
+        off();
+        unwatch();
+      };
     },
     async open(id) {
       const { view } = get();

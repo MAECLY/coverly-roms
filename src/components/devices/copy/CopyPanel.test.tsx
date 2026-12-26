@@ -12,7 +12,7 @@ import {
   type MockCopyScenario,
 } from '@/ipc/mock/mockDeviceCopy';
 import { BackendError } from '@/ipc/errors';
-import type { DeviceCopyView } from '@/ipc/types';
+import type { DeviceCopyEnd, DeviceCopyView } from '@/ipc/types';
 import { resetDeviceChoiceStore } from '@/stores/deviceChoiceStore';
 import {
   resetDeviceCopyStore,
@@ -353,6 +353,74 @@ describe('how a copy ends', () => {
     );
     expect(await panel()).not.toHaveTextContent('Ya puedes expulsar');
     await press('Ver qué juegos');
+  });
+
+  it.each([
+    [{ not_kept: true }, /^Esta tarjeta no guarda bien lo que se copia\./],
+    [
+      {
+        not_kept: true,
+        paused: { kind: 'card-failed' },
+        done: ['Copper Fields'],
+      },
+      /^Mi Anbernic da errores al escribir\. Esta tarjeta no guarda bien/,
+    ],
+    [
+      {
+        done: ['Copper Fields'],
+        failed: [{ title: 'Ember Harbor', why: 'unreadable' }],
+        of: 2,
+      },
+      /^Se copiaron 1 de 2 juegos\./,
+    ],
+  ] as const)(
+    'from another screen, what did not go well has no tick (%#)',
+    async (how, text) => {
+      await copy();
+      await said('12 juegos copiados.');
+      // It ends while something else is on screen.
+      const view = useDeviceCopyStore.getState().view!;
+      act(() => useNavStore.setState({ screen: 'main' }));
+      act(() => tell(view));
+      const line = () => document.querySelector('.storage-job')!;
+      expect(line().querySelector('.text-cr-success')).not.toBeNull();
+      act(() =>
+        tell({ ...view, end: { ...view.end!, ...how } as DeviceCopyEnd }),
+      );
+      expect(line().querySelector('.truncate')).toHaveTextContent(text);
+      expect(line()).not.toHaveTextContent('juegos copiados.');
+      expect(line().querySelector('.text-cr-success')).toBeNull();
+    },
+  );
+
+  it('a card that comes back is not one that can be taken out', async () => {
+    await copy();
+    await said('Ya puedes expulsar la tarjeta.');
+    await press('Expulsar');
+    expect(
+      await screen.findByText('Ya puedes sacar la tarjeta.'),
+    ).toBeVisible();
+    await said(/^12 juegos copiados\.$/);
+    const { view } = useDevicesStore.getState();
+    const back = view!.devices.map((d) => ({
+      ...d,
+      state: 'connected' as const,
+      path: '/Volumes/CARD',
+      connected_since: 9,
+    }));
+    act(() => useDevicesStore.setState({ view: { ...view!, devices: back } }));
+    expect(screen.queryByText('Ya puedes sacar la tarjeta.')).toBeNull();
+    await said('Ya puedes expulsar la tarjeta.');
+    expect(await button('Expulsar')).toBeEnabled();
+  });
+
+  it('an undo that broke is not a copy', async () => {
+    await copy();
+    await said('12 juegos copiados.');
+    const view = useDeviceCopyStore.getState().view!;
+    const error = { code: 'device-not-connected' };
+    act(() => tell({ ...view, kind: 'undo', end: null, error }));
+    await said('No se pudo terminar de deshacer.');
   });
 
   it('one that broke says why', async () => {

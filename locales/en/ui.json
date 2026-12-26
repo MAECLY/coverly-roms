@@ -657,7 +657,7 @@
     "art-too-large": "This image is too large to show.",
     "io": "Something went wrong: {detail}",
     "settings": "The settings could not be saved: {detail}",
-    "job-running": "A fill job is running. Wait for it or cancel it first.",
+    "job-running": "Another job is running. Wait for it to finish.",
     "no-job": "There is no fill job.",
     "stale-job": "That fill job was replaced by a newer one.",
     "bad-request": "This cannot be done: {detail}",
@@ -4638,7 +4638,8 @@
         "read-back": "The card did not keep what was written"
       },
       "inUse": "{by} is using the card. Close it and eject the card again.",
-      "broke": "The copy to {name} could not go on."
+      "broke": "The copy to {name} could not go on.",
+      "brokeUndo": "The undo could not be finished."
     },
     "sheet": {
       "title": "On {name}",

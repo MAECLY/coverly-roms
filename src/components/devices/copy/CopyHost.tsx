@@ -8,7 +8,7 @@ import { useT } from '@/i18n/useT';
 import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
 import { useNavStore } from '@/stores/navStore';
 
-import { copyText } from './copyText';
+import { copyText, endedWell } from './copyText';
 
 import '@/components/storage/storage.css';
 
@@ -19,7 +19,8 @@ export function CopyLine({ className }: { className: string }): JSX.Element {
   const view = useDeviceCopyStore((s) => s.view)!;
   const n = new Intl.NumberFormat(locale);
   const ended = view.state === 'ended';
-  const well = ended && view.end !== null && !view.end.paused;
+  const well = ended && endedWell(view);
+  const ejected = useDeviceCopyStore((s) => s.ejected === view.id);
   const Icon = well ? CircleCheck : CircleAlert;
   return (
     <div role="status" className={className}>
@@ -31,7 +32,7 @@ export function CopyLine({ className }: { className: string }): JSX.Element {
       ) : (
         <Spinner size="sm" decorative />
       )}
-      <span className="truncate">{copyText(t, view, locale)}</span>
+      <span className="truncate">{copyText(t, view, locale, { ejected })}</span>
       {!ended && view.game > 0 && (
         // Not read out on every game.
         <span aria-hidden className="tabular-nums text-cr-text-secondary">
