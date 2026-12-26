@@ -273,8 +273,8 @@ pub trait ScanMemory {
     fn console_folder(&self, dir: &Path) -> Option<bool>;
     fn learned_sheet(&mut self, path: &Path, names: &[String]);
     fn learned_folder(&mut self, dir: &Path, is: bool);
-    /// Whether the archive `path` is known to hold one game.
-    fn is_packed_game(&self, _path: &Path) -> bool {
+    /// Whether the archive `path` is known to hold one game of `system`.
+    fn is_packed_game(&self, _path: &Path, _system: &str) -> bool {
         false
     }
 }

@@ -835,6 +835,9 @@ struct CardMemory<'a> {
     root: &'a Path,
     sheets: HashMap<&'a str, &'a [String]>,
     folders: HashMap<&'a str, bool>,
+    /// Its games of one file, and their system: an archive that was one of
+    /// them still is.
+    games: HashMap<&'a str, &'a str>,
     listing: &'a Listing,
     learned: BTreeMap<String, Evidence>,
 }
@@ -850,6 +853,7 @@ impl<'a> CardMemory<'a> {
             root,
             sheets: HashMap::new(),
             folders: HashMap::new(),
+            games: HashMap::new(),
             listing,
             learned: BTreeMap::new(),
         };
@@ -858,6 +862,9 @@ impl<'a> CardMemory<'a> {
                 (listing.files.get(&f.rel_path)).is_some_and(|l| f.holds(l.size, l.mtime_ns, shift))
             };
             for f in g.files.iter().filter(|f| as_it_was(f)) {
+                if f.rel_path == g.rel_path {
+                    out.games.insert(&f.rel_path, &g.system_id);
+                }
                 for item in f.evidence.iter().flat_map(|e| &e.items) {
                     if let Evidence::Sheet { names } = item {
                         out.sheets.insert(&f.rel_path, names);
@@ -956,5 +963,9 @@ impl ScanMemory for CardMemory<'_> {
     }
     fn learned_folder(&mut self, dir: &Path, is: bool) {
         (self.learned).insert(rel(dir, self.root), Evidence::Folder { console: is });
+    }
+    fn is_packed_game(&self, path: &Path, system: &str) -> bool {
+        let of = self.games.get(rel(path, self.root).as_str());
+        of.is_some_and(|id| *id == system)
     }
 }

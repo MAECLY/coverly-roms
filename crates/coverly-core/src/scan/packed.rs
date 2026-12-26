@@ -246,7 +246,7 @@ impl Archives {
         memory: &dyn ScanMemory,
         warnings: &mut Vec<ScanWarning>,
     ) -> bool {
-        if memory.is_packed_game(path) {
+        if memory.is_packed_game(path, &system.id) {
             return true;
         }
         let (message, missing_reference) = match self.says(path, system) {
