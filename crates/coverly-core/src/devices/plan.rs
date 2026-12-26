@@ -733,13 +733,15 @@ impl Planner<'_> {
         for (from, to) in places {
             let from = join(folder, &from);
             let path = inside(root, &from).map_err(|_| bad(&from))?;
-            let meta = fs::metadata(path).ok().filter(fs::Metadata::is_file);
+            let meta = fs::metadata(&path).ok().filter(fs::Metadata::is_file);
             let meta = meta.ok_or(LeftOut::Missing)?;
             let to = join(dir_of(main), &to);
             mine.insert(name_key(&to));
             let there = self.names.at(&to);
-            let same = there.as_ref().is_some_and(|(path, _)| {
-                real_file(self.names.card, path).is_ok_and(|(_, m)| m.len() == meta.len())
+            let same = there.as_ref().is_some_and(|(at, _)| {
+                real_file(self.names.card, at).is_ok_and(|(at, m)| {
+                    m.len() == meta.len() && mods::same_bytes(&path, &at, m.len())
+                })
             });
             if same {
                 continue;

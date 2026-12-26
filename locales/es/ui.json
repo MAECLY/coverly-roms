@@ -4294,6 +4294,7 @@
         "in-archive": "Un parche solo se lleva junto a un juego que no esté comprimido.",
         "not-on-discs": "RetroArch no aplica parches a los juegos de disco.",
         "other-rom": "Es para otra versión del juego.",
+        "other-there": "Allí ya hay otro parche junto al juego: bórralo de la consola para poner este.",
         "not-known": "No sabemos dónde lo busca el emulador de esta consola."
       },
       "allUpdates": "De {n} juegos van todas las actualizaciones: no se sabe cuál es la última.",

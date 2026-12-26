@@ -4917,6 +4917,7 @@ fn device_samples() -> Value {
         Fit::InArchive,
         Fit::NotOnDiscs,
         Fit::OtherRom,
+        Fit::OtherThere,
         Fit::NotKnown,
     ]
     .into_iter()

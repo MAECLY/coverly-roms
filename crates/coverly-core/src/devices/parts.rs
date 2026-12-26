@@ -43,6 +43,8 @@ pub enum Fit {
     NotOnDiscs,
     /// A patch that is for another version of the game.
     OtherRom,
+    /// A patch, and there is another one beside the game there.
+    OtherThere,
     /// The id of the game, or the folder of its emulator, is not known.
     NotKnown,
 }
@@ -58,6 +60,7 @@ impl Fit {
             Fit::InArchive => "in-archive",
             Fit::NotOnDiscs => "not-on-discs",
             Fit::OtherRom => "other-rom",
+            Fit::OtherThere => "other-there",
             Fit::NotKnown => "not-known",
         }
     }

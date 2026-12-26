@@ -7536,6 +7536,11 @@
         "dlc": 2,
         "mods": 1,
         "updates": 1
+      },
+      "other-there": {
+        "dlc": 2,
+        "mods": 1,
+        "updates": 1
       }
     },
     "systems": [["gba", 8]],
@@ -7594,6 +7599,11 @@
         "updates": 1
       },
       "other-rom": {
+        "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "other-there": {
         "dlc": 2,
         "mods": 1,
         "updates": 1

@@ -316,6 +316,7 @@ fn why(key: &str) -> &'static str {
         }
         "in-archive" => "a patch goes only beside a game that is not in an archive",
         "not-on-discs" => "RetroArch applies no patch to a game on a disc",
+        "other-there" => "there is another patch beside the game there; remove it first",
         "other-rom" => "it is for another version of the game",
         _ => "where the emulator of the device wants it is not known",
     }

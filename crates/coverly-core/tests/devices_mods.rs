@@ -162,7 +162,7 @@ fn a_game_that_is_there_gets_one_with_the_name_it_has_there() {
     assert!(c.plan().is_empty());
     let said = mods(&c);
     assert_eq!(said[1], (ES.into(), true, Fit::Goes, Some(true)));
-    assert!(matches!(said[0].2, Fit::NotSupported(_)), "{said:?}");
+    assert_eq!(said[0].2, Fit::OtherThere, "{said:?}");
     undo(&mut c);
     assert_eq!(bytes(&c), before);
     assert_eq!(row(&c).will, Will::Complete);
@@ -178,9 +178,30 @@ fn one_that_was_removed_there_is_seen() {
     std::fs::remove_file(c.card().join("roms/snes/Quest.ips")).unwrap();
     let d = c.d.clone();
     c.p.gather(&d, Again::Changed);
-    assert_eq!(mods(&c)[1].3, Some(false));
+    // It is how the original comes back: it is not copied again by itself.
+    assert_eq!((mods(&c)[1].1, mods(&c)[1].3), (false, Some(false)));
+    assert_eq!(row(&c).will, Will::Nothing);
+    assert!(c.plan().games.is_empty());
+    tick(&mut c, ES, true);
     c.copy();
     assert_eq!(on_card(&c), ["roms/snes/Quest.ips", "roms/snes/Quest.sfc"]);
+}
+
+/// Both have the same name on the card.
+#[test]
+fn of_two_patches_of_one_kind_the_one_that_is_there_is_known() {
+    let there = [("roms/snes/Quest.sfc", noise(4096))];
+    let mut hard = ips();
+    hard[10] ^= 1;
+    let files = own(&[(ES, ips()), ("Mods/Hard.ips", hard)]);
+    let mut c = Copying::new(&borrowed(&files), &there);
+    tick(&mut c, ES, true);
+    c.copy();
+    let now = mods(&c);
+    let of = |rel: &str| now.iter().find(|m| m.0 == rel).unwrap();
+    assert_eq!(of(ES).3, Some(true));
+    let other = of("Mods/Hard.ips");
+    assert_eq!((other.2.key(), other.3), ("other-there", Some(false)));
 }
 
 #[test]

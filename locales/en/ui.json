@@ -4294,6 +4294,7 @@
         "in-archive": "A patch only goes beside a game that is not compressed.",
         "not-on-discs": "RetroArch does not apply patches to games on discs.",
         "other-rom": "It is for another version of the game.",
+        "other-there": "There is another patch beside the game there: delete it from the console to use this one.",
         "not-known": "We do not know where the emulator of this console looks for it."
       },
       "allUpdates": "All the updates of {n} games go: which one is the latest is not known.",

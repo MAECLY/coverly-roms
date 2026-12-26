@@ -321,6 +321,7 @@ export const DEVICE_STAYS = [
   'in-archive',
   'not-on-discs',
   'other-rom',
+  'other-there',
   'not-known',
 ] as const;
 export type DeviceStays = Partial<

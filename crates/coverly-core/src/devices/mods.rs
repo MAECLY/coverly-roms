@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 
 use rusqlite::{params, OptionalExtension};
 
-use super::choice::ChoicePart;
+use super::choice::{load_rules, ChoicePart};
 use super::listing::join;
 use super::parts::{Fit, GameParts, Item, Target};
 use super::whole::extension;
@@ -25,7 +25,7 @@ use crate::organize::addons::{is_msu1_piece, is_patch_name, sniff_dir, DirAddon}
 use crate::systems::SystemDb;
 use crate::translate::{
     translate, Destination, EmulatorId, EntryForm, FrontendMode, GameIds, MasterAddon, MasterEntry,
-    MasterGame, NotSupportedWhy, TranslateNote, TranslateScope, TranslateTarget,
+    MasterGame, TranslateNote, TranslateScope, TranslateTarget,
 };
 use crate::write::is_junk_name;
 
@@ -362,7 +362,7 @@ impl Mods {
                 Some(target) => target,
                 None => target.insert(Target::of(db, device)?),
             };
-            let items = items(db, device, id, &game, found, target)?;
+            let items = items(db, device, id, &game, found, target, &root.join(folder))?;
             out.items.insert(id.into(), items);
         }
         Ok(out)
@@ -390,6 +390,7 @@ fn items(
     game: &Game,
     found: Vec<Found>,
     target: &Target,
+    folder: &Path,
 ) -> Result<Vec<Item>, DeviceError> {
     let there: Option<(String, String)> = (db.conn())
         .prepare_cached(
@@ -403,8 +404,9 @@ fn items(
     let base = there.as_ref().map_or(&game.rel_path, |(_, rel)| rel);
     let (dir, name) = base.rsplit_once('/').unwrap_or(("", base));
     let emulator = target.emulator(&game.system);
-    let mut left = (db.conn())
-        .prepare_cached("SELECT 1 FROM device_left WHERE storage_id = ?1 AND rel_path = ?2")?;
+    let mut left = (db.conn()).prepare_cached(
+        "SELECT size, crc32 FROM device_left WHERE storage_id = ?1 AND rel_path = ?2",
+    )?;
     let mut out = Vec::with_capacity(found.len());
     for m in found {
         let places = match game.is_dir {
@@ -414,8 +416,14 @@ fn items(
         let mut on_device = Some(false);
         if let (Some((storage, _)), Ok(places)) = (&there, &places) {
             let mut all = true;
-            for (_, to) in places {
-                all &= left.exists(params![storage, join(dir, to)])?;
+            for (from, to) in places {
+                let of = left.query_row(params![storage, join(dir, to)], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+                });
+                // Two patches have the same name there.
+                all &= (of.optional()?).is_some_and(|(size, crc)| {
+                    is_that(&folder.join(from), size.unsigned_abs(), &crc)
+                });
             }
             on_device = Some(all);
         }
@@ -447,30 +455,69 @@ fn items(
     let taken = out.iter().any(has);
     for (is_patch, item) in &mut out {
         if taken && *is_patch && item.on_device != Some(true) && item.fit == Fit::Goes {
-            item.fit = Fit::NotSupported(NotSupportedWhy::SeveralPatches);
+            item.fit = Fit::OtherThere;
         }
     }
     Ok(out.into_iter().map(|(_, item)| item).collect())
 }
 
-/// Forgets the mods that Coverly left at `card` and are not there any more:
-/// the read of a card does not list them.
+/// A patch is small. Of anything bigger, its size is enough.
+const READ_WHOLE: u64 = 16 << 20;
+
+/// Whether the file at `path` has this size and CRC-32.
+fn is_that(path: &Path, size: u64, crc: &str) -> bool {
+    let same = fs::metadata(path).is_ok_and(|m| m.len() == size);
+    let read = || fs::read(path).ok().map(|b| crc32fast::hash(&b));
+    same && (size > READ_WHOLE || read().is_some_and(|c| format!("{c:08X}") == crc))
+}
+
+/// Whether two files of the same size say the same.
+pub(super) fn same_bytes(a: &Path, b: &Path, size: u64) -> bool {
+    size > READ_WHOLE || matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Forgets the mods that Coverly left at `card` and are not there any more,
+/// which the read of a card does not list, and their ticks: a patch is
+/// removed to have the original back, and it would be copied again.
 pub(super) fn forget_removed(
     db: &LibraryDb,
     storage: &str,
     card: &Path,
 ) -> Result<(), DeviceError> {
     let mut query = (db.conn()).prepare_cached(
-        "SELECT rel_path FROM device_left WHERE storage_id = ?1 AND part = 'mod'",
+        "SELECT rel_path, game_id FROM device_left WHERE storage_id = ?1 AND part = 'mod'",
     )?;
-    let left = query.query_map([storage], |r| r.get(0))?;
-    for rel in left.collect::<rusqlite::Result<Vec<String>>>()? {
+    let left = query.query_map([storage], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let left = left.collect::<rusqlite::Result<Vec<(String, Option<String>)>>>()?;
+    for (rel, game) in left {
         let gone = matches!(real_file(card, &rel),
             Err(NoWay::Io(e)) if e.kind() == std::io::ErrorKind::NotFound);
         if gone {
             db.conn().execute(
                 "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2",
                 [storage, &rel],
+            )?;
+            if let Some(game) = game {
+                untick(db, storage, &game, &rel)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Takes away the tick of the mod whose file was `rel` on the card.
+fn untick(db: &LibraryDb, storage: &str, game: &str, rel: &str) -> Result<(), DeviceError> {
+    let device: String = (db.conn()).query_row(
+        "SELECT device_id FROM device_storages WHERE id = ?1",
+        [storage],
+        |r| r.get(0),
+    )?;
+    let is_patch = is_patch_name(rel);
+    for (item, _) in load_rules(db, &device)?.items_of(game) {
+        if is_mod(item) && (extension(item) != "msu") == is_patch {
+            db.conn().execute(
+                "DELETE FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2 AND item = ?3",
+                [device.as_str(), game, item],
             )?;
         }
     }
