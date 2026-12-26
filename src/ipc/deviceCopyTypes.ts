@@ -14,6 +14,8 @@ export interface DeviceJob {
   undoing: boolean;
   /** Of pictures alone: they are what is counted. */
   pictures: boolean;
+  /** Pictures yet to be copied, when no game is. */
+  pictures_left: number;
 }
 
 /** «Is it this card?», with what is on it now. */

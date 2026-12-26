@@ -587,6 +587,17 @@ describe('a copy that was left halfway', () => {
     await said('12 juegos copiados.');
   });
 
+  it('at its covers, it says how many are left', async () => {
+    await open('copy-paused-covers');
+    expect(
+      await screen.findByText(/Una copia se quedó a medias: faltan 3 imágenes/),
+    ).toBeVisible();
+    expect(screen.queryByText(/12 de 12/)).toBeNull();
+    await press('Continuar');
+    await press('Sí, es esta');
+    await said('12 juegos copiados.');
+  });
+
   it('one whose list is lost is undone or closed', async () => {
     await open('copy-paused');
     const view = useDevicesStore.getState().view!;

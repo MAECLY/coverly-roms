@@ -7573,6 +7573,7 @@
           "job": "20261225-101500-000000000",
           "of": 12,
           "pictures": false,
+          "pictures_left": 0,
           "undoing": false
         },
         "last_read_at": 1700000000,

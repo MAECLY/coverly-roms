@@ -4752,6 +4752,7 @@ fn device_samples() -> Value {
                     of: 12,
                     undoing: false,
                     pictures: false,
+                    pictures_left: 0,
                 }),
                 not_kept: vec!["Copper Fields".into()],
                 unread_files: vec!["Roms/GBA/A.gba".into()],

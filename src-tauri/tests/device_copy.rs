@@ -914,3 +914,23 @@ fn a_copy_of_covers_alone_is_counted_by_them() {
     f.go_with_yes(JobGoes::Back, &end.job);
     assert!(!cover.exists() && f.card().join("Roms/GBA/Game 0.gba").is_file());
 }
+
+#[test]
+fn a_copy_that_stops_at_its_covers_says_how_many_are_left() {
+    let f = Fx::with_covers();
+    let last = f.card().join("Roms/GBA/Game 2.gba");
+    let st = Arc::clone(&f.st);
+    f.during(move |v| {
+        if v.state == CopyState::Running && last.is_file() {
+            st.stop_device_sync();
+        }
+    });
+    let end = f.copy();
+    assert_eq!((end.done.len(), end.left, end.pictures_left), (2, 0, 1));
+    *f.rec.hook.lock().unwrap() = None;
+    let waits = f.device().job.expect("a job that waits");
+    assert_eq!((waits.done, waits.of, waits.pictures_left), (2, 2, 1));
+    let on = f.go_with_yes(JobGoes::On, &waits.job);
+    assert_eq!((on.pictures_left, on.paused), (0, None));
+    assert_eq!(f.device().job, None);
+}

@@ -129,18 +129,21 @@ export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
   const locale = useContext(LocaleContext);
   const n = (v: number) => new Intl.NumberFormat(locale).format(v);
   const job = device.job!;
+  const left = job.pictures_left;
   return (
     <div className="device-question">
       <p>
         {job.of === 0
           ? t('devices.copy.waitingUnread')
-          : t(
-              `devices.copy.${job.undoing ? 'waitingUndo' : 'waiting'}${job.pictures ? 'Pictures' : ''}`,
-              {
-                done: n(job.done),
-                of: n(job.of),
-              },
-            )}{' '}
+          : left > 0
+            ? counted(t, 'devices.copy.waitingLeft', left, locale)
+            : t(
+                `devices.copy.${job.undoing ? 'waitingUndo' : 'waiting'}${job.pictures ? 'Pictures' : ''}`,
+                {
+                  done: n(job.done),
+                  of: n(job.of),
+                },
+              )}{' '}
         {device.path === null && t('devices.copy.next.card')}
       </p>
       <JobButtons device={device} job={job} />
@@ -179,6 +182,7 @@ export function CopyEnd({
     of: end.of,
     undoing,
     pictures: end.only_pictures,
+    pictures_left: end.pictures_left,
   };
   const any = end.done.length + end.pictures > 0;
   // What changed, or is the only copy, would stay the same.

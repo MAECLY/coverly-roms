@@ -1563,6 +1563,7 @@ describe('wire contract', () => {
       'job',
       'of',
       'pictures',
+      'pictures_left',
       'undoing',
     ] satisfies (keyof DeviceJob)[]);
     expect(keys(sample.history_device)).toEqual([

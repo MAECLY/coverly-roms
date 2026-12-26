@@ -57,6 +57,15 @@ it('a card that proves itself is asked once', async () => {
   expect(end.done).toHaveLength(12);
 });
 
+it('a copy that stops at its covers says how many are left', async () => {
+  const { device } = await card('copy-paused-covers');
+  expect((await device()).job).toMatchObject({
+    done: 12,
+    of: 12,
+    pictures_left: 3,
+  });
+});
+
 it('an undo that stops is told as an undo', async () => {
   const { b, device, history, undo } = await card('copy-paused');
   expect((await device()).job).toMatchObject({

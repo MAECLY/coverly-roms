@@ -4642,6 +4642,8 @@
         "library": "Vuelve a conectarlo y continúa."
       },
       "waiting": "Una copia se quedó a medias: {done} de {of} juegos.",
+      "waitingLeft": "Una copia se quedó a medias: faltan {n} imágenes.",
+      "waitingLeftOne": "Una copia se quedó a medias: falta 1 imagen.",
       "waitingPictures": "Una copia se quedó a medias: {done} de {of} imágenes.",
       "waitingUndo": "Deshacer una copia se quedó a medias: {done} de {of} juegos.",
       "waitingUndoPictures": "Deshacer una copia se quedó a medias: {done} de {of} imágenes.",

@@ -16,7 +16,7 @@ use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameStat
 use coverly_core::devices::leave::{ask_to_write, Asked, CardFace, WriteLeave, WriteProof};
 use coverly_core::devices::plan::{plan_sync, ArtQuery, DevicePlan, PlanQuery};
 use coverly_core::devices::read::ReadEnv;
-use coverly_core::devices::resume::{looks_as_left, resume_copy, storage_of, LeftSays};
+use coverly_core::devices::resume::{left_of, looks_as_left, resume_copy, storage_of, LeftSays};
 use coverly_core::devices::store::{DevicePatch, SystemPatch};
 use coverly_core::devices::undo::{close_job, undo_copy, DeviceUndo};
 use coverly_core::devices::{Device, DeviceError, DeviceStorage};
@@ -49,6 +49,8 @@ pub struct DeviceJobCard {
     pub undoing: bool,
     /// It is of pictures alone, and they are what is counted.
     pub pictures: bool,
+    /// Pictures yet to be copied, when no game is.
+    pub pictures_left: usize,
 }
 
 /// «Is it this card?», with what is on it now.
@@ -307,13 +309,18 @@ impl AppState {
         // closed.
         let read = device_job(data_dir, &job).ok();
         let (undoing, done, of) = read.as_ref().map_or((false, 0, 0), how_far);
-        let pictures = read.is_some_and(|j| j.is_of_pictures());
+        let pictures = read.as_ref().is_some_and(|j| j.is_of_pictures());
+        let pictures_left = match read.as_ref().map(left_of) {
+            Some((0, left)) if !pictures && !undoing => left,
+            _ => 0,
+        };
         Ok(Some(DeviceJobCard {
             pictures,
             job,
             done,
             of,
             undoing,
+            pictures_left,
         }))
     }
 

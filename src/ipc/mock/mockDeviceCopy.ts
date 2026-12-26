@@ -36,6 +36,7 @@ export const MOCK_COPY_SCENARIOS = [
   // Of a job that stopped before.
   'copy-paused',
   'copy-paused-offline',
+  'copy-paused-covers',
   'copy-other-card',
   'copy-undone-partly',
   'copy-undone-in-use',
@@ -129,10 +130,11 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
 
   if (scenario.startsWith('copy-paused') || scenario === 'copy-other-card') {
     const titles = wanted('dev-1').map((r) => r.library!.title);
+    const at = scenario === 'copy-paused-covers' ? titles.length : 7;
     job = {
       id: 'dev-1',
-      done: titles.slice(0, 7),
-      left: titles.slice(7),
+      done: titles.slice(0, at),
+      left: titles.slice(at),
       undone: [],
       covers: 7,
     };
@@ -153,6 +155,10 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
           job: MOCK_COPY_JOB,
           ...howFar(job),
           pictures: false,
+          pictures_left:
+            job.left.length + job.undone.length === 0
+              ? Math.max(0, art(job.done.length).covers - job.covers)
+              : 0,
         },
       });
   }
@@ -395,7 +401,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       ),
     );
     const left = titles.filter((t) => !now.has(t) && !failed.includes(t));
-    const only = titles.length === 0;
+    const only = !again && titles.length === 0;
     const all = only
       ? art(0).covers
       : art(before.length + titles.length).covers;
@@ -404,7 +410,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       scenario === 'copy-no-covers'
         ? 0
         : paused || again
-          ? done.length
+          ? Math.min(done.length, all)
           : all - bad.length;
     job = { id, done, left: paused ? left : [], undone: [], covers };
     if (paused?.kind === 'card')

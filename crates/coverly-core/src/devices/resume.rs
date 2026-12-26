@@ -235,7 +235,7 @@ pub fn resume_copy(
 }
 
 /// The games that are not on the card yet, and the pictures.
-fn left_of(job: &DeviceJob) -> (usize, usize) {
+pub fn left_of(job: &DeviceJob) -> (usize, usize) {
     use GameState::{Open, Ready, Undoing};
     let ended: HashSet<usize> = (job.games.iter())
         .filter(|g| !matches!(g.state, Open | Ready | Undoing))
