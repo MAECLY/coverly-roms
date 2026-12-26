@@ -342,10 +342,12 @@ impl Rules {
         said_in(self.games.get(game))
     }
 
-    /// The folders of extras that the device, or `game`, says something of.
-    pub fn extras(&self, game: &str) -> BTreeSet<ChoicePart> {
+    /// The folders of extras that the device, `system` or `game` says
+    /// something of.
+    pub fn extras(&self, system: &str, game: &str) -> BTreeSet<ChoicePart> {
         let of_game = self.games.get(game).into_iter().flat_map(HashMap::keys);
-        (self.device.keys().chain(of_game))
+        let of_system = self.systems.get(system).into_iter().flat_map(HashMap::keys);
+        (self.device.keys().chain(of_system).chain(of_game))
             .filter(|p| matches!(p, ChoicePart::Extras(_)))
             .cloned()
             .collect()

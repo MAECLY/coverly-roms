@@ -108,7 +108,7 @@ pub fn answers(db: &LibraryDb, device_id: &str) -> Result<Answers, DeviceError> 
     let _snapshot = db.conn().unchecked_transaction()?;
     let rules = load_rules(db, device_id)?;
     let mut parts = asked();
-    let more = (rules.extras("").into_iter()).filter(|p| !parts.contains(p));
+    let more = (rules.extras("", "").into_iter()).filter(|p| !parts.contains(p));
     let more: Vec<ChoicePart> = more.collect();
     parts.extend(more);
 
