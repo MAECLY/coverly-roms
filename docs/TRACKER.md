@@ -1244,11 +1244,12 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   |---|---|---|
   | La lista de una copia de 12.000 juegos | 165 ms | 2 s |
   | Abrir la tabla sin nada elegido / con todo elegido | 57 ms / 155 ms (en B2b, 56 y 157) | no más de un 10 % sobre B2b |
-  | Copiar 11.900 archivos de 1 a 13 KB | 295 s, 25 ms cada uno (`cp`, sin asegurar cada archivo ni releerlo, 3 s) | medirlo |
-  | Copiar uno de 2 GB / de 4 GB, releyéndolo | 422 MB/s / 472 MB/s | medirlo |
-  | Continuar con 11.900 hechos, hasta la primera copia | 0,47 s | 5 s |
-  | Deshacer 1.000 juegos | 15,4 s | medirlo |
+  | Copiar 11.900 archivos de 1 a 13 KB | 305 s, 26 ms cada uno (`cp`, sin asegurar cada archivo ni releerlo, 3 s) | medirlo |
+  | Copiar uno de 2 GB / de 4 GB, releyéndolo | 491 MB/s / 497 MB/s | medirlo |
+  | Continuar con 11.900 hechos, hasta la primera copia | 0,44 s | 5 s |
+  | Deshacer 1.000 juegos | 20,1 s | medirlo |
   | Releer lo que tocó una copia de 50 juegos, en una tarjeta de 12.000 | 0,92 s | 2 s |
-  | Memoria al copiar uno de 4 GB | crece 16 KB | no crece con el archivo |
+  | Memoria al copiar uno de 4 GB | crece 1 MB | no crece con el archivo |
 
+- **Encontrado por las imágenes de disco en CI, y corregido:** en Linux con FAT32, una tarjeta sacada segundos después de decir que un juego estaba copiado podía tenerlo vacío, y la copia no reconocía su tarjeta al continuar. Faltaba asegurar el archivo después de darle su nombre, y las carpetas nuevas antes de anotarlo como entero.
 - **Sin verificar:** ninguna consola ni tarjeta real. Para Miguel, con una tarjeta de repuesto: `scripts/dev/check-device-copy.sh`. Límites conocidos: TODO §4.
