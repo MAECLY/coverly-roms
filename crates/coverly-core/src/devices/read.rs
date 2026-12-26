@@ -21,7 +21,7 @@ use super::{
     is_left_out, list_dir, real_dir, ArtPlace, Device, DeviceError, Lineage, NoWay, Place,
     PlaceRole,
 };
-use crate::library::snapshot::{rel, GameKind, ScannedGame, ScannedRoot};
+use crate::library::snapshot::{is_archive, rel, GameKind, ScannedGame, ScannedRoot};
 use crate::library::LibraryDb;
 use crate::organize::{cluster_size, file_system_is_fat32};
 use crate::profiles::{Profile, ProfileFolder};
@@ -485,7 +485,14 @@ fn read_folder(
     let scanned = ScannedRoot::from_scan(&scan, path, &games_dir);
     holes.extend(disagreements(&listing, &scanned));
     holes.extend(hidden_by_links(&kept, &listing, &scanned));
-    holes.extend(scanned.unread.iter().cloned());
+    // A closed archive that was no game of the card says nothing of the rest.
+    let was_there = |u: &str| (kept.iter()).any(|g| g.missing_since.is_none() && g.rel_path == u);
+    let unread = scanned.unread.iter();
+    holes.extend(
+        unread
+            .filter(|u| !is_archive(&path.join(u)) || was_there(u))
+            .cloned(),
+    );
     let had_games = card.only.is_none() && kept.iter().any(|g| g.missing_since.is_none());
     if !scanned.readable || (scanned.games.is_empty() && had_games) {
         holes.insert(roms.clone());
