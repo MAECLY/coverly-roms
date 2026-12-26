@@ -21,6 +21,9 @@ const COVERLY = [
   builtIn('full', 'Full', ['latest', 'all', 'all', 'all']),
 ];
 
+/** What the app calls them in Spanish. */
+const SPANISH = ['mínimo', 'poca tarjeta', 'completo'];
+
 export class MockTemplates {
   private saved: Template[] = [];
   private next = 1;
@@ -73,7 +76,10 @@ export class MockTemplates {
       throw new BackendError('bad-request', 'the name is empty or too long');
     const same = (t: Template) =>
       [t.id, t.name].some((n) => n.toLowerCase() === name.toLowerCase());
-    if ([...COVERLY, ...this.saved].some(same))
+    if (
+      SPANISH.includes(name.normalize().toLowerCase()) ||
+      [...COVERLY, ...this.saved].some(same)
+    )
       throw new BackendError('device-template-exists');
     this.saved.push({
       id: `t${this.next++}`,

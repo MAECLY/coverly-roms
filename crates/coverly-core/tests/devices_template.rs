@@ -191,10 +191,17 @@ fn a_name_is_said_once_and_the_ones_of_coverly_stay() {
     let (p, d, _) = fixture();
     let db = &p.f.db;
     save(db, &d.id, "Viaje").unwrap();
-    for taken in ["viaje", "Minimal", "small card", "small-card", "FULL"] {
+    let coverly = ["Minimal", "small card", "small-card", "FULL"];
+    // As the app calls them in Spanish, also with the accent apart.
+    let spanish = ["mínimo", "MI\u{301}NIMO", "Poca Tarjeta", "completo"];
+    for taken in ["viaje"].iter().chain(&coverly).chain(&spanish) {
         let again = save(db, &d.id, taken);
         assert!(matches!(again, Err(DeviceError::NameTaken)), "{taken}");
     }
+    assert_eq!(
+        template(db, "Poca tarjeta").unwrap().unwrap().id,
+        "small-card"
+    );
     assert!(matches!(save(db, &d.id, " "), Err(DeviceError::BadName)));
     assert!(matches!(save(db, "x", "Y"), Err(DeviceError::NotFound)));
     let full = delete(db, "full");

@@ -1,6 +1,6 @@
 //! Templates (devices spec V26 and §11.5): a few answers with a name, to
 //! start from. Applying one copies them to the device and nothing ties them
-//! after. It never changes which games go.
+//! after. It never changes which games were chosen.
 
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Serialize;
@@ -29,6 +29,14 @@ const BUILT_IN: [(&str, &str, [Take; 4]); 3] = [
         "Full",
         [Take::Latest, Take::All, Take::All, Take::All],
     ),
+];
+
+/// What the app calls them in Spanish: no other one may be called so, or its
+/// menu would show two alike.
+const SPANISH: [(&str, &str); 3] = [
+    ("minimal", "Mínimo"),
+    ("small-card", "Poca tarjeta"),
+    ("full", "Completo"),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -105,11 +113,15 @@ pub fn templates(db: &LibraryDb) -> Result<Vec<Template>, DeviceError> {
     Ok(built_in.into_iter().chain(own).collect())
 }
 
-/// By its id, or by its name in any case.
+/// By its id, or by its name in any case; Coverly's, in Spanish too.
 pub fn template(db: &LibraryDb, which: &str) -> Result<Option<Template>, DeviceError> {
     let all = templates(db)?;
-    let named = |t: &&Template| name_key(&t.name) == name_key(which.trim());
-    let found = (all.iter().find(|t| t.id == which)).or_else(|| all.iter().find(named));
+    let key = name_key(which.trim());
+    let id = (SPANISH.iter())
+        .find(|(_, name)| name_key(name) == key)
+        .map_or(which, |(id, _)| id);
+    let found =
+        (all.iter().find(|t| t.id == id)).or_else(|| all.iter().find(|t| name_key(&t.name) == key));
     Ok(found.cloned())
 }
 
