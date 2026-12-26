@@ -260,6 +260,18 @@ pub fn once_at(step: Step, n: usize, f: impl Fn(&Path) -> Act + 'static) -> Watc
     })
 }
 
+/// Whether a test can move the folder of the card at `step`, as if it was
+/// pulled out. Windows moves no folder with an open file in it.
+pub fn card_moves_at(step: Step) -> bool {
+    !(cfg!(windows) && matches!(step, Step::Temp | Step::Part | Step::Written))
+}
+
+/// The same of a folder of the library, whose file is open until the copy was
+/// read back.
+pub fn library_moves_at(step: Step) -> bool {
+    card_moves_at(step) && !(cfg!(windows) && matches!(step, Step::Flushed | Step::ReadBack))
+}
+
 /// The steps that happened, for as long as they are watched.
 pub fn steps() -> (Watching, Rc<RefCell<Vec<Step>>>) {
     let seen = Rc::new(RefCell::new(Vec::new()));

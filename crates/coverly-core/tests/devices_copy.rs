@@ -17,7 +17,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use copying::{at_each, borrowed, each_kind, files_of, folder_game, once_at, small, Copying};
+use copying::{
+    at_each, borrowed, card_moves_at, each_kind, files_of, folder_game, library_moves_at, once_at,
+    small, Copying,
+};
 use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{
     copy_games, set_copy_cut, Act, CopyEnv, CopyReport, CopyWhy, Paused, Step,
@@ -382,7 +385,7 @@ fn a_library_file_that_changes_takes_its_game_out() {
 #[test]
 fn the_card_leaves_and_that_file_is_not_noted() {
     let games = small(2);
-    for step in STEPS {
+    for step in STEPS.into_iter().filter(|s| card_moves_at(*s)) {
         for n in 0..2 {
             let mut c = Copying::new(&borrowed(&games), &[("roms/snes/Mine.sfc", noise(9))]);
             let (card, away) = (c.card(), c.p.path("away"));
@@ -419,7 +422,7 @@ fn the_card_leaves_and_that_file_is_not_noted() {
 #[test]
 fn another_card_at_the_same_path_gets_nothing() {
     let games = small(2);
-    for step in STEPS {
+    for step in STEPS.into_iter().filter(|s| card_moves_at(*s)) {
         let mut c = Copying::new(&borrowed(&games), &[("roms/snes/Mine.sfc", noise(9))]);
         let (card, twin, away) = (c.card(), c.p.path("twin"), c.p.path("away"));
         copy_tree(&card, &twin);
@@ -520,7 +523,10 @@ fn the_disk_of_the_library_leaves() {
         Step::Temp,
         Step::Part,
         Step::Flushed,
-    ] {
+    ]
+    .into_iter()
+    .filter(|s| library_moves_at(*s))
+    {
         let mut c = Copying::new(&borrowed(&small(3)), &[]);
         let (root, away) = (c.p.root(), c.p.path("away"));
         let _w = once_at(step, usize::from(step != Step::Stored), move |_| {

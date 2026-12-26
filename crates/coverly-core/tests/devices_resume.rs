@@ -13,7 +13,10 @@ use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use copying::{borrowed, bytes, each_kind, files_of, once_at, small, spoil, Copying};
+use copying::{
+    borrowed, bytes, card_moves_at, each_kind, files_of, library_moves_at, once_at, small, spoil,
+    Copying,
+};
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyReport, CopyWhy, Paused, Step};
 use coverly_core::devices::journal::{device_job, GameState};
 use coverly_core::devices::resume::{looks_as_left, resume_copy, Left, LeftSays};
@@ -88,7 +91,7 @@ fn from_a_cut_at_each_step_the_end_is_the_same() {
 #[test]
 fn from_a_pull_at_each_step_the_end_is_the_same() {
     let end = whole();
-    for step in STEPS {
+    for step in STEPS.into_iter().filter(|s| card_moves_at(*s)) {
         for n in 0..3 {
             let mut c = Copying::new(&each_kind(), &[("roms/snes/Mine.sfc", noise(9))]);
             let (card, away) = (c.card(), c.p.path("away"));
@@ -396,7 +399,11 @@ fn it_goes_on_after_each_pause() {
     let (root, away) = (c.p.root(), c.p.path("away"));
     let w = {
         let (root, away) = (root.clone(), away.clone());
-        once_at(Step::Part, 1, move |_| {
+        let step = match library_moves_at(Step::Part) {
+            true => Step::Part,
+            false => Step::Opened,
+        };
+        once_at(step, 1, move |_| {
             std::fs::rename(&root, &away).unwrap();
             Act::Go
         })
