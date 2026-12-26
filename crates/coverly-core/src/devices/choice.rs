@@ -292,6 +292,16 @@ impl Rules {
         self.off.contains(system)
     }
 
+    /// What the user answered of the parts of every game of `system`.
+    pub fn parts_of_system(&self, system: &str) -> Vec<(ChoicePart, Take)> {
+        said_in(self.systems.get(system))
+    }
+
+    /// `system` has an answer of its own, on whatever part.
+    pub fn system_says(&self, system: &str) -> bool {
+        self.off.contains(system) || self.systems.contains_key(system)
+    }
+
     /// The systems with an answer of their own.
     pub fn systems(&self) -> BTreeSet<&str> {
         (self.systems.keys().chain(&self.off))
@@ -329,10 +339,7 @@ impl Rules {
 
     /// What the user answered of the parts of a game.
     pub fn parts_of(&self, game: &str) -> Vec<(ChoicePart, Take)> {
-        let own = self.games.get(game).into_iter().flatten();
-        let mut own: Vec<(ChoicePart, Take)> = own.map(|(p, t)| (p.clone(), *t)).collect();
-        own.sort_by_key(|(p, _)| p.key());
-        own
+        said_in(self.games.get(game))
     }
 
     /// The folders of extras that the device, or `game`, says something of.
@@ -359,6 +366,13 @@ impl Rules {
         self.items.contains_key(game)
             || (self.games.get(game)).is_some_and(|own| parts.iter().any(|p| own.contains_key(p)))
     }
+}
+
+fn said_in(own: Option<&HashMap<ChoicePart, Take>>) -> Vec<(ChoicePart, Take)> {
+    let own = own.into_iter().flatten();
+    let mut own: Vec<(ChoicePart, Take)> = own.map(|(p, t)| (p.clone(), *t)).collect();
+    own.sort_by_key(|(p, _)| p.key());
+    own
 }
 
 pub fn is_in_library(db: &LibraryDb, game: &str) -> Result<bool, DeviceError> {

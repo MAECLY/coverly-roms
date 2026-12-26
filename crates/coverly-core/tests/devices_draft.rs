@@ -10,7 +10,8 @@ mod pair;
 use coverly_core::consoles::testing::nsp;
 use coverly_core::devices::answers::forget_answers;
 use coverly_core::devices::choice::{
-    load_rules, set_item, set_rule, take_all, ChoicePart, From, GameAnswer, Goes, Take,
+    load_rules, set_item, set_rule, set_system_goes, set_system_rule, take_all, ChoicePart, From,
+    GameAnswer, Goes, Take,
 };
 use coverly_core::devices::draft::{
     choice, draft_space, on_device, take_draft, Choice, ChoiceGame, Draft, GameOn, Which,
@@ -640,4 +641,53 @@ fn what_the_panel_did_not_show_keeps_its_answer() {
         items(&of(&p, &d, &ids[1..2]).games[0]),
         [("DLC/Stage.nsp", true)]
     );
+}
+
+#[test]
+fn the_panel_starts_from_what_each_system_says() {
+    let (mut p, d, ids) = panel();
+    let db = &mut p.f.db;
+    set_system_rule(db, &d.id, "switch", &ChoicePart::Dlc, Some(Take::No)).unwrap();
+    let got = of(&p, &d, &ids);
+    let says = vec![(ChoicePart::Dlc, Take::No)];
+    assert_eq!(got.systems, [("switch".to_string(), says)]);
+    let new = got.games.iter().find(|g| g.id == ids[NEW]).unwrap();
+    assert!(!new.own, "the system is not the game");
+    assert!(items(new)
+        .iter()
+        .all(|(rel, on)| *on == rel.starts_with("Updates")));
+    // Nothing was said in the panel: the game goes as its system says.
+    let mut draft = Draft {
+        games: vec![ids[NEW].clone()],
+        ..Draft::default()
+    };
+    take(&p, &d, &draft).unwrap();
+    assert_eq!(count(&p, "device_rules"), 1);
+    // For all, all the DLC: it is the device's normal, and not the system's.
+    draft.all = vec![(ChoicePart::Dlc, Take::All)];
+    take(&p, &d, &draft).unwrap();
+    let r = load_rules(&p.f.db, &d.id).unwrap();
+    assert_eq!(r.parts_of(&ids[NEW]), [(ChoicePart::Dlc, Take::All)]);
+    let new = of(&p, &d, &ids[..1]).games.remove(0);
+    assert!(items(&new).iter().all(|(_, on)| *on));
+}
+
+#[test]
+fn the_sheet_says_what_the_system_says() {
+    let (mut p, d, ids) = panel();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    assert!(!sheet(&p, &d, &ids[PLAIN]).system_says);
+    let db = &mut p.f.db;
+    set_system_rule(db, &d.id, "switch", &ChoicePart::Dlc, Some(Take::No)).unwrap();
+    set_system_goes(db, &d.id, "gba", false).unwrap();
+    let new = sheet(&p, &d, &ids[NEW]);
+    let dlc = new.parts.iter().find(|(p, _)| *p == ChoicePart::Dlc);
+    assert_eq!(dlc.unwrap().1.from, From::System);
+    assert_eq!((&*new.system_id, new.system_says), ("switch", true));
+    let plain = sheet(&p, &d, &ids[PLAIN]);
+    assert_eq!(
+        (plain.goes, plain.will),
+        (Some(Goes::SystemNo), Will::Nothing)
+    );
+    assert!(plain.system_says && !plain.own);
 }

@@ -318,8 +318,8 @@ pub struct Space {
     pub free: Option<u64>,
     pub total: Option<u64>,
     pub short_by: u64,
-    /// The systems that take the most.
-    pub heaviest: Vec<(String, u64)>,
+    /// What each system takes, the largest first.
+    pub systems: Vec<(String, u64)>,
     /// The size of a block of the card is known, and everything that goes
     /// was compared and has a size.
     pub sure: bool,
@@ -349,7 +349,7 @@ pub(super) fn device_space_needed(device: &Device, going: &[Going], images: usiz
     let block = cluster.unwrap_or(UNKNOWN_BLOCK);
     let round = |n: u64| n.div_ceil(block).saturating_mul(block);
     let art_place = storage.and_then(|s| s.art_place);
-    let mut systems: BTreeMap<&str, u64> = BTreeMap::new();
+    let mut each: BTreeMap<&str, u64> = BTreeMap::new();
     let (mut adds, mut art, mut largest) = (0u64, 0u64, 0u64);
     for g in going {
         let mut bytes = block.saturating_mul(g.folders as u64);
@@ -365,7 +365,7 @@ pub(super) fn device_space_needed(device: &Device, going: &[Going], images: usiz
             art = art.saturating_add(own);
             bytes = bytes.saturating_add(own);
         }
-        *systems.entry(&g.system).or_default() += bytes;
+        *each.entry(&g.system).or_default() += bytes;
     }
     let need = match going.is_empty() {
         true => 0,
@@ -373,11 +373,10 @@ pub(super) fn device_space_needed(device: &Device, going: &[Going], images: usiz
             .saturating_add(largest)
             .saturating_add(SPACE_RESERVE),
     };
-    let mut heaviest: Vec<(String, u64)> = (systems.into_iter())
+    let mut systems: Vec<(String, u64)> = (each.into_iter())
         .map(|(s, bytes)| (s.to_string(), bytes))
         .collect();
-    heaviest.sort_by_key(|(_, bytes)| std::cmp::Reverse(*bytes));
-    heaviest.truncate(3);
+    systems.sort_by_key(|(_, bytes)| std::cmp::Reverse(*bytes));
     let free = storage.and_then(|s| s.disk_free);
     Space {
         games: going.len(),
@@ -388,7 +387,7 @@ pub(super) fn device_space_needed(device: &Device, going: &[Going], images: usiz
         free,
         total: storage.and_then(|s| s.disk_total),
         short_by: free.map_or(0, |free| need.saturating_sub(free)),
-        heaviest,
+        systems,
         sure: cluster.is_some()
             && !(going.iter()).any(|g| g.unsure || g.files.iter().all(|(_, size)| *size == 0)),
         waiting: 0,

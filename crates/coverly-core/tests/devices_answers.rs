@@ -7,9 +7,10 @@ mod library_fx;
 #[path = "devices_fx/pair.rs"]
 mod pair;
 
-use coverly_core::devices::answers::{answers, forget_answers, whole_space};
+use coverly_core::devices::answers::{answers, forget_answers, whole_space, SystemAnswers};
 use coverly_core::devices::choice::{
-    set_item, set_rule, take_all, ChoicePart, From, GameAnswer, Goes, Take,
+    forget_system, set_item, set_rule, set_system_goes, set_system_rule, take_all, ChoicePart,
+    From, GameAnswer, Goes, Take,
 };
 use coverly_core::devices::store::{DevicePatch, SystemPatch};
 use coverly_core::devices::view::RowsQuery;
@@ -144,4 +145,90 @@ fn the_space_of_the_whole_library_is_the_one_it_will_have() {
     assert_eq!((then.games, p.rows(&d).space.games), (2, 0));
     take_all(&mut p.f.db, &d.id, true).unwrap();
     assert_eq!(p.rows(&d).space, then);
+}
+
+fn system(p: &Pair, d: &Device, id: &str) -> Option<SystemAnswers> {
+    let all = answers(&p.f.db, &d.id).unwrap().systems;
+    all.into_iter().find(|s| s.system_id == id)
+}
+
+#[test]
+fn each_system_answers_with_its_origin() {
+    let (mut p, d, _) = fixture();
+    let db = &mut p.f.db;
+    set_rule(db, &d.id, None, &ChoicePart::Art, Some(Take::No)).unwrap();
+    set_system_rule(db, &d.id, "switch", &ChoicePart::Dlc, Some(Take::No)).unwrap();
+    let gba = system(&p, &d, "gba").unwrap();
+    assert_eq!((gba.games, gba.goes), (2, true));
+    assert!(gba.own.is_empty());
+    let switch = system(&p, &d, "switch").unwrap();
+    let of = |s: &SystemAnswers, part: ChoicePart| {
+        let found = s.parts.iter().find(|x| x.part == part).unwrap();
+        (found.says.take, found.says.from, found.games)
+    };
+    assert_eq!(of(&switch, ChoicePart::Dlc), (Take::No, From::System, 0));
+    assert_eq!(
+        of(&switch, ChoicePart::Updates),
+        (Take::Latest, From::Normal, 1)
+    );
+    assert_eq!(of(&gba, ChoicePart::Updates).2, 0);
+    assert_eq!(of(&gba, ChoicePart::Art), (Take::No, From::Device, 2));
+    assert_eq!(switch.own, [(ChoicePart::Dlc, Take::No)]);
+}
+
+#[test]
+fn a_part_that_a_system_cannot_use_says_why() {
+    let (mut p, d, _) = fixture();
+    let why = |p: &Pair| {
+        let s = system(p, &d, "switch").unwrap();
+        let part = s.parts.into_iter().find(|x| x.part == ChoicePart::Updates);
+        part.unwrap().why
+    };
+    assert_eq!(why(&p), None, "it goes beside the game");
+    let patch = DevicePatch {
+        profile_id: Some("muos".into()),
+        ..DevicePatch::default()
+    };
+    p.f.db.update_device(&d.id, &patch).unwrap();
+    assert_eq!(why(&p), Some("no-emulator"));
+}
+
+#[test]
+fn a_system_is_listed_until_it_goes_back() {
+    let (mut p, d, _) = fixture();
+    let db = &mut p.f.db;
+    set_system_goes(db, &d.id, "gba", false).unwrap();
+    // One whose games left the library can still be taken away.
+    set_system_goes(db, &d.id, "psp", false).unwrap();
+    assert!(!system(&p, &d, "gba").unwrap().goes);
+    let psp = system(&p, &d, "psp").unwrap();
+    assert_eq!((psp.games, psp.goes), (0, false));
+    for id in ["gba", "psp"] {
+        forget_system(&p.f.db, &d.id, id).unwrap();
+    }
+    assert!(system(&p, &d, "gba").unwrap().goes);
+    assert!(system(&p, &d, "psp").is_none());
+    // One that is turned off there is not asked about.
+    let patch = DevicePatch {
+        systems: vec![SystemPatch {
+            system_id: "gba".into(),
+            accepted: Some(false),
+            ..SystemPatch::default()
+        }],
+        ..DevicePatch::default()
+    };
+    p.f.db.update_device(&d.id, &patch).unwrap();
+    assert!(system(&p, &d, "gba").is_none());
+}
+
+#[test]
+fn the_space_is_known_for_every_system() {
+    let (mut p, d, _) = fixture();
+    take_all(&mut p.f.db, &d.id, true).unwrap();
+    let space = p.rows(&d).space;
+    let mut ids: Vec<&str> = space.systems.iter().map(|(s, _)| &**s).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["gba", "switch"]);
+    let sum: u64 = space.systems.iter().map(|(_, n)| n).sum();
+    assert_eq!(sum, space.adds + space.art);
 }

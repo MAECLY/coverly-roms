@@ -397,8 +397,8 @@ fn it_says_how_much_is_missing_and_what_takes_the_most() {
     set(&p, "disk_free = 1000000");
     let said = space(&p, &d);
     assert_eq!(said.short_by, said.need - 1_000_000);
-    let names: Vec<&str> = said.heaviest.iter().map(|(s, _)| &**s).collect();
-    assert_eq!(names, ["snes", "nds", "gba"]);
+    let names: Vec<&str> = said.systems.iter().map(|(s, _)| &**s).collect();
+    assert_eq!(names, ["snes", "nds", "gba", "nes"]);
     set(&p, "disk_free = 999000000");
     assert_eq!(space(&p, &d).short_by, 0);
 }

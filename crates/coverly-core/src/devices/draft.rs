@@ -2,7 +2,7 @@
 //! games of the panel with what each one may bring, and what the user said
 //! there, which is stored whole or not at all.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
@@ -61,6 +61,8 @@ pub struct Choice {
     pub off: usize,
     /// What the device says of [`ASKED`].
     pub normal: Vec<(ChoicePart, Resolved)>,
+    /// What the systems of these games say of [`ASKED`], where they do.
+    pub systems: Vec<(String, Vec<(ChoicePart, Take)>)>,
     pub art_place: Option<ArtPlace>,
 }
 
@@ -120,6 +122,9 @@ pub struct GameOn {
     /// Something of it was answered apart: it can go back to what the
     /// device says.
     pub own: bool,
+    pub system_id: String,
+    /// Its system has an answer of its own: it goes back to that one.
+    pub system_says: bool,
     /// An update or a DLC without its game: it goes whole, or not at all.
     pub alone: bool,
     /// Of [`ASKED`].
@@ -179,12 +184,14 @@ pub fn on_device(
         held_since: row.as_ref().and_then(|r| r.held_since),
         collection: row.and_then(|r| r.collection),
         own: rules.is_exception(game),
+        system_says: rules.system_says(&system),
         alone,
         parts: ASKED
             .map(|p| (p.clone(), resolve(&rules, &system, game, &p)))
             .into(),
         items,
         gone,
+        system_id: system,
         art_place: device.storages.first().and_then(|s| s.art_place),
     })
 }
@@ -287,9 +294,19 @@ pub fn choice(
             sure_newest,
         });
     }
+    let of: BTreeSet<&str> = games.iter().map(|g| &*g.system_id).collect();
+    let systems = (of.into_iter())
+        .map(|s| {
+            let mut says = rules.parts_of_system(s);
+            says.retain(|(p, _)| ASKED.contains(p));
+            (s.to_string(), says)
+        })
+        .filter(|(_, says)| !says.is_empty())
+        .collect();
     Ok(Choice {
         games,
         off,
+        systems,
         // No system and no game are named "": what the device says.
         normal: ASKED
             .map(|p| (p.clone(), resolve(&rules, "", "", &p)))
