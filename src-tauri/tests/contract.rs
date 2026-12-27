@@ -338,6 +338,7 @@ fn rust_serialises_the_shared_sample() {
                 entry: 0,
                 slot: Media::CoverWide,
                 mine: true,
+                before: false,
                 source: Some("steamgriddb".into()),
                 added_at: Some(1_766_100_200),
                 width: Some(920),
@@ -345,9 +346,9 @@ fn rust_serialises_the_shared_sample() {
                 bytes: Some(48_213),
                 format: Some("png".into()),
             },
-            LibraryImage { entry: 2, ..LibraryImage::default() },
+            LibraryImage { entry: 2, before: true, ..LibraryImage::default() },
         ],
-        "removed_image": RemovedImage { entries: vec![], ticket: 3 },
+        "removed_image": RemovedImage { entries: vec![], ticket: 3, in_jobs: true },
         "pick_reasons": [PickReason::Only, PickReason::Consensus { count: 3, next: 1 }, PickReason::SourceOrder { source: "libretro".into() }, PickReason::EmbeddedFirst, PickReason::Region { rom: true }, PickReason::User],
     });
     let expected: Value =

@@ -42,7 +42,7 @@
 | | `auto_threshold`, `review_threshold` | `0.85`, `0.50` | 0–1, review ≤ auto; separate from the matching thresholds |
 | | `companion_exts` | `sav, srm, rtc, state*, cht, ips, bps, ups, txt, nfo, png, jpg` | files with a moved ROM's stem that follow it (`state*` = prefix) |
 | | `folder_names`, `arcade_order` | `{}`, `{}` | per layout id: system id → folder name (must resolve back to that system), arcade systems in order |
-| | `recent_seconds`, `keep_organize_journals_days` | `60`, `90` | 0–3600, 1–3650; organise journals are kept at least this long ([fill-pipeline.md](./fill-pipeline.md#writer-guarantees)) |
+| | `recent_seconds`, `keep_organize_journals_days` | `60`, `90` | 0–3600, 1–3650; organise journals and image removals are kept at least this long ([fill-pipeline.md](./fill-pipeline.md#writer-guarantees)) |
 | | `external_tools` | `auto` | `auto` lets Organise run an external archive tool found on the system (unrar, 7-Zip, bsdtar) for RAR and unsupported 7z coders; `off` never runs one (those archives are left with an install/enable note) |
 | dedupe | `levels` | `exact, format, version` | at least one, no repeat; `version` acts only with `one_game_one_rom`, otherwise it is reported |
 | | `one_game_one_rom` | `false` | also set aside other versions of a game (1G1R) |

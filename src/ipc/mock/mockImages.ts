@@ -93,7 +93,12 @@ export function createMockImages(host: MockImagesHost) {
         };
         const h = e.id * 5 + k * 3;
         if (h % 9 === 7) {
-          out.push({ ...file, mine: false });
+          // Half of them are older than Coverly; of the rest nobody knows.
+          out.push({
+            ...file,
+            mine: false,
+            ...(k % 2 ? {} : { before: true }),
+          });
           return;
         }
         const added_at =
@@ -130,7 +135,7 @@ export function createMockImages(host: MockImagesHost) {
       const entries = await host.remove(generation, id, media);
       ticket += 1;
       removed = true;
-      return { entries, ticket };
+      return { entries, ticket, in_jobs: true };
     },
     async undoRemoveLibraryImage(generation: number, asked: number) {
       if (!removed || asked !== ticket)

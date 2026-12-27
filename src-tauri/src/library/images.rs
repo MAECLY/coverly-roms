@@ -6,7 +6,8 @@
 //! minutes to read. Only the size of one nothing is known of is read, from
 //! its header. [`AppState::library_image`]
 //! checks the digest of the one the viewer shows. What is not known is
-//! said so, never made up.
+//! said so, never made up: an image «was there already» only when its
+//! file is older than Coverly.
 
 use std::collections::HashMap;
 use std::fs;
@@ -36,8 +37,15 @@ use crate::state::AppState;
 const THUMB: (u32, u32) = (640, 480);
 /// A file this small is served as it is.
 const SMALL_FILE: u64 = 64 * 1024;
+/// Where the kept images that were taken away wait, beside the others.
+const ASIDE_DIR: &str = "removed";
 /// Files read at a time.
 const READERS: usize = 8;
+/// 2026-10-15, before the first Coverly there was: an older file is not its
+/// doing.
+const FIRST_COVERLY: i64 = 1_792_022_400;
+/// 1980-01-02: a clock nobody set says this or less (FAT starts in 1980).
+const NO_CLOCK: i64 = 315_619_200;
 /// Card file systems keep times to two seconds.
 const CLOCK_SLACK: i64 = 2;
 
@@ -46,8 +54,11 @@ const CLOCK_SLACK: i64 = 2;
 pub struct LibraryImage {
     pub entry: u32,
     pub slot: Media,
-    /// Coverly wrote it, or the user gave it; else it was there already.
+    /// Coverly wrote it, or the user gave it.
     pub mine: bool,
+    /// It was there before Coverly was. With neither, nobody knows.
+    #[serde(skip_serializing_if = "std::ops::Not::not", default)]
+    pub before: bool,
     /// An art source id, or `upload`. Absent when it is not known.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub source: Option<String>,
@@ -70,6 +81,9 @@ pub struct LibraryImage {
 pub struct RemovedImage {
     pub entries: Vec<EntryArtUpdate>,
     pub ticket: u32,
+    /// A job has it, so it can also be undone from «Trabajos». Not an
+    /// image that only Coverly kept.
+    pub in_jobs: bool,
 }
 
 /// The size in pixels of a file, while its length and its time stay.
@@ -79,23 +93,22 @@ type Probed = HashMap<PathBuf, (u64, i64, Option<(u32, u32)>)>;
 #[derive(Default)]
 pub struct ImagesState {
     probed: Probed,
-    removed: Option<Removal>,
+    removed: Vec<Removal>,
     tickets: u32,
 }
 
-/// The last removal, to bring back.
+/// A removal, to bring back while the app is open.
 struct Removal {
     ticket: u32,
-    generation: u64,
-    entry: u32,
     media: Media,
     rom: PathBuf,
     /// The job that set the file aside (none for an image kept only by
     /// Coverly).
     job: Option<String>,
     choice: Option<ArtChoice>,
-    /// The kept files the choice names, which go when it does.
-    kept_files: Vec<(PathBuf, Vec<u8>)>,
+    /// The kept files the choice and the one before it name, which go when
+    /// they do, and the copy of each.
+    kept_files: Vec<(PathBuf, PathBuf)>,
     asset: Option<(String, KeptArt)>,
 }
 
@@ -202,6 +215,7 @@ fn view(entry: u32, slot: Media, path: &Path, file: &OnDisk, of: Option<Known>) 
         entry,
         slot,
         mine,
+        before: !mine && (NO_CLOCK + 1..FIRST_COVERLY).contains(&file.mtime),
         source,
         added_at,
         width: size.map(|s| s.0),
@@ -415,9 +429,40 @@ impl AppState {
         Ok(process_image(&bytes, &spec, &ImageLimits::default()).map_or(bytes, |img| img.bytes))
     }
 
+    /// Copies the kept files of `choice` to where no sweep looks, for a way
+    /// back. The copies of an earlier run of the app go first.
+    fn set_kept_aside(
+        &self,
+        dir: &Path,
+        choice: Option<&ArtChoice>,
+        ticket: u32,
+    ) -> Result<Vec<(PathBuf, PathBuf)>, IpcError> {
+        let io = |e: std::io::Error| IpcError::Io(e.to_string());
+        let aside = dir.join(ASIDE_DIR);
+        if ticket == 1 {
+            let _ = fs::remove_dir_all(&aside);
+        }
+        let mut out = Vec::new();
+        let mut next = choice;
+        while let Some(c) = next {
+            let still = c.sha1.as_deref().and_then(|s| still_path(dir, s));
+            for path in kept(dir, c).into_iter().chain(still) {
+                let Some(name) = path.file_name().filter(|_| path.is_file()) else {
+                    continue;
+                };
+                let copy = aside.join(format!("{ticket}-{}", name.to_string_lossy()));
+                fs::create_dir_all(&aside).map_err(io)?;
+                fs::copy(&path, &copy).map_err(io)?;
+                out.push((path, copy));
+            }
+            next = c.previous.as_deref();
+        }
+        Ok(out)
+    }
+
     /// «Quitar»: the file is set aside by a job, or the kept image is
-    /// forgotten. [`Self::undo_remove_library_image`] brings back the last
-    /// one, with the pin and the library's row that go with it.
+    /// forgotten. [`Self::undo_remove_library_image`] brings it back, with
+    /// the pin and the library's row that go with it.
     pub fn remove_library_image(
         &self,
         generation: u64,
@@ -428,14 +473,12 @@ impl AppState {
         let e = &session.entries[local as usize];
         let choice = self.read_choices().slot(&e.rom.path, media).cloned();
         let dir = self.fill_config().overrides_dir.join(CHOICES_DIR);
-        let kept_files = choice
-            .iter()
-            .flat_map(|c| {
-                let still = c.sha1.as_deref().and_then(|s| still_path(&dir, s));
-                kept(&dir, c).into_iter().chain(still)
-            })
-            .filter_map(|p| fs::read(&p).ok().map(|bytes| (p, bytes)))
-            .collect();
+        let ticket = {
+            let mut state = self.images_state();
+            state.tickets += 1;
+            state.tickets
+        };
+        let kept_files = self.set_kept_aside(&dir, choice.as_ref(), ticket)?;
         let library = self.open_library(generation)?;
         let asset = super::sheet::game_ref(&library, id)
             .and_then(|r| self.game_row(&r))
@@ -450,13 +493,9 @@ impl AppState {
         } else {
             (self.forget_entry_choice(generation, id, media)?, None)
         };
-        let mut state = self.images_state();
-        state.tickets += 1;
-        let ticket = state.tickets;
-        state.removed = Some(Removal {
+        let in_jobs = job.is_some();
+        self.images_state().removed.push(Removal {
             ticket,
-            generation,
-            entry: id,
             media,
             rom: e.rom.path.clone(),
             job,
@@ -464,51 +503,60 @@ impl AppState {
             kept_files,
             asset,
         });
-        Ok(RemovedImage { entries, ticket })
+        Ok(RemovedImage {
+            entries,
+            ticket,
+            in_jobs,
+        })
     }
 
-    /// «Recuperar» of removal `ticket`. Only the last one, and only while
-    /// nothing newer was written in the library: `nothing-to-undo` then,
-    /// and the job can still be undone from «Trabajos».
+    /// «Recuperar» of removal `ticket`, in the library as it is read now
+    /// (`generation`). `nothing-to-undo` while something newer was written
+    /// in the library, and the job can still be undone from «Trabajos»; or,
+    /// of an image only Coverly kept, when another was chosen since.
     pub fn undo_remove_library_image(
         &self,
         generation: u64,
         ticket: u32,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
+        let library = self.open_library(generation)?;
         let removal = {
             let mut state = self.images_state();
-            match state.removed.take() {
-                Some(r) if r.ticket == ticket && r.generation == generation => r,
-                other => {
-                    state.removed = other;
-                    return Err(IpcError::NothingToUndo);
-                }
-            }
+            let at = state.removed.iter().position(|r| r.ticket == ticket);
+            state.removed.remove(at.ok_or(IpcError::NothingToUndo)?)
         };
-        if let Err(e) = self.bring_back(&removal) {
+        // Its game may have another number since.
+        let entry = library.slots.iter().find_map(|slot| {
+            let entries = &slot.part.any_session()?.entries;
+            let local = entries.iter().position(|e| e.rom.path == removal.rom)?;
+            Some(slot.global(u32::try_from(local).ok()?))
+        });
+        let back = entry
+            .ok_or(IpcError::NothingToUndo)
+            .and_then(|_| self.bring_back(generation, &removal));
+        if let Err(e) = back {
             // It can be asked again (a card that was out, a running job).
-            self.images_state().removed.get_or_insert(removal);
+            self.images_state().removed.push(removal);
             return Err(e);
         }
-        self.refresh_entries(generation, &[removal.entry], &SystemDb::builtin())
+        for (_, copy) in &removal.kept_files {
+            let _ = fs::remove_file(copy);
+        }
+        self.refresh_entries(generation, entry.as_slice(), &SystemDb::builtin())
     }
 
-    fn bring_back(&self, r: &Removal) -> Result<(), IpcError> {
+    fn bring_back(&self, generation: u64, r: &Removal) -> Result<(), IpcError> {
         if let Some(job) = &r.job {
-            self.undo_newest_job(r.generation, Some(job))?;
+            self.undo_newest_job(generation, Some(job))?;
         } else if self.read_choices().slot(&r.rom, r.media).is_some() {
             // Another image was chosen since.
             return Err(IpcError::NothingToUndo);
         }
         let cfg = self.fill_config();
         if let Some(choice) = &r.choice {
-            for (path, bytes) in &r.kept_files {
+            for (path, copy) in &r.kept_files {
                 if !path.is_file() {
-                    let io = |e: std::io::Error| IpcError::Io(e.to_string());
-                    path.parent()
-                        .map_or(Ok(()), fs::create_dir_all)
-                        .map_err(io)?;
-                    fs::write(path, bytes).map_err(io)?;
+                    fs::copy(copy, path).map_err(|e| IpcError::Io(e.to_string()))?;
                 }
             }
             self.update_choices(&cfg, |c| {

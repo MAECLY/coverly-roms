@@ -4186,7 +4186,7 @@ describe('the tanda D sample', () => {
 
 it('an image of the library says only what is known of it', () => {
   const [known, bare] = sample.library_images as LibraryImage[];
-  const all: Required<LibraryImage> = {
+  const all: Required<Omit<LibraryImage, 'before'>> = {
     entry: 0,
     slot: 'cover-wide',
     mine: true,
@@ -4198,7 +4198,13 @@ it('an image of the library says only what is known of it', () => {
     format: 'png',
   };
   expect(known).toEqual(all);
-  expect(bare).toEqual({ entry: 2, slot: 'cover', mine: false });
+  expect(bare).toEqual({
+    entry: 2,
+    slot: 'cover',
+    mine: false,
+    before: true,
+  });
   const removed: RemovedImage = sample.removed_image;
   expect(removed.ticket).toBe(3);
+  expect(removed.in_jobs).toBe(true);
 });
