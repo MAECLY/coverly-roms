@@ -173,7 +173,7 @@ pub struct GameRef {
 }
 
 /// `path` relative to `root`, `/`-separated (as the snapshot stores it).
-fn rel_of(path: &Path, root: &Path) -> String {
+pub(super) fn rel_of(path: &Path, root: &Path) -> String {
     let rest = path.strip_prefix(root).unwrap_or(path);
     rest.components()
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
@@ -400,7 +400,7 @@ impl AppState {
     }
 
     /// The game row of `r`, when the library has recorded it.
-    fn game_row(&self, r: &GameRef) -> Result<Option<(LibraryDb, GameRow)>, IpcError> {
+    pub(super) fn game_row(&self, r: &GameRef) -> Result<Option<(LibraryDb, GameRow)>, IpcError> {
         let Some(location) = r.location_id.as_deref() else {
             return Ok(None);
         };

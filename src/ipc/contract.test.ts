@@ -99,6 +99,7 @@ import {
 } from './deviceCopyTypes';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
+import type { LibraryImage, RemovedImage } from './imageTypes';
 import type {
   PlayApplyView,
   PlayerView,
@@ -4133,4 +4134,23 @@ describe('the tanda D sample', () => {
     for (const e of sample.library_d_errors)
       expect(ERROR_CODES).toContain(e.code);
   });
+});
+
+it('an image of the library says only what is known of it', () => {
+  const [known, bare] = sample.library_images as LibraryImage[];
+  const all: Required<LibraryImage> = {
+    entry: 0,
+    slot: 'cover-wide',
+    mine: true,
+    source: 'steamgriddb',
+    added_at: 1766100200,
+    width: 920,
+    height: 430,
+    bytes: 48213,
+    format: 'png',
+  };
+  expect(known).toEqual(all);
+  expect(bare).toEqual({ entry: 2, slot: 'cover', mine: false });
+  const removed: RemovedImage = sample.removed_image;
+  expect(removed.ticket).toBe(3);
 });
