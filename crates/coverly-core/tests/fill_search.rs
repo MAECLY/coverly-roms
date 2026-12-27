@@ -24,7 +24,7 @@ use coverly_core::net::testing::{
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::plan::{Decision, NoneReason, Plan, PlanAction};
 use coverly_core::profiles::Media;
-use coverly_core::progress::{NoProgress, ProgressEvent, ProgressSink};
+use coverly_core::progress::{Ending, NoProgress, ProgressEvent, ProgressSink, Tally};
 use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::sources::TroubleKind;
 use coverly_core::systems::SystemDb;
@@ -1090,4 +1090,113 @@ fn a_source_that_asks_to_wait_says_until_when() {
     };
     let now = coverly_core::time::now_unix();
     assert!((before + 119..=now + 120).contains(&until), "{until} {now}");
+}
+
+/// What each game came to as it was told, and the counts at the end.
+#[derive(Default)]
+struct Endings(Mutex<Said>);
+
+#[derive(Default)]
+struct Said {
+    endings: Vec<Ending>,
+    troubles: Vec<Vec<TroubleKind>>,
+    settled: Option<Tally>,
+}
+
+impl ProgressSink for Endings {
+    fn event(&self, e: ProgressEvent) {
+        let mut told = self.0.lock().unwrap();
+        match e {
+            ProgressEvent::Ended { ending, .. } => told.endings.push(ending),
+            ProgressEvent::Troubles(t) => told.troubles.push(t.iter().map(|t| t.kind).collect()),
+            ProgressEvent::Settled(t) => told.settled = Some(t),
+            _ => {}
+        }
+    }
+}
+
+/// The plan of `ask`, with what was told while it searched. What it said of
+/// each game is what the plan says in the end.
+fn told(w: &World, ask: &Ask) -> (Vec<Ending>, Plan) {
+    let said = Endings::default();
+    let p = plan_saying(w, ask, &said);
+    let Said {
+        endings,
+        settled,
+        troubles,
+    } = said.0.into_inner().unwrap();
+    let last = troubles.last().cloned().unwrap_or_default();
+    assert!(last.iter().all(|k| p.troubles.iter().any(|t| t.kind == *k)));
+    assert_eq!(endings, p.endings().collect::<Vec<_>>());
+    let mut tally = Tally::default();
+    endings.iter().for_each(|e| tally.count(*e));
+    assert_eq!(settled, Some(tally));
+    (endings, p)
+}
+
+#[test]
+fn each_game_tells_what_it_came_to() {
+    use Ending::{Found, FoundPartly, NotSearched, Nothing};
+    let w = world();
+    common::write(w.lib.path(), "ROMS/GBA/Zzyx Quarry (USA).gba", "c");
+    let (all, _) = told(&w, &Ask::default());
+    assert_eq!(all, [Found, Nothing, Found]);
+
+    // Only a source without its key offers the background.
+    esde_games(
+        &w,
+        &["gba/Moss Harbor (USA).gba", "gba/Zzyx Quarry (USA).gba"],
+    );
+    let ask = Ask {
+        profile: "esde",
+        sources: &["libretro", "steamgriddb"],
+        media: &[Media::Cover, Media::Background],
+        ..Ask::default()
+    };
+    assert_eq!(told(&w, &ask).0, [FoundPartly, NotSearched]);
+}
+
+#[test]
+fn a_source_that_is_down_finds_nothing_and_says_so() {
+    let w = world();
+    outage(&w.server);
+    let (all, p) = told(&w, &Ask::default());
+    assert_eq!(all, [Ending::NotSearched; 2]);
+    assert_eq!(p.totals.auto, 0);
+}
+
+#[test]
+fn an_image_too_unsure_to_propose_is_not_told_as_found() {
+    let w = world();
+    std::fs::remove_dir_all(w.lib.path().join("ROMS")).unwrap();
+    common::write(w.lib.path(), "ROMS/GBA/Mossy Harbr (USA).gba", "a");
+    let found = told(&w, &Ask::default()).0;
+    assert_eq!(found, [Ending::Found], "close enough to review");
+    let settings = |least| FillSettings {
+        media: vec![Media::Cover],
+        sources: vec!["libretro".into()],
+        match_method: MatchMethod::NameOnly,
+        review_threshold: least,
+        ..FillSettings::default()
+    };
+    let profile = common::profile("anbernic-stock");
+    let db = SystemDb::builtin();
+    let scan = scan_library(w.lib.path(), &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, &[Media::Cover]);
+    let said = Endings::default();
+    let stop = AtomicBool::new(false);
+    let p = with_env(&w, false, |env| {
+        env.plan(
+            w.lib.path(),
+            &profile,
+            &db,
+            &art,
+            &settings(0.99),
+            &said,
+            &stop,
+        )
+    });
+    let told = said.0.into_inner().unwrap();
+    assert_eq!(told.endings, [Ending::Nothing]);
+    assert_eq!(p.totals.auto + p.totals.review, 0);
 }
