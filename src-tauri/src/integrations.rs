@@ -252,12 +252,16 @@ impl HealthBook {
         card: (State, Option<Reason>),
         quota: Option<SeenQuota>,
     ) -> ServiceStatus {
-        let others = self.observed.iter().filter(|(other, _)| *other != id);
+        let others = || {
+            let all = self.observed.iter();
+            all.filter(|(other, _)| *other != id).map(|(_, o)| o)
+        };
         service_status(&StatusInput {
             card,
             observed: self.observed.get(id).copied().unwrap_or_default(),
             quota,
-            others_answered: others.filter_map(|(_, o)| o.answered_at()).max(),
+            others_answered: others().filter_map(Observed::answered_at).max(),
+            others_offline: others().filter_map(Observed::offline_at).max(),
         })
     }
 

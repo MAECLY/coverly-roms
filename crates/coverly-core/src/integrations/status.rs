@@ -122,6 +122,7 @@ pub struct Observed {
     account: Option<Mark>,
     server: Option<Mark>,
     last_answer: Option<i64>,
+    last_offline: Option<i64>,
 }
 
 /// What a card shows of its service now.
@@ -178,6 +179,8 @@ pub struct StatusInput {
     pub quota: Option<SeenQuota>,
     /// The last time any other service answered.
     pub others_answered: Option<i64>,
+    /// The last time any other service was out of reach.
+    pub others_offline: Option<i64>,
 }
 
 const MINUTE: i64 = 60;
@@ -201,6 +204,9 @@ impl Observed {
         };
         if seen.is_answer() {
             self.last_answer = Some(at);
+        }
+        if seen == Seen::Offline {
+            self.last_offline = Some(at);
         }
         match seen {
             // Whoever refuses an account is up.
@@ -232,6 +238,11 @@ impl Observed {
                 Seen::Down { .. } | Seen::Offline | Seen::AppRejected
             )
         });
+    }
+
+    /// When it was last out of reach, whatever came after.
+    pub fn offline_at(&self) -> Option<i64> {
+        self.last_offline
     }
 
     /// When it last answered, if nothing went wrong with it since.
@@ -304,6 +315,22 @@ pub fn service_status(i: &StatusInput) -> ServiceStatus {
             closed,
             ..told(S::Down, m, Some(m.at + DOWN_FRESH))
         },
+        // It was the connection, for others too, and it is back: nobody
+        // has asked this one since.
+        Seen::Offline
+            if i.others_answered.is_some_and(|at| at >= m.at)
+                && i.others_offline.is_some_and(|at| at >= m.since) =>
+        {
+            match i.observed.last_answer {
+                Some(at) => ServiceStatus {
+                    since: Some(at),
+                    at: Some(at),
+                    fresh_until: Some(at + OK_FRESH),
+                    ..bare(S::Ok)
+                },
+                None => bare(S::Unchecked),
+            }
+        }
         // The connection works: somebody else answered after it.
         Seen::Offline if i.others_answered.is_some_and(|at| at >= m.at) => {
             told(S::Down, m, Some(m.at + DOWN_FRESH))
@@ -340,6 +367,7 @@ mod tests {
             observed,
             quota: None,
             others_answered: None,
+            others_offline: None,
         }
     }
 
@@ -490,6 +518,28 @@ mod tests {
             None,
             "the last news is that it did not"
         );
+    }
+
+    /// The connection was down for both. The one that nobody has asked
+    /// since is not an outage of its own.
+    #[test]
+    fn after_the_connection_is_back_the_others_are_not_down() {
+        let gone = |notes: &[(Seen, i64)]| StatusInput {
+            others_answered: Some(T + 60),
+            others_offline: Some(T + 5),
+            ..input(of(notes))
+        };
+        let s = service_status(&gone(&[(Seen::Answered, T - 90), (Seen::Offline, T)]));
+        assert_eq!((s.state, s.at), (ServiceState::Ok, Some(T - 90)));
+        assert_eq!(s.fresh_until, Some(T - 90 + 30 * MIN));
+        let s = service_status(&gone(&[(Seen::Offline, T)]));
+        assert_eq!(s.state, ServiceState::Unchecked);
+        // The other outage was an earlier one.
+        let s = service_status(&StatusInput {
+            others_offline: Some(T - 1),
+            ..gone(&[(Seen::Offline, T)])
+        });
+        assert_eq!(s.state, ServiceState::Down);
     }
 
     /// «Last known»: without a connection, when each one answered last.
