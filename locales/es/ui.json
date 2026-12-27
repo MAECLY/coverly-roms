@@ -1527,7 +1527,8 @@
     "askingHint": "Se comprueba si su servidor entrega imágenes.",
     "scene": {
       "gather": "Búsqueda de arte, juego a juego",
-      "apply": "Las imágenes caen en sus huecos"
+      "apply": "Las imágenes caen en sus huecos",
+      "thisWrite": "En esta escritura: {counts}"
     },
     "tally": {
       "found": "{n} con imagen",
@@ -1538,8 +1539,8 @@
       "filledOne": "1 rellenada",
       "replaced": "{n} sustituidas",
       "replacedOne": "1 sustituida",
-      "no_art": "{n} sin arte",
-      "no_artOne": "1 sin arte",
+      "no_art": "{n} no disponibles",
+      "no_artOne": "1 no disponible",
       "failed": "{n} fallidas",
       "failedOne": "1 fallida"
     },

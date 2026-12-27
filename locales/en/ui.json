@@ -1527,7 +1527,8 @@
     "askingHint": "Checking whether its server delivers images.",
     "scene": {
       "gather": "Looking for art, game by game",
-      "apply": "The images drop into their slots"
+      "apply": "The images drop into their slots",
+      "thisWrite": "In this write: {counts}"
     },
     "tally": {
       "found": "{n} with an image",
@@ -1538,8 +1539,8 @@
       "filledOne": "1 filled",
       "replaced": "{n} replaced",
       "replacedOne": "1 replaced",
-      "no_art": "{n} without art",
-      "no_artOne": "1 without art",
+      "no_art": "{n} unavailable",
+      "no_artOne": "1 unavailable",
       "failed": "{n} failed",
       "failedOne": "1 failed"
     },

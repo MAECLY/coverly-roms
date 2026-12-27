@@ -8,6 +8,7 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { Phase, SourceTrouble, Tally } from '@/ipc/types';
 import { CATALOGUES } from '@/lib/fillOutcome';
+import { cn } from '@/lib/utils';
 import { counted } from '@/lib/storage';
 
 import { spokenSource } from './fillSources';
@@ -55,6 +56,9 @@ export function FillScene({
   const { phase, tally } = stage;
   const name = stopped ? '' : shown.of.label;
   const counts = COUNTED[phase].filter((k, i) => i === 0 || tally[k] > 0);
+  const said = counts
+    .map((k) => counted(t, `fill.tally.${k}`, tally[k], locale))
+    .join(', ');
   const troubles = stage.troubles.flatMap((x) => {
     const copy = TROUBLE[x.kind];
     return copy ? [{ id: x.source, copy }] : [];
@@ -78,10 +82,11 @@ export function FillScene({
             {name}
           </span>
         )}
-        <span className="shrink-0 tabular-nums">
-          {counts
-            .map((k) => counted(t, `fill.tally.${k}`, tally[k], locale))
-            .join(', ')}
+        <span className={cn('tabular-nums', name && 'shrink-0')}>
+          {/* Paused, the counts of the whole job stand under these. */}
+          {stopped && phase === 'apply'
+            ? t('fill.scene.thisWrite', { counts: said })
+            : said}
         </span>
       </div>
       {troubles.length > 0 && (

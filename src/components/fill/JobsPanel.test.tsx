@@ -974,6 +974,52 @@ describe('Jobs panel readout', () => {
     expect(within(dialog).queryByRole('img')).toBeNull();
   });
 
+  // jsdom has no layout: that it does not move is that nothing that comes and
+  // goes is above it, in a dialog whose height is not that of its content.
+  it('keeps Cancel in its place from the start of a write to its pause', async () => {
+    const dialog = await panel();
+    act(() => useJobStore.setState({ progress: null, stage: null }));
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    const above = () => {
+      const all = [...dialog.querySelectorAll('*')];
+      return all
+        .slice(0, all.indexOf(cancel))
+        .map((el) => `${el.tagName} ${el.className.toString()}`);
+    };
+    const [before, size] = [above(), dialog.className];
+    expect(size).toMatch(/(^| )h-\[/);
+    const same = () => {
+      expect(within(dialog).getAllByRole('button', { name: 'Cancel' })).toEqual(
+        [cancel],
+      );
+      expect(above()).toEqual(before);
+      expect(dialog.className).toBe(size);
+    };
+    act(() => useJobStore.setState(heard(3)));
+    same();
+    const troubles = (['libretro', 'steamgriddb'] as const).map((source) => ({
+      source,
+      kind: 'not-responding' as const,
+    }));
+    const progress = { ...progressAt(4), troubles };
+    act(() =>
+      useJobStore.setState({ progress, stage: stageAfter(null, progress) }),
+    );
+    expect(within(dialog).getAllByText(/not responding/)).toHaveLength(2);
+    same();
+    act(() =>
+      useJobStore.setState({
+        progress: null,
+        job: {
+          ...JOB,
+          state: 'paused',
+          paused: { phase: 'apply', kind: 'rate-limit', detail: 'libretro' },
+        },
+      }),
+    );
+    same();
+  });
+
   it('hides the rate and the time left while paused', async () => {
     const dialog = await panel();
     cover(0, 60);

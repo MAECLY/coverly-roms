@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stageAfter, type FillStage } from '@/components/progress/seatQueue';
@@ -99,7 +99,15 @@ describe('FillScene', () => {
     expect(document.querySelectorAll('.ws-now')).toHaveLength(2);
     expect(document.querySelectorAll('.ws-alert')).toHaveLength(2);
     expect(
-      screen.getByText('1 rellenada, 1 sustituida, 1 sin arte, 1 fallida'),
+      screen.getByText('1 rellenada, 1 sustituida, 1 no disponible, 1 fallida'),
+    ).toBeVisible();
+    // Paused, the counts of the whole job stand under these.
+    cleanup();
+    render(scene(stageAfter(null, e)!, true));
+    expect(
+      screen.getByText(
+        'En esta escritura: 1 rellenada, 1 sustituida, 1 no disponible, 1 fallida',
+      ),
     ).toBeVisible();
   });
 

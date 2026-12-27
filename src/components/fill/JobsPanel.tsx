@@ -30,7 +30,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { FillScene } from './FillScene';
 import { WorkReadout } from '@/components/progress/WorkReadout';
 import { Tip } from '@/components/library/Tip';
 import { LocaleContext } from '@/i18n/core';
@@ -64,6 +63,7 @@ import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 
 import { FillOutcome, OutcomeActions } from './FillOutcome';
+import { FillScene } from './FillScene';
 import { spokenSource } from './fillSources';
 import { JobResult, ResultActions } from './JobResult';
 import { CataloguesDown, SourcesDown } from './SourcesDown';
@@ -426,6 +426,9 @@ export function JobsPanel({
       <DialogContent
         size="lg"
         hideClose
+        // It is centred: with a job, its height is not that of its content,
+        // or everything in it would move as the job goes.
+        className={cn(job && 'h-[calc(100dvh-48px)] max-h-[640px]')}
         aria-describedby={undefined}
         ref={contentRef}
         // Focus the dialog itself, as before: the first button may be Cancel.
@@ -437,12 +440,26 @@ export function JobsPanel({
         <DialogHeader>
           <DialogTitle>{t('jobs.title')}</DialogTitle>
         </DialogHeader>
-        <DialogBody className="grid content-start gap-5">
+        <DialogBody className="grid content-start gap-5 [scrollbar-gutter:stable]">
           {job ? (
             <section aria-labelledby="jobs-current" className="grid gap-2.5">
-              <h3 id="jobs-current" className={sectionTitle}>
-                {t('jobs.current')}
-              </h3>
+              {/* Above everything that comes and goes while it runs, so
+                  that a click on Cancel never misses it. */}
+              <div className="flex min-h-7 items-center justify-between gap-4">
+                <h3 id="jobs-current" className={sectionTitle}>
+                  {t('jobs.current')}
+                </h3>
+                {(running || state === 'paused') && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => void cancel()}
+                  >
+                    {t('jobs.cancel')}
+                  </Button>
+                )}
+              </div>
               {unsearched ? (
                 <FillOutcome
                   job={job}
@@ -520,16 +537,6 @@ export function JobsPanel({
                       {t('fill.asking', { source: spokenSource(t, p.asking) })}
                     </p>
                   )}
-                  <div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={pending}
-                      onClick={() => void cancel()}
-                    >
-                      {t('jobs.cancel')}
-                    </Button>
-                  </div>
                 </div>
               )}
               {job.state === 'paused' && job.paused && (
@@ -538,14 +545,6 @@ export function JobsPanel({
                   role="alert"
                   action={
                     <>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={pending}
-                        onClick={() => void cancel()}
-                      >
-                        {t('jobs.cancel')}
-                      </Button>
                       {away && (
                         <Button
                           variant="outline"
