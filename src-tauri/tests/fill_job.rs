@@ -33,7 +33,12 @@ fn planned(
     let v = jobs
         .start(7, w.cfg.clone(), session(w), &request(ids), rec.clone())
         .unwrap();
-    assert_eq!(v.state, JobState::Gathering);
+    // The job runs on its own thread, so a quick one may already be planned.
+    assert!(
+        matches!(v.state, JobState::Gathering | JobState::Planned),
+        "{:?}",
+        v.state
+    );
     wait_for(rec, JobState::Planned).id
 }
 
