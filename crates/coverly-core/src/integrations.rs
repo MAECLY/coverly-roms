@@ -10,6 +10,9 @@
 //! every endpoint that needs credentials is covered by a working entry and
 //! every help link is an official HTTPS page of the service.
 
+pub mod status;
+pub mod watch;
+
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
