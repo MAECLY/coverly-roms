@@ -1540,6 +1540,7 @@
         "full": "Searched in {sources}.",
         "fullPlain": "Searched in all your sources."
       },
+      "startNew": "To search again, start a new fill.",
       "noneInJobs": "None of your online sources could deliver art.",
       "nothingWritten": "Nothing was written.",
       "askedAgain": "Asked again at {time}, and {source} is still not responding.",

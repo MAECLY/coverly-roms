@@ -695,7 +695,12 @@ export function FillWizard({
     if (outcome !== null) {
       return (
         <>
-          <FillOutcome job={job} outcome={outcome} titleRef={titleRef} />
+          <FillOutcome
+            job={job}
+            outcome={outcome}
+            generation={view.generation}
+            titleRef={titleRef}
+          />
           {offline}
         </>
       );
