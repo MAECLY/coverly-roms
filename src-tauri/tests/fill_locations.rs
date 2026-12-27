@@ -950,3 +950,97 @@ fn the_counts_go_on_from_one_location_to_the_next() {
     assert_eq!(last.done, last.total);
     assert_eq!(last.tally.filled, done.result.unwrap().filled);
 }
+
+#[test]
+fn a_write_counts_only_its_images_in_every_location() {
+    let f = fx();
+    for root in [f.main(), f.tiny()] {
+        common::write(&root, "GBA/Plum Zzyx.gba", b"plum");
+    }
+    let (st, view) = opened(&f);
+    serial(&st);
+    let (rec, done) = run_to(&st, &view, JobState::Done);
+    let all = rec.progress.lock().unwrap().clone();
+    let writes: Vec<_> = all.iter().filter(|e| e.phase == P::Apply).collect();
+    for e in &writes {
+        let t = &e.tally;
+        assert_eq!(e.done, t.filled + t.no_art + t.failed, "{e:?}");
+    }
+    // Two images the source lists and does not have, and two games more
+    // that the search found nothing for.
+    assert_eq!(writes.last().unwrap().tally.no_art, 2);
+    assert_eq!(done.result.unwrap().no_art, 4);
+}
+
+/// Runs `trigger` once, when the write says one image is over.
+struct AfterOne(Recorder, Mutex<Option<Box<dyn FnOnce() + Send>>>);
+
+impl JobEvents for AfterOne {
+    fn progress(&self, e: JobProgressEvent) {
+        if e.phase == P::Apply && e.done == 1 {
+            if let Some(t) = self.1.lock().unwrap().take() {
+                t();
+            }
+        }
+        self.0.progress(e);
+    }
+    fn changed(&self, view: JobView) {
+        self.0.changed(view);
+    }
+    fn written(&self, generation: u64, ids: Vec<u32>) {
+        self.0.written(generation, ids);
+    }
+}
+
+#[test]
+fn what_a_location_wrote_still_counts_once_it_is_left_out() {
+    let f = fx();
+    let (st, view) = opened(&f);
+    serial(&st);
+    let id = start(&st, &view, None, &Arc::new(Recorder::default()));
+    let main = view.locations[0].id.clone().unwrap();
+    let hook = {
+        let st = Arc::clone(&st);
+        let leave = move || st.location_gone(&main);
+        Arc::new(AfterOne(
+            Recorder::default(),
+            Mutex::new(Some(Box::new(leave))),
+        ))
+    };
+    st.run_fill(id, hook.clone()).unwrap();
+    wait_for(&hook.0, JobState::Paused);
+    let before = {
+        let all = hook.0.progress.lock().unwrap();
+        all.iter().rfind(|e| e.phase == P::Apply).unwrap().clone()
+    };
+    assert!(before.done >= 1 && before.done < 3, "{before:?}");
+    let last = Arc::new(Recorder::default());
+    st.skip_fill_location(id, last.clone()).unwrap();
+    wait_for(&last, JobState::Done);
+    let all = last.progress.lock().unwrap().clone();
+    assert_eq!((all[0].done, all[0].tally), (before.done, before.tally));
+    let end = all.last().unwrap();
+    assert_eq!((end.done, end.total), (before.done + 3, before.done + 3));
+}
+
+#[test]
+fn a_source_in_trouble_is_still_named_in_the_next_location() {
+    use coverly_core::net::testing::MockResponse;
+    let f = fx();
+    let (st, view) = opened(&f);
+    let index = "/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/";
+    for path in ["/", "/raw", index] {
+        f.w.server.mock(path, MockResponse::status(503));
+    }
+    let rec = Arc::new(Recorder::default());
+    start(&st, &view, None, &rec);
+    let all = rec.progress.lock().unwrap().clone();
+    let first = all.iter().position(|e| !e.troubles.is_empty()).unwrap();
+    assert!(first < all.len() - 1);
+    for e in &all[first..] {
+        assert!(!e.troubles.is_empty(), "{e:?}");
+    }
+    let end = &all.last().unwrap().troubles;
+    let ids: std::collections::BTreeSet<_> = end.iter().map(|t| &t.source).collect();
+    assert_eq!(ids.len(), end.len(), "each source once: {end:?}");
+}

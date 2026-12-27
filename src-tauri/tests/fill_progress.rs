@@ -198,3 +198,119 @@ fn a_paused_write_counts_once_what_it_tries_again() {
     let last = all.last().unwrap();
     assert_eq!((last.done, last.total, last.tally.filled), (3, 3, 3));
 }
+
+/// [`crowd`] of 4 with one worker, and 2 games no source has.
+fn with_missing() -> FillWorld {
+    let mut w = crowd(4);
+    for name in ["Plum Zzyx", "Wobble Vex"] {
+        common::write(
+            w.lib.path(),
+            &format!("ROMS/GBA/{name}.gba"),
+            name.as_bytes(),
+        );
+    }
+    Arc::get_mut(&mut w.cfg).unwrap().net.concurrency = 1;
+    w
+}
+
+/// Every number of a write only goes up, and never past what ended.
+fn only_up(all: &[JobProgressEvent]) {
+    let over = |t: &Tally| t.filled + t.replaced + t.no_art + t.failed;
+    for e in all {
+        assert_eq!(e.done, over(&e.tally), "{e:?}");
+    }
+    for w in all.windows(2) {
+        assert!(w[0].done <= w[1].done, "{w:?}");
+        assert!(w[0].tally.filled <= w[1].tally.filled, "{w:?}");
+        assert!(w[0].tally.no_art <= w[1].tally.no_art, "{w:?}");
+        assert!(w[0].tally.failed <= w[1].tally.failed, "{w:?}");
+        assert_eq!(w[0].total, w[1].total, "{w:?}");
+    }
+}
+
+#[test]
+fn a_write_never_counts_what_the_search_found_no_art_for() {
+    let w = with_missing();
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let id = planned(&w, &jobs, &rec);
+    let second = format!(
+        "/{}/{BOX}/Quarry%2000001%20(USA).png",
+        GBA.replace(' ', "%20")
+    );
+    w.server.mock(&second, MockResponse::status(429));
+    jobs.run(id, rec.clone()).unwrap();
+    wait_for(&rec, JobState::Paused);
+    w.server
+        .serve_libretro_image(GBA, BOX, "Quarry 00001 (USA).png", png_bytes(8, 8));
+    jobs.resume(id, rec.clone()).unwrap();
+    let result = wait_for(&rec, JobState::Done).result.unwrap();
+    assert_eq!((result.filled, result.no_art), (4, 2));
+    let all = heard(&rec, Phase::Apply);
+    only_up(&all);
+    assert!(all.iter().all(|e| e.tally.no_art == 0), "{all:?}");
+    let last = all.last().unwrap();
+    assert_eq!((last.done, last.total, last.tally.filled), (4, 4, 4));
+}
+
+#[test]
+fn a_write_after_a_later_review_starts_at_zero() {
+    let w = fill_world();
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let id = planned(&w, &jobs, &rec);
+    jobs.run(id, rec.clone()).unwrap();
+    wait_for(&rec, JobState::Done);
+    let yes = coverly_roms_lib::jobs::view::DecisionIn {
+        index: 3,
+        decision: coverly_core::plan::Decision::Accept,
+    };
+    jobs.decide(id, &[yes]).unwrap();
+    let again = Arc::new(Recorder::default());
+    jobs.run(id, again.clone()).unwrap();
+    let result = wait_for(&again, JobState::Done).result.unwrap();
+    assert_eq!(result.filled, 3);
+    let all = heard(&again, Phase::Apply);
+    only_up(&all);
+    assert_eq!((all[0].done, all[0].total), (0, 1), "{:?}", all[0]);
+    let last = all.last().unwrap();
+    assert_eq!((last.done, last.total, last.tally.filled), (1, 1, 1));
+}
+
+/// Hears late the first event that says `at` images are over.
+struct Slow {
+    rec: Recorder,
+    at: usize,
+    slept: std::sync::atomic::AtomicBool,
+}
+
+impl coverly_roms_lib::jobs::JobEvents for Slow {
+    fn progress(&self, e: JobProgressEvent) {
+        let now = e.phase == Phase::Apply && e.done == self.at;
+        if now && !self.slept.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(400));
+        }
+        self.rec.progress(e);
+    }
+    fn changed(&self, v: JobView) {
+        self.rec.changed(v);
+    }
+    fn written(&self, generation: u64, ids: Vec<u32>) {
+        self.rec.written(generation, ids);
+    }
+}
+
+#[test]
+fn events_of_several_workers_are_told_in_order() {
+    let w = crowd(12);
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let id = planned(&w, &jobs, &rec);
+    let slow = Arc::new(Slow {
+        rec: Recorder::default(),
+        at: 9,
+        slept: Default::default(),
+    });
+    jobs.run(id, slow.clone()).unwrap();
+    wait_for(&slow.rec, JobState::Done);
+    let all = heard(&slow.rec, Phase::Apply);
+    only_up(&all);
+    assert_eq!(all.last().unwrap().done, 12);
+}
