@@ -239,7 +239,20 @@ fn reasons_and_wrong_ids_are_said() {
         let args = ["device", "change", &c.id, "--game", game];
         (c.writes(&args).assert().success())
             .stdout(contains("not known to be another version").and(contains("compare --check")));
+        // It was asked for and is not done.
+        let apply = [&args[..], &["--apply", YES]].concat();
+        (c.writes(&apply).assert().code(1))
+            .stderr(contains("1 game not changed"))
+            .stdout(contains("use --apply").not());
     }
+    // One goes, and the other cannot.
+    let zip = c.game("Bolt.zip");
+    c.json(&["compare", &c.id, "--check"]);
+    let args = ["device", "change", &c.id, "--game", &zip, "--game", &a];
+    (c.writes(&[&args[..], &["--apply", YES]].concat())
+        .assert()
+        .code(1))
+    .stdout(contains("Changed the version of 1 game").and(contains("not known to be")));
     for what in ["remove", "change"] {
         // One bad id, and nothing is done to the other.
         let bad = ["device", what, &c.id, "--game", &a, "--game", "nope"];

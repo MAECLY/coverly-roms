@@ -242,11 +242,15 @@ pub fn remove(
         let id = storage(&r.target)?.id.clone();
         let leave = leave(db, &r.target, &id, &w, |_| Ok(true))?;
         let report = with_env(db, &w, |db, env| remove_games_from(db, leave, &plan, env))?;
-        let left = removal_left(&plan);
+        let left = Left {
+            text: removal_left(&plan),
+            games: plan.left.len(),
+            json: json!(plan.left),
+        };
         return tell_removal(db, &r.target, &id, &report, &left, &w);
     }
     if args.on.json {
-        return print_json(&json!({
+        print_json(&json!({
             "device": r.target.id,
             "games": plan.games,
             "left": plan.left,
@@ -257,9 +261,14 @@ pub fn remove(
             "lists_stay": plan.lists_stay.iter()
                 .map(|(system, why)| json!({ "system": system, "why": why })).collect::<Vec<_>>(),
             "written": false,
-        }));
+        }))?;
+    } else {
+        print_stdout(&removal_text(&one_line(&r.target.nickname), &plan))?;
     }
-    print_stdout(&removal_text(&one_line(&r.target.nickname), &plan))
+    match args.on.apply {
+        true => Err(not_done(plan.left.len(), "removed")),
+        false => Ok(()),
+    }
 }
 
 pub fn change(
@@ -292,17 +301,27 @@ pub fn change(
         let id = storage(&r.target)?.id.clone();
         let leave = leave(db, &r.target, &id, &w, |_| Ok(true))?;
         let report = with_env(db, &w, |db, env| change_games(db, leave, &plan, env))?;
-        return tell_change(db, &r.target, &id, &report, &change_left(&plan), &w);
+        let left = Left {
+            text: change_left(&plan),
+            games: plan.left.len(),
+            json: json!(plan.left),
+        };
+        return tell_change(db, &r.target, &id, &report, &left, &w);
     }
     if args.on.json {
-        return print_json(&json!({
+        print_json(&json!({
             "device": r.target.id,
             "changes": plan.changes,
             "left": plan.left,
             "written": false,
-        }));
+        }))?;
+    } else {
+        print_stdout(&change_text(&one_line(&r.target.nickname), &plan))?;
     }
-    print_stdout(&change_text(&one_line(&r.target.nickname), &plan))
+    match args.on.apply {
+        true => Err(not_done(plan.left.len(), "changed")),
+        false => Ok(()),
+    }
 }
 
 /// Goes on with a job that is not a copy.
@@ -317,10 +336,10 @@ pub(crate) fn resume(
     let job = &*read.job;
     if read.is_change() {
         let report = with_env(db, w, |db, env| resume_change(db, leave, job, env))?;
-        return tell_change(db, device, id, &report, "", w);
+        return tell_change(db, device, id, &report, &Left::default(), w);
     }
     let report = with_env(db, w, |db, env| resume_removal(db, leave, job, env))?;
-    tell_removal(db, device, id, &report, "", w)
+    tell_removal(db, device, id, &report, &Left::default(), w)
 }
 
 fn files_text(files: usize) -> String {
@@ -360,7 +379,7 @@ fn removal_text(name: &str, plan: &RemovalPlan) -> String {
         if plan.counts.keep > 0 {
             let _ = writeln!(
                 out,
-                "{} not in the library for sure: {} copied to this computer first. See \
+                "{} not in the library for sure: {} would be copied to this computer first. See \
                  `coverly device kept`.",
                 games_text(plan.counts.keep),
                 human_bytes(plan.keeps)
@@ -387,7 +406,12 @@ fn removal_text(name: &str, plan: &RemovalPlan) -> String {
         }
     }
     out.push_str(&removal_left(plan));
-    out.push_str("\nNothing was changed on the device; use --apply to remove.\n");
+    out.push_str("\nNothing was changed on the device");
+    out.push_str(if plan.games.is_empty() {
+        ".\n"
+    } else {
+        "; use --apply to remove.\n"
+    });
     out
 }
 
@@ -541,7 +565,12 @@ fn change_text(name: &str, plan: &ChangePlan) -> String {
         }
     }
     out.push_str(&change_left(plan));
-    out.push_str("\nNothing was changed on the device; use --apply to change.\n");
+    out.push_str("\nNothing was changed on the device");
+    out.push_str(if plan.changes.is_empty() {
+        ".\n"
+    } else {
+        "; use --apply to change.\n"
+    });
     out
 }
 
@@ -578,6 +607,18 @@ fn change_why(why: ChangeWhy) -> &'static str {
     }
 }
 
+/// The games that the plan left out: they are asked for, and stay.
+#[derive(Default)]
+struct Left {
+    text: String,
+    games: usize,
+    json: serde_json::Value,
+}
+
+fn not_done(games: usize, done: &str) -> Failure {
+    fail(format!("{} not {done}", games_text(games)))
+}
+
 /// What both reports say of the lists of games and of how it ended.
 struct Ending<'a> {
     job: &'a str,
@@ -586,6 +627,7 @@ struct Ending<'a> {
     paused: Option<&'a coverly_core::devices::copy::Paused>,
     left: usize,
     doing: &'static str,
+    done: &'static str,
 }
 
 fn end(out: &mut String, device: &Device, e: &Ending, w: &Writing) -> Result<(), Failure> {
@@ -615,7 +657,7 @@ fn end(out: &mut String, device: &Device, e: &Ending, w: &Writing) -> Result<(),
     }
     match e.failed {
         0 => Ok(()),
-        n => Err(fail(format!("{} left as they were", games_text(n)))),
+        n => Err(not_done(n, e.done)),
     }
 }
 
@@ -634,7 +676,7 @@ fn tell_removal(
     device: &Device,
     id: &str,
     report: &RemovalReport,
-    left: &str,
+    left: &Left,
     w: &Writing,
 ) -> Result<(), Failure> {
     let job = finish_quietly(db, id, &report.job, report.paused.as_ref(), w)?;
@@ -650,6 +692,7 @@ fn tell_removal(
             "failed": report.failed.iter()
                 .map(|(game, why)| json!({ "game": game, "why": why })).collect::<Vec<_>>(),
             "left": report.left,
+            "left_out": left.json,
             "lists": report.lists,
             "lists_failed": report.lists_failed.iter()
                 .map(|(system, why)| json!({ "system": system, "why": why })).collect::<Vec<_>>(),
@@ -677,14 +720,15 @@ fn tell_removal(
         let title = one_line(title_of.get(&**game).unwrap_or(&&**game));
         let _ = writeln!(out, "  not removed: {title}: {}", out_why(*why));
     }
-    out.push_str(left);
+    out.push_str(&left.text);
     let ending = Ending {
         job: &report.job,
-        failed: report.failed.len(),
+        failed: report.failed.len() + left.games,
         lists_failed: &report.lists_failed,
         paused: report.paused.as_ref(),
         left: report.left,
         doing: "removing",
+        done: "removed",
     };
     end(&mut out, device, &ending, w)
 }
@@ -694,7 +738,7 @@ fn tell_change(
     device: &Device,
     id: &str,
     report: &ChangeReport,
-    left: &str,
+    left: &Left,
     w: &Writing,
 ) -> Result<(), Failure> {
     let job = finish_quietly(db, id, &report.job, report.paused.as_ref(), w)?;
@@ -711,6 +755,7 @@ fn tell_change(
                 .map(|(game, why)| json!({ "game": game, "why": why })).collect::<Vec<_>>(),
             "pictures_failed": report.pictures_failed,
             "left": report.left,
+            "left_out": left.json,
             "lists": report.lists,
             "lists_failed": report.lists_failed.iter()
                 .map(|(system, why)| json!({ "system": system, "why": why })).collect::<Vec<_>>(),
@@ -745,14 +790,15 @@ fn tell_change(
     if report.pictures_failed > 0 {
         let _ = writeln!(out, "  pictures not copied: {}", report.pictures_failed);
     }
-    out.push_str(left);
+    out.push_str(&left.text);
     let ending = Ending {
         job: &report.job,
-        failed: report.failed.len(),
+        failed: report.failed.len() + left.games,
         lists_failed: &report.lists_failed,
         paused: report.paused.as_ref(),
         left: report.left,
         doing: "changing",
+        done: "changed",
     };
     end(&mut out, device, &ending, w)
 }
