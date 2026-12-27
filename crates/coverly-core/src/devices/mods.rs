@@ -3,14 +3,14 @@
 //! in the `Mods/` of the game each time, as the database only counts them,
 //! and each goes only when it is ticked.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::OptionalExtension;
 
-use super::choice::{load_rules, ChoicePart};
+use super::choice::{item_key, load_rules, ChoicePart};
 use super::listing::join;
 use super::parts::{Fit, GameParts, Item, Target};
 use super::whole::extension;
@@ -27,7 +27,8 @@ use crate::translate::{
     translate, Destination, EmulatorId, EntryForm, FrontendMode, GameIds, MasterAddon, MasterEntry,
     MasterGame, TranslateNote, TranslateScope, TranslateTarget,
 };
-use crate::write::is_junk_name;
+use crate::volumes::VolumeResolver;
+use crate::write::{is_junk_name, name_key};
 
 /// The images that RetroArch gives to its cores as they are, without a patch.
 const DISCS: [&str; 17] = [
@@ -339,7 +340,7 @@ impl Mods {
         root: impl Fn(&str) -> Option<PathBuf>,
     ) -> Result<Mods, DeviceError> {
         let mut out = Mods::default();
-        let mut target = None;
+        let mut known = None;
         for id in games {
             let Some(game) = game(db, id)? else { continue };
             let Some(root) = root(&game.root_id) else {
@@ -358,11 +359,11 @@ impl Mods {
             if found.is_empty() {
                 continue;
             }
-            let target = match &target {
-                Some(target) => target,
-                None => target.insert(Target::of(db, device)?),
+            let known = match &known {
+                Some(known) => known,
+                None => known.insert((Target::of(db, device)?, left_there(db, device)?)),
             };
-            let items = items(db, device, id, &game, found, target, &root.join(folder))?;
+            let items = items(db, device, id, &game, found, known, &root.join(folder))?;
             out.items.insert(id.into(), items);
         }
         Ok(out)
@@ -383,13 +384,30 @@ impl Mods {
     }
 }
 
+/// The size and the CRC-32 of the mods that Coverly left, by storage and by
+/// [`name_key`]: a card may list an accent in another way than it was written.
+type LeftThere = HashMap<(String, String), (u64, String)>;
+
+fn left_there(db: &LibraryDb, device: &Device) -> Result<LeftThere, DeviceError> {
+    let mut query = (db.conn()).prepare_cached(
+        "SELECT l.storage_id, l.rel_path, l.size, l.crc32 FROM device_left l
+           JOIN device_storages s ON s.id = l.storage_id
+         WHERE s.device_id = ?1 AND l.part = 'mod'",
+    )?;
+    let rows = query.query_map([&device.id], |r| {
+        let at = (r.get(0)?, name_key(&r.get::<_, String>(1)?));
+        Ok((at, (r.get::<_, i64>(2)?.unsigned_abs(), r.get(3)?)))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 fn items(
     db: &LibraryDb,
     device: &Device,
     id: &str,
     game: &Game,
     found: Vec<Found>,
-    target: &Target,
+    (target, left): &(Target, LeftThere),
     folder: &Path,
 ) -> Result<Vec<Item>, DeviceError> {
     let there: Option<(String, String)> = (db.conn())
@@ -404,9 +422,6 @@ fn items(
     let base = there.as_ref().map_or(&game.rel_path, |(_, rel)| rel);
     let (dir, name) = base.rsplit_once('/').unwrap_or(("", base));
     let emulator = target.emulator(&game.system);
-    let mut left = (db.conn()).prepare_cached(
-        "SELECT size, crc32 FROM device_left WHERE storage_id = ?1 AND rel_path = ?2",
-    )?;
     let mut out = Vec::with_capacity(found.len());
     for m in found {
         let places = match game.is_dir {
@@ -417,13 +432,9 @@ fn items(
         if let (Some((storage, _)), Ok(places)) = (&there, &places) {
             let mut all = true;
             for (from, to) in places {
-                let of = left.query_row(params![storage, join(dir, to)], |r| {
-                    Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-                });
+                let of = left.get(&(storage.clone(), name_key(&join(dir, to))));
                 // Two patches have the same name there.
-                all &= (of.optional()?).is_some_and(|(size, crc)| {
-                    is_that(&folder.join(from), size.unsigned_abs(), &crc)
-                });
+                all &= of.is_some_and(|(size, crc)| is_that(&folder.join(from), *size, crc));
             }
             on_device = Some(all);
         }
@@ -476,6 +487,21 @@ pub(super) fn same_bytes(a: &Path, b: &Path, size: u64) -> bool {
     size > READ_WHOLE || matches!((fs::read(a), fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
+/// A mod's file that Coverly left on a card.
+struct Left {
+    rel: String,
+    game: Option<String>,
+    size: u64,
+    crc32: String,
+    gone: bool,
+}
+
+impl Left {
+    fn is(&self, path: &Path) -> bool {
+        is_that(path, self.size, &self.crc32)
+    }
+}
+
 /// Forgets the mods that Coverly left at `card` and are not there any more,
 /// which the read of a card does not list, and their ticks: a patch is
 /// removed to have the original back, and it would be copied again.
@@ -483,43 +509,90 @@ pub(super) fn forget_removed(
     db: &LibraryDb,
     storage: &str,
     card: &Path,
+    resolver: &dyn VolumeResolver,
 ) -> Result<(), DeviceError> {
     let mut query = (db.conn()).prepare_cached(
-        "SELECT rel_path, game_id FROM device_left WHERE storage_id = ?1 AND part = 'mod'",
+        "SELECT rel_path, game_id, size, crc32 FROM device_left
+         WHERE storage_id = ?1 AND part = 'mod'",
     )?;
-    let left = query.query_map([storage], |r| Ok((r.get(0)?, r.get(1)?)))?;
-    let left = left.collect::<rusqlite::Result<Vec<(String, Option<String>)>>>()?;
-    for (rel, game) in left {
-        let gone = matches!(real_file(card, &rel),
-            Err(NoWay::Io(e)) if e.kind() == std::io::ErrorKind::NotFound);
-        if gone {
-            db.conn().execute(
-                "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2",
-                [storage, &rel],
-            )?;
-            if let Some(game) = game {
-                untick(db, storage, &game, &rel)?;
-            }
-        }
+    let rows = query.query_map([storage], |r| {
+        let rel: String = r.get(0)?;
+        Ok(Left {
+            gone: matches!(real_file(card, &rel),
+                Err(NoWay::Io(e)) if e.kind() == std::io::ErrorKind::NotFound),
+            rel,
+            game: r.get(1)?,
+            size: r.get::<_, i64>(2)?.unsigned_abs(),
+            crc32: r.get(3)?,
+        })
+    })?;
+    let left = rows.collect::<rusqlite::Result<Vec<Left>>>()?;
+    if !left.iter().any(|l| l.gone) {
+        return Ok(());
     }
-    Ok(())
-}
-
-/// Takes away the tick of the mod whose file was `rel` on the card.
-fn untick(db: &LibraryDb, storage: &str, game: &str, rel: &str) -> Result<(), DeviceError> {
     let device: String = (db.conn()).query_row(
         "SELECT device_id FROM device_storages WHERE id = ?1",
         [storage],
         |r| r.get(0),
     )?;
-    let is_patch = is_patch_name(rel);
-    for (item, _) in load_rules(db, &device)?.items_of(game) {
-        if is_mod(item) && (extension(item) != "msu") == is_patch {
-            db.conn().execute(
-                "DELETE FROM device_item_rules WHERE device_id = ?1 AND game_id = ?2 AND item = ?3",
-                [device.as_str(), game, item],
-            )?;
+    let rules = load_rules(db, &device)?;
+    let roots: HashMap<String, PathBuf> = (db.roots(resolver)?.into_iter())
+        .filter_map(|r| Some((r.id, r.path?)))
+        .filter(|(_, path)| path.is_dir())
+        .collect();
+    let games: BTreeSet<&str> = (left.iter().filter(|l| l.gone))
+        .filter_map(|l| l.game.as_deref())
+        .collect();
+    let mut later = HashSet::new();
+    for id in games {
+        let of_game: Vec<&Left> = (left.iter())
+            .filter(|l| l.game.as_deref() == Some(id))
+            .collect();
+        let ticked: Vec<&str> = (rules.items_of(id).map(|(item, _)| item))
+            .filter(|item| is_mod(item))
+            .collect();
+        if ticked.is_empty() {
+            continue;
         }
+        let game = game(db, id)?;
+        let at = (game.as_ref()).and_then(|g| Some((g, roots.get(&g.root_id)?)));
+        let Some((game, root)) = at else {
+            // Which one it was is seen when its location is back.
+            later.insert(id);
+            continue;
+        };
+        let Some(folder) = folder_of(&game.rel_path, game.is_dir, &game.system) else {
+            continue;
+        };
+        let own = root.join(folder);
+        let found = mods_in(root, folder);
+        for item in ticked {
+            // Another one with the same name, or a newer one, is still wanted.
+            let was_there = found.iter().any(|m| {
+                let files: Vec<PathBuf> = m.files().map(|f| own.join(f)).collect();
+                item_key(&m.rel) == item_key(item)
+                    && files.iter().all(|f| of_game.iter().any(|l| l.is(f)))
+                    && files
+                        .iter()
+                        .any(|f| of_game.iter().any(|l| l.gone && l.is(f)))
+            });
+            if was_there {
+                db.conn().execute(
+                    "DELETE FROM device_item_rules
+                     WHERE device_id = ?1 AND game_id = ?2 AND item = ?3",
+                    [device.as_str(), id, item],
+                )?;
+            }
+        }
+    }
+    for l in left.iter().filter(|l| l.gone) {
+        if l.game.as_deref().is_some_and(|id| later.contains(id)) {
+            continue;
+        }
+        db.conn().execute(
+            "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2",
+            [storage, l.rel.as_str()],
+        )?;
     }
     Ok(())
 }

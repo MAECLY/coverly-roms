@@ -7527,6 +7527,11 @@
         "mods": 1,
         "updates": 1
       },
+      "not-same": {
+        "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
       "not-supported": {
         "dlc": 2,
         "mods": 1,
@@ -7589,6 +7594,11 @@
         "updates": 1
       },
       "not-on-discs": {
+        "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "not-same": {
         "dlc": 2,
         "mods": 1,
         "updates": 1

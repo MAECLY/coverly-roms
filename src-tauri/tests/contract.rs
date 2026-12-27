@@ -4918,6 +4918,7 @@ fn device_samples() -> Value {
         Fit::NotOnDiscs,
         Fit::OtherRom,
         Fit::OtherThere,
+        Fit::NotSame,
         Fit::NotKnown,
     ]
     .into_iter()

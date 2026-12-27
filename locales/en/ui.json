@@ -4295,6 +4295,7 @@
         "not-on-discs": "RetroArch does not apply patches to games on discs.",
         "other-rom": "It is for another version of the game.",
         "other-there": "There is another patch beside the game there: delete it from the console to use this one.",
+        "not-same": "The game there is not the same as the one in your library, or that is not known.",
         "not-known": "We do not know where the emulator of this console looks for it."
       },
       "allUpdates": "All the updates of {n} games go: which one is the latest is not known.",

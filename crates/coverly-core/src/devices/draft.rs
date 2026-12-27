@@ -15,7 +15,7 @@ use super::held::held_rows;
 use super::mods::{is_mod, Mods};
 use super::parts::{game_parts, Fit, Item};
 use super::space::{going, Space, Wanted};
-use super::view::{matching, whole, DeviceRow, RowsQuery, Shown, Will};
+use super::view::{left_there, matching, whole, DeviceRow, RowsQuery, Shown, Status, Will};
 use super::{ArtPlace, Device, DeviceError};
 use crate::library::snapshot::GameKind;
 use crate::library::LibraryDb;
@@ -175,10 +175,23 @@ pub fn on_device(
     mods.join(&mut parts);
     let parts = parts.remove(game);
     let alone = parts.as_ref().is_some_and(|p| p.alone);
+    let as_is = row.as_ref().filter(|r| r.goes == Goes::AsIs);
+    // One that stays as it was gets a mod only if it is the same game.
+    let not_same = match as_is.map(|r| r.status) {
+        None | Some(Status::Same) => false,
+        Some(Status::OtherFormat) => !left_there(db.conn(), device_id)?.contains(game),
+        Some(_) => true,
+    };
     let items: Vec<ChoiceItem> = (parts.into_iter().flat_map(|p| p.items))
-        .map(|item| ChoiceItem {
-            take: item_goes(&rules, &system, game, &item.part, &item.rel, item.newest),
-            item,
+        .map(|mut item| {
+            let goes = item.fit == Fit::Goes && item.on_device != Some(true);
+            if not_same && goes && item.part == ChoicePart::Mods {
+                item.fit = Fit::NotSame;
+            }
+            ChoiceItem {
+                take: item_goes(&rules, &system, game, &item.part, &item.rel, item.newest),
+                item,
+            }
         })
         .collect();
     let here: HashSet<String> = items.iter().map(|i| item_key(&i.item.rel)).collect();

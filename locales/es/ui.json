@@ -4295,6 +4295,7 @@
         "not-on-discs": "RetroArch no aplica parches a los juegos de disco.",
         "other-rom": "Es para otra versión del juego.",
         "other-there": "Allí ya hay otro parche junto al juego: bórralo de la consola para poner este.",
+        "not-same": "El juego de allí no es el mismo que el de tu biblioteca, o no se sabe.",
         "not-known": "No sabemos dónde lo busca el emulador de esta consola."
       },
       "allUpdates": "De {n} juegos van todas las actualizaciones: no se sabe cuál es la última.",
