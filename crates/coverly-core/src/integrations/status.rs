@@ -2,6 +2,8 @@
 //! key are two facts, nothing is claimed that was not seen, and every
 //! answer says when. Pure: callers bring what they saw and the time.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
 use super::{Reason, SeenQuota, State};
@@ -123,6 +125,87 @@ pub struct Observed {
     server: Option<Mark>,
     last_answer: Option<i64>,
     last_offline: Option<i64>,
+    /// Why the server is out of reach, once another service answered.
+    cause: Option<Cause>,
+}
+
+/// Whose fault it was that a service could not be reached.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cause {
+    Connection,
+    Itself,
+}
+
+/// What was seen of every service: one alone cannot tell its own outage
+/// from a lost connection.
+#[derive(Clone, Debug, Default)]
+pub struct Sightings(BTreeMap<String, Observed>);
+
+impl Sightings {
+    /// Adds what was seen of service `id` at that time.
+    pub fn note(&mut self, id: &str, seen: Seen, at: i64, origin: Origin) {
+        if seen.is_answer() {
+            self.settle(id, at);
+        }
+        self.0
+            .entry(id.to_string())
+            .or_default()
+            .note(seen, at, origin);
+    }
+
+    /// The connection works, `id` says so `at` that time: those out of
+    /// reach until now were so because of the connection when another one
+    /// was too, and closer to that moment than this answer is.
+    fn settle(&mut self, id: &str, at: i64) {
+        // What came before an answer is another story.
+        let answered = self.0.values().filter_map(|o| o.last_answer).max();
+        let lost: Vec<(String, i64)> = self
+            .0
+            .iter()
+            .filter_map(|(other, o)| Some((other.clone(), o.last_offline?)))
+            .filter(|(_, lost)| answered.is_none_or(|a| *lost >= a))
+            .collect();
+        for (other, o) in &mut self.0 {
+            let Some(m) = o.server.filter(|m| m.seen == Seen::Offline) else {
+                continue;
+            };
+            if other == id || o.cause.is_some() {
+                continue;
+            }
+            let shared = lost
+                .iter()
+                .any(|(also, when)| also != other && (when - m.at).abs() < at - m.at);
+            o.cause = Some(if shared {
+                Cause::Connection
+            } else {
+                Cause::Itself
+            });
+        }
+    }
+
+    /// The key or the account of `id` changed.
+    pub fn forget_account(&mut self, id: &str) {
+        if let Some(o) = self.0.get_mut(id) {
+            o.forget_account();
+        }
+    }
+
+    /// How service `id` stands.
+    pub fn status(
+        &self,
+        id: &str,
+        card: (State, Option<Reason>),
+        quota: Option<SeenQuota>,
+    ) -> ServiceStatus {
+        let others = || self.0.iter().filter(|(o, _)| *o != id).map(|(_, o)| o);
+        service_status(&StatusInput {
+            card,
+            observed: self.0.get(id).copied().unwrap_or_default(),
+            quota,
+            others_answered: others().filter_map(|o| o.last_answer).max(),
+            others_offline: others().filter_map(|o| o.last_offline).max(),
+        })
+    }
 }
 
 /// What a card shows of its service now.
@@ -192,7 +275,7 @@ pub const LIMITED_FRESH: i64 = 10 * MINUTE;
 
 impl Observed {
     /// Adds what was seen `at` that time.
-    pub fn note(&mut self, seen: Seen, at: i64, origin: Origin) {
+    fn note(&mut self, seen: Seen, at: i64, origin: Origin) {
         let mark = |before: Option<Mark>| {
             let same =
                 before.filter(|m| std::mem::discriminant(&m.seen) == std::mem::discriminant(&seen));
@@ -207,6 +290,10 @@ impl Observed {
         }
         if seen == Seen::Offline {
             self.last_offline = Some(at);
+        }
+        // Asked again, its own outage is still its own.
+        if seen != Seen::Offline || self.cause == Some(Cause::Connection) {
+            self.cause = None;
         }
         match seen {
             // Whoever refuses an account is up.
@@ -230,7 +317,7 @@ impl Observed {
 
     /// The key or the account changed: what the old one was answered says
     /// nothing now. A server that is down still is.
-    pub fn forget_account(&mut self) {
+    fn forget_account(&mut self) {
         self.account = None;
         self.server = self.server.filter(|m| {
             matches!(
@@ -240,13 +327,8 @@ impl Observed {
         });
     }
 
-    /// When it was last out of reach, whatever came after.
-    pub fn offline_at(&self) -> Option<i64> {
-        self.last_offline
-    }
-
     /// When it last answered, if nothing went wrong with it since.
-    pub fn answered_at(&self) -> Option<i64> {
+    fn answered_at(&self) -> Option<i64> {
         let last = self.server.or(self.account)?;
         last.seen.is_answer().then_some(last.at)
     }
@@ -315,12 +397,9 @@ pub fn service_status(i: &StatusInput) -> ServiceStatus {
             closed,
             ..told(S::Down, m, Some(m.at + DOWN_FRESH))
         },
-        // It was the connection, for others too, and it is back: nobody
-        // has asked this one since.
-        Seen::Offline
-            if i.others_answered.is_some_and(|at| at >= m.at)
-                && i.others_offline.is_some_and(|at| at >= m.since) =>
-        {
+        // It was the connection, and it is back: nobody has asked this
+        // one since.
+        Seen::Offline if i.observed.cause == Some(Cause::Connection) => {
             match i.observed.last_answer {
                 Some(at) => ServiceStatus {
                     since: Some(at),
@@ -331,8 +410,14 @@ pub fn service_status(i: &StatusInput) -> ServiceStatus {
                 None => bare(S::Unchecked),
             }
         }
-        // The connection works: somebody else answered after it.
-        Seen::Offline if i.others_answered.is_some_and(|at| at >= m.at) => {
+        // The connection works: somebody else answered after it, or just
+        // before and nobody was lost since.
+        Seen::Offline
+            if i.observed.cause == Some(Cause::Itself)
+                || i.others_answered.is_some_and(|at| {
+                    at >= m.at - MINUTE && i.others_offline.is_none_or(|lost| lost < at)
+                }) =>
+        {
             told(S::Down, m, Some(m.at + DOWN_FRESH))
         }
         Seen::Offline => told(S::Offline, m, Some(m.at + OFFLINE_FRESH)),
@@ -494,52 +579,108 @@ mod tests {
         }
     }
 
-    #[test]
-    fn one_service_out_of_reach_while_another_answers_later_is_down() {
-        let offline = of(&[(Seen::Offline, T)]);
-        for (others, want) in [
-            (None, ServiceState::Offline),
-            (Some(T - 1), ServiceState::Offline),
-            (Some(T), ServiceState::Down),
-            (Some(T + 5), ServiceState::Down),
-        ] {
-            let i = StatusInput {
-                others_answered: others,
-                ..input(offline)
-            };
-            assert_eq!(service_status(&i).state, want, "{others:?}");
+    /// Notes `(service, seen, at)` in that order.
+    fn seen_by(notes: &[(&str, Seen, i64)]) -> Sightings {
+        let mut all = Sightings::default();
+        for (id, seen, at) in notes {
+            all.note(id, *seen, *at, Origin::Check);
         }
-        assert_eq!(offline.answered_at(), None);
-        assert_eq!(of(&[(Seen::Answered, T)]).answered_at(), Some(T));
-        assert_eq!(of(&[(Seen::Refused, T)]).answered_at(), Some(T));
-        let later = of(&[(Seen::Answered, T), (Seen::Offline, T + 9)]);
-        assert_eq!(
-            later.answered_at(),
-            None,
-            "the last news is that it did not"
-        );
+        all
     }
 
-    /// The connection was down for both. The one that nobody has asked
-    /// since is not an outage of its own.
+    fn state_of(all: &Sightings, id: &str) -> ServiceState {
+        all.status(id, (State::Saved, None), None).state
+    }
+
+    const OK: Seen = Seen::Answered;
+    const GONE: Seen = Seen::Offline;
+
     #[test]
-    fn after_the_connection_is_back_the_others_are_not_down() {
-        let gone = |notes: &[(Seen, i64)]| StatusInput {
-            others_answered: Some(T + 60),
-            others_offline: Some(T + 5),
-            ..input(of(notes))
-        };
-        let s = service_status(&gone(&[(Seen::Answered, T - 90), (Seen::Offline, T)]));
-        assert_eq!((s.state, s.at), (ServiceState::Ok, Some(T - 90)));
-        assert_eq!(s.fresh_until, Some(T - 90 + 30 * MIN));
-        let s = service_status(&gone(&[(Seen::Offline, T)]));
-        assert_eq!(s.state, ServiceState::Unchecked);
-        // The other outage was an earlier one.
-        let s = service_status(&StatusInput {
-            others_offline: Some(T - 1),
-            ..gone(&[(Seen::Offline, T)])
-        });
-        assert_eq!(s.state, ServiceState::Down);
+    fn one_service_out_of_reach_while_another_answers_is_down() {
+        for (other, want) in [
+            (None, ServiceState::Offline),
+            // Too long ago to say that the connection works.
+            (Some(T - 61), ServiceState::Offline),
+            // The same check, in one order or the other.
+            (Some(T - 1), ServiceState::Down),
+            (Some(T), ServiceState::Down),
+            (Some(T + 1), ServiceState::Down),
+            (Some(T + 5000), ServiceState::Down),
+        ] {
+            let mut notes = vec![("lib", GONE, T)];
+            notes.extend(other.map(|at| ("sg", OK, at)));
+            notes.sort_by_key(|n| n.2);
+            assert_eq!(state_of(&seen_by(&notes), "lib"), want, "{other:?}");
+        }
+        // Another one is lost too after that answer: it is the connection.
+        let all = seen_by(&[("sg", OK, T - 1), ("lib", GONE, T), ("ra", GONE, T + 1)]);
+        assert_eq!(state_of(&all, "lib"), ServiceState::Offline);
+        assert_eq!(state_of(&all, "ra"), ServiceState::Offline);
+    }
+
+    /// Everybody offline at T. With the connection back, libretro still
+    /// cannot be reached and SteamGridDB answers.
+    #[test]
+    fn unreachable_after_an_offline_spell_is_down() {
+        let spell = [
+            ("lib", OK, T - 3600),
+            ("sg", OK, T - 3600),
+            ("lib", GONE, T),
+            ("sg", GONE, T + 1),
+        ];
+        for back in [20, 600] {
+            let at = T + back;
+            let first = [("lib", GONE, at), ("sg", OK, at + 1)];
+            let second = [("sg", OK, at), ("lib", GONE, at + 1)];
+            for asked in [first, second] {
+                let all = seen_by(&[&spell[..], &asked[..]].concat());
+                assert_eq!(state_of(&all, "lib"), ServiceState::Down, "{asked:?}");
+                assert_eq!(state_of(&all, "sg"), ServiceState::Ok, "{asked:?}");
+            }
+        }
+    }
+
+    /// «Check now» without a connection asks one after another. Then only
+    /// libretro is used: nobody has asked the others since.
+    #[test]
+    fn the_last_one_asked_offline_is_not_blamed() {
+        let spell = [
+            ("sg", OK, T - 90),
+            ("lib", GONE, T),
+            ("sg", GONE, T + 1),
+            ("ra", GONE, T + 2),
+        ];
+        for back in ["lib", "ra"] {
+            let all = seen_by(&[&spell[..], &[(back, OK, T + 120)]].concat());
+            let sg = all.status("sg", (State::Saved, None), None);
+            assert_eq!((sg.state, sg.at), (ServiceState::Ok, Some(T - 90)));
+            assert_eq!(sg.fresh_until, Some(T - 90 + 30 * MIN));
+            let other = if back == "lib" { "ra" } else { "lib" };
+            assert_eq!(state_of(&all, other), ServiceState::Unchecked, "{other}");
+        }
+    }
+
+    #[test]
+    fn why_it_was_out_of_reach_is_settled_once() {
+        // Its own outage stays so, whatever happens to the others later,
+        // and when it is asked again.
+        let mut all = seen_by(&[("lib", GONE, T), ("sg", OK, T + 1)]);
+        for (id, seen, at) in [
+            ("sg", GONE, T + 3600),
+            ("sg", OK, T + 3700),
+            ("lib", GONE, T + 9000),
+        ] {
+            all.note(id, seen, at, Origin::Check);
+            assert_eq!(state_of(&all, "lib"), ServiceState::Down, "{at}");
+        }
+        // An earlier outage of another one, over since, explains nothing.
+        let all = seen_by(&[
+            ("sg", GONE, T - 100),
+            ("sg", OK, T - 70),
+            ("lib", GONE, T),
+            ("sg", OK, T + 5000),
+        ]);
+        assert_eq!(state_of(&all, "lib"), ServiceState::Down);
     }
 
     /// «Last known»: without a connection, when each one answered last.

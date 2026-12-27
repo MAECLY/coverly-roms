@@ -13,9 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use coverly_core::credentials::{CredentialError, CredentialKey};
 use coverly_core::gather::CATALOGUES_ID;
-use coverly_core::integrations::status::{
-    service_status, Observed, Origin, Seen, ServiceState, ServiceStatus, StatusInput,
-};
+use coverly_core::integrations::status::{Origin, Seen, ServiceState, ServiceStatus, Sightings};
 use coverly_core::integrations::{
     self, Health, Integration, KeychainKind, Notice, Problem, Reason, SeenQuota, SsQuota, State,
     StateInput,
@@ -93,7 +91,7 @@ pub struct HealthBook {
     /// (the service does not always send numbers with that answer).
     exhausted: BTreeMap<String, i64>,
     /// What was seen of each service, by its id.
-    observed: BTreeMap<String, Observed>,
+    observed: Sightings,
     /// When «Comprobar» last asked each one.
     checked: BTreeMap<String, i64>,
 }
@@ -101,9 +99,7 @@ pub struct HealthBook {
 impl HealthBook {
     /// The credentials of `id` changed.
     fn forget(&mut self, id: &str) {
-        if let Some(seen) = self.observed.get_mut(id) {
-            seen.forget_account();
-        }
+        self.observed.forget_account(id);
         self.checked.remove(id);
         self.health.remove(id);
         self.exhausted.remove(id);
@@ -252,17 +248,7 @@ impl HealthBook {
         card: (State, Option<Reason>),
         quota: Option<SeenQuota>,
     ) -> ServiceStatus {
-        let others = || {
-            let all = self.observed.iter();
-            all.filter(|(other, _)| *other != id).map(|(_, o)| o)
-        };
-        service_status(&StatusInput {
-            card,
-            observed: self.observed.get(id).copied().unwrap_or_default(),
-            quota,
-            others_answered: others().filter_map(Observed::answered_at).max(),
-            others_offline: others().filter_map(Observed::offline_at).max(),
-        })
+        self.observed.status(id, card, quota)
     }
 
     /// The name catalogues of libretro: a server of their own, without a
@@ -454,8 +440,7 @@ impl AppState {
             }
             let built = integrations::get(id).is_some_and(Integration::built);
             if let Some(seen) = Seen::of_check(verdict).filter(|_| built) {
-                let observed = book.observed.entry(id.to_string()).or_default();
-                observed.note(seen, now, Origin::Check);
+                book.observed.note(id, seen, now, Origin::Check);
             }
         }
         self.integrations_changed();

@@ -109,8 +109,7 @@ impl Observer {
                 if service.keyed && stale {
                     continue;
                 }
-                let observed = book.observed.entry(service.id.to_string()).or_default();
-                observed.note(*seen, now, origin);
+                book.observed.note(service.id, *seen, now, origin);
                 noted = true;
                 if service.on_card {
                     book.note_card(service.id, *seen, now);
