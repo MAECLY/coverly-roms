@@ -318,7 +318,7 @@ Cuatro pasos. Los dos primeros no escriben nada.
    Después, **Trabajos** dice cuántos juegos tienen ya su portada y qué pasó
    con cada una de las demás imágenes: sin buscar, porque su fuente no respondía
    o le falta la clave, o buscada y nadie la tiene. Desde ahí revisas lo que
-   queda, o buscas solo lo pendiente cuando la fuente responda.
+   queda, y luego buscas solo lo pendiente cuando la fuente responda.
 
 <table>
   <tr>
