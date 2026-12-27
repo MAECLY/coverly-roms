@@ -55,8 +55,8 @@
       "name": "ScreenScraper",
       "url": "https://www.screenscraper.fr/",
       "use": {
-        "es": "Medios e identificación por hash en Organizar, con tu cuenta.",
-        "en": "Media and hash identification in Organise, with your account."
+        "es": "Imágenes, datos e identificación por hash, con tu cuenta. Gracias a su equipo por dar acceso a Coverly y a la comunidad que mantiene su base de datos desde hace años.",
+        "en": "Images, data and hash identification, with your account. Thanks to its team for giving Coverly access, and to the community that has kept its database going for years."
       },
       "license": {
         "spdx": "CC-BY-NC-SA-4.0",
@@ -248,8 +248,8 @@
       "name": "Wikidata",
       "url": "https://www.wikidata.org/",
       "use": {
-        "es": "Puente entre el ID que trae un juego y sus fichas en otros servicios, y su título, editora y fecha. Solo si lo activas.",
-        "en": "Links the ID a game carries to its entries in other services, and gives its title, publisher and date. Only if you turn it on."
+        "es": "Puente entre el ID que trae un juego y sus fichas en otros servicios, y su título, editora y fecha. Viene activada y se puede apagar.",
+        "en": "Links the ID a game carries to its entries in other services, and gives its title, publisher and date. On by default; you can turn it off."
       },
       "license": {
         "spdx": "CC0-1.0",
@@ -268,8 +268,8 @@
       "name": "x360db",
       "url": "https://github.com/xenia-manager/x360db",
       "use": {
-        "es": "Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360. Solo texto, y solo si lo activas.",
-        "en": "Name, developer, publisher and genres of Xbox 360 games. Text only, and only if you turn it on."
+        "es": "Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360. Solo texto. Viene activada y se puede apagar.",
+        "en": "Name, developer, publisher and genres of Xbox 360 games. Text only. On by default; you can turn it off."
       },
       "license": {
         "name": {

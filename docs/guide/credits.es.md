@@ -14,7 +14,7 @@ Coverly se apoya en el trabajo de estos proyectos. Aquí tienes qué usa de cada
   > Portadas y capturas: libretro-thumbnails. Capturas vía MobyGames, Fandom y aportaciones de voluntarios. El arte pertenece a los desarrolladores y editores de cada juego.
 
 - [SteamGridDB](https://www.steamgriddb.com/). Crédito de cortesía. Portadas verticales hechas por la comunidad, con tu propia clave de API. Licencia: Términos de SteamGridDB (sin verificar).
-- [ScreenScraper](https://www.screenscraper.fr/). Medios e identificación por hash en Organizar, con tu cuenta. Licencia: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- [ScreenScraper](https://www.screenscraper.fr/). Imágenes, datos e identificación por hash, con tu cuenta. Gracias a su equipo por dar acceso a Coverly y a la comunidad que mantiene su base de datos desde hace años. Licencia: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
   > Datos y medios de ScreenScraper (screenscraper.fr), CC BY-NC-SA 4.0.
 
@@ -43,8 +43,8 @@ Coverly se apoya en el trabajo de estos proyectos. Aquí tienes qué usa de cada
 
   > Datos de juegos de GameTDB (https://www.gametdb.com/), donde puedes añadir juegos y arte nuevos.
 
-- [Wikidata](https://www.wikidata.org/). Puente entre el ID que trae un juego y sus fichas en otros servicios, y su título, editora y fecha. Solo si lo activas. Licencia: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-- [x360db](https://github.com/xenia-manager/x360db). Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360. Solo texto, y solo si lo activas. Licencia: Sin licencia publicada; solo texto.
+- [Wikidata](https://www.wikidata.org/). Puente entre el ID que trae un juego y sus fichas en otros servicios, y su título, editora y fecha. Viene activada y se puede apagar. Licencia: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- [x360db](https://github.com/xenia-manager/x360db). Nombre, desarrolladora, editora y géneros de los juegos de Xbox 360. Solo texto. Viene activada y se puede apagar. Licencia: Sin licencia publicada; solo texto.
 - [No-Intro](https://no-intro.org/). Crédito de cortesía. DAT de cartuchos y la nomenclatura de los nombres de archivo, a través de libretro-database. Licencia: Términos de DAT-o-MATIC (sin verificar).
 - [Redump](https://redump.org/). Crédito de cortesía. DAT de discos y las convenciones de pistas y hojas CUE, a través de libretro-database. Licencia: Términos de Redump (sin verificar).
 - [TOSEC](https://www.tosecdev.org/). Crédito de cortesía. DAT de ordenadores clásicos y sus convenciones de nombres, a través de libretro-database. Licencia: Términos de TOSEC (sin verificar).

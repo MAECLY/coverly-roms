@@ -84,8 +84,8 @@ describe('credits data', () => {
     const [en] = groupCredits('en')
       .flatMap((g) => g.entries)
       .filter((c) => c.id === 'screenscraper');
-    expect(es?.use).toMatch(/Organizar/);
-    expect(en?.use).toMatch(/Organise/);
+    expect(es?.use).toMatch(/^Imágenes, datos/);
+    expect(en?.use).toMatch(/^Images, data/);
     expect(es?.license.name).toBe('CC BY-NC-SA 4.0');
     expect(es?.credit).toMatch(/^Datos y medios de ScreenScraper/);
   });

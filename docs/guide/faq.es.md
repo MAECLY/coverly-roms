@@ -97,7 +97,6 @@ un trabajo. La línea de comandos usa `coverly update`.
 
 ## Lo que aún no hace
 
-- ScreenScraper: las versiones publicadas aún no lo incluyen.
 - Vídeos y mezclas de imágenes.
 - Sincronizar la biblioteca con una consola.
 - Funcionar en la propia consola.

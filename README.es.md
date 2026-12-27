@@ -47,7 +47,7 @@
 </p>
 
 > [!NOTE]
-> **Primeros pasos, dicho claro.** La v0.6.3 es la versión actual. Coverly ROMs
+> **Primeros pasos, dicho claro.** La v0.6.4 es la versión actual. Coverly ROMs
 > aún no se ha probado en consolas reales. Las versiones todavía no están
 > firmadas con un certificado de Apple ni de Microsoft, así que la primera vez
 > aparece un aviso (ver [Descargar](#descargar)). Si lo pruebas en una consola,
@@ -207,7 +207,7 @@ Cada orden, opción y variable de entorno está en la
 ## Privacidad y seguridad
 
 - **Sin telemetría ni cuenta.** La app solo se conecta a las fuentes de
-  imágenes que actives, a los servicios que configures en Configuración →
+  imágenes y datos que estén activadas, a los servicios que configures en Configuración →
   Integraciones, al catálogo de nombres de Switch si lo activas y, si no lo
   desactivas, a la comprobación de actualizaciones. Cada tarjeta de
   Integraciones dice qué envía.

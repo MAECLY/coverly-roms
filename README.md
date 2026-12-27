@@ -47,7 +47,7 @@
 </p>
 
 > [!NOTE]
-> **Early days, said plainly.** v0.6.3 is the current release. Coverly ROMs has
+> **Early days, said plainly.** v0.6.4 is the current release. Coverly ROMs has
 > not been tested on real handhelds yet. The builds are not signed with an
 > Apple or Microsoft certificate yet, so the first launch shows a warning (see
 > [Download](#download)). If you try it on a handheld, an
@@ -199,8 +199,8 @@ lists every option.
 
 ## Privacy and safety
 
-- **No telemetry, no account.** The app only talks to the art sources you
-  enable, to the services you set up in Settings → Integrations, to the Switch
+- **No telemetry, no account.** The app only talks to the art and data
+  sources that are on, to the services you set up in Settings → Integrations, to the Switch
   name catalogue if you turn it on and, unless you turn it off, to the update
   check. Each integration card says what it sends.
 - **No console keys.** Coverly never reads, asks for, downloads or ships
