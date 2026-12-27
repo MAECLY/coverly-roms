@@ -44,6 +44,12 @@ export function fitZoom(image: Size2, stage: Size2, pad = 0): number {
   return Math.min(MAX_FIT, w / image.w, h / image.h);
 }
 
+/** The smallest zoom: the fitted size, or 100 % for an image that is
+ * enlarged to fit. */
+export function leastZoom(fit: number): number {
+  return Math.min(1, fit);
+}
+
 function inside(p: Placed, image: Size2, stage: Size2): Placed {
   const mx = Math.max(0, (image.w * p.zoom - stage.w) / 2);
   const my = Math.max(0, (image.h * p.zoom - stage.h) / 2);
@@ -63,7 +69,12 @@ export function placed(
   pad = 0,
 ): Placed {
   const fit = fitZoom(image, stage, pad);
-  if (at === null || at.zoom <= fit + EPS) return { zoom: fit, x: 0, y: 0 };
+  if (
+    at === null ||
+    at.zoom < leastZoom(fit) - EPS ||
+    Math.abs(at.zoom - fit) <= EPS
+  )
+    return { zoom: fit, x: 0, y: 0 };
   return inside(at, image, stage);
 }
 
@@ -78,8 +89,8 @@ export function zoomAt(
 ): ImagePlace {
   const from = placed(at, image, stage, pad);
   const fit = fitZoom(image, stage, pad);
-  const to = Math.min(Math.max(MAX_ZOOM, fit), zoom);
-  if (to <= fit + EPS) return FITTED;
+  const to = clamp(zoom, leastZoom(fit), MAX_ZOOM);
+  if (Math.abs(to - fit) <= EPS) return FITTED;
   const r = to / from.zoom;
   return inside(
     {
@@ -104,21 +115,24 @@ export function panBy(
   return inside({ ...at, x: at.x + dx, y: at.y + dy }, image, stage);
 }
 
-/** Whether some of the image is out of the stage. */
+/** The directions in which some of the image is out of the stage. */
 export function canPan(
   at: ImagePlace,
   image: Size2,
   stage: Size2,
   pad = 0,
-): boolean {
-  if (stage.w <= 0 || stage.h <= 0) return false;
+): { x: boolean; y: boolean } {
+  if (stage.w <= 0 || stage.h <= 0) return { x: false, y: false };
   const { zoom } = placed(at, image, stage, pad);
-  return image.w * zoom > stage.w + 0.5 || image.h * zoom > stage.h + 0.5;
+  return {
+    x: image.w * zoom > stage.w + 0.5,
+    y: image.h * zoom > stage.h + 0.5,
+  };
 }
 
-/** The next stop from `zoom`, never under the fitted size. */
+/** The next stop from `zoom`, never under the smallest. */
 export function stepZoom(zoom: number, dir: 1 | -1, fit: number): number {
-  return Math.max(fit, zoomStep(zoom, dir, fit));
+  return Math.max(leastZoom(fit), zoomStep(zoom, dir, fit));
 }
 
 /** The zoom a wheel event asks for. A trackpad pinch comes as a wheel with

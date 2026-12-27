@@ -842,6 +842,7 @@ Miguel, 2026-12-26: no hay ninguna vista que enseñe todas las imágenes que has
 - [x] **Visor en ventana:** un clic abre la imagen en grande, con anterior y siguiente, su fuente, fecha y tamaño, y las acciones Cambiar, Ver el juego y Quitar (se puede deshacer).
 - [x] **Zoom y pantalla completa en el visor:** ampliar, reducir y ajustar, con botones, teclado, rueda y gesto del trackpad; arrastrar para moverse por la imagen ampliada. Escape sale primero de la pantalla completa y después cierra. Partir de `src/components/media/MediaViewer.tsx`, que ya amplía, reduce y ajusta, y darle también la pantalla completa a los Extras.
 - [x] Comprobar qué se sabe de las imágenes añadidas antes de que se guardara su origen (tabla `art_origins`): salen igual, sin inventar la fecha ni la fuente. Hecho el 2026-12-27: si el diario del relleno sigue guardado, se sabe la fecha y no la fuente; si no, sale en «Todas» como «Ya estaba».
+- [ ] Visor, tres detalles pequeños: el botón verde cuando la ventana ya estaba en pantalla completa; el estado de pantalla completa se lee una sola vez, 400 ms después del último cambio de tamaño; al arrastrar más allá del borde de la ventana, WebKit selecciona texto.
 
 ## 4. Sincronizar con dispositivos
 

@@ -5813,7 +5813,6 @@ time {
   top: 50%;
   left: 50%;
   max-width: none;
-  pointer-events: none;
 }
 
 .media-viewer__canvas {

@@ -55,13 +55,15 @@ One viewer. `MediaViewer` splits into `ViewerFrame` (dialog, stage, zoom bar, ke
 focus) and what fills it. Extras fills it now, the images of the library in part b.
 
 - **Fit** is the largest size that shows the whole image, at most 160 %. 100 % is one image pixel
-  per screen pixel. From fit to 800 %.
+  per screen pixel. From fit to 800 %; an image enlarged to fit also goes down to
+  100 %.
 - **Zooming at the pointer:** wheel, pinch, double click (fit ↔ 100 % or double). Buttons and keys
   zoom at the centre, by the stops the viewer already has.
 - **Pinch** arrives as a wheel with Ctrl on Windows and as `gesturechange` in the web view of
   macOS. Both are handled; a touch screen uses two pointers.
-- **Pan:** drag, Shift and the arrows, or the arrows with the focus on the image. An edge never
-  leaves its side of the stage.
+- **Pan:** drag, Shift and the arrows, or the arrows with the focus on the image. Only where some
+  of it is out of sight: otherwise `←` `→` change the file. An edge never leaves its side of the
+  stage.
 - **Full screen** fills the window and asks the system to make the window full screen. If the
   system says no, the window is still filled. A window that already was full screen stays so on the
   way out. The stage is dark in both themes; the panel and the title step aside.

@@ -324,14 +324,15 @@ describe('MediaViewer (extras D17, D23, §8.1)', () => {
     beforeEach(() => (undo = stubLayout(800, 600)));
     afterEach(() => undo());
 
-    /** The image of 1600 × 1200 fitted, its stage and where it is. */
-    async function image() {
+    /** An image, of 1600 × 1200 or `size`, fitted; its stage and where it
+     * is. */
+    async function image(size: readonly [number, number] = [1600, 1200]) {
       fakeBackend();
       show();
       openAt('Artwork/Box Front.png');
       const img = await screen.findByRole('img', { name: 'Box Front.png' });
-      Object.defineProperty(img, 'naturalWidth', { value: 1600 });
-      Object.defineProperty(img, 'naturalHeight', { value: 1200 });
+      Object.defineProperty(img, 'naturalWidth', { value: size[0] });
+      Object.defineProperty(img, 'naturalHeight', { value: size[1] });
       fireEvent.load(img);
       const stage = img.closest<HTMLElement>('.media-viewer__stage')!;
       const at = () => {
@@ -346,6 +347,21 @@ describe('MediaViewer (extras D17, D23, §8.1)', () => {
       };
       return { img, stage, at };
     }
+
+    const pointer = (
+      on: HTMLElement,
+      type: string,
+      x: number,
+      y: number,
+      buttons = 1,
+    ) =>
+      fireEvent(
+        on,
+        Object.assign(
+          new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons }),
+          { pointerId: 1 },
+        ),
+      );
 
     it('fits, and its arrows move it once enlarged and focused', async () => {
       const { stage, at } = await image();
@@ -420,22 +436,60 @@ describe('MediaViewer (extras D17, D23, §8.1)', () => {
     it('a drag moves it, never past its edge', async () => {
       const { stage, at } = await image();
       fireEvent.keyDown(dialog(), { key: '1' });
-      const pointer = (type: string, x: number, y: number) =>
-        fireEvent(
-          stage,
-          Object.assign(
-            new MouseEvent(type, { clientX: x, clientY: y, button: 0 }),
-            { pointerId: 1 },
-          ),
-        );
-      pointer('pointerdown', 400, 300);
-      pointer('pointermove', 450, 280);
+      pointer(stage, 'pointerdown', 400, 300);
+      pointer(stage, 'pointermove', 450, 280);
       expect(at()).toEqual({ w: 1600, x: 50, y: -20 });
-      pointer('pointermove', 4000, 280);
+      pointer(stage, 'pointermove', 4000, 280);
       expect(at().x).toBe(400);
-      pointer('pointerup', 4000, 280);
-      pointer('pointermove', 0, 0);
+      pointer(stage, 'pointerup', 4000, 280, 0);
+      pointer(stage, 'pointermove', 0, 0, 0);
       expect(at().x).toBe(400);
+    });
+
+    it('a drag ends when its button is no longer down', async () => {
+      const { stage, at } = await image();
+      fireEvent.keyDown(dialog(), { key: '1' });
+      pointer(stage, 'pointerdown', 400, 300);
+      pointer(stage, 'pointermove', 450, 280);
+      // Released where nobody said so (a menu, another window).
+      pointer(stage, 'pointermove', 500, 200, 0);
+      expect(stage).not.toHaveAttribute('data-dragging');
+      // Pressed again elsewhere: not this drag.
+      pointer(stage, 'pointermove', 300, 100);
+      expect(at()).toEqual({ w: 1600, x: 50, y: -20 });
+    });
+
+    it('←/→ change the file when only the height is out of sight', async () => {
+      const { stage, at } = await image([600, 1200]);
+      fireEvent.keyDown(dialog(), { key: '1' });
+      pointer(stage, 'pointerdown', 400, 300);
+      pointer(stage, 'pointermove', 450, 280);
+      pointer(stage, 'pointerup', 450, 280, 0);
+      stage.focus();
+      expect(at()).toEqual({ w: 600, x: 0, y: -20 });
+      fireEvent.keyDown(stage, { key: 'ArrowDown' });
+      expect(at().y).toBe(-80);
+      fireEvent.keyDown(stage, { key: 'ArrowRight' });
+      expect(useViewerStore.getState().open?.path).toBe('Artwork/Box Back.png');
+      // The image that had the focus is gone; the keys go on.
+      await waitFor(() => expect(dialog()).toHaveFocus());
+    });
+
+    it('a small image opens enlarged and gets to 100 %', async () => {
+      const { img, at } = await image([200, 300]);
+      expect(at().w).toBe(320);
+      const out = screen.getByRole('button', { name: 'Reducir' });
+      const fit = screen.getByRole('button', { name: 'Ajustar' });
+      expect(fit).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.keyDown(dialog(), { key: '1' });
+      expect(img.style.width).toBe('200px');
+      expect(screen.getByText('100', { selector: 'bdi' })).toBeInTheDocument();
+      expect(out).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(fit);
+      expect(at().w).toBe(320);
+      fireEvent.click(out);
+      fireEvent.click(out);
+      expect(img.style.width).toBe('200px');
     });
 
     it('at its limit a zoom button keeps the focus', async () => {
@@ -482,6 +536,38 @@ describe('MediaViewer (extras D17, D23, §8.1)', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await waitFor(() => expect(asked).toEqual([true, false, true, false]));
     });
+  });
+
+  it('stays full screen while the next file loads', async () => {
+    let arrive: (url: string) => void = () => undefined;
+    const first = { url: 'blob:first', mime: 'image/png', kind: 'image' };
+    const extrasMedia = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockImplementation(
+        () =>
+          new Promise((done) => {
+            arrive = (url) => done({ ...first, url });
+          }),
+      );
+    fakeBackend({ extrasMedia });
+    show();
+    openAt('Artwork/Box Front.png');
+    await screen.findByRole('img', { name: 'Box Front.png' });
+    fireEvent.keyDown(dialog(), { key: 'f' });
+    fireEvent.keyDown(dialog(), { key: 'ArrowRight' });
+    await waitFor(() => expect(extrasMedia).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(dialog()).toHaveAttribute('data-full');
+    expect(
+      screen.getByRole('button', { name: 'Salir de pantalla completa' }),
+    ).toBeInTheDocument();
+    // Escape in the meantime leaves full screen, not the viewer.
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    expect(dialog()).not.toHaveAttribute('data-full');
+    await act(async () => arrive('blob:second'));
+    await screen.findByRole('img', { name: 'Box Back.png' });
+    expect(dialog()).not.toHaveAttribute('data-full');
   });
 
   it('full screen is for text and video too, not for what is not shown', async () => {

@@ -209,13 +209,15 @@ export function MediaViewer({
         level: at100?.zoom ?? 1,
         fitted: at100?.fitted ?? true,
         canIn: at100 !== null && !at100.most,
-        canOut: at100 !== null && !at100.fitted,
+        canOut: at100 !== null && !at100.least,
         step: (dir) => imageRef.current?.step(dir),
         fit: () => imageRef.current?.fit(),
         actual: () => imageRef.current?.actual(),
-        pan: at100?.pans
-          ? (dx, dy) => imageRef.current?.pan(dx, dy)
-          : undefined,
+        pan: {
+          x: at100?.pansX ?? false,
+          y: at100?.pansY ?? false,
+          by: (dx, dy) => imageRef.current?.pan(dx, dy),
+        },
       }
     : pdf
       ? {

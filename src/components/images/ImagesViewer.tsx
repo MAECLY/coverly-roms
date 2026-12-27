@@ -220,11 +220,15 @@ export function ImagesViewer({
         level: zoom?.zoom ?? 1,
         fitted: zoom?.fitted ?? true,
         canIn: zoom !== null && !zoom.most,
-        canOut: zoom !== null && !zoom.fitted,
+        canOut: zoom !== null && !zoom.least,
         step: (dir) => handle.current?.step(dir),
         fit: () => handle.current?.fit(),
         actual: () => handle.current?.actual(),
-        pan: zoom?.pans ? (dx, dy) => handle.current?.pan(dx, dy) : undefined,
+        pan: {
+          x: zoom?.pansX ?? false,
+          y: zoom?.pansY ?? false,
+          by: (dx, dy) => handle.current?.pan(dx, dy),
+        },
       }}
       canFill={url !== null}
       busy={url === undefined}
