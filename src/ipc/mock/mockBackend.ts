@@ -1448,6 +1448,14 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     updateLog,
     kind: 'mock',
     revealed,
+    // The browser's own full screen stands in for the window's.
+    async windowFullscreen() {
+      return document.fullscreenElement != null;
+    },
+    async setWindowFullscreen(on) {
+      if (on) await document.documentElement.requestFullscreen();
+      else if (document.fullscreenElement) await document.exitFullscreen();
+    },
     async openLibrary(path) {
       const gen = (generation += 1);
       const emit = (p: Omit<ScanProgress, 'generation'>) =>

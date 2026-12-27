@@ -116,6 +116,8 @@ pub fn run() {
         .on_window_event(on_window_event)
         .invoke_handler(tauri::generate_handler![
             ipc::app_info,
+            ipc::window_fullscreen,
+            ipc::set_window_fullscreen,
             integrations::integrations_view,
             integrations::test_integration,
             integrations::forget_integration,

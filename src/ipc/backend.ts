@@ -185,6 +185,10 @@ export interface Backend {
   readonly kind: 'tauri' | 'mock';
   /** Product name and the app and core versions. */
   appInfo(): Promise<AppInfo>;
+  /** Whether the app's window is full screen. */
+  windowFullscreen(): Promise<boolean>;
+  /** Makes the app's window full screen, or gives it back. */
+  setWindowFullscreen(on: boolean): Promise<void>;
   openLibrary(path: string, profileId?: string): Promise<LibraryView>;
   onScanProgress(cb: (p: ScanProgress) => void): Promise<() => void>;
   recentLibraries(): Promise<RecentLibrary[]>;
