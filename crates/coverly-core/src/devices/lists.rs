@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::card_io::{create_new, read_back, Broke, Sums};
 use super::copy::{journal_full, Card, CopyWhy, Double, Paused, Run, Step, Stop};
-use super::journal::{DeviceJournal, GameState, JobGame, OpenFile, OpenGame, ReadyFile};
+use super::journal::{DeviceJournal, JobGame, OpenFile, OpenGame, ReadyFile};
 use super::listing::join;
 use super::pictures::ItemOf;
 use super::plan::PlannedGame;
@@ -425,14 +425,11 @@ pub(super) fn take_out_of_list(
     let Some(names) = g.names() else {
         return Ok(Taken::Whole);
     };
-    let named = card.settle_list(&names)?;
+    card.settle_list(&names)?;
     let (Some(step), Some(file)) = (&g.list, g.open.iter().flat_map(|o| &o.files).next()) else {
         return Ok(Taken::Whole);
     };
     let dir = dir_of(names.to);
-    if g.state == GameState::Ready && !named {
-        return Ok(Taken::Whole);
-    }
     let of_job = |name: &str| kept(data_dir, journal.job(), name);
     let (before, written) = (step.before.as_deref().map(of_job), of_job(&step.written));
     let (Some(written), false) = (written, matches!(before, Some(None))) else {

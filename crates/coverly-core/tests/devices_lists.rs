@@ -370,6 +370,7 @@ fn a_write_that_fails_puts_the_old_one_back() {
         });
         let r = c.copy();
         drop(w);
+        assert!(c.card().join(LIST).exists(), "{n}: it has no name");
         if r.paused.is_some() {
             go_on(&mut c);
         }
@@ -473,4 +474,38 @@ fn the_list_of_the_user_is_never_lost() {
     let beside = c.card().join("roms/gba/gamelist.old.xml");
     assert_eq!(fs::read_to_string(beside).unwrap(), OLD);
     assert!(is_clean(&c));
+}
+
+/// The same at the last moment, when it has already another name.
+#[test]
+fn what_is_written_at_the_last_moment_is_kept() {
+    let mut c = console(&["A"], Some(OLD));
+    let newer = OLD.replace("<playcount>12<", "<playcount>13<");
+    let text = newer.clone();
+    let w = once_at(Step::Named, 2, move |aside| {
+        fs::write(aside, &text).unwrap();
+        Act::Go
+    });
+    let r = c.copy();
+    drop(w);
+    assert_eq!(r.lists.len(), 1, "{r:?}");
+    let ours = entry("A", "\r\n");
+    assert_eq!(
+        list(&c),
+        newer.replace("</gameList>", &format!("{ours}</gameList>"))
+    );
+    assert!(is_clean(&c));
+}
+
+/// It got a picture of its own after the preview.
+#[test]
+fn a_picture_chosen_meanwhile_stays() {
+    let mut c = console(&["A"], None);
+    let plan = c.plan();
+    let own =
+        "<gameList>\n\t<game><path>./A.gba</path><image>./x/mine.png</image></game>\n</gameList>\n";
+    fs::write(c.card().join(LIST), own).unwrap();
+    let r = c.try_copy_of(&plan).unwrap();
+    assert_eq!((r.lists.len(), r.lists_failed.len()), (0, 0), "{r:?}");
+    assert_eq!(list(&c), own);
 }
