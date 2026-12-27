@@ -130,6 +130,20 @@ pub fn media_types(media: Media, arcade: bool, bezel: BezelRatio) -> &'static [&
     }
 }
 
+/// [`media_types`] for `system`. Arcade-family systems that are not
+/// `arcade` (Type X) keep their covers as flyers too (spec
+/// 2026-10-26-pc-arcade P11).
+fn types_of(system: &System, media: Media, bezel: BezelRatio) -> &'static [&'static str] {
+    let arcade = system.arcade || system.family == Family::Arcade;
+    media_types(media, arcade, bezel)
+}
+
+/// Whether ScreenScraper has `media` for `system`, also in a build that
+/// cannot ask it.
+pub fn offers(system: &System, media: Media) -> bool {
+    system.screenscraper.is_some() && !types_of(system, media, BezelRatio::default()).is_empty()
+}
+
 /// ScreenScraper's region codes, which release dates also use.
 const REGION_CODES: &[(&str, Region)] = &[
     ("wor", Region::World),
@@ -1224,6 +1238,10 @@ impl<'a> ScreenScraperSource<'a> {
 }
 
 impl ArtSource for ScreenScraperSource<'_> {
+    fn offers(&self, system: &System, media: Media) -> bool {
+        offers(system, media)
+    }
+
     fn id(&self) -> &str {
         SOURCE_ID
     }
@@ -1235,13 +1253,7 @@ impl ArtSource for ScreenScraperSource<'_> {
                 system: q.system.name.clone(),
             });
         };
-        // Arcade-family systems that are not `arcade` (Type X) keep their
-        // covers as flyers too (spec 2026-10-26-pc-arcade P11).
-        let types = media_types(
-            q.media,
-            q.system.arcade || q.system.family == Family::Arcade,
-            q.bezel,
-        );
+        let types = types_of(q.system, q.media, q.bezel);
         if types.is_empty() {
             return Ok(Vec::new());
         }

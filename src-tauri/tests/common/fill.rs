@@ -122,6 +122,7 @@ pub fn request(entry_ids: Option<Vec<u32>>) -> FillRequest {
             .map(String::from)
             .to_vec(),
         overwrite: OverwritePolicy::Never,
+        refresh_sources: Vec::new(),
     }
 }
 

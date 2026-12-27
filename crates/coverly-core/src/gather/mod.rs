@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::art::{ArtState, SystemArt};
 use crate::cache::{now_unix, Cache};
+use crate::fill::search::Unit;
 use crate::identify::dat::DatError;
 use crate::identify::names::{self, Region};
 use crate::identify::title_ids::TitleIds;
@@ -125,6 +126,11 @@ pub struct GatherOptions {
     pub consensus: bool,
     /// Ignore cached candidate lists.
     pub refresh: bool,
+    /// Ignore the cached lists of these sources only.
+    pub refresh_sources: Vec<String>,
+    /// Identify the games. Off when no source can use the answer: reading
+    /// and hashing every game would only delay saying so.
+    pub identify: bool,
     /// How long a cached candidate list stays fresh.
     pub ttl_secs: i64,
     /// Most images per game from sources with many (SteamGridDB, D22).
@@ -143,6 +149,8 @@ impl Default for GatherOptions {
             max_candidates: 5,
             consensus: false,
             refresh: false,
+            refresh_sources: Vec::new(),
+            identify: true,
             ttl_secs: INDEX_TTL_SECS,
             max_assets: DEFAULT_MAX_ASSETS,
             bezel: BezelRatio::default(),
@@ -195,6 +203,14 @@ pub struct Gathered {
     /// list counts; a list served from the gather cache does not).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub answered: BTreeSet<String>,
+    /// What each online source gave a usable answer for, empty or not,
+    /// asked now or read from a kept list.
+    #[serde(skip)]
+    pub searched: BTreeSet<Unit>,
+    /// When each online source was asked in this run (Unix seconds); for
+    /// one in trouble, when that was seen.
+    #[serde(skip)]
+    pub asked_at: BTreeMap<String, i64>,
 }
 
 /// Identifies each target and gathers its candidates from `sources`,
@@ -238,7 +254,14 @@ pub fn gather(
             total,
             label: t.rom.stem.clone(),
         });
-        let identity = match identifier.identify(&t.rom, system, t.strip_numbering) {
+        let by_name =
+            || identifier.unidentified(names::parse_name(t.rom.title_stem(), t.strip_numbering));
+        let identified = if opts.identify {
+            identifier.identify(&t.rom, system, t.strip_numbering)
+        } else {
+            Ok(by_name())
+        };
+        let identity = match identified {
             Ok(i) => i,
             Err(DatError::Net(e)) if e.pauses() => {
                 out.paused = Some(e.to_string());
@@ -251,7 +274,7 @@ pub fn gather(
                     progress.event(ProgressEvent::Warning(w.clone()));
                     out.warnings.push(w);
                 }
-                identifier.unidentified(names::parse_name(t.rom.title_stem(), t.strip_numbering))
+                by_name()
             }
         };
         let mut item = GatherItem {
@@ -271,12 +294,19 @@ pub fn gather(
                     errors.push(why.clone());
                     continue;
                 }
+                let unit = || (src.id().to_string(), system.id.clone(), media);
                 match source_candidates(src, system, media, &item.identity, t, cache, opts) {
                     Ok((found, asked)) => {
+                        if !src.is_local() {
+                            out.searched.insert(unit());
+                        }
                         // A list from the cache says nothing about the
                         // source today: only a real answer counts (D29).
                         if asked {
                             out.answered.insert(src.id().to_string());
+                            out.asked_at
+                                .entry(src.id().to_string())
+                                .or_insert_with(now_unix);
                         }
                         all.extend(found);
                     }
@@ -286,6 +316,10 @@ pub fn gather(
                         break 'media;
                     }
                     Err(e) => {
+                        // It has nothing of that system: that is an answer.
+                        if matches!(e, SourceError::SystemUnavailable { .. }) && !src.is_local() {
+                            out.searched.insert(unit());
+                        }
                         let w = e.to_string();
                         if let Some(kind) = e.trouble() {
                             let trouble = SourceTrouble {
@@ -296,6 +330,7 @@ pub fn gather(
                             if !out.troubles.contains(&trouble) {
                                 progress.event(ProgressEvent::Warning(w.clone()));
                                 out.warnings.push(w.clone());
+                                out.asked_at.insert(trouble.source.clone(), now_unix());
                                 out.troubles.push(trouble);
                             }
                         }
@@ -411,7 +446,8 @@ fn source_candidates(
     // A local answer costs a few reads and changes with the file or the
     // list it comes from: never cached.
     let cacheable = !src.is_local();
-    if cacheable && !opts.refresh {
+    let refresh = opts.refresh || opts.refresh_sources.iter().any(|s| s == src.id());
+    if cacheable && !refresh {
         // An unreadable cached value is a miss.
         if let Ok(Some(s)) = cache.get_json::<Vec<Candidate>>(NS, &key) {
             if now_unix() - s.fetched_at < opts.ttl_secs {

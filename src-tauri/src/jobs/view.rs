@@ -2,6 +2,7 @@
 //! `src/ipc/types.ts` and pinned by `tests/contract.rs`. Paths never
 //! cross: items are addressed by index and entries by id.
 
+use coverly_core::fill::search::{SearchFacts, SearchSummary};
 use coverly_core::identify::names::Region;
 use coverly_core::jobs::{ItemErrorKind, ItemStatus, JobReport};
 use coverly_core::matching::{PickReason, StrategyKind};
@@ -10,7 +11,7 @@ use coverly_core::plan::{
 };
 use coverly_core::profiles::Media;
 use coverly_core::progress::{PauseKind, Phase};
-use coverly_core::sources::{Candidate, MatchKind, Votes};
+use coverly_core::sources::{Candidate, MatchKind, SourceTrouble, Votes};
 use coverly_core::write::{JobKind, JobSummary, OverwritePolicy, UndoReport};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +28,10 @@ pub struct FillRequest {
     pub regions: Vec<String>,
     /// `never` = only missing art; `backup` = replace existing art too.
     pub overwrite: OverwritePolicy,
+    /// Sources to ask again whatever is kept of them: the ones that had a
+    /// problem in the fill this one repeats.
+    #[serde(default)]
+    pub refresh_sources: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -47,6 +52,9 @@ pub struct JobProgressView {
     pub done: usize,
     pub total: usize,
     pub label: String,
+    /// The source being asked whether it can answer, before the games.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asking: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -107,6 +115,11 @@ pub struct PlanSummaryView {
     pub warnings: Vec<String>,
     /// Locations not planned because they are not connected (A.2 D53).
     pub offline: Vec<OfflineView>,
+    /// The sources that could not be used, once each.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub troubles: Vec<SourceTrouble>,
+    /// Who could be asked and who answered.
+    pub search: SearchSummary,
 }
 
 impl PlanSummaryView {
@@ -125,11 +138,14 @@ impl PlanSummaryView {
                 .collect(),
             warnings: plan.warnings.clone(),
             offline: Vec::new(),
+            troubles: plan.troubles.clone(),
+            search: plan.search.summary(&plan.troubles),
         }
     }
 
     /// The parts' plans as one: totals summed, systems merged by folder
-    /// name in first-seen order, warnings one after another.
+    /// name in first-seen order, warnings one after another, each trouble
+    /// once.
     pub fn merge(parts: &[&Plan], offline: &[crate::jobs::OfflineSkip]) -> PlanSummaryView {
         let mut out = PlanSummaryView {
             totals: Counts::default(),
@@ -143,7 +159,10 @@ impl PlanSummaryView {
                     entries: o.entries,
                 })
                 .collect(),
+            troubles: Vec::new(),
+            search: SearchFacts::default().summary(&[]),
         };
+        let mut facts = SearchFacts::default();
         for plan in parts {
             let one = PlanSummaryView::of(plan);
             out.totals.auto += one.totals.auto;
@@ -160,7 +179,14 @@ impl PlanSummaryView {
                 }
             }
             out.warnings.extend(one.warnings);
+            for t in one.troubles {
+                if !out.troubles.contains(&t) {
+                    out.troubles.push(t);
+                }
+            }
+            facts.merge(&plan.search);
         }
+        out.search = facts.summary(&out.troubles);
         out
     }
 }
@@ -466,6 +492,9 @@ pub struct JobProgressEvent {
     pub done: usize,
     pub total: usize,
     pub label: String,
+    /// See [`JobProgressView::asking`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asking: Option<String>,
 }
 
 /// Payload of `library-entries-updated`.

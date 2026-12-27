@@ -87,6 +87,16 @@ struct Key {
     stamp: String,
 }
 
+/// The systems whose games can carry `media`.
+fn systems_with(media: Media) -> &'static [&'static str] {
+    match media {
+        Media::Cover => &SYSTEMS,
+        Media::Background => &BACKGROUND_SYSTEMS,
+        Media::Icon => &ICON_SYSTEMS,
+        _ => &[],
+    }
+}
+
 /// The art source over icons inside games.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EmbeddedSource;
@@ -94,6 +104,10 @@ pub struct EmbeddedSource;
 impl ArtSource for EmbeddedSource {
     fn is_local(&self) -> bool {
         true
+    }
+
+    fn offers(&self, system: &System, media: Media) -> bool {
+        systems_with(media).contains(&system.id.as_str())
     }
 
     fn id(&self) -> &str {
@@ -107,13 +121,7 @@ impl ArtSource for EmbeddedSource {
         let Some(path) = q.rom_path else {
             return Ok(Vec::new());
         };
-        let systems: &[&str] = match q.media {
-            Media::Cover => &SYSTEMS,
-            Media::Background => &BACKGROUND_SYSTEMS,
-            Media::Icon => &ICON_SYSTEMS,
-            _ => &[],
-        };
-        if !systems.contains(&q.system.id.as_str()) {
+        if !self.offers(q.system, q.media) {
             return Ok(Vec::new());
         }
         let mut out = Vec::new();

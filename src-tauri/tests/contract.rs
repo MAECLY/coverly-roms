@@ -2,6 +2,7 @@
 //! exactly `src/ipc/contract.sample.json`.
 
 use coverly_core::credentials::CredentialKey;
+use coverly_core::fill::search::{Answered, SearchOutcome, SearchSource, SearchSummary};
 use coverly_core::identify::names::Region;
 use coverly_core::identify::IdMethod;
 use coverly_core::jobs::ItemErrorKind;
@@ -9,7 +10,7 @@ use coverly_core::matching::{PickReason, StrategyKind};
 use coverly_core::plan::{Counts, Decision, PlanNote};
 use coverly_core::profiles::Media;
 use coverly_core::progress::{PauseKind, Phase};
-use coverly_core::sources::{KeyCheck, MatchKind, Votes};
+use coverly_core::sources::{KeyCheck, MatchKind, SourceTrouble, TroubleKind, Votes};
 use coverly_core::volumes::Volume;
 use coverly_core::write::OverwritePolicy;
 use coverly_roms_lib::error::IpcError;
@@ -143,7 +144,7 @@ fn rust_serialises_the_shared_sample() {
             id: 4,
             generation: 3,
             state: JobState::Paused,
-            progress: Some(JobProgressView { phase: Phase::Apply, done: 2, total: 5, label: "Zelda (USA)".into() }),
+            progress: Some(JobProgressView { phase: Phase::Apply, done: 2, total: 5, label: "Zelda (USA)".into(), asking: None }),
             paused: Some(PauseView {
                 phase: Phase::Apply,
                 kind: PauseKind::Volume,
@@ -155,6 +156,31 @@ fn rust_serialises_the_shared_sample() {
                 per_system: vec![SystemCountsView { folder: "SFC".into(), auto: 3, review: 1, none: 1 }],
                 warnings: vec![],
                 offline: vec![OfflineView { id: "loc-card".into(), label: "CARD".into(), entries: 12 }],
+                troubles: vec![
+                    SourceTrouble { source: "steamgriddb".into(), kind: TroubleKind::MissingKey },
+                    SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::NotInBuild },
+                    SourceTrouble { source: "libretro".into(), kind: TroubleKind::NotResponding },
+                ],
+                search: SearchSummary {
+                    outcome: SearchOutcome::Partial,
+                    sources: vec![
+                        SearchSource {
+                            source: "libretro".into(),
+                            answered: Answered::Some,
+                            trouble: Some(TroubleKind::NotResponding),
+                            asked_at: Some(1_792_130_640),
+                        },
+                        SearchSource {
+                            source: "steamgriddb".into(),
+                            answered: Answered::Nothing,
+                            trouble: Some(TroubleKind::MissingKey),
+                            asked_at: None,
+                        },
+                    ],
+                    catalogues: vec!["gametdb".into()],
+                    not_searched: 7,
+                    not_offered: 2,
+                },
             }),
             decided: 1,
             skipped: 0,
@@ -204,7 +230,7 @@ fn rust_serialises_the_shared_sample() {
                 message: Some("write denied".into()),
             }),
         },
-        "job_progress": JobProgressEvent { job: 4, phase: Phase::Gather, done: 1, total: 5, label: "Zelda (USA)".into() },
+        "job_progress": JobProgressEvent { job: 4, phase: Phase::Gather, done: 1, total: 5, label: "Zelda (USA)".into(), asking: Some("libretro".into()) },
         "entries_updated": EntriesUpdatedEvent {
             generation: 3,
             entries: vec![EntryArtUpdate {
@@ -306,10 +332,12 @@ fn rust_reads_the_shared_requests() {
     assert_eq!(one.entry_ids, Some(vec![0, 2]));
     assert_eq!(one.strategy, StrategyKind::RomRegion);
     assert_eq!(one.overwrite, OverwritePolicy::Never);
+    assert!(one.refresh_sources.is_empty(), "may be left out");
     let all: FillRequest = serde_json::from_value(req["fill_request_all"].clone()).unwrap();
     assert_eq!(all.entry_ids, None);
     assert_eq!(all.media, vec![Media::Cover, Media::Title]);
     assert_eq!(all.overwrite, OverwritePolicy::Backup);
+    assert_eq!(all.refresh_sources, vec!["libretro"]);
     let decisions: Vec<DecisionIn> = serde_json::from_value(req["decisions"].clone()).unwrap();
     assert_eq!(
         decisions,
@@ -2430,6 +2458,7 @@ fn integration_views_match_the_shared_sample() {
             SourceTrouble { source: "steamgriddb".into(), kind: TroubleKind::Auth },
             SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::Exhausted },
             SourceTrouble { source: "libretro".into(), kind: TroubleKind::NotResponding },
+            SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::NotInBuild },
         ],
         "integration_notices": [
             Notice { integration: "steamgriddb".into(), problem: Problem::Missing },

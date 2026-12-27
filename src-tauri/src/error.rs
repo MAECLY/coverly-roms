@@ -43,6 +43,9 @@ pub enum IpcError {
     JobRunning,
     #[error("there is no fill job")]
     NoJob,
+    /// The plan would not write a single image.
+    #[error("this plan writes nothing")]
+    NothingToWrite,
     #[error("the fill job was replaced by a newer one")]
     StaleJob,
     #[error("bad request: {0}")]
