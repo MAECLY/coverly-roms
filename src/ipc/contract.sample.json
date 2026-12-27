@@ -3892,7 +3892,10 @@
         "kind": "check",
         "detail": "invalid"
       },
-      "checked_at": 1793577600
+      "checked_at": 1793577600,
+      "status": {
+        "state": "unchecked"
+      }
     },
     {
       "id": "screenscraper",
@@ -3915,14 +3918,20 @@
         "max_requests_per_day": 20000,
         "max_threads": 1
       },
-      "quota_at": 1793577660
+      "quota_at": 1793577660,
+      "status": {
+        "state": "unchecked"
+      }
     },
     {
       "id": "switch-catalog",
       "enabled": false,
       "built": true,
       "fields": [],
-      "state": "off"
+      "state": "off",
+      "status": {
+        "state": "unchecked"
+      }
     },
     {
       "id": "steamgriddb",
@@ -3938,6 +3947,9 @@
       "reason": {
         "kind": "missing",
         "detail": "api-key"
+      },
+      "status": {
+        "state": "unchecked"
       }
     },
     {
@@ -3958,6 +3970,9 @@
       "reason": {
         "kind": "keychain",
         "detail": "locked"
+      },
+      "status": {
+        "state": "unchecked"
       }
     },
     {
@@ -3965,7 +3980,71 @@
       "enabled": true,
       "built": true,
       "fields": [],
-      "state": "saved"
+      "state": "saved",
+      "status": {
+        "state": "unchecked"
+      }
+    },
+    {
+      "id": "screenscraper",
+      "enabled": true,
+      "built": true,
+      "fields": [
+        {
+          "key": "screenscraper-user",
+          "set": true
+        },
+        {
+          "key": "screenscraper-password",
+          "set": true
+        }
+      ],
+      "state": "connected",
+      "status": {
+        "state": "down",
+        "since": 1793577600,
+        "at": 1793577660,
+        "fresh_until": 1793578560,
+        "closed": true
+      }
+    },
+    {
+      "id": "libretro",
+      "enabled": true,
+      "built": true,
+      "fields": [],
+      "state": "connected",
+      "status": {
+        "state": "partial",
+        "since": 1793577600,
+        "at": 1793577600,
+        "fresh_until": 1793578500,
+        "missing": 2
+      }
+    }
+  ],
+  "service_states": [
+    "app-rejected",
+    "not-in-build",
+    "off",
+    "keychain",
+    "not-set-up",
+    "limited-daily",
+    "limited",
+    "refused",
+    "down",
+    "offline",
+    "partial",
+    "ok",
+    "unchecked"
+  ],
+  "service_checks": [
+    {
+      "asked": true
+    },
+    {
+      "asked": false,
+      "wait": 42
     }
   ],
   "integration_states": [
