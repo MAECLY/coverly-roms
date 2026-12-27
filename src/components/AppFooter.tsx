@@ -1,3 +1,4 @@
+import { ServiceStatusButton } from '@/components/integrations/ServiceStatusButton';
 import { Separator } from '@/components/ui/separator';
 import { useAppInfo } from '@/hooks/useAppInfo';
 import { useT } from '@/i18n/useT';
@@ -14,6 +15,8 @@ export function AppFooter() {
       <span>
         {t('footer.coreVersion', { version: info?.core_version ?? NO_VALUE })}
       </span>
+      <Separator orientation="vertical" className="h-3" />
+      <ServiceStatusButton className="-mx-2" />
     </footer>
   );
 }
