@@ -17,7 +17,9 @@ The list comes from the open library, so an image Coverly knows nothing about is
 | `art_origins` | source, format, size, date | a row of the slot has the length of the file |
 | `art_assets`, the chosen row | source (`upload` = the user's own file), date | the same, or the slot is `kept` |
 | Journals `jobs/*.jsonl` of kind `fill`, not undone | date; that Coverly wrote it | the last line for that path is a write, and the file was last changed while the job ran |
-| Nothing | nothing | it was already in the folder |
+| `filled.json`, what the pruned fill journals said | the same as a journal | the same |
+| The date of the file | it was already in the folder | the file is older than Coverly (2026-10-15) |
+| Nothing | nothing: «No se sabe» | |
 
 - **Added by you** = any of the first three. **All** = every image.
 - An unknown source reads «No se sabe» and an unknown date «Sin fecha». Neither is ever guessed:
@@ -44,7 +46,12 @@ remembered while the app is open. An image that cannot be read is listed without
 `undo_last_job` undoes the newest job, whichever it is. The ticket names the job of the removal, so
 «Recuperar» never undoes something else: if there is a newer job it says so and leaves it to
 Trabajos. It also brings back the pin and the library's row, and the image of a slot the layout has
-no folder for. It lasts while the app is open, for the last removal only.
+no folder for. It lasts while the app is open.
+
+Every removal is a job that is kept by age, not among the ten of `undo_depth`, so all of them can be
+undone from «Trabajos». An image only Coverly keeps has no job: its files wait in
+`art-choices/removed` and can be brought back while the app is open. The viewer says so («No queda
+en Trabajos») and keeps «Recuperar» until it closes.
 
 Inside the viewer «Recuperar» is a note over the picture, because a dialog covers the app's own
 messages. When the viewer closes, the message goes on outside. **Chosen.**

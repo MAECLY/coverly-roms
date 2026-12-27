@@ -20,6 +20,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     its size. From there you can change it, see the game or remove it, and
     bring it back.
   - Coverly says «Not known» when it does not know where an image came from.
+  - Removing many images keeps a way back to all of them in «Jobs», and does not
+    use up the jobs kept for undo.
 - **Devices.** Add the card of a console and compare it with your library,
   game by game.
   - It recognises Anbernic (Linux and Android), muOS, Knulli, Batocera, ES-DE
