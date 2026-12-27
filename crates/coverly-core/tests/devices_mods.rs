@@ -402,3 +402,128 @@ fn a_disc_gets_its_patch_beside_the_sheet() {
     assert!(there.contains(&sheet.replace(".cue", ".ppf")), "{there:?}");
     assert_eq!(there.len(), 3);
 }
+
+fn remove_there(c: &mut Copying, rel: &str) {
+    std::fs::remove_file(c.card().join(rel)).unwrap();
+    gather(c);
+}
+
+fn gather(c: &mut Copying) {
+    let d = c.d.clone();
+    c.p.gather(&d, Again::Changed);
+}
+
+fn hard() -> Vec<u8> {
+    let mut hard = ips();
+    hard[10] ^= 1;
+    hard
+}
+
+/// The old one was removed there to make room for the new one.
+#[test]
+fn a_newer_patch_that_was_ticked_goes_when_the_old_one_is_removed() {
+    let there = [("roms/snes/Quest.sfc", noise(4096))];
+    for name in ["Mods/Spanish v2.ips", ES] {
+        let mut c = Copying::new(&borrowed(&own(&[(ES, ips())])), &there);
+        tick(&mut c, ES, true);
+        c.copy();
+        let folder = c.p.root().join("snes/Quest");
+        std::fs::remove_file(folder.join(ES)).unwrap();
+        std::fs::write(folder.join(name), hard()).unwrap();
+        tick(&mut c, name, true);
+        assert_eq!(c.plan().left[0].why.key(), "name-taken", "{name}");
+        remove_there(&mut c, "roms/snes/Quest.ips");
+        let now = mods(&c);
+        assert_eq!(now, [(name.into(), true, Fit::Goes, Some(false))]);
+        c.copy();
+        let copied = std::fs::read(c.card().join("roms/snes/Quest.ips")).unwrap();
+        assert_eq!(copied, hard(), "{name}");
+        // And this one stays away too when it is removed.
+        remove_there(&mut c, "roms/snes/Quest.ips");
+        assert!(!mods(&c)[0].1 && c.plan().is_empty(), "{name}");
+    }
+}
+
+/// Which patch it was cannot be seen until its location is back.
+#[test]
+fn a_patch_removed_with_the_location_away_is_settled_later() {
+    let there = [("roms/snes/Quest.sfc", noise(4096))];
+    let mut c = Copying::new(&borrowed(&two()), &there);
+    tick(&mut c, ES, true);
+    c.copy();
+    let (root, away) = (c.p.root(), c.p.root().with_extension("away"));
+    std::fs::rename(&root, &away).unwrap();
+    remove_there(&mut c, "roms/snes/Quest.ips");
+    let ticks = "SELECT COUNT(*) FROM device_item_rules WHERE take = 1";
+    assert_eq!(c.count(ticks), 1);
+    std::fs::rename(&away, &root).unwrap();
+    gather(&mut c);
+    assert_eq!(c.count(ticks), 0);
+    assert!(c.plan().is_empty());
+}
+
+/// The card lists the accents apart from their letters, as macOS does with
+/// FAT and exFAT.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_name_with_accents_is_the_same_however_the_card_lists_it() {
+    const NFC: &str = "snes/A\u{f1}il/Pok\u{e9}mon A\u{f1}il.sfc";
+    let es = NFC.replace("Pok\u{e9}mon A\u{f1}il.sfc", ES);
+    let files = [(NFC, noise(4096)), (&*es, ips())];
+    let mut c = Copying::new(&files, &[]);
+    let game = library_fx::ids(&c.p.f, &[NFC]).remove(0);
+    let device = c.d.id.clone();
+    set_item(&mut c.p.f.db, &device, &game, ES, Some(true)).unwrap();
+    c.copy();
+    let dir = c.card().join("roms/snes");
+    for ext in ["sfc", "ips"] {
+        let from = dir.join(format!("Pok\u{e9}mon A\u{f1}il.{ext}"));
+        std::fs::rename(from, dir.join(format!("Poke\u{301}mon An\u{303}il.{ext}"))).unwrap();
+    }
+    c.p.read(&c.d.clone());
+    gather(&mut c);
+    let listed = "SELECT COUNT(*) FROM device_games WHERE rel_path LIKE '%Poke\u{301}mon%'";
+    assert_eq!(c.count(listed), 1);
+    let on = on_device(&c.p.f.db, &device, &c.p.offline, &base(&c), &game).unwrap();
+    assert_eq!(on.items[0].item.on_device, Some(true), "{on:?}");
+    assert_eq!(on.will, Will::Nothing);
+    undo(&mut c);
+    assert!(on_card(&c).is_empty());
+    // It was Coverly who removed it: it is still chosen.
+    c.p.read(&c.d.clone());
+    let r = rows(&c).rows.remove(0);
+    assert_eq!((r.will, r.held_since), (Will::Copy, None));
+    assert_eq!(c.count("SELECT COUNT(*) FROM device_left"), 0);
+}
+
+/// It stays as it is, and is not the game that the patch is for.
+#[test]
+fn a_game_that_stays_and_is_another_gets_none_and_says_so() {
+    for relation in ["unsure", "other-version", "other-format"] {
+        let there = [("roms/snes/Quest.sfc", noise(4096))];
+        let mut c = Copying::new(&borrowed(&own(&[(ES, ips())])), &there);
+        take_all(&mut c.p.f.db, &c.d.id.clone(), false).unwrap();
+        assert_eq!(mods(&c)[0].2, Fit::Goes);
+        let sql = format!("UPDATE device_games SET relation = '{relation}'");
+        c.p.f.db.conn().execute(&sql, []).unwrap();
+        let r = row(&c);
+        assert_eq!((r.goes, r.status.as_str()), (Goes::AsIs, relation));
+        assert_eq!(mods(&c)[0].2.key(), "not-same");
+        tick(&mut c, ES, true);
+        assert!(c.plan().is_empty());
+        assert_eq!(mods(&c)[0].2, Fit::NotSame);
+        // Chosen, it waits for a decision and says that.
+        let (device, id) = (c.d.id.clone(), id(&c));
+        let none = GameAnswer::default();
+        pick_games(
+            &mut c.p.f.db,
+            &device,
+            &[id],
+            true,
+            &none,
+            &Followed::default(),
+        )
+        .unwrap();
+        assert_eq!((row(&c).will, mods(&c)[0].2), (Will::Decide, Fit::Goes));
+    }
+}

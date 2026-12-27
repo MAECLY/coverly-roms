@@ -765,6 +765,9 @@ export interface FillRequest {
   strategy: StrategyKind;
   regions: RegionPref[];
   overwrite: OverwritePolicy;
+  /** Sources to ask again whatever is kept of them: the ones that had a
+   * problem in the fill this one repeats. */
+  refresh_sources?: string[];
 }
 
 export type JobState =
@@ -783,6 +786,8 @@ export interface JobProgress {
   done: number;
   total: number;
   label: string;
+  /** The source being asked whether it can answer, before the games. */
+  asking?: string;
 }
 
 export interface PauseView {
@@ -814,6 +819,36 @@ export interface PlanSummary {
   /** Locations not connected when the job started: their chosen games
    * were left out (library A.2 D53). Empty for one location. */
   offline: OfflineLocation[];
+  /** Who could be asked and who answered. */
+  search: SearchSummary;
+}
+
+/** How the search of a fill went (Rust `SearchOutcome`): `nothing` = the
+ * art was there already; `no-source` = no source outside the games is on;
+ * `no-offer` = none that is on has these images; `none` = nobody answered;
+ * `partial` = some did; `full` = all did. */
+export type SearchOutcome =
+  'nothing' | 'no-source' | 'no-offer' | 'none' | 'partial' | 'full';
+
+/** One online source of a search. */
+export interface SearchSource {
+  source: SourceId;
+  /** How much of what it offers it answered. */
+  answered: 'nothing' | 'some' | 'all';
+  trouble?: SourceTrouble['kind'];
+  /** When it was asked (Unix seconds); absent when it was not. */
+  asked_at?: number;
+}
+
+export interface SearchSummary {
+  outcome: SearchOutcome;
+  sources: SearchSource[];
+  /** Sources with a list on this computer that were looked at. */
+  catalogues?: SourceId[];
+  /** Images some source offers, and none of those answered. */
+  not_searched: number;
+  /** Images no source that is on offers. */
+  not_offered: number;
 }
 
 /** A location a fill left out because its drive was not connected. */
@@ -997,6 +1032,8 @@ export interface JobProgressEvent {
   done: number;
   total: number;
   label: string;
+  /** See {@link JobProgress.asking}. */
+  asking?: string;
 }
 
 export interface EntryArtUpdate {
@@ -1454,7 +1491,8 @@ export interface IntegrationNotice {
 /** A source that refused a run or was down, and why (Rust `SourceTrouble`). */
 export interface SourceTrouble {
   source: SourceId;
-  kind: 'missing-key' | 'auth' | 'exhausted' | 'not-responding';
+  kind:
+    'missing-key' | 'auth' | 'exhausted' | 'not-responding' | 'not-in-build';
 }
 
 export interface SlotFile {

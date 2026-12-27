@@ -227,10 +227,19 @@ fn known_games(db: &LibraryDb, games: &[String]) -> Result<(), Failure> {
     Ok(())
 }
 
+/// What `--item` says, as the library names it.
+#[derive(Default)]
+struct Said {
+    items: Vec<(String, bool)>,
+    /// They are mods of a game that goes or is there already: as in its
+    /// sheet, ticking one does not choose the game.
+    only_mods: bool,
+}
+
 /// The items as the library names them.
-fn items(db: &LibraryDb, id: &str, args: &PickArgs) -> Result<Vec<(String, bool)>, Failure> {
+fn items(db: &LibraryDb, id: &str, args: &PickArgs) -> Result<Said, Failure> {
     if args.items.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Said::default());
     }
     let [game] = &args.games[..] else {
         return Err(Failure::usage("--item goes with one --game"));
@@ -239,7 +248,8 @@ fn items(db: &LibraryDb, id: &str, args: &PickArgs) -> Result<Vec<(String, bool)
     let (offline, base) = locations(db, id)?;
     let on = on_device(db, id, &offline, &base, game).map_err(failure)?;
     let there: Vec<Item> = on.items.into_iter().map(|i| i.item).collect();
-    (args.items.iter())
+    let goes = on.goes.is_some_and(|g| g == Goes::AsIs || g.is_yes());
+    let items = (args.items.iter())
         .map(|text| {
             let (path, answer) = (text.rsplit_once('='))
                 .ok_or_else(|| Failure::usage("--item is PATH=yes or PATH=no"))?;
@@ -269,7 +279,12 @@ fn items(db: &LibraryDb, id: &str, args: &PickArgs) -> Result<Vec<(String, bool)
                 }
             }
         })
-        .collect()
+        .collect::<Result<Vec<(String, bool)>, Failure>>()?;
+    let is_mod = |rel: &str| (there.iter()).any(|i| i.rel == rel && i.part == ChoicePart::Mods);
+    Ok(Said {
+        only_mods: goes && items.iter().all(|(rel, _)| is_mod(rel)),
+        items,
+    })
 }
 
 pub(crate) fn games_text(n: usize) -> String {
@@ -317,6 +332,7 @@ fn why(key: &str) -> &'static str {
         "in-archive" => "a patch goes only beside a game that is not in an archive",
         "not-on-discs" => "RetroArch applies no patch to a game on a disc",
         "other-there" => "there is another patch beside the game there; remove it first",
+        "not-same" => "the game there is not the same as yours, or that is not known",
         "other-rom" => "it is for another version of the game",
         _ => "where the emulator of the device wants it is not known",
     }
@@ -357,13 +373,28 @@ pub fn pick(db: &mut LibraryDb, cache: &Cache, args: &PickArgs) -> Result<(), Fa
         (ChoicePart::Dlc, args.dlc),
         (ChoicePart::Art, args.art),
     ];
+    let Said { items, only_mods } = items(db, &target.id, args)?;
     let answer = GameAnswer {
         parts: (said.into_iter())
             .filter_map(|(part, take)| Some((part, take?)))
             .collect(),
-        items: items(db, &target.id, args)?,
+        items,
         over_own: false,
     };
+    if only_mods && answer.parts.is_empty() {
+        for (item, take) in &answer.items {
+            set_item(db, &target.id, &args.games[0], item, Some(*take)).map_err(failure)?;
+        }
+        let out = format!(
+            "{} answered for {}.\n",
+            match answer.items.len() {
+                1 => "1 mod".into(),
+                n => format!("{n} mods"),
+            },
+            one_line(&target.nickname)
+        );
+        return finish(db, cache, &target.id, args.json, Picked::default(), out);
+    }
     let mut alone = 0;
     let picked = if args.games.is_empty() {
         let system = known_system(args.system.as_deref())?;

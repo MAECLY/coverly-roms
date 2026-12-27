@@ -45,7 +45,12 @@ import {
   type MockExtrasPick,
 } from './mockExtras';
 import { createMockSheet } from './mockSheet';
-import { createMockJobs, mockTitle, type MockExport } from './mockJobs';
+import {
+  createMockJobs,
+  mockTitle,
+  type MockExport,
+  type MockSourcesScenario,
+} from './mockJobs';
 import {
   createMockLibraryDb,
   MOCK_LIBRARY_FIXTURE,
@@ -68,6 +73,7 @@ import {
   readMockIntegrations,
   readMockKeychain,
   readMockPlatform,
+  readMockSources,
   type MockIntegrationsScenario,
   type MockKeychainScenario,
 } from './mockSettings';
@@ -151,6 +157,8 @@ export interface MockOptions {
   /** The integrations scenario (default: `?mockIntegrations=`, else the
    * official build: no ScreenScraper). */
   integrations?: MockIntegrationsScenario | null;
+  /** How the fake libretro behaves (default: `?mockSources=`, else well). */
+  sources?: MockSourcesScenario | null;
   /** A refusing keychain (default: `?mockKeychain=`, else none). */
   keychain?: MockKeychainScenario | null;
   /** What `appInfo().platform` says (default: `?mockPlatform=`, else
@@ -952,6 +960,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       sgdbReady: () => settings.isSourceReady('steamgriddb'),
       sgdbRefused: () => settings.isSourceRefused('steamgriddb'),
       sgdbMissing: () => settings.isSourceMissingKey('steamgriddb'),
+      sourcesOn: () =>
+        settings
+          .current()
+          .sources.order.filter((e) => e.enabled)
+          .map((e) => e.id),
       sgdbAnimated: () => settings.current().sources.steamgriddb.animated,
       noteTroubles: (troubles, answered) =>
         settings.noteTroubles(troubles, answered),
@@ -967,6 +980,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     {
       pauseAfter: opts.pauseAfter === undefined ? 25 : opts.pauseAfter,
       pick: opts.pick ?? 'image',
+      sources: opts.sources === undefined ? readMockSources() : opts.sources,
     },
   );
   const organize = createMockOrganize(

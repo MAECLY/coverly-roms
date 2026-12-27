@@ -972,6 +972,8 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Un juego que está en un comprimido, o que es una carpeta, no lleva parches.
 - El panel de «Llevar» no pregunta por los mods: se marcan en la ficha de cada juego. El espacio que enseña el panel sí cuenta los que ya estén marcados.
 - Para cambiar de parche hay que borrar en la consola el que está allí: Coverly no reemplaza ningún archivo.
+- Si se borra en la consola un parche con su ubicación desconectada, su marca se quita cuando la ubicación vuelve y la tarjeta se lee otra vez.
+- En macOS, con tarjetas FAT32 o exFAT, un juego con acentos en el nombre que Coverly extrajo de un archivo puede salir como «Otro formato»: la tarjeta escribe los acentos de otra manera.
 - Que un parche es para otra versión se sabe por el tamaño que dice (`.bps`, `.ups`). Un `.ips` no lo dice, y se ofrece siempre.
 - Al quitar un parche en la consola se quita su marca. Al deshacer la copia no: sigue marcado y la próxima copia lo vuelve a poner.
 

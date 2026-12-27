@@ -830,6 +830,34 @@ fn a_mod_goes_when_it_is_said_by_its_name() {
     .stdout(contains("Mods/Spanish.ips: on the device"));
 }
 
+/// As in its sheet: the game stays as it is, and gets only the mod.
+#[test]
+fn a_mod_does_not_choose_a_game_that_is_there() {
+    let c = Cards::new();
+    for (name, size) in [("Quest", 4096), ("Changed", 5000)] {
+        c.put("Library", &format!("snes/{name}/{name}.sfc"), size);
+        let lib = c.path("Library");
+        put(&lib, &format!("snes/{name}/Mods/Spanish.ips"), &ips(), T);
+        c.put("Uno", &format!("roms/snes/{name}.sfc"), size);
+    }
+    let id = c.choice();
+    // It was the same, and is not any more.
+    c.put("Uno", "roms/snes/Changed.sfc", 6000);
+    c.json(&["compare", &id]);
+    let pick = |game: &str, item: &str| {
+        c.device(&["pick", &id, "--game", &c.game(&id, game), "--item", item])
+    };
+    assert_eq!(c.will(&id, "Quest"), "as-is nothing");
+    (pick("Quest", "Mods/Spanish.ips=yes").assert().success())
+        .stdout(contains("1 mod answered for"));
+    assert_eq!(c.will(&id, "Quest"), "as-is complete");
+    pick("Quest", "Mods/Spanish.ips=no").assert().success();
+    assert_eq!(c.will(&id, "Quest"), "as-is nothing");
+    (pick("Changed", "Mods/Spanish.ips=yes").assert().code(2))
+        .stderr(contains("the game there is not the same as yours"));
+    assert_eq!(c.will(&id, "Changed"), "as-is nothing");
+}
+
 #[test]
 fn a_template_is_copied_at_once_and_says_so() {
     let c = Cards::new();

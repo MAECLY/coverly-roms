@@ -151,7 +151,7 @@ pub fn gather_evidence(
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Gathered, DeviceError> {
     let (path, _) = connected(db, storage_id, env)?;
-    forget_removed(db, storage_id, &path)?;
+    forget_removed(db, storage_id, &path, env.resolver)?;
     let mut card = card_files(db, storage_id, &path)?;
     let mut library = library_files(db, storage_id, env)?;
     library.retain(|t| !passed.has(t));

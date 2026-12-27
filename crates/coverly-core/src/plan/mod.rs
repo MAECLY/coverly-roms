@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::art::{target_path, OldFiles};
+use crate::fill::search::SearchFacts;
 use crate::gather::Gathered;
 use crate::identify::IdMethod;
 use crate::matching::{
@@ -223,6 +224,9 @@ pub struct Plan {
     /// The sources that answered the gather (from [`Gathered::answered`]).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub answered: BTreeSet<String>,
+    /// What could be looked for and what was answered.
+    #[serde(skip)]
+    pub search: SearchFacts,
     /// The library of the fill: apply reads the kept art some items pin
     /// (`library:` URLs, tanda 3.3 §12.2) from its store, and notes there
     /// where each image it writes came from.
@@ -246,6 +250,7 @@ impl Plan {
             pause_kind: None,
             troubles: Vec::new(),
             answered: BTreeSet::new(),
+            search: SearchFacts::default(),
             library_dir: None,
         };
         plan.recount();
@@ -486,6 +491,7 @@ pub fn build_plan(
         pause_kind: gathered.pause_kind,
         troubles: gathered.troubles.clone(),
         answered: gathered.answered.clone(),
+        search: SearchFacts::default(),
         library_dir: None,
     }
 }

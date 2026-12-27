@@ -17,6 +17,7 @@ import type {
   UndoView,
 } from '@/ipc/types';
 
+import { sourcesStamp } from './credentialsStore';
 import { useLibraryStore } from './libraryStore';
 
 export function isRunning(job: JobView | null): boolean {
@@ -29,6 +30,22 @@ export function blocksUpdate(job: JobView | null): boolean {
   return isRunning(job) || job?.state === 'paused';
 }
 
+/** The last fill asked for, so it can be asked again as it was. */
+interface LastFill {
+  job: number;
+  generation: number;
+  request: FillRequest;
+  /** The sources and credentials it ran with ({@link sourcesStamp}). */
+  stamp: string;
+}
+
+/** The sources worth asking again: those that did not answer it all. */
+function toAskAgain(job: JobView | null): string[] {
+  return (job?.plan?.search.sources ?? [])
+    .filter((s) => s.trouble !== undefined || s.answered !== 'all')
+    .map((s) => s.source);
+}
+
 interface JobStore {
   job: JobView | null;
   progress: JobProgressEvent | null;
@@ -37,9 +54,18 @@ interface JobStore {
   lastUndo: UndoView | null;
   /** A command is in flight. */
   pending: boolean;
+  last: LastFill | null;
+  /** The sources the current job asked again (a repeat); empty otherwise. */
+  askedAgain: readonly string[];
+  /** A job without anything to write that the user already closed: the
+   * wizard starts afresh instead of showing it again. */
+  dismissed: number | null;
   /** Subscribes to job events (shared, ref-counted); returns the release. */
   connect(): Promise<() => void>;
   start(generation: number, request: FillRequest): Promise<boolean>;
+  /** The last fill again, really asking the sources that had a problem. */
+  repeat(): Promise<boolean>;
+  dismiss(job: number): void;
   decide(decisions: DecisionIn[]): Promise<boolean>;
   run(): Promise<boolean>;
   resume(): Promise<boolean>;
@@ -61,6 +87,9 @@ const initial = {
   history: [],
   lastUndo: null,
   pending: false,
+  last: null,
+  askedAgain: [],
+  dismissed: null,
 };
 
 const ENDED: readonly JobView['state'][] = ['done', 'cancelled', 'failed'];
@@ -128,6 +157,23 @@ export const useJobStore = create<JobStore>()((set, get) => {
       set({ pending: false });
     }
   }
+  async function begin(
+    generation: number,
+    request: FillRequest,
+    askedAgain: readonly string[],
+  ): Promise<boolean> {
+    const stamp = sourcesStamp();
+    const before = get().askedAgain;
+    set({ progress: null, lastUndo: null, askedAgain });
+    const ok = await act(async (b) => {
+      const view = await b.startFill(generation, request);
+      set({ last: { job: view.id, generation, request, stamp } });
+      return view;
+    });
+    // Refused: the job on screen is still the one from before.
+    if (!ok) set({ askedAgain: before });
+    return ok;
+  }
   return {
     ...initial,
     async connect() {
@@ -180,10 +226,18 @@ export const useJobStore = create<JobStore>()((set, get) => {
       }
       return release;
     },
-    start(generation, request) {
-      set({ progress: null, lastUndo: null });
-      return act((b) => b.startFill(generation, request));
+    start: (generation, request) => begin(generation, request, []),
+    async repeat() {
+      const { last, job } = get();
+      if (!last) return false;
+      const again = toAskAgain(job);
+      return begin(
+        last.generation,
+        { ...last.request, refresh_sources: again },
+        again,
+      );
     },
+    dismiss: (dismissed) => set({ dismissed }),
     decide: (decisions) => act((b, job) => b.decideFill(jobId(job), decisions)),
     run: () => act((b, job) => b.runFill(jobId(job))),
     resume: () => act((b, job) => b.resumeFill(jobId(job))),
