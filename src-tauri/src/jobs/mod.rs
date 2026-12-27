@@ -25,6 +25,7 @@ use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::credentials::SourceKeys;
 use coverly_core::fill::{Endpoints, FillEnv, FillSettings};
 use coverly_core::gather::Scope;
+use coverly_core::integrations::status::Origin;
 use coverly_core::jobs::{ApplyOptions, ItemStatus, JobReport};
 use coverly_core::matching::parse_region_order;
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
@@ -37,6 +38,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::write::OverwritePolicy;
 
 use crate::error::IpcError;
+use crate::integrations::board::{Asking, Observer};
 use crate::library::refresh::{entry_index, rom_path, subset_scan};
 use crate::library::Session;
 use view::{
@@ -65,9 +67,18 @@ pub struct FillConfig {
     /// Source credentials read when the job started (never re-read by
     /// workers; redacted in `Debug`).
     pub keys: SourceKeys,
+    /// Told what each run sees of the services; `None` outside the app.
+    pub observer: Option<Observer>,
 }
 
 impl FillConfig {
+    /// Reports what the gather of `plan` saw of its sources.
+    pub fn saw(&self, plan: &Plan) {
+        if let Some(observer) = &self.observer {
+            observer.observe(&plan.seen(), Origin::Run);
+        }
+    }
+
     /// The real servers with the default network settings.
     pub fn new(cache_dir: PathBuf, data_dir: PathBuf) -> FillConfig {
         FillConfig {
@@ -79,6 +90,7 @@ impl FillConfig {
             net: NetConfig::default(),
             settings: Settings::default(),
             keys: SourceKeys::default(),
+            observer: None,
         }
     }
 }
@@ -114,9 +126,10 @@ pub fn with_env<T>(
     let cache =
         Cache::open(&cfg.cache_dir.join(CACHE_FILE)).map_err(|e| IpcError::Io(e.to_string()))?;
     let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
+    let asking = Asking::new(&http, cfg);
     let env = FillEnv {
         cache: &cache,
-        http: &http,
+        http: &asking,
         endpoints: &cfg.endpoints,
         cache_dir: &cfg.cache_dir,
         data_dir: &cfg.data_dir,
@@ -669,6 +682,8 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         &job.halt,
                     );
                     base += sink.counted();
+                    // Also of a run that was stopped.
+                    job.cfg.saw(&plan);
                     if job.cancel.load(Ordering::SeqCst) {
                         return Ok(Gathered::Cancelled);
                     }

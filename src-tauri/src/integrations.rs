@@ -7,16 +7,22 @@
 //! Health (what the last test or job said) and the last quota live in
 //! memory only (§12.4): a restart starts every card at `saved`.
 
+pub(crate) mod board;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use coverly_core::credentials::{CredentialError, CredentialKey};
+use coverly_core::gather::CATALOGUES_ID;
+use coverly_core::integrations::status::{
+    service_status, Observed, Origin, Seen, ServiceState, ServiceStatus, StatusInput,
+};
 use coverly_core::integrations::{
     self, Health, Integration, KeychainKind, Notice, Problem, Reason, SeenQuota, SsQuota, State,
     StateInput,
 };
 use coverly_core::settings::Settings;
 use coverly_core::sources::screenscraper::AccountCheck;
-use coverly_core::sources::{KeyCheck, SourceTrouble, TroubleKind};
+use coverly_core::sources::{KeyCheck, SourceTrouble};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -52,7 +58,22 @@ pub struct IntegrationView {
     /// seen used up (unix seconds).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quota_at: Option<i64>,
+    /// How the service itself stands, from what was seen of it.
+    pub status: ServiceStatus,
 }
+
+/// What «Comprobar» did. The answer itself is in the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ServiceCheck {
+    /// It was asked now.
+    pub asked: bool,
+    /// Not asked: seconds until it may be.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait: Option<i64>,
+}
+
+/// Between two checks of one service.
+const CHECK_REST: i64 = 60;
 
 /// What «Probar conexión» found.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -71,10 +92,19 @@ pub struct HealthBook {
     /// When a job was told the daily quota is used up, by integration id
     /// (the service does not always send numbers with that answer).
     exhausted: BTreeMap<String, i64>,
+    /// What was seen of each service, by its id.
+    observed: BTreeMap<String, Observed>,
+    /// When «Comprobar» last asked each one.
+    checked: BTreeMap<String, i64>,
 }
 
 impl HealthBook {
+    /// The credentials of `id` changed.
     fn forget(&mut self, id: &str) {
+        if let Some(seen) = self.observed.get_mut(id) {
+            seen.forget_account();
+        }
+        self.checked.remove(id);
         self.health.remove(id);
         self.exhausted.remove(id);
         if id == "screenscraper" {
@@ -179,6 +209,76 @@ fn merged_quota(numbers: Option<SeenQuota>, exhausted: Option<i64>) -> Option<Se
     }
 }
 
+impl HealthBook {
+    /// What the card shows of a run (D29): the account was accepted or
+    /// refused, or its quota is used up. An outage, a wait or this build
+    /// say nothing of the account.
+    fn note_card(&mut self, id: &str, seen: Seen, at: i64) {
+        let verdict = match seen {
+            Seen::Answered | Seen::Partial { .. } => {
+                self.exhausted.remove(id);
+                KeyCheck::Ok
+            }
+            Seen::Refused => KeyCheck::Invalid,
+            Seen::UsedUp => {
+                self.exhausted.insert(id.to_string(), at);
+                return;
+            }
+            _ => return,
+        };
+        self.health.insert(id.to_string(), Health { verdict, at });
+    }
+
+    /// Seconds until service `id` may be asked again, if it may not now.
+    fn rest_of(&self, id: &str, now: i64) -> Option<i64> {
+        let checked = self.checked.get(id).map(|at| at + CHECK_REST);
+        let status = self.status(id, (State::Saved, None), self.quota_of(id));
+        let asked_to_wait = matches!(
+            status.state,
+            ServiceState::Limited | ServiceState::LimitedDaily
+        );
+        let until = status.fresh_until.filter(|_| asked_to_wait);
+        let wait = checked.max(until)? - now;
+        (wait > 0).then_some(wait)
+    }
+
+    fn quota_of(&self, id: &str) -> Option<SeenQuota> {
+        (id == "screenscraper").then_some(self.quota).flatten()
+    }
+
+    fn status(
+        &self,
+        id: &str,
+        card: (State, Option<Reason>),
+        quota: Option<SeenQuota>,
+    ) -> ServiceStatus {
+        let others = self.observed.iter().filter(|(other, _)| *other != id);
+        service_status(&StatusInput {
+            card,
+            observed: self.observed.get(id).copied().unwrap_or_default(),
+            quota,
+            others_answered: others.filter_map(|(_, o)| o.answered_at()).max(),
+        })
+    }
+
+    /// The name catalogues of libretro: a server of their own, without a
+    /// switch, a key or a card.
+    fn catalogues(&self) -> IntegrationView {
+        IntegrationView {
+            id: CATALOGUES_ID.into(),
+            enabled: true,
+            built: true,
+            fields: Vec::new(),
+            state: State::Saved,
+            reason: None,
+            checked_at: None,
+            quota: None,
+            quota_at: None,
+            status: self.status(CATALOGUES_ID, (State::Saved, None), None),
+        }
+    }
+}
+
 fn view_of(
     entry: &Integration,
     settings: &Settings,
@@ -204,11 +304,9 @@ fn view_of(
         .collect();
     let health = book.health.get(&entry.id).copied();
     let exhausted = book.exhausted.get(&entry.id).copied();
-    let numbers = (entry.id == "screenscraper")
-        .then_some(book.quota)
-        .flatten();
+    let numbers = book.quota_of(&entry.id);
     let quota = merged_quota(numbers, exhausted);
-    let (state, reason) = integrations::state(&StateInput {
+    let card = integrations::state(&StateInput {
         entry,
         // A build that cannot use it cannot turn it on either: «not in
         // this build» is the truth, not «off» (every official build today).
@@ -219,6 +317,7 @@ fn view_of(
         quota,
         now,
     });
+    let (state, reason) = card;
     IntegrationView {
         id: entry.id.clone(),
         enabled,
@@ -226,6 +325,7 @@ fn view_of(
         fields,
         state,
         reason,
+        status: book.status(&entry.id, card, numbers),
         checked_at: health.map(|h| h.at),
         quota: numbers.map(|q| q.quota),
         // The numbers keep the time they were read: a later «used up»
@@ -240,11 +340,58 @@ impl AppState {
     pub fn integrations_view(&self) -> Vec<IntegrationView> {
         let settings = self.settings();
         let presence = self.key_presence().map_err(|e| keychain_kind(&e));
+        self.views(&settings, &presence)
+    }
+
+    /// The same for the status bar, which never reads the keychain: from
+    /// what somebody else read of it. Until then nothing is said of a key.
+    pub fn integrations_status(&self) -> Vec<IntegrationView> {
+        let presence = match self.known_presence() {
+            Some(p) => p.map_err(|e| keychain_kind(&e)),
+            None => Ok(CredentialKey::ALL.map(|k| (k, true)).to_vec()),
+        };
+        self.views(&self.settings(), &presence)
+    }
+
+    fn views(
+        &self,
+        settings: &Settings,
+        presence: &Result<Vec<(CredentialKey, bool)>, KeychainKind>,
+    ) -> Vec<IntegrationView> {
         let book = self.integration_book().clone();
         let now = now_unix();
         integrations::working()
-            .map(|e| view_of(e, &settings, &presence, &book, now))
+            .map(|e| view_of(e, settings, presence, &book, now))
+            .chain([book.catalogues()])
             .collect()
+    }
+
+    /// «Comprobar»: the test of one service, at most once a minute and
+    /// never while it asked to wait.
+    pub fn check_service(&self, id: &str) -> Result<ServiceCheck, IpcError> {
+        if working(id)?.test.is_none() {
+            return Err(IpcError::BadRequest(format!(
+                "`{id}` has no connection test"
+            )));
+        }
+        let now = now_unix();
+        if let Some(wait) = self.integration_book().rest_of(id, now) {
+            return Ok(ServiceCheck {
+                asked: false,
+                wait: Some(wait),
+            });
+        }
+        self.test_integration(id)?;
+        self.integration_book().checked.insert(id.to_string(), now);
+        Ok(ServiceCheck {
+            asked: true,
+            wait: None,
+        })
+    }
+
+    /// Reports what is seen with the keys stored now.
+    pub(crate) fn observer(&self) -> board::Observer {
+        self.observer_since(self.key_generation())
     }
 
     /// «Probar conexión»: one cheap authenticated request with the stored
@@ -290,16 +437,24 @@ impl AppState {
         quota: Option<SsQuota>,
     ) {
         let now = now_unix();
-        let mut book = self.integration_book();
-        if self.key_generation() != started {
-            return;
+        {
+            let mut book = self.integration_book();
+            if self.key_generation() != started {
+                return;
+            }
+            book.health
+                .insert(id.to_string(), Health { verdict, at: now });
+            if let Some(q) = quota {
+                book.note_quota(q, now);
+                book.exhausted.remove(id);
+            }
+            let built = integrations::get(id).is_some_and(Integration::built);
+            if let Some(seen) = Seen::of_check(verdict).filter(|_| built) {
+                let observed = book.observed.entry(id.to_string()).or_default();
+                observed.note(seen, now, Origin::Check);
+            }
         }
-        book.health
-            .insert(id.to_string(), Health { verdict, at: now });
-        if let Some(q) = quota {
-            book.note_quota(q, now);
-            book.exhausted.remove(id);
-        }
+        self.integrations_changed();
     }
 
     /// A credential of `key` was saved or cleared: the card it belongs to
@@ -346,57 +501,18 @@ impl AppState {
         Ok(self.integrations_view())
     }
 
-    /// What a job found about its sources (D29): `Auth` → error/invalid,
-    /// `Exhausted` → quota, a source that answered → connected;
-    /// `MissingKey` changes nothing (presence already says it).
+    /// What a run found about its sources (D29), one of them at a time.
     pub fn note_troubles(&self, troubles: &[SourceTrouble], answered: &BTreeSet<String>) {
-        let now = now_unix();
-        let mut book = self.integration_book();
+        let mut seen: Vec<(&String, Seen)> = Vec::new();
         for source in answered {
-            if let Some(e) = integrations::for_source(source) {
-                book.health.insert(
-                    e.id.clone(),
-                    Health {
-                        verdict: KeyCheck::Ok,
-                        at: now,
-                    },
-                );
-                let exhausted_now = troubles
-                    .iter()
-                    .any(|t| &t.source == source && t.kind == TroubleKind::Exhausted);
-                if !exhausted_now {
-                    book.exhausted.remove(&e.id);
-                }
-            }
+            seen.push((source, Seen::Answered));
         }
         for t in troubles {
-            let Some(e) = integrations::for_source(&t.source) else {
-                continue;
-            };
-            match t.kind {
-                // Neither an outage, a wait nor this build says anything
-                // about the key or the account.
-                TroubleKind::MissingKey
-                | TroubleKind::NotResponding
-                | TroubleKind::NotInBuild
-                | TroubleKind::Limited
-                | TroubleKind::Offline
-                | TroubleKind::Closed
-                | TroubleKind::AppRejected => {}
-                TroubleKind::Auth => {
-                    book.health.insert(
-                        e.id.clone(),
-                        Health {
-                            verdict: KeyCheck::Invalid,
-                            at: now,
-                        },
-                    );
-                }
-                TroubleKind::Exhausted => {
-                    book.exhausted.insert(e.id.clone(), now);
-                }
+            if let Some(what) = Seen::of_trouble(t.kind) {
+                seen.push((&t.source, what));
             }
         }
+        self.observer().observe(&seen, Origin::Run);
     }
 
     /// The ScreenScraper quota a run reported.
@@ -408,7 +524,25 @@ impl AppState {
 /// Every working integration as its card shows it.
 #[tauri::command]
 pub async fn integrations_view(app: AppHandle) -> Result<Vec<IntegrationView>, IpcError> {
-    blocking(move || Ok(app.state::<AppState>().integrations_view())).await
+    blocking(move || {
+        let state = app.state::<AppState>();
+        // The person came here: a refused keychain may be asked again.
+        state.retry_keychain();
+        Ok(state.integrations_view())
+    })
+    .await
+}
+
+/// The same for the status bar: never reads the keychain.
+#[tauri::command]
+pub async fn integrations_status(app: AppHandle) -> Result<Vec<IntegrationView>, IpcError> {
+    blocking(move || Ok(app.state::<AppState>().integrations_status())).await
+}
+
+/// «Comprobar» on service `id`.
+#[tauri::command]
+pub async fn check_service(app: AppHandle, id: String) -> Result<ServiceCheck, IpcError> {
+    blocking(move || app.state::<AppState>().check_service(&id)).await
 }
 
 /// «Probar conexión» on integration `id`; never returns a value.
@@ -438,6 +572,7 @@ pub fn open_integration_help(app: AppHandle, id: String) -> Result<(), IpcError>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use coverly_core::sources::TroubleKind;
     use std::sync::Arc;
 
     use coverly_core::credentials::{CredentialStore, DevCredentials, MemoryStore};
@@ -509,6 +644,7 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "libretro",
                 "steamgriddb",
                 "screenscraper",
                 "switch-catalog",
@@ -517,7 +653,8 @@ mod tests {
                 "retroachievements",
                 "gametdb",
                 "wikidata",
-                "x360db"
+                "x360db",
+                "libretro-database"
             ]
         );
         assert_eq!(card(&view, "switch-catalog").state, State::Off);
@@ -913,6 +1050,229 @@ mod tests {
         );
     }
 
+    const DOWN: Seen = Seen::Down { closed: false };
+
+    fn status(st: &AppState, id: &str) -> ServiceState {
+        card(&st.integrations_status(), id).status.state
+    }
+
+    #[test]
+    fn what_a_run_saw_reaches_the_status_of_each_service() {
+        let (st, _d) = app(full_store(), None);
+        enable(&st, "steamgriddb");
+        let _ = st.source_keys();
+        assert_eq!(status(&st, "libretro"), ServiceState::Unchecked);
+        st.observer().observe(
+            &[
+                ("libretro", DOWN),
+                ("steamgriddb", Seen::Answered),
+                (CATALOGUES_ID, Seen::Partial { missing: 1 }),
+                ("wikidata", Seen::Offline),
+                // Not a service of the list.
+                ("embedded", Seen::Answered),
+            ],
+            Origin::Run,
+        );
+        assert_eq!(status(&st, "libretro"), ServiceState::Down);
+        assert_eq!(status(&st, "steamgriddb"), ServiceState::Ok);
+        assert_eq!(status(&st, CATALOGUES_ID), ServiceState::Partial);
+        // The connection works: the others answered.
+        assert_eq!(status(&st, "wikidata"), ServiceState::Down);
+        let view = st.integrations_view();
+        assert_eq!(card(&view, "steamgriddb").state, State::Connected);
+        assert_eq!(
+            card(&view, "libretro").state,
+            State::Saved,
+            "an outage changes no card, as before"
+        );
+    }
+
+    #[test]
+    fn a_run_that_started_with_an_old_key_says_nothing_of_the_new_one() {
+        let (st, _d) = app(full_store(), None);
+        enable(&st, "steamgriddb");
+        let cfg = st.fill_config();
+        st.set_credential("steamgriddb-api-key", "sk-NEW").unwrap();
+        let old = cfg.observer.clone().unwrap();
+        old.observe(
+            &[("steamgriddb", Seen::Refused), ("libretro", DOWN)],
+            Origin::Run,
+        );
+        let _ = st.source_keys();
+        assert_eq!(status(&st, "steamgriddb"), ServiceState::Unchecked);
+        assert_eq!(
+            card(&st.integrations_view(), "steamgriddb").state,
+            State::Saved
+        );
+        assert_eq!(
+            status(&st, "libretro"),
+            ServiceState::Down,
+            "it takes no key"
+        );
+        let new = st.fill_config().observer.clone().unwrap();
+        new.observe(&[("steamgriddb", Seen::Refused)], Origin::Run);
+        assert_eq!(status(&st, "steamgriddb"), ServiceState::Refused);
+    }
+
+    /// Refuses every read, and counts them.
+    #[derive(Default)]
+    struct Denies(std::sync::atomic::AtomicUsize);
+
+    impl CredentialStore for Denies {
+        fn available(&self) -> bool {
+            true
+        }
+        fn get(&self, _: CredentialKey) -> Result<Option<String>, CredentialError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(CredentialError::Denied)
+        }
+        fn set(&self, _: CredentialKey, _: &str) -> Result<(), CredentialError> {
+            Ok(())
+        }
+        fn clear(&self, _: CredentialKey) -> Result<(), CredentialError> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_keychain_that_was_refused_is_not_asked_again_by_itself() {
+        let store = Arc::new(Denies::default());
+        let reads = || store.0.load(Ordering::SeqCst);
+        let (st, _d) = app(store.clone(), None);
+        enable(&st, "steamgriddb");
+        let _ = st.fill_config();
+        let once = reads();
+        assert!(once > 0);
+        let _ = (st.fill_config(), st.sources_info(), st.integrations_view());
+        let _ = st.ra_account();
+        assert_eq!(reads(), once);
+        assert_eq!(status(&st, "steamgriddb"), ServiceState::Keychain);
+        // The person asks for it.
+        st.retry_keychain();
+        let _ = st.integrations_view();
+        assert!(reads() > once);
+        let again = reads();
+        st.set_credential("steamgriddb-api-key", "sk").unwrap();
+        let _ = st.fill_config();
+        assert!(reads() > again, "a saved key is read");
+    }
+
+    #[test]
+    fn the_status_bar_never_reads_the_keychain() {
+        let store = Arc::new(MemoryStore::default());
+        let (st, _d) = app(store.clone(), None);
+        enable(&st, "steamgriddb");
+        assert_eq!(status(&st, "steamgriddb"), ServiceState::Unchecked);
+        let _ = st.catalog_status(None);
+        assert_eq!(store.reads(), 0, "«no key» is not said without looking");
+        let _ = st.source_keys();
+        let read = store.reads();
+        assert_eq!(status(&st, "steamgriddb"), ServiceState::NotSetUp);
+        assert_eq!(store.reads(), read);
+    }
+
+    #[test]
+    fn the_screens_are_told_when_something_changes() {
+        let (st, _d) = app(full_store(), None);
+        let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = Arc::clone(&told);
+        st.on_integrations_changed(Arc::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        }));
+        let _ = st.source_keys();
+        assert_eq!(told.load(Ordering::SeqCst), 1, "the keys were read");
+        let _ = (st.source_keys(), st.integrations_status());
+        assert_eq!(told.load(Ordering::SeqCst), 1);
+        st.observer().observe(&[("libretro", DOWN)], Origin::Run);
+        assert_eq!(told.load(Ordering::SeqCst), 2);
+        st.observer().observe(&[("embedded", DOWN)], Origin::Run);
+        assert_eq!(told.load(Ordering::SeqCst), 2, "nothing of a service");
+    }
+
+    fn libretro_at(server: &MockServer) -> (AppState, tempfile::TempDir) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let mut base = FillConfig::new(dir.path().join("cache"), dir.path().join("data"));
+        base.endpoints.libretro = server.base();
+        base.net.retries = 0;
+        let st = AppState::new(dir.path().join("config"), base).with_credentials(full_store());
+        (st, dir)
+    }
+
+    #[test]
+    fn checking_libretro_reads_its_root_and_rests_a_minute() {
+        use coverly_core::net::testing::apache_listing;
+        let server = MockServer::start();
+        let (st, _d) = libretro_at(&server);
+        server.mock("/", MockResponse::ok(apache_listing("Index of /", &[])));
+        let done = st.check_service("libretro").unwrap();
+        assert!(done.asked);
+        assert_eq!(status(&st, "libretro"), ServiceState::Down);
+        server.serve_libretro_root(&["Nintendo - Game Boy Advance"]);
+        let before = server.requests().len();
+        let done = st.check_service("libretro").unwrap();
+        assert!(!done.asked);
+        assert!(done.wait.is_some_and(|w| (1..=60).contains(&w)));
+        assert_eq!(server.requests().len(), before, "it rests");
+        assert_eq!(status(&st, "libretro"), ServiceState::Down);
+        // «Probar conexión» in Settings asks at once.
+        assert_eq!(
+            st.test_integration("libretro").unwrap().verdict,
+            KeyCheck::Ok
+        );
+        assert_eq!(status(&st, "libretro"), ServiceState::Ok);
+        for id in ["wikidata", "switch-catalog", CATALOGUES_ID, "nope"] {
+            let r = st.check_service(id);
+            assert!(matches!(r, Err(IpcError::BadRequest(_))), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_service_that_asked_to_wait_is_not_checked() {
+        let server = MockServer::start();
+        let (st, _d) = libretro_at(&server);
+        let at = now_unix();
+        for (seen, wait) in [
+            (
+                Seen::Limited {
+                    until: Some(at + 500),
+                },
+                400..=500,
+            ),
+            (Seen::Limited { until: None }, 500..=600),
+        ] {
+            st.observer().observe(&[("libretro", seen)], Origin::Run);
+            let done = st.check_service("libretro").unwrap();
+            assert!(!done.asked);
+            assert!(done.wait.is_some_and(|w| wait.contains(&w)), "{done:?}");
+        }
+        assert!(server.requests().is_empty());
+        let over = Seen::Limited {
+            until: Some(at - 1),
+        };
+        st.observer().observe(&[("libretro", over)], Origin::Run);
+        assert!(st.check_service("libretro").unwrap().asked);
+    }
+
+    /// What everyday use sees without a fill: one title search.
+    #[test]
+    fn a_search_by_title_tells_how_its_service_stands() {
+        let server = MockServer::start();
+        let store = full_store();
+        let (st, _d) = app(store, Some(&server));
+        enable(&st, "steamgriddb");
+        let cfg = st.fill_config();
+        server.mock_prefix("/sgdb", MockResponse::status(401));
+        let _ = crate::jobs::with_env(&cfg, |env| {
+            let db = coverly_core::systems::SystemDb::builtin();
+            let mut settings = cfg.settings.fill_settings();
+            settings.sources = vec!["steamgriddb".into()];
+            let media = coverly_core::profiles::Media::Cover;
+            let _ = env.search_title(db.get("gba").unwrap(), media, "Moss Harbor", &settings);
+            Ok(())
+        });
+        assert_eq!(status(&st, "steamgriddb"), ServiceState::Refused);
+    }
+
     #[test]
     fn help_links_are_the_registry_ones_only() {
         assert_eq!(
@@ -966,6 +1326,7 @@ mod tests {
             checked_at: None,
             quota: None,
             quota_at: None,
+            status: HealthBook::default().status(id, (state, None), None),
         }
     }
 
