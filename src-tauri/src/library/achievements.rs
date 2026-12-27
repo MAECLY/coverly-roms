@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use coverly_core::cache::Cache;
-use coverly_core::credentials::{store_secret, CredentialKey, Secret};
+use coverly_core::credentials::{store_secret, CredentialError, CredentialKey, Secret};
 use coverly_core::identify::rahash::ra_console;
 use coverly_core::jobs::ArtStore;
 use coverly_core::library::achievements::{AchRow, RaState as RaGameState};
@@ -19,6 +19,7 @@ use coverly_core::library::check::{
 };
 use coverly_core::library::LibraryDb;
 use coverly_core::metadata::{GameIdKind, SourceId};
+use coverly_core::net::hosts::RETROACHIEVEMENTS_API;
 use coverly_core::net::{Http, HttpRequest, Limiter, NetConfig, NetError, PoliteHttp, UreqHttp};
 use coverly_core::sources::retroachievements::{
     badge_of_url, badge_url, forget_cached, RaAccount, RaClient, RaError, RaGameDetail, RaGate,
@@ -29,6 +30,8 @@ use coverly_core::volumes::VolumeResolver;
 use serde::Serialize;
 
 use crate::error::IpcError;
+use crate::integrations::board::Asking;
+use crate::jobs::FillConfig;
 use crate::state::{now_unix, AppState};
 
 /// The app's RetroAchievements runtime.
@@ -62,6 +65,7 @@ pub(crate) struct RaNet {
     limiter: Arc<Limiter>,
     account: RaAccount,
     pass: RaPass,
+    cfg: Arc<FillConfig>,
 }
 
 impl RaNet {
@@ -80,6 +84,8 @@ impl RaNet {
             Arc::clone(&self.limiter),
             &self.net,
         );
+        let base = self.base.as_deref().unwrap_or(RETROACHIEVEMENTS_API);
+        let http = Asking::new(&http, &self.cfg).with(base, "retroachievements");
         let mut client =
             RaClient::new(&http, cache, Some(&self.account)).with_pass(self.pass.clone());
         if let Some(base) = &self.base {
@@ -304,6 +310,9 @@ impl AppState {
                 }
             }
         }
+        if let Some(Err(e @ CredentialError::Denied)) = self.known_presence() {
+            return Err(e.into());
+        }
         let store = self.credentials();
         let ulid = store.get(CredentialKey::RetroachievementsUser)?;
         let key = store.get(CredentialKey::RetroachievementsApiKey)?;
@@ -330,7 +339,7 @@ impl AppState {
 
     fn ra_client<'a>(
         &self,
-        http: &'a PoliteHttp<UreqHttp>,
+        http: &'a dyn Http,
         cache: &'a Cache,
         account: Option<&'a RaAccount>,
     ) -> RaClient<'a> {
@@ -479,7 +488,10 @@ impl AppState {
         let mut db = self.collections_db()?;
         let root = require_game(&db, game)?;
         let cache = self.cache()?;
+        let cfg = self.fill_config();
         let http = self.ra_http();
+        let base = self.ra.base.as_deref().unwrap_or(RETROACHIEVEMENTS_API);
+        let http = Asking::new(&http, &cfg).with(base, "retroachievements");
         let client = self
             .ra_client(&http, &cache, Some(&account))
             .with_pass(pass);
@@ -584,8 +596,10 @@ impl AppState {
         // Read before the account, so a change in between stops the thread.
         let pass = self.ra.gate.pass();
         let account = self.ra_account().ok().flatten()?;
+        let cfg = self.fill_config();
         Some(RaNet {
-            net: self.fill_config().net.clone(),
+            net: cfg.net.clone(),
+            cfg,
             base: self.ra.base.clone(),
             limiter: Arc::clone(&self.ra.limiter),
             account,

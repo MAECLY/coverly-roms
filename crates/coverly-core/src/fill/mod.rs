@@ -24,7 +24,7 @@ use crate::gamelist::{merge_into, rel_slash, GameArt};
 use crate::gather::{
     gather, select_targets, GatherOptions, Scope, TargetFilter, CATALOGUES_ID, LIMITED_WAIT,
 };
-use crate::identify::dat::{dat_sources, DatStatus, DatStore, DATABASE_BASE};
+use crate::identify::dat::{dat_sources, DatError, DatStatus, DatStore, DATABASE_BASE};
 use crate::identify::overrides::{rom_key, Overrides, OVERRIDES_FILE};
 use crate::identify::title_ids::read_title_ids;
 use crate::identify::{IdMethod, Identifier, IdentifyOptions, MatchMethod};
@@ -561,6 +561,20 @@ fn any_can_answer(
 /// How many lists [`FillEnv::can_answer`] tries before giving up.
 const PROBED_LISTS: usize = 4;
 
+/// Whether one of the first lists answered; if none did, why the last.
+fn first_answer(
+    lists: impl Iterator<Item = Result<(), Option<TroubleKind>>>,
+) -> Result<(), Option<TroubleKind>> {
+    let mut why = Err(None);
+    for answer in lists.take(PROBED_LISTS) {
+        why = answer;
+        if why.is_ok() {
+            break;
+        }
+    }
+    why
+}
+
 /// The largest side of a gallery thumbnail, in pixels.
 pub const THUMB_MAX: u32 = 512;
 
@@ -831,6 +845,8 @@ impl FillEnv<'_> {
         );
         facts.searched = gathered.searched;
         facts.asked_at = gathered.asked_at;
+        facts.partial = gathered.partial;
+        facts.waits = gathered.waits;
         plan.search = facts;
         let (said, known): (Vec<String>, Vec<Option<SourceTrouble>>) =
             skipped.into_iter().map(|s| (s.warning, s.trouble)).unzip();
@@ -872,14 +888,14 @@ impl FillEnv<'_> {
     /// Asks source `id` now, whatever is kept of it, whether it can answer
     /// about any of `units` (system id, kind of image). The name catalogues
     /// ([`CATALOGUES_ID`]) are asked for those of these systems, and keep
-    /// what they give.
+    /// what they give. If not, why, when that is known.
     pub fn can_answer(
         &self,
         settings: &FillSettings,
         id: &str,
         units: &BTreeSet<(String, Media)>,
         systems: &SystemDb,
-    ) -> bool {
+    ) -> Result<(), Option<TroubleKind>> {
         if id == CATALOGUES_ID {
             let dats = DatStore::new(self.http, self.cache, self.endpoints.database.clone());
             let wanted: BTreeSet<String> = units
@@ -887,9 +903,12 @@ impl FillEnv<'_> {
                 .filter_map(|(system, _)| systems.get(system))
                 .flat_map(dat_sources)
                 .collect();
-            let here =
-                |d: &String| matches!(dats.ensure(d), Ok(DatStatus::Ready | DatStatus::Missing));
-            return wanted.iter().take(PROBED_LISTS).any(here);
+            return first_answer(wanted.iter().map(|d| match dats.ensure(d) {
+                Ok(DatStatus::Ready | DatStatus::Missing) => Ok(()),
+                Ok(DatStatus::Stale) => Err(None),
+                Err(DatError::Net(e)) => Err(SourceError::Net(e).trouble()),
+                Err(_) => Err(None),
+            }));
         }
         let sources = self.sources_of(&FillSettings {
             refresh_sources: vec![id.to_string()],
@@ -900,17 +919,17 @@ impl FillEnv<'_> {
             .filter_map(|(system, media)| Some((systems.get(system)?, *media)))
             .collect();
         let Some(source) = sources.by_id(id) else {
-            return false;
+            return Err(Some(TroubleKind::NotInBuild));
         };
         // A server can be half back, its first page alone: the lists these
         // images need must answer too, one of them at least.
-        let answers = |(system, media): &(&System, Media)| {
-            matches!(
-                source.has_name(system, *media, ""),
-                Ok(_) | Err(SourceError::SystemUnavailable { .. })
-            )
+        let answers = |(system, media): &(&System, Media)| match source.has_name(system, *media, "")
+        {
+            Ok(_) | Err(SourceError::SystemUnavailable { .. }) => Ok(()),
+            Err(e) => Err(e.trouble()),
         };
-        source.prepare(&units, &|| {}).is_ok() && units.iter().take(PROBED_LISTS).any(answers)
+        source.prepare(&units, &|| {}).map_err(|e| e.trouble())?;
+        first_answer(units.iter().map(answers))
     }
 
     /// Downloads the GameTDB lists these targets cannot do without: those

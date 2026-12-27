@@ -10,7 +10,7 @@
  * no key stored → `missing`; a key whose value started with `bad` →
  * `invalid`, with `offline` → `offline` (only that verdict is remembered,
  * in memory, never the value); otherwise `ok`. ScreenScraper answers
- * `unavailable`; libretro (no key) is a `bad-request`.
+ * `unavailable`; libretro (no key) answers unless a scenario says it is down.
  *
  * Integraciones (integrations spec): `integrationsView` computes each
  * card's state with a TS port of the D6 precedence (test scaffolding; the
@@ -26,12 +26,19 @@
  *   account is stored and its daily quota used up; `dev` a developer build
  *   with the account stored (its test reports a quota); `nodev` the
  *   default, every official build: ScreenScraper `unavailable`.
+ * - `?mockServices=both|down|aged|ok|offline|limited` starts with
+ *   something seen of the services (`mockServices.ts`);
  * - `?mockKeychain=locked|denied|unavailable` the keychain refuses: saving
  *   or clearing fails with `keychain-<kind>`, and credentialed cards are
  *   `error` with that reason (never `not-configured`).
  * - `?mockPlatform=macos|windows|linux` what `appInfo().platform` says
  *   (picks the per-OS keychain copy; default `macos`).
  */
+import {
+  createMockServices,
+  MOCK_SERVICES_SCENARIOS,
+  type MockServicesScenario,
+} from './mockServices';
 import { CREDITS } from '@/lib/credits';
 import {
   WORKING,
@@ -123,6 +130,9 @@ export type MockSettingsApi = Pick<
   | 'sourcesInfo'
   | 'testSourceKey'
   | 'integrationsView'
+  | 'integrationsStatus'
+  | 'checkService'
+  | 'onIntegrationsChanged'
   | 'testIntegration'
   | 'forgetIntegration'
   | 'openIntegrationHelp'
@@ -186,6 +196,9 @@ export const readMockIntegrations = () =>
 export const readMockSources = () =>
   urlSwitch('mockSources', MOCK_SOURCES_SCENARIOS);
 /** `?mockKeychain=`, or null (a keychain that works). */
+/** `?mockServices=`, or null (nobody was asked yet). */
+export const readMockServices = () =>
+  urlSwitch('mockServices', MOCK_SERVICES_SCENARIOS);
 export const readMockKeychain = () =>
   urlSwitch('mockKeychain', MOCK_KEYCHAIN_SCENARIOS);
 /** `?mockPlatform=`, else `macos`. */
@@ -332,6 +345,10 @@ export function createMockSettings(opts: {
   integrations?: MockIntegrationsScenario | null;
   /** The `?mockKeychain=` failure (null = a keychain that works). */
   keychain?: MockKeychainScenario | null;
+  /** The `?mockServices=` scenario (null = nobody was asked yet). */
+  services?: MockServicesScenario | null;
+  /** libretro does not respond (`?mockSources=down`). */
+  libretroDown?: boolean;
   /** «Now» for checks and quotas (unix seconds; default the clock). */
   now?: number;
 }): MockSettingsApi {
@@ -398,13 +415,19 @@ export function createMockSettings(opts: {
   const built = (id: SourceId) => id !== 'screenscraper' || ssBuilt;
   /** The cards' health and the last ScreenScraper quota (memory only). */
   const health = new Map<string, Seen>();
+  const services = createMockServices({
+    now,
+    scenario: opts.services ?? null,
+  });
   let ssQuota: { quota: SsQuota; at: number } | null = null;
   /** Saving or clearing a key: what was said about the old one is gone. */
   const forgetHealthOf = (key: CredentialKey) => {
     const e = WORKING.find((w) => w.fields.some((f) => f.key === key));
     if (!e) return;
     health.delete(e.id);
+    services.forget(e.id);
     if (e.id === 'screenscraper') ssQuota = null;
+    services.changed();
   };
   const keychainFails = () => {
     if (keychain) throw new BackendError(`keychain-${keychain}`);
@@ -454,6 +477,19 @@ export function createMockSettings(opts: {
     'screenscraper-user',
     'screenscraper-password',
   ];
+  if (
+    ['down', 'aged', 'ok', 'offline', 'limited'].includes(opts.services ?? '')
+  )
+    for (const k of [
+      'steamgriddb-api-key',
+      'retroachievements-user',
+      'retroachievements-api-key',
+    ] as const)
+      creds[k] = true;
+  if (opts.services) {
+    enableSources(['steamgriddb']);
+    settings.sources.achievements.retroachievements = opts.services !== 'both';
+  }
   switch (scenario) {
     case 'empty':
       seed([]);
@@ -509,6 +545,8 @@ export function createMockSettings(opts: {
     }));
   /** The fake API's answer to one cheap request with the stored keys. */
   const check = (source: SourceId): IntegrationTestResult => {
+    if (source === 'libretro')
+      return { verdict: services.checkLibretro(opts.libretroDown ?? false) };
     const keys = NEEDS(source);
     if (keys.length === 0)
       throw new BackendError(
@@ -518,6 +556,7 @@ export function createMockSettings(opts: {
     if (!built(source)) return { verdict: 'unavailable' };
     keychainFails();
     if (!keys.every((k) => creds[k])) return { verdict: 'missing' };
+    if (services.noConnection()) return { verdict: 'offline' };
     const said = keys.map((k) => verdicts.get(k)).find((v) => v);
     if (said) return { verdict: said };
     if (source !== 'screenscraper') return { verdict: 'ok' };
@@ -529,6 +568,7 @@ export function createMockSettings(opts: {
     keychainFails();
     const keys = e.fields.map((f) => f.key);
     if (!keys.every((k) => creds[k])) return { verdict: 'missing' };
+    if (services.noConnection()) return { verdict: 'offline' };
     const said = keys.map((k) => verdicts.get(k)).find((v) => v);
     return { verdict: said ?? 'ok' };
   };
@@ -543,7 +583,9 @@ export function createMockSettings(opts: {
             ? settings.sources.metadata.wikidata
             : e.id === 'x360db'
               ? settings.sources.metadata.x360db
-              : true;
+              : e.id === 'retroachievements'
+                ? settings.sources.achievements.retroachievements
+                : true;
   /** Like Rust's `view_of`, field order and left-out optionals included. */
   const view = (): IntegrationView[] =>
     WORKING.map((e) => {
@@ -565,7 +607,7 @@ export function createMockSettings(opts: {
         quota,
         now: now(),
       });
-      return {
+      const card = {
         id: e.id,
         enabled: on,
         built: isBuilt,
@@ -575,7 +617,19 @@ export function createMockSettings(opts: {
         ...(seen && { checked_at: seen.at }),
         ...(quota && { quota: { ...quota.quota }, quota_at: quota.at }),
       };
+      return { ...card, status: services.statusOf(card) };
     });
+  /** The views and the services without a card, like Rust's. */
+  const statusView = (): IntegrationView[] => {
+    const card = {
+      id: 'libretro-database',
+      enabled: true,
+      built: true,
+      fields: [],
+      state: 'saved' as const,
+    };
+    return [...view(), { ...card, status: services.statusOf(card) }];
+  };
   const working = (id: string): Integration => {
     const e = WORKING.find((w) => w.id === id);
     if (!e)
@@ -619,6 +673,21 @@ export function createMockSettings(opts: {
     emit();
   };
 
+  const testIntegration = async (
+    id: string,
+  ): Promise<IntegrationTestResult> => {
+    const e = working(id);
+    if (!e.test)
+      throw new BackendError('bad-request', `\`${id}\` has no connection test`);
+    const result = e.source ? check(e.source) : checkFields(e);
+    const at = now();
+    health.set(id, { verdict: result.verdict, at });
+    if (result.quota) ssQuota = { quota: { ...result.quota }, at };
+    services.noteCheck(id, result.verdict);
+    services.changed();
+    return result;
+  };
+
   return {
     opened,
     current: () => cloneSettings(settings),
@@ -630,7 +699,9 @@ export function createMockSettings(opts: {
       const at = now();
       for (const source of answered) {
         const e = integrationForSource(source);
-        if (e) health.set(e.id, { verdict: 'ok', at });
+        if (!e) continue;
+        health.set(e.id, { verdict: 'ok', at });
+        services.note(e.id, 'ok');
       }
       // The mock's jobs only ever report `auth` (no mock run uses up a
       // quota; `?mockIntegrations=quota` seeds that state instead).
@@ -638,7 +709,9 @@ export function createMockSettings(opts: {
         const e = integrationForSource(t.source);
         if (e && t.kind === 'auth')
           health.set(e.id, { verdict: 'invalid', at });
+        services.noteTrouble(t);
       }
+      services.changed();
     },
     integrationViews: () => view(),
     isSourceMissingKey: (id) =>
@@ -858,18 +931,20 @@ export function createMockSettings(opts: {
       return check(source).verdict;
     },
     integrationsView: () => Promise.resolve(view()),
-    async testIntegration(id) {
-      const e = working(id);
-      if (!e.test || (!e.source && e.fields.length === 0))
+    testIntegration,
+    integrationsStatus: () => Promise.resolve(statusView()),
+    onIntegrationsChanged: (cb) => Promise.resolve(services.onChanged(cb)),
+    async checkService(id) {
+      if (!working(id).test)
         throw new BackendError(
           'bad-request',
           `\`${id}\` has no connection test`,
         );
-      const result = e.source ? check(e.source) : checkFields(e);
-      const at = now();
-      health.set(id, { verdict: result.verdict, at });
-      if (result.quota) ssQuota = { quota: { ...result.quota }, at };
-      return result;
+      const wait = services.restOf(id);
+      if (wait !== null) return { asked: false, wait };
+      await testIntegration(id);
+      services.checkedNow(id);
+      return { asked: true };
     },
     async forgetIntegration(id) {
       const e = working(id);

@@ -46,6 +46,7 @@ use serde::Serialize;
 use super::open::OpenLibrary;
 use super::Session;
 use crate::error::IpcError;
+use crate::integrations::board::Asking;
 use crate::state::{now_unix, AppState};
 
 pub use coverly_core::metadata::FieldValue as FieldValueView;
@@ -581,6 +582,9 @@ impl AppState {
         let mut keys = self.keys_of(&session, local, &cache, known);
         keys.blocked_ids = blocked;
         let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
+        let http = Asking::new(&http, &cfg)
+            .with(&self.igdb_config.base, "igdb")
+            .with(&self.igdb_config.token_url, "igdb");
         let ss_on = cfg.settings.sources.metadata.screenscraper_text
             && cfg
                 .settings

@@ -1,6 +1,18 @@
 {
   "entries": [
     {
+      "id": "libretro",
+      "name": "libretro",
+      "kind": "dataset",
+      "group": "art",
+      "status": "working",
+      "test": "libretro",
+      "credits": ["libretro-thumbnails"],
+      "source": "libretro",
+      "setting": "sources.order.libretro",
+      "powers": ["fill"]
+    },
+    {
       "id": "steamgriddb",
       "name": "SteamGridDB",
       "kind": "api-key",

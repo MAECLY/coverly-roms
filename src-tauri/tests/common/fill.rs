@@ -103,6 +103,7 @@ pub fn fill_world() -> FillWorld {
         overrides_dir: dirs.path().join("data"),
         library_dir: None,
         keys: Default::default(),
+        observer: None,
     };
     FillWorld {
         lib,

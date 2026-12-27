@@ -67,6 +67,8 @@ JS argument names are camelCase; payload fields are Rust snake_case. The shapes 
 | `set_credential` / `clear_credential` | `key` (closed set), `value` (set only) | `CredentialStatus` | `bad-request` (unknown key), `keychain-unavailable`, `keychain-locked`, `keychain-denied`, `keychain-failed` |
 | `integrations_view` | — | `IntegrationView[]`, one per working integration: `id`, `enabled`, `built`, `fields` (`{ key, set }`, never a value), `state` (`off`/`unavailable`/`not-configured`/`saved`/`connected`/`error`/`quota`), `reason?`, `checked_at?`, `quota?` (`SsQuota`), `quota_at?`. Reads the cached keychain presence; no network | — (a keychain that cannot be read is an `error` state with its `reason`) |
 | `test_integration` | `id` | `TestResult` (`verdict`: a `KeyCheck`, `quota?`); one authenticated request with the stored keys, recorded as the card's health | `bad-request` (not a working integration, or one without a test), `keychain-*` |
+| `integrations_status` | — | the same as `integrations_view`, for the status bar; never reads the keychain: until another call has, it says nothing about missing keys. No network | — |
+| `check_service` | `id` | `ServiceCheck` (`asked`, `wait?`: seconds until it may be asked again); at most one request a minute per service, none while it asked to slow down | `bad-request` (unknown, or one without a check), `keychain-*` |
 | `forget_integration` | `id` | `IntegrationView[]` (every field of `id` cleared, its health dropped) | `bad-request` (unknown, or no credentials), `keychain-*`; for `retroachievements`, also what kept its stored data from being cleared (`io` or a library error) |
 | `open_integration_help` | `id` | `null` (opens the registry's `help_url`; the webview never sends a URL) | `bad-request`, `io` |
 | `search_entry_art` | `generation`, `entryId`, `media`, `query` | `CandidateView[]` | `no-library`, `stale-library`, `unknown-entry`, `bad-request` (empty, over 120 chars, control chars), `job-running`, `network` |
@@ -92,6 +94,8 @@ JS argument names are camelCase; payload fields are Rust snake_case. The shapes 
 Event `library-scan-progress` → `{ generation, done, total, folder, roms }`: once before the first system folder, then after each.
 
 Job events: `fill-job-progress` → `{ job, phase (gather/apply), done, total, label }` (throttled, ~20 a second, first and last always); `fill-job-changed` → `JobView` on every state change; `library-entries-updated` → `{ generation, entries: EntryArtUpdate[] }` after a job or a drawer action wrote (the UI ignores another generation).
+
+Services event: `integrations-changed` (no payload) when what Coverly saw of a service moved; the status bar asks `integrations_status` again.
 
 Settings event: `settings-changed` → `Settings` after every saved update or reset (the log level is applied at the same time).
 

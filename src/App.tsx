@@ -89,10 +89,14 @@ export default function App() {
   useEffect(() => {
     const note = (ev: Event) => {
       if (useNavStore.getState().screen === 'settings') return;
-      const el =
-        ev.target instanceof Element
-          ? ev.target.closest('[data-settings-opener]')
-          : null;
+      const at = ev.target instanceof Element ? ev.target : null;
+      // A link in a panel that closes names the control that opened it.
+      const via = at
+        ?.closest('[data-settings-via]')
+        ?.getAttribute('data-settings-via');
+      const el = via
+        ? document.getElementById(via)
+        : at?.closest('[data-settings-opener]');
       if (!el) return;
       const all = [...document.querySelectorAll('[data-settings-opener]')];
       opener.current = Math.max(0, all.indexOf(el));
