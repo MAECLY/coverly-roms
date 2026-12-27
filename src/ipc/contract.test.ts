@@ -3271,7 +3271,14 @@ describe('integrations contract', () => {
       'exhausted',
       'not-responding',
       'not-in-build',
+      'limited',
+      'offline',
+      'closed',
+      'app-rejected',
     ] satisfies SourceTrouble['kind'][]);
+    expect(troubles[6]?.source).toBe(
+      'libretro-database' satisfies SourceTrouble['source'],
+    );
   });
 
   it('a plan says which sources failed and how the search went', () => {
