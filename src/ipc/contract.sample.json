@@ -8691,7 +8691,8 @@
       "bad-name",
       "too-big",
       "folder-full",
-      "read-back"
+      "read-back",
+      "bad-list"
     ]
   },
   "device_decisions": ["keep-theirs", "both", "anyway"],

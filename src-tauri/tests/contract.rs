@@ -5435,7 +5435,7 @@ fn device_copy_samples() -> Value {
         ],
         "whys": [
             CopyWhy::Missing, CopyWhy::Changed, CopyWhy::Unreadable, CopyWhy::NameTaken,
-            CopyWhy::BadName, CopyWhy::TooBig, CopyWhy::FolderFull, CopyWhy::ReadBack,
+            CopyWhy::BadName, CopyWhy::TooBig, CopyWhy::FolderFull, CopyWhy::ReadBack, CopyWhy::BadList,
         ],
     })
 }

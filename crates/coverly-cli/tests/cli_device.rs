@@ -1003,7 +1003,16 @@ fn json_has_a_pinned_shape() {
     assert_eq!(keys(&done["space"]), space);
     let plan = c.json(&["sync", &id]);
     let all = [
-        "art", "device", "games", "left", "never", "pictures", "space", "written",
+        "art",
+        "bad_lists",
+        "device",
+        "games",
+        "left",
+        "lists",
+        "never",
+        "pictures",
+        "space",
+        "written",
     ];
     assert_eq!(keys(&plan), all);
     let game = [
@@ -1763,6 +1772,37 @@ fn the_covers_go_with_the_games() {
     let undo = ["undo", "--job", &c.last_job(), "--yes-this-card"];
     (c.writes(&undo).assert().success()).stdout(contains("1 game and 1 picture removed"));
     assert!(!cover("B").exists());
+}
+
+/// Batocera shows only the covers that its list of games names.
+#[test]
+fn a_console_with_a_list_gets_its_covers() {
+    let c = Cards::new();
+    let old = "<gameList>\n\t<game>\n\t\t<path>./Game 01.gba</path>\n\t\t<favorite>true</favorite>\n\t</game>\n</gameList>\n";
+    for i in 0..6 {
+        c.put("Uno", &format!("roms/gba/Game {i:02}.gba"), 700 + i);
+    }
+    let list = c.path("Uno").join("roms/gba/gamelist.xml");
+    std::fs::write(&list, old).unwrap();
+    put(&c.path("Library"), "gba/.media/B.png", &PNG, T);
+    c.run(&["library", "scan"]).assert().success();
+    let id = c.add("Uno", &["--profile", "batocera"]);
+    c.json(&["compare", &id]);
+    c.json(&["pick", &id, "--search", "B"]);
+    (c.device(&["sync", &id]).assert().success()).stdout(
+        contains("Pictures: 1 cover.").and(contains("list of games (gamelist.xml) of gba")),
+    );
+    let done = c.applied(&id, &["--yes-this-card"]);
+    assert_eq!(done["lists"], serde_json::json!(["gba"]));
+    let new = std::fs::read_to_string(&list).unwrap();
+    assert!(new.contains("./images/B-image.png") && new.contains("<favorite>true<"));
+    let undo = ["undo", "--job", &c.last_job(), "--yes-this-card"];
+    c.writes(&undo).assert().success();
+    assert_eq!(std::fs::read_to_string(&list).unwrap(), old);
+    std::fs::write(&list, "<gameList><game>").unwrap();
+    (c.device(&["sync", &id]).assert().success()).stdout(contains(
+        "The list of games of gba on the device cannot be read",
+    ));
 }
 
 #[test]

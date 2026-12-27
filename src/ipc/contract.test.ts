@@ -1525,8 +1525,10 @@ describe('wire contract', () => {
     ] satisfies (keyof PictureTally)[]);
     expect(keys(plan)).toEqual([
       'art',
+      'bad_lists',
       'games',
       'left',
+      'lists',
       'never',
       'space',
       'stamp',
@@ -1619,6 +1621,8 @@ describe('wire contract', () => {
       'job',
       'left',
       'library',
+      'lists_failed',
+      'lists_kept',
       'not_kept',
       'not_kept_games',
       'of',

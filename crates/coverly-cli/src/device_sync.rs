@@ -152,6 +152,8 @@ pub fn sync(db: &mut LibraryDb, dir: &Path, cache: &Cache, args: &SyncArgs) -> R
             "games": plan.games,
             "pictures": plan.pictures,
             "art": plan.art,
+            "lists": plan.lists,
+            "bad_lists": plan.bad_lists,
             "left": plan.left,
             "never": plan.never,
             "space": plan.space,
@@ -227,8 +229,8 @@ fn pictures(plan: &DevicePlan) -> String {
     if !plan.lists.is_empty() {
         let _ = writeln!(
             out,
-            "They are added to the device's own list of games (gamelist.xml) of {}, that is kept \
-             on this computer first. Nothing that it says changes.",
+            "They are added to the device's own list of games (gamelist.xml) of {}. A copy \
+             of it is kept on this computer first, and nothing that it says changes.",
             plan.lists.join(", ")
         );
     }
