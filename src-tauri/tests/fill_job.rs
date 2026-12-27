@@ -232,6 +232,21 @@ fn an_image_reviewed_after_the_job_is_written_then() {
     assert!(cover(&w, "001 Golden Sun").exists());
 }
 
+/// Two ROMs of one game share the cover file: the second finds it there,
+/// and has a cover like the first.
+#[test]
+fn a_cover_that_another_rom_just_wrote_counts_as_one() {
+    let w = fill_world();
+    common::write(w.lib.path(), "ROMS/GBA/001 Golden Sun.zip", b"zip");
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let id = planned(&w, &jobs, &rec, None);
+    jobs.run(id, rec.clone()).unwrap();
+    let totals = wait_for(&rec, JobState::Done).result.unwrap();
+    assert_eq!((totals.filled, totals.existing), (2, 1));
+    let covers = totals.covers.unwrap();
+    assert_eq!((covers.games, covers.filled), (5, 3));
+}
+
 /// A second run paused half way resumes into its own journal.
 #[test]
 fn a_paused_second_run_resumes_where_it_was() {

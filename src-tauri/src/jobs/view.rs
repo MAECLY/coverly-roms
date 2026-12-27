@@ -269,11 +269,15 @@ fn blame(list: &mut Vec<GapView>, sources: &[String]) {
 impl JobTotalsView {
     /// Counts `item`, which ended as `status`.
     pub fn add(&mut self, item: &PlanItem, status: &ItemStatus) {
-        let filled = matches!(status, ItemStatus::Filled { .. });
+        // Another ROM of the job may have written the file both share.
+        let has_one = matches!(
+            status,
+            ItemStatus::Filled { .. } | ItemStatus::SkippedExists
+        );
         if item.media == Media::Cover && !item.replaces_existing {
             let covers = self.covers.get_or_insert_with(CoversView::default);
             covers.games += 1;
-            covers.filled += usize::from(filled);
+            covers.filled += usize::from(has_one);
         }
         match status {
             ItemStatus::Filled { source, .. } => {
