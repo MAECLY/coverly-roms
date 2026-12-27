@@ -478,7 +478,8 @@ Do not paint good or bad in `CheckStage`: those counts exist only at the end. Do
 **As built (PR 6).**
 
 - The codes are `found`, `found-partly`, `nothing`, `not-searched`, `filled`, `replaced`, `no-art`, `failed` and `kept`. "Found" means any of the chosen image types, so the text says «con imagen», not «con portada».
-- The counts also carry `no_art`, to match «Sin arte» in the final result.
+- The counts also carry `no_art`: while writing, an image that a source lists and does not have. What the search found no art for is only in the result, so the scene says «no disponibles» and the result «Sin arte».
+- The counts of a write are only those of what it set out to write. They go on after a pause and in the next location, and start at zero in a write after a later review.
 - `troubles` goes in every event while there is one, not only when it changes: a screen opened late still sees it.
 - When a second pass finds what the first could not search, the counts are corrected.
 
