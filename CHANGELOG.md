@@ -130,6 +130,15 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     job starts.
   - `coverly fill` prints the same counts, and ends with code 5 when no source
     could be asked. It ended with 0.
+- **One source that fails no longer stops a fill.** When libretro or
+  SteamGridDB asked to slow down, timed out or refused the connection, the
+  whole search paused, also with another source working.
+  - The search goes on with the others and says which one was left out and why.
+    It pauses only when no online source is left.
+  - A source that asked for a short wait is asked once more at the end.
+  - Without the name catalogues, games are searched by their file name.
+  - ScreenScraper says when it is closed for now or does not accept this
+    version of Coverly, instead of blaming your account.
 
 ## [0.6.3] - 2026-12-26
 
