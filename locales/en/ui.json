@@ -3208,6 +3208,8 @@
   },
   "viewer": {
     "of": "{i} of {n}",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen",
     "page": "Page {i} of {n}",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",

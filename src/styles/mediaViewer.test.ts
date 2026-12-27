@@ -26,4 +26,8 @@ describe('media viewer', () => {
     expect(video).toMatch(/max-height:\s*none;/);
     expect(video).toMatch(/object-fit:\s*contain;/);
   });
+
+  it('leaves a right click to the image, for its own menu', () => {
+    expect(rule('.media-viewer__image')).not.toMatch(/pointer-events/);
+  });
 });

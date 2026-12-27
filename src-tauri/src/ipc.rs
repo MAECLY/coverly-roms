@@ -104,6 +104,23 @@ pub struct AppInfo {
     pub platform: &'static str,
 }
 
+/// Whether the app's window is full screen (the image viewer).
+#[tauri::command]
+pub fn window_fullscreen(window: tauri::WebviewWindow) -> Result<bool, IpcError> {
+    window
+        .is_fullscreen()
+        .map_err(|e| IpcError::Io(e.to_string()))
+}
+
+/// Makes the app's window full screen, or gives it back. A command of ours,
+/// so the webview needs no permission over windows.
+#[tauri::command]
+pub fn set_window_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(), IpcError> {
+    window
+        .set_fullscreen(on)
+        .map_err(|e| IpcError::Io(e.to_string()))
+}
+
 /// Who we are and which versions are running.
 #[tauri::command]
 pub fn app_info() -> AppInfo {

@@ -228,6 +228,8 @@ export function createTauriBackend(): Backend {
   return {
     kind: 'tauri',
     appInfo: () => call<AppInfo>('app_info'),
+    windowFullscreen: () => call<boolean>('window_fullscreen'),
+    setWindowFullscreen: (on) => call<void>('set_window_fullscreen', { on }),
     openLibrary: (path, profileId) =>
       call<LibraryView>('open_library', { path, profileId: profileId ?? null }),
     onScanProgress: (cb) =>

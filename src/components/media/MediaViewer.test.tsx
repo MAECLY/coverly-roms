@@ -27,6 +27,7 @@ import {
 import { DEFAULT_PREFS, type ViewPrefs } from '@/lib/viewPrefs';
 import { usePlayerStore } from '@/stores/playerStore';
 import { useViewerStore } from '@/stores/viewerStore';
+import { stubLayout } from '@/test/layout';
 
 import { MediaViewer } from './MediaViewer';
 import { GAME, listing as trackListing } from './testTracks';
@@ -266,7 +267,8 @@ describe('MediaViewer (extras D17, D23, §8.1)', () => {
     await screen.findByRole('img', { name: 'Poster.jpg' });
     expect(
       screen.getByRole('button', { name: 'Archivo siguiente' }),
-    ).toBeDisabled();
+    ).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Archivo siguiente' }));
     fireEvent.keyDown(dialog(), { key: 'ArrowRight' });
     expect(useViewerStore.getState().open?.path).toBe('Artwork/Poster.jpg');
   });
@@ -308,38 +310,281 @@ describe('MediaViewer (extras D17, D23, §8.1)', () => {
     fireEvent.keyDown(img, { key: '-' });
     expect(screen.getByText('150', { selector: 'bdi' })).toBeInTheDocument();
     fireEvent.keyDown(img, { key: '0', ctrlKey: true });
-    expect(img.style.width).toBe('');
+    expect(img.style.width).toBe('400px');
     fireEvent.click(screen.getByRole('button', { name: 'Ampliar' }));
+    expect(img.style.width).toBe('600px');
     fireEvent.click(screen.getByRole('button', { name: 'Ajustar' }));
-    expect(img.style.width).toBe('');
+    expect(img.style.width).toBe('400px');
     expect(spy).not.toHaveBeenCalled();
     expect(screen.getByTestId('cover')).toHaveTextContent('m');
   });
 
-  it('a zoomed image takes the focus and its arrows pan, not step', async () => {
-    fakeBackend();
+  describe('an image in a stage of 800 × 600', () => {
+    let undo: () => void;
+    beforeEach(() => (undo = stubLayout(800, 600)));
+    afterEach(() => undo());
+
+    /** An image, of 1600 × 1200 or `size`, fitted; its stage and where it
+     * is. */
+    async function image(size: readonly [number, number] = [1600, 1200]) {
+      fakeBackend();
+      show();
+      openAt('Artwork/Box Front.png');
+      const img = await screen.findByRole('img', { name: 'Box Front.png' });
+      Object.defineProperty(img, 'naturalWidth', { value: size[0] });
+      Object.defineProperty(img, 'naturalHeight', { value: size[1] });
+      fireEvent.load(img);
+      const stage = img.closest<HTMLElement>('.media-viewer__stage')!;
+      const at = () => {
+        const m = /\+ (-?[\d.]+)px\), calc\(-50% \+ (-?[\d.]+)px/.exec(
+          img.style.transform,
+        )!;
+        return {
+          w: Math.round(parseFloat(img.style.width)),
+          x: Math.round(Number(m[1])),
+          y: Math.round(Number(m[2])),
+        };
+      };
+      return { img, stage, at };
+    }
+
+    const pointer = (
+      on: HTMLElement,
+      type: string,
+      x: number,
+      y: number,
+      buttons = 1,
+    ) =>
+      fireEvent(
+        on,
+        Object.assign(
+          new MouseEvent(type, { clientX: x, clientY: y, button: 0, buttons }),
+          { pointerId: 1 },
+        ),
+      );
+
+    it('fits, and its arrows move it once enlarged and focused', async () => {
+      const { stage, at } = await image();
+      // 32 px of room: 768 by 576 would do; the height decides.
+      expect(at()).toEqual({ w: 757, x: 0, y: 0 });
+      // Fitted: nothing to move, so the stage is not a tab stop.
+      expect(stage).toHaveAttribute('tabindex', '-1');
+      fireEvent.keyDown(dialog(), { key: '1' });
+      expect(at()).toEqual({ w: 1600, x: 0, y: 0 });
+      expect(stage).toHaveAttribute('tabindex', '0');
+      expect(stage).toHaveAccessibleName('Box Front.png');
+      stage.focus();
+      fireEvent.keyDown(stage, { key: 'ArrowRight' });
+      expect(at().x).toBe(-60);
+      expect(useViewerStore.getState().open?.path).toBe(
+        'Artwork/Box Front.png',
+      );
+      // Fitted again it keeps the focus, so the keys go on.
+      fireEvent.keyDown(stage, { key: '0' });
+      expect(stage).toHaveAttribute('tabindex', '-1');
+      expect(stage).toHaveFocus();
+      fireEvent.keyDown(stage, { key: '1' });
+      fireEvent.keyDown(stage, { key: 'ArrowRight' });
+      // From the dialog itself: up, down and Shift move it, ←/→ step.
+      fireEvent.keyDown(dialog(), { key: 'ArrowDown' });
+      fireEvent.keyDown(dialog(), { key: 'ArrowLeft', shiftKey: true });
+      expect(at()).toEqual({ w: 1600, x: 0, y: -60 });
+      fireEvent.keyDown(dialog(), { key: 'ArrowRight' });
+      expect(useViewerStore.getState().open?.path).toBe('Artwork/Box Back.png');
+    });
+
+    it('the wheel, a pinch and a double click zoom at the pointer', async () => {
+      const { stage, at } = await image();
+      // The right edge, half way down.
+      const point = { clientX: 800, clientY: 300 };
+      const notch = new WheelEvent('wheel', {
+        ...point,
+        deltaY: -600,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => void stage.dispatchEvent(notch));
+      expect(notch.defaultPrevented).toBe(true);
+      const { w, x } = at();
+      expect(w).toBeGreaterThan(2500);
+      // What was 400 px right of the centre is still there.
+      expect((400 - x) / w).toBeCloseTo(400 / 757, 1);
+      fireEvent.dblClick(stage, point);
+      expect(at()).toEqual({ w: 757, x: 0, y: 0 });
+      fireEvent.dblClick(stage, point);
+      expect(at().w).toBe(1600);
+      expect(at().x).toBeLessThan(0);
+      fireEvent.dblClick(stage, point);
+      // WKWebView's pinch: the scale since the fingers went down.
+      const pinch = (type: string, scale: number) =>
+        act(
+          () =>
+            void stage.dispatchEvent(
+              Object.assign(new Event(type, { cancelable: true }), {
+                scale,
+                clientX: 400,
+                clientY: 300,
+              }),
+            ),
+        );
+      pinch('gesturestart', 1);
+      pinch('gesturechange', 1.5);
+      pinch('gesturechange', 2);
+      expect(at()).toEqual({ w: 1515, x: 0, y: 0 });
+    });
+
+    it('a drag moves it, never past its edge', async () => {
+      const { stage, at } = await image();
+      fireEvent.keyDown(dialog(), { key: '1' });
+      pointer(stage, 'pointerdown', 400, 300);
+      pointer(stage, 'pointermove', 450, 280);
+      expect(at()).toEqual({ w: 1600, x: 50, y: -20 });
+      pointer(stage, 'pointermove', 4000, 280);
+      expect(at().x).toBe(400);
+      pointer(stage, 'pointerup', 4000, 280, 0);
+      pointer(stage, 'pointermove', 0, 0, 0);
+      expect(at().x).toBe(400);
+    });
+
+    it('a drag ends when its button is no longer down', async () => {
+      const { stage, at } = await image();
+      fireEvent.keyDown(dialog(), { key: '1' });
+      pointer(stage, 'pointerdown', 400, 300);
+      pointer(stage, 'pointermove', 450, 280);
+      // Released where nobody said so (a menu, another window).
+      pointer(stage, 'pointermove', 500, 200, 0);
+      expect(stage).not.toHaveAttribute('data-dragging');
+      // Pressed again elsewhere: not this drag.
+      pointer(stage, 'pointermove', 300, 100);
+      expect(at()).toEqual({ w: 1600, x: 50, y: -20 });
+    });
+
+    it('←/→ change the file when only the height is out of sight', async () => {
+      const { stage, at } = await image([600, 1200]);
+      fireEvent.keyDown(dialog(), { key: '1' });
+      pointer(stage, 'pointerdown', 400, 300);
+      pointer(stage, 'pointermove', 450, 280);
+      pointer(stage, 'pointerup', 450, 280, 0);
+      stage.focus();
+      expect(at()).toEqual({ w: 600, x: 0, y: -20 });
+      fireEvent.keyDown(stage, { key: 'ArrowDown' });
+      expect(at().y).toBe(-80);
+      fireEvent.keyDown(stage, { key: 'ArrowRight' });
+      expect(useViewerStore.getState().open?.path).toBe('Artwork/Box Back.png');
+      // The image that had the focus is gone; the keys go on.
+      await waitFor(() => expect(dialog()).toHaveFocus());
+    });
+
+    it('a small image opens enlarged and gets to 100 %', async () => {
+      const { img, at } = await image([200, 300]);
+      expect(at().w).toBe(320);
+      const out = screen.getByRole('button', { name: 'Reducir' });
+      const fit = screen.getByRole('button', { name: 'Ajustar' });
+      expect(fit).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.keyDown(dialog(), { key: '1' });
+      expect(img.style.width).toBe('200px');
+      expect(screen.getByText('100', { selector: 'bdi' })).toBeInTheDocument();
+      expect(out).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(fit);
+      expect(at().w).toBe(320);
+      fireEvent.click(out);
+      fireEvent.click(out);
+      expect(img.style.width).toBe('200px');
+    });
+
+    it('at its limit a zoom button keeps the focus', async () => {
+      await image();
+      const out = screen.getByRole('button', { name: 'Reducir' });
+      expect(out).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.keyDown(dialog(), { key: '+' });
+      expect(out).not.toHaveAttribute('aria-disabled');
+      out.focus();
+      fireEvent.click(out);
+      expect(out).toHaveAttribute('aria-disabled', 'true');
+      expect(out).toHaveFocus();
+    });
+
+    it('fills the screen; Escape leaves that first, then closes', async () => {
+      const asked: boolean[] = [];
+      fakeBackend();
+      setBackend({
+        ...fakeBackend(),
+        windowFullscreen: async () => false,
+        setWindowFullscreen: async (on: boolean) => void asked.push(on),
+      } as unknown as Backend);
+      show();
+      openAt('Artwork/Box Front.png');
+      await screen.findByRole('img', { name: 'Box Front.png' });
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Pantalla completa' }),
+      );
+      expect(dialog()).toHaveAttribute('data-full');
+      // The dialog keeps its name.
+      expect(dialog()).toHaveAccessibleName('Box Front.png');
+      await waitFor(() => expect(asked).toEqual([true]));
+      // It stays full screen on the next image.
+      fireEvent.keyDown(dialog(), { key: 'ArrowRight' });
+      await screen.findByRole('img', { name: 'Box Back.png' });
+      expect(dialog()).toHaveAttribute('data-full');
+      fireEvent.keyDown(dialog(), { key: 'Escape' });
+      expect(dialog()).not.toHaveAttribute('data-full');
+      await waitFor(() => expect(asked).toEqual([true, false]));
+      fireEvent.keyDown(dialog(), { key: 'f' });
+      expect(dialog()).toHaveAttribute('data-full');
+      await waitFor(() => expect(asked).toEqual([true, false, true]));
+      fireEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await waitFor(() => expect(asked).toEqual([true, false, true, false]));
+    });
+  });
+
+  it('stays full screen while the next file loads', async () => {
+    let arrive: (url: string) => void = () => undefined;
+    const first = { url: 'blob:first', mime: 'image/png', kind: 'image' };
+    const extrasMedia = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockImplementation(
+        () =>
+          new Promise((done) => {
+            arrive = (url) => done({ ...first, url });
+          }),
+      );
+    fakeBackend({ extrasMedia });
     show();
     openAt('Artwork/Box Front.png');
-    const img = await screen.findByRole('img', { name: 'Box Front.png' });
-    Object.defineProperty(img, 'naturalWidth', { value: 400 });
-    Object.defineProperty(img, 'naturalHeight', { value: 300 });
-    fireEvent.load(img);
-    const stage = img.closest<HTMLElement>('.media-viewer__stage')!;
-    // Fitted: nothing to pan, so the stage is not a tab stop.
-    expect(stage).not.toHaveAttribute('tabindex');
-    fireEvent.keyDown(dialog(), { key: '+' });
-    expect(stage).toHaveAttribute('tabindex', '0');
-    expect(stage).toHaveAccessibleName('Box Front.png');
-    Object.defineProperty(stage, 'scrollWidth', { value: 1200 });
-    Object.defineProperty(stage, 'clientWidth', { value: 600 });
-    stage.focus();
-    const right = fireEvent.keyDown(stage, { key: 'ArrowRight' });
-    // Left to the browser, which scrolls the stage.
-    expect(right).toBe(true);
-    expect(useViewerStore.getState().open?.path).toBe('Artwork/Box Front.png');
-    // From the dialog itself the arrows still step through the category.
+    await screen.findByRole('img', { name: 'Box Front.png' });
+    fireEvent.keyDown(dialog(), { key: 'f' });
     fireEvent.keyDown(dialog(), { key: 'ArrowRight' });
-    expect(useViewerStore.getState().open?.path).toBe('Artwork/Box Back.png');
+    await waitFor(() => expect(extrasMedia).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(dialog()).toHaveAttribute('data-full');
+    expect(
+      screen.getByRole('button', { name: 'Salir de pantalla completa' }),
+    ).toBeInTheDocument();
+    // Escape in the meantime leaves full screen, not the viewer.
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    expect(dialog()).not.toHaveAttribute('data-full');
+    await act(async () => arrive('blob:second'));
+    await screen.findByRole('img', { name: 'Box Back.png' });
+    expect(dialog()).not.toHaveAttribute('data-full');
+  });
+
+  it('full screen is for text and video too, not for what is not shown', async () => {
+    fakeBackend();
+    show();
+    openAt('Readme.nfo');
+    await screen.findByText(/TIDEWALKER/, { selector: 'pre' });
+    expect(
+      screen.getByRole('button', { name: 'Pantalla completa' }),
+    ).toBeInTheDocument();
+    openAt('Themes/Tidewalker.p3t');
+    await screen.findByText('Coverly no puede mostrar este archivo aquí.');
+    expect(
+      screen.queryByRole('button', { name: 'Pantalla completa' }),
+    ).toBeNull();
+    fireEvent.keyDown(dialog(), { key: 'f' });
+    expect(dialog()).not.toHaveAttribute('data-full');
   });
 
   it('a wide .nfo scrolls sideways with the arrows from its text', async () => {

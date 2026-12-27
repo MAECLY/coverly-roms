@@ -121,6 +121,10 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Changed
 
+- **The viewer zooms where you point and fills the screen.** The wheel, a
+  trackpad pinch and a double click zoom an image at the pointer, and you drag
+  it to move it. «Full screen» (F) works for the images, PDFs, videos and texts
+  of Extras. Escape leaves full screen first, then closes the viewer.
 - The status bar stays on one line. In a narrow window it leaves out the scan
   time and shortens what your games have inside.
 - A game in a `.zip` or `.7z` that ES-DE, Batocera or Knulli does not show, like
