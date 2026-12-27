@@ -2,8 +2,9 @@
 //! known about each, a small picture of one, and «Quitar» with its way
 //! back.
 //!
-//! The list tells an image by its length and its size in pixels, without
-//! reading it whole: a card takes minutes to read. [`AppState::library_image`]
+//! The list tells an image by its length, without opening it: a card takes
+//! minutes to read. Only the size of one nothing is known of is read, from
+//! its header. [`AppState::library_image`]
 //! checks the digest of the one the viewer shows. What is not known is
 //! said so, never made up.
 
@@ -35,6 +36,8 @@ use crate::state::AppState;
 const THUMB: (u32, u32) = (640, 480);
 /// A file this small is served as it is.
 const SMALL_FILE: u64 = 64 * 1024;
+/// Files read at a time.
+const READERS: usize = 8;
 /// Card file systems keep times to two seconds.
 const CLOCK_SLACK: i64 = 2;
 
@@ -100,6 +103,13 @@ struct Removal {
 struct OnDisk {
     len: u64,
     mtime: i64,
+}
+
+/// What is known of a file.
+#[derive(Default)]
+struct Known {
+    source: Option<String>,
+    at: i64,
     size: Option<(u32, u32)>,
 }
 
@@ -108,47 +118,60 @@ fn format_of(path: &Path) -> Option<String> {
     Some(if ext == "jpeg" { "jpg".into() } else { ext })
 }
 
-/// `probed` is where the sizes are kept; without it the file is not opened.
-fn look(path: &Path, probed: Option<&mut Probed>) -> Option<OnDisk> {
+fn look(path: &Path) -> Option<OnDisk> {
     let meta = fs::metadata(path).ok().filter(fs::Metadata::is_file)?;
-    let len = meta.len();
     let mtime = meta
         .modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .and_then(|d| i64::try_from(d.as_secs()).ok())
         .unwrap_or_default();
-    let size = probed.and_then(|probed| match probed.get(path) {
-        Some((l, m, size)) if (*l, *m) == (len, mtime) => *size,
-        _ => {
-            let size = probe_file_dimensions(path);
-            probed.insert(path.to_path_buf(), (len, mtime, size));
-            size
+    Some(OnDisk {
+        len: meta.len(),
+        mtime,
+    })
+}
+
+/// Reads the size of each of `todo`, a few files at a time: opening one
+/// takes milliseconds, and a library has thousands.
+fn probe_all(todo: &[&Path]) -> Vec<Option<(u32, u32)>> {
+    let mut sizes = vec![None; todo.len()];
+    let share = todo.len().div_ceil(READERS).max(1);
+    std::thread::scope(|s| {
+        for (paths, out) in todo.chunks(share).zip(sizes.chunks_mut(share)) {
+            s.spawn(move || {
+                for (path, size) in paths.iter().zip(out) {
+                    *size = probe_file_dimensions(path);
+                }
+            });
         }
     });
-    Some(OnDisk { len, mtime, size })
+    sizes
 }
 
 /// What is known about a file: its source, when that is known, and when it
 /// was added. `sha1` (the viewer) must match; without it (the list) the
-/// length and the size do.
+/// length does.
 fn known(
     slot: Media,
     file: &OnDisk,
     sha1: Option<&str>,
     rows: &[KnownArt],
     filled: Option<&FilledFile>,
-) -> Option<(Option<String>, i64)> {
+) -> Option<Known> {
     let row = rows.iter().filter(|k| k.slot == slot).find(|k| {
         let same = match (sha1, &k.sha1) {
             (Some(have), Some(want)) => have == want,
             _ => true,
         };
-        same && k.bytes == Some(file.len) && k.size.is_none_or(|s| file.size.is_none_or(|f| s == f))
+        same && k.bytes == Some(file.len)
     });
     if let Some(k) = row {
-        let source = Some(k.source.clone()).filter(|s| !s.is_empty());
-        return Some((source, k.at));
+        return Some(Known {
+            source: Some(k.source.clone()).filter(|s| !s.is_empty()),
+            at: k.at,
+            size: k.size,
+        });
     }
     let f = filled?;
     let same = match sha1 {
@@ -162,28 +185,36 @@ fn known(
             !other && (f.from - CLOCK_SLACK..=f.until + CLOCK_SLACK).contains(&file.mtime)
         }
     };
-    same.then_some((None, f.from))
+    same.then(|| Known {
+        at: f.from,
+        ..Known::default()
+    })
 }
 
-fn view(
-    entry: u32,
-    slot: Media,
-    path: &Path,
-    file: &OnDisk,
-    of: Option<(Option<String>, i64)>,
-) -> LibraryImage {
+fn view(entry: u32, slot: Media, path: &Path, file: &OnDisk, of: Option<Known>) -> LibraryImage {
     let mine = of.is_some();
-    let (source, added_at) = of.map_or((None, None), |(s, at)| (s, Some(at)));
+    let added_at = of.as_ref().map(|k| k.at);
+    let Known { source, size, .. } = of.unwrap_or_default();
     LibraryImage {
         entry,
         slot,
         mine,
         source,
         added_at,
-        width: file.size.map(|s| s.0),
-        height: file.size.map(|s| s.1),
+        width: size.map(|s| s.0),
+        height: size.map(|s| s.1),
         bytes: Some(file.len),
         format: format_of(path),
+    }
+}
+
+/// The image with the size its file has.
+fn sized(image: LibraryImage, path: &Path) -> LibraryImage {
+    let (width, height) = probe_file_dimensions(path).unzip();
+    LibraryImage {
+        width,
+        height,
+        ..image
     }
 }
 
@@ -192,11 +223,13 @@ fn kept(dir: &Path, c: &ArtChoice) -> Option<PathBuf> {
     kept_path(dir, c.sha1.as_deref()?, c.ext.as_deref()?)
 }
 
-fn of_choice(c: &ArtChoice) -> (Option<String>, i64) {
-    (
-        Some(c.source.clone()).filter(|s| !s.is_empty()),
-        c.chosen_at,
-    )
+fn of_choice(c: &ArtChoice) -> Known {
+    Known {
+        source: Some(c.source.clone()).filter(|s| !s.is_empty()),
+        at: c.chosen_at,
+        // Of the image as it was offered, not of the one kept.
+        size: None,
+    }
 }
 
 impl AppState {
@@ -228,24 +261,49 @@ impl AppState {
     /// Every image of the connected locations of the open library, in the
     /// order of its entries.
     pub fn library_images(&self, generation: u64) -> Result<Vec<LibraryImage>, IpcError> {
-        // Taken out while it is used: a removal never waits for a card.
-        let mut probed = std::mem::take(&mut self.images_state().probed);
-        let out = self.walk_images(generation, Some(&mut probed));
-        self.images_state().probed = probed;
-        out
+        let (mut images, files): (Vec<_>, Vec<_>) =
+            self.walk_images(generation)?.into_iter().unzip();
+        // The sizes nothing says are read once, while the files stay.
+        let mut todo = Vec::new();
+        {
+            let state = self.images_state();
+            for (i, (image, (path, file))) in images.iter_mut().zip(&files).enumerate() {
+                if image.width.is_some() {
+                    continue;
+                }
+                match state.probed.get(path) {
+                    Some((len, mtime, size)) if (*len, *mtime) == (file.len, file.mtime) => {
+                        (image.width, image.height) = size.unzip();
+                    }
+                    _ => todo.push(i),
+                }
+            }
+        }
+        // Not under the lock: a removal never waits for a card.
+        let paths: Vec<&Path> = todo.iter().map(|&i| files[i].0.as_path()).collect();
+        let sizes = probe_all(&paths);
+        let mut state = self.images_state();
+        for (i, size) in todo.into_iter().zip(sizes) {
+            let (path, file) = &files[i];
+            (images[i].width, images[i].height) = size.unzip();
+            state
+                .probed
+                .insert(path.clone(), (file.len, file.mtime, size));
+        }
+        Ok(images)
     }
 
     /// How many of them the user added, for the sidebar: no file is opened.
     pub fn count_library_images(&self, generation: u64) -> Result<usize, IpcError> {
-        let all = self.walk_images(generation, None)?;
-        Ok(all.iter().filter(|i| i.mine).count())
+        let all = self.walk_images(generation)?;
+        Ok(all.iter().filter(|(i, _)| i.mine).count())
     }
 
+    /// Every image and its file, no file opened.
     fn walk_images(
         &self,
         generation: u64,
-        mut probed: Option<&mut Probed>,
-    ) -> Result<Vec<LibraryImage>, IpcError> {
+    ) -> Result<Vec<(LibraryImage, (PathBuf, OnDisk))>, IpcError> {
         let library = self.open_library(generation)?;
         let choices = self.read_choices();
         let kept_dir = self.fill_config().overrides_dir.join(CHOICES_DIR);
@@ -262,11 +320,12 @@ impl AppState {
                     .get(&rel_of(&e.rom.path, &session.root))
                     .map_or(&[][..], Vec::as_slice);
                 for (&media, path) in &e.art {
-                    let Some(file) = look(path, probed.as_deref_mut()) else {
+                    let Some(file) = look(path) else {
                         continue;
                     };
                     let of = known(media, &file, None, rows, filled.get(path));
-                    out.push(view(entry, media, path, &file, of));
+                    let image = view(entry, media, path, &file, of);
+                    out.push((image, (path.clone(), file)));
                 }
                 // The slots the layout has no folder for (D26).
                 let Some(game) = choices.get(&e.rom.path) else {
@@ -276,8 +335,9 @@ impl AppState {
                     let Some(path) = kept(&kept_dir, c) else {
                         continue;
                     };
-                    if let Some(file) = look(&path, probed.as_deref_mut()) {
-                        out.push(view(entry, media, &path, &file, Some(of_choice(c))));
+                    if let Some(file) = look(&path) {
+                        let image = view(entry, media, &path, &file, Some(of_choice(c)));
+                        out.push((image, (path, file)));
                     }
                 }
             }
@@ -300,17 +360,19 @@ impl AppState {
         let (session, local) = self.entry_session(generation, id)?;
         let e = &session.entries[local as usize];
         let missing = || IpcError::ArtMissing(media_name(media));
-        let mut fresh = Probed::new();
         let Some(path) = e.art.get(&media) else {
             let choice = self.read_choices().slot(&e.rom.path, media).cloned();
             let c = choice.ok_or_else(missing)?;
             let dir = self.fill_config().overrides_dir.join(CHOICES_DIR);
             let path = kept(&dir, &c).ok_or_else(missing)?;
-            let file = look(&path, Some(&mut fresh)).ok_or_else(missing)?;
-            return Ok(view(id, media, &path, &file, Some(of_choice(&c))));
+            let file = look(&path).ok_or_else(missing)?;
+            return Ok(sized(
+                view(id, media, &path, &file, Some(of_choice(&c))),
+                &path,
+            ));
         };
         inside_root(&session, path)?;
-        let file = look(path, Some(&mut fresh)).ok_or_else(missing)?;
+        let file = look(path).ok_or_else(missing)?;
         let sha1 = sha1_hex(&self.read_entry_art(generation, id, media)?).to_ascii_lowercase();
         let library = self.open_library(generation)?;
         let rows = library
@@ -322,7 +384,7 @@ impl AppState {
             .unwrap_or_default();
         let filled = self.filled();
         let of = known(media, &file, Some(&sha1), &rows, filled.get(path));
-        Ok(view(id, media, path, &file, of))
+        Ok(sized(view(id, media, path, &file, of), path))
     }
 
     /// A small picture of an image, never larger than it is; a file that

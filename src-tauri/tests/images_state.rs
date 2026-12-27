@@ -230,3 +230,28 @@ fn a_newer_job_is_never_undone_instead() {
         .unwrap();
     assert_eq!(l.list()[0].entry, 1);
 }
+
+/// `cargo test -p coverly-roms --release --test images_state -- --ignored --nocapture`
+#[test]
+#[ignore = "measures; run in release"]
+fn five_thousand_images() {
+    let l = library();
+    l.upload(1, Media::Cover, (600, 800));
+    let first = pngs(&l.roots[1]).remove(0);
+    let bytes = fs::read(&first).unwrap();
+    let name = first.file_name().unwrap().to_str().unwrap();
+    for i in 0..5000 {
+        write(&l.roots[1], &format!("GBA/Game {i}.gba"), b"rom");
+        let to = first.with_file_name(name.replace("Beta (USA)", &format!("Game {i}")));
+        fs::write(to, &bytes).unwrap();
+    }
+    let view = l.st.open_my_library(&mut |_| {}).unwrap();
+    for what in ["first", "again"] {
+        let at = std::time::Instant::now();
+        let n = l.st.library_images(view.generation).unwrap().len();
+        println!("list, {what}: {n} images in {:?}", at.elapsed());
+    }
+    let at = std::time::Instant::now();
+    l.st.count_library_images(view.generation).unwrap();
+    println!("count: {:?}", at.elapsed());
+}
