@@ -646,7 +646,15 @@ export function LibraryScreen() {
         />
       )}
       {overlay === 'review' && (
-        <ReviewQueue view={view} onClose={() => setOverlay('wizard')} />
+        <ReviewQueue
+          view={view}
+          onClose={() =>
+            // Back to where it was opened: a finished job is in Trabajos.
+            setOverlay(
+              useJobStore.getState().job?.state === 'done' ? 'jobs' : 'wizard',
+            )
+          }
+        />
       )}
       {overlay === 'jobs' && <JobsPanel view={view} onClose={closeOverlay} />}
       {overlay === 'reports' && (

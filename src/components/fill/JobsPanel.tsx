@@ -41,14 +41,14 @@ import type {
   ExportFormat,
   JobHistoryItem,
   JobItemView,
-  JobTotals,
   LibraryView,
+  SourceId,
   StructureUndo,
 } from '@/ipc/types';
 import { CopyHistory } from '@/components/devices/copy/CopyHistory';
 import { copiedText } from '@/components/devices/copy/copyText';
 import { foldHistory, type HistoryRow } from '@/lib/jobHistory';
-import { couldNotSearch, partlyFinished } from '@/lib/fillOutcome';
+import { couldNotSearch, partlyFinished, written } from '@/lib/fillOutcome';
 import { undoCounts } from '@/components/organize/undoCounts';
 import { useRate } from '@/hooks/useRate';
 import { etaKey, etaSeconds } from '@/lib/rate';
@@ -63,20 +63,13 @@ import { useOrganizeStore } from '@/stores/organizeStore';
 
 import { FillOutcome, OutcomeActions } from './FillOutcome';
 import { spokenSource } from './fillSources';
+import { JobResult, ResultActions } from './JobResult';
 import { SourcesDown } from './SourcesDown';
 
 /** Covers done before a rate or a time left shows (spec §6.4, D12). */
 const RATE_MIN_DONE = 5;
 /** How long the run must last first: covers come in bursts, not a stream. */
 const RATE_MIN_SPAN_MS = 20_000;
-
-const TOTALS: readonly (keyof JobTotals)[] = [
-  'filled',
-  'replaced',
-  'skipped',
-  'no_art',
-  'failed',
-];
 
 export function JobsPanel({
   view,
@@ -152,7 +145,6 @@ export function JobsPanel({
   });
   /** Nobody online could answer, and nothing was written. */
   const unsearched = job !== null && couldNotSearch(job);
-  const partly = job === null ? null : partlyFinished(job);
   const amount =
     p && p.asking === undefined && p.total > 0
       ? {
@@ -371,6 +363,12 @@ export function JobsPanel({
       useViewStore.getState().setOverlay('wizard');
   }
 
+  /** Asks first; the dry run is shown again before anything is written. */
+  async function searchPending(sources: readonly SourceId[]) {
+    if (await useJobStore.getState().repeatPending(sources))
+      useViewStore.getState().setOverlay('wizard');
+  }
+
   function close() {
     if (moved.current) {
       moved.current = false;
@@ -411,9 +409,16 @@ export function JobsPanel({
                 />
               ) : (
                 <p className="m-0">
-                  {partly === null
-                    ? t(`jobs.state.${job.state}`)
-                    : counted(t, 'jobs.partlyFinished', partly, locale)}
+                  {job.state === 'done' && job.result
+                    ? counted(
+                        t,
+                        partlyFinished(job)
+                          ? 'jobs.partlyFinished'
+                          : 'jobs.finished',
+                        written(job),
+                        locale,
+                      )
+                    : t(`jobs.state.${job.state}`)}
                 </p>
               )}
               {job.locations.length >= 2 && (
@@ -578,16 +583,18 @@ export function JobsPanel({
                   {t('jobs.failed', { detail: job.error })}
                 </Alert>
               )}
-              {!unsearched && <SourcesDown troubles={job.plan?.troubles} />}
-              {job.result && (
-                <dl className="jobs-totals">
-                  {TOTALS.map((k) => (
-                    <Fragment key={k}>
-                      <dt>{t(`jobs.totals.${k}`)}</dt>
-                      <dd>{n.format(job.result?.[k] ?? 0)}</dd>
-                    </Fragment>
-                  ))}
-                </dl>
+              {/* The counts of a result say it by themselves. */}
+              {!job.result && !unsearched && (
+                <SourcesDown troubles={job.plan?.troubles} />
+              )}
+              {job.result && !unsearched && (
+                <JobResult
+                  job={job}
+                  firstError={
+                    errors.find((i) => i.outcome?.error !== 'no-art')?.outcome
+                      ?.error ?? null
+                  }
+                />
               )}
               {errors.length > 0 && (
                 <ul
@@ -925,6 +932,15 @@ export function JobsPanel({
               generation={view.generation}
               onClose={close}
               onRepeat={() => void searchAgain()}
+            />
+          ) : job?.state === 'done' && job.result ? (
+            <ResultActions
+              job={job}
+              generation={view.generation}
+              onClose={close}
+              onReview={() => useViewStore.getState().setOverlay('review')}
+              onSearch={(sources) => void searchPending(sources)}
+              onWrite={() => void useJobStore.getState().run()}
             />
           ) : (
             <Button variant="outline" onClick={close}>

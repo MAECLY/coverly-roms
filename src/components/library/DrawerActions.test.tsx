@@ -315,6 +315,7 @@ describe('Drawer art actions', () => {
           plan: null,
           decided: 0,
           skipped: 0,
+          ready: 0,
           journals: [],
           locations: [],
           locations_written: [],

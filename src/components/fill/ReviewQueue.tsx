@@ -52,7 +52,9 @@ export function ReviewQueue({
   const [selected, setSelected] = useState<Record<number, number>>({});
   const [decisions, setDecisions] = useState<Record<number, Decision>>({});
   const jobId = job?.id ?? null;
-  const editable = job?.state === 'planned';
+  /** A finished job still takes the images it left for review. */
+  const done = job?.state === 'done';
+  const editable = done || job?.state === 'planned';
   /** A decision is in flight: a second key press must not decide (or move) again. */
   const busy = useRef(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -63,8 +65,11 @@ export function ReviewQueue({
     void getBackend()
       .then((b) => b.fillJobItems(jobId, 'review'))
       .then(
-        (list) => {
+        (all) => {
           if (!alive) return;
+          const list = done
+            ? all.filter((i) => i.outcome?.status === 'skipped-review')
+            : all;
           setItems(list);
           setDecisions(
             Object.fromEntries(
@@ -77,6 +82,8 @@ export function ReviewQueue({
     return () => {
       alive = false;
     };
+    // The list is the one it opened with: deciding must not shrink it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId]);
 
   const item = items?.[pos] ?? null;

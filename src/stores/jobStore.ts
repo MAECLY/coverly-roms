@@ -14,6 +14,7 @@ import type {
   JobHistoryItem,
   JobProgressEvent,
   JobView,
+  SourceId,
   UndoView,
 } from '@/ipc/types';
 
@@ -57,6 +58,9 @@ interface JobStore {
   last: LastFill | null;
   /** The sources the current job asked again (a repeat); empty otherwise. */
   askedAgain: readonly string[];
+  /** The check of a repeat that found its sources still down: no job was
+   * started. */
+  stillDown: { job: number; sources: SourceId[]; at: number } | null;
   /** A job without anything to write that the user already closed: the
    * wizard starts afresh instead of showing it again. */
   dismissed: number | null;
@@ -65,6 +69,10 @@ interface JobStore {
   start(generation: number, request: FillRequest): Promise<boolean>;
   /** The last fill again, really asking the sources that had a problem. */
   repeat(): Promise<boolean>;
+  /** The images the finished job left waiting for these sources, and only
+   * those. The sources are asked first: `false`, and no job, when none of
+   * them answers. */
+  repeatPending(sources: readonly SourceId[]): Promise<boolean>;
   dismiss(job: number): void;
   decide(decisions: DecisionIn[]): Promise<boolean>;
   run(): Promise<boolean>;
@@ -89,6 +97,7 @@ const initial = {
   pending: false,
   last: null,
   askedAgain: [],
+  stillDown: null,
   dismissed: null,
 };
 
@@ -164,7 +173,7 @@ export const useJobStore = create<JobStore>()((set, get) => {
   ): Promise<boolean> {
     const stamp = sourcesStamp();
     const before = get().askedAgain;
-    set({ progress: null, lastUndo: null, askedAgain });
+    set({ progress: null, lastUndo: null, askedAgain, stillDown: null });
     const ok = await act(async (b) => {
       const view = await b.startFill(generation, request);
       set({ last: { job: view.id, generation, request, stamp } });
@@ -231,10 +240,44 @@ export const useJobStore = create<JobStore>()((set, get) => {
       const { last, job } = get();
       if (!last) return false;
       const again = toAskAgain(job);
+      // What was pending in an older job is all this one looked for.
+      const pending = last.request.pending && {
+        pending: { job: last.job, sources: [] },
+      };
       return begin(
         last.generation,
-        { ...last.request, refresh_sources: again },
+        { ...last.request, refresh_sources: again, ...pending },
         again,
+      );
+    },
+    async repeatPending(sources) {
+      const { last, job } = get();
+      if (!last || job?.id !== last.job) return false;
+      set({ pending: true, error: null, stillDown: null });
+      let up: SourceId[];
+      try {
+        const b = await getBackend();
+        const answers = await b.checkFillSources(job.id, [...sources]);
+        up = answers.filter((a) => a.answers).map((a) => a.source);
+        if (up.length === 0) {
+          const at = Math.max(0, ...answers.map((a) => a.asked_at));
+          set({ stillDown: { job: job.id, sources: [...sources], at } });
+          return false;
+        }
+      } catch (e) {
+        set({ error: toBackendError(e) });
+        return false;
+      } finally {
+        set({ pending: false });
+      }
+      return begin(
+        last.generation,
+        {
+          ...last.request,
+          refresh_sources: up,
+          pending: { job: job.id, sources: up },
+        },
+        up,
       );
     },
     dismiss: (dismissed) => set({ dismissed }),

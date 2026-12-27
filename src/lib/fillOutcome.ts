@@ -1,4 +1,10 @@
-import type { JobView, SearchOutcome, SearchSource } from '@/ipc/types';
+import type {
+  JobGap,
+  JobView,
+  SearchOutcome,
+  SearchSource,
+  SourceId,
+} from '@/ipc/types';
 
 import { integrationForSource } from './integrations';
 
@@ -22,16 +28,22 @@ export function emptyOutcome(job: JobView | null): SearchOutcome | null {
 export function couldNotSearch(job: JobView): boolean {
   if (job.plan?.search.outcome !== 'none') return false;
   return job.state === 'done'
-    ? (job.result?.filled ?? 0) + (job.result?.replaced ?? 0) === 0
+    ? written(job) === 0 && (job.result?.review ?? 0) === 0
     : emptyOutcome(job) === 'none';
 }
 
-/** The images a finished job wrote although nobody online answered (art
- * from inside the games); `null` for any other job. */
-export function partlyFinished(job: JobView): number | null {
-  if (job.state !== 'done' || job.plan?.search.outcome !== 'none') return null;
-  const n = (job.result?.filled ?? 0) + (job.result?.replaced ?? 0);
-  return n > 0 ? n : null;
+/** The images a job wrote. */
+export function written(job: JobView): number {
+  return (job.result?.filled ?? 0) + (job.result?.replaced ?? 0);
+}
+
+/** Something was not searched because a source was down or limited. A
+ * missing key alone does not make a job partial. */
+export function partlyFinished(job: JobView): boolean {
+  const { not_searched = [], not_searched_in = [] } = job.result ?? {};
+  return [...not_searched, ...not_searched_in].some((g) =>
+    g.sources.some((id) => passes(troubleOf(job, id))),
+  );
 }
 
 /** The integration whose key or account would let a source answer. */
@@ -43,4 +55,132 @@ export function fixableBy(sources: readonly SearchSource[]): string | null {
     }
   }
   return null;
+}
+
+type Trouble = NonNullable<SearchSource['trouble']>;
+
+/** Problems that pass on their own: the server is down or limits us. The
+ * others wait for a key, an account or another build. */
+const passes = (t: Trouble | undefined) =>
+  t !== 'missing-key' && t !== 'auth' && t !== 'not-in-build';
+
+/** What stopped source `id` in the search of `job`, if anything did. */
+export function troubleOf(job: JobView, id: string): Trouble | undefined {
+  return (
+    job.plan?.search.sources.find((s) => s.source === id)?.trouble ??
+    job.plan?.troubles?.find((t) => t.source === id)?.kind
+  );
+}
+
+const sum = (gaps: readonly JobGap[]) => gaps.reduce((n, g) => n + g.count, 0);
+
+/** One line of the result. */
+export type ResultLine =
+  | {
+      kind:
+        | 'filled'
+        | 'replaced'
+        | 'review'
+        | 'failed'
+        | 'no_art'
+        | 'not_offered'
+        | 'skipped'
+        | 'existing'
+        | 'not_done';
+      n: number;
+    }
+  | {
+      kind: 'not_searched';
+      n: number;
+      /** The sources that were down or limited. */
+      down: SourceId[];
+      /** The only sources that have some of them, and cannot be asked. */
+      stuck: SourceId[];
+    }
+  | { kind: 'not_searched_in'; n: number; sources: SourceId[] };
+
+/** The counts of a finished job, in order: they add up to what it was
+ * asked for. A line at 0 is left out, except the first. */
+export function resultLines(job: JobView): ResultLine[] {
+  const t = job.result;
+  if (!t) return [];
+  const down = (id: SourceId) => passes(troubleOf(job, id));
+  const lines: ResultLine[] = [
+    { kind: 'filled', n: t.filled },
+    { kind: 'replaced', n: t.replaced },
+  ];
+  const [whole] = t.not_searched;
+  const only =
+    t.not_searched.length === 1 && whole?.sources.length === 1
+      ? whole.sources[0]
+      : undefined;
+  const inOne = (g: JobGap) => g.sources.length === 1 && g.sources[0] === only;
+  if (only !== undefined && down(only) && t.not_searched_in.some(inOne)) {
+    // One source to blame for both: one line.
+    for (const g of t.not_searched_in)
+      lines.push({
+        kind: 'not_searched_in',
+        n: g.count + (inOne(g) ? sum(t.not_searched) : 0),
+        sources: g.sources,
+      });
+  } else {
+    lines.push({
+      kind: 'not_searched',
+      n: sum(t.not_searched),
+      down: [...new Set(t.not_searched.flatMap((g) => g.sources.filter(down)))],
+      stuck: [
+        ...new Set(
+          t.not_searched
+            .filter((g) => !g.sources.some(down))
+            .flatMap((g) => g.sources),
+        ),
+      ],
+    });
+    for (const g of t.not_searched_in)
+      lines.push({ kind: 'not_searched_in', n: g.count, sources: g.sources });
+  }
+  lines.push(
+    { kind: 'review', n: t.review },
+    { kind: 'failed', n: t.failed },
+    { kind: 'no_art', n: t.no_art },
+    { kind: 'not_offered', n: t.not_offered },
+    { kind: 'skipped', n: t.skipped },
+    { kind: 'existing', n: t.existing },
+    { kind: 'not_done', n: t.not_done },
+  );
+  return lines.filter((l) => l.n > 0 || l.kind === 'filled');
+}
+
+/** The sources whose key or account could bring more art. */
+export function keySources(job: JobView): SourceId[] {
+  const t = job.result;
+  if (!t) return [];
+  const all: SourceId[] = [...t.not_searched, ...t.with_key].flatMap(
+    (g) => g.sources,
+  );
+  return [...new Set(all)].filter((id) => {
+    const why = troubleOf(job, id);
+    return why === 'missing-key' || why === 'auth';
+  });
+}
+
+/** What a repeat can change now: the images left behind by sources that
+ * were down or limited, or that have got their key (`ready`) since. */
+export function pendingWork(
+  job: JobView,
+  ready: readonly string[],
+): { sources: SourceId[]; n: number; keySaved: boolean } {
+  const t = job.result;
+  const gaps = t
+    ? [...t.not_searched, ...t.not_searched_in, ...t.with_key]
+    : [];
+  const keyed = keySources(job).filter((id) => ready.includes(id));
+  const can = (id: SourceId) =>
+    passes(troubleOf(job, id)) || keyed.includes(id);
+  const waiting = gaps.filter((g) => g.sources.some(can));
+  return {
+    sources: [...new Set(waiting.flatMap((g) => g.sources.filter(can)))],
+    n: sum(waiting),
+    keySaved: keyed.length > 0,
+  };
 }
