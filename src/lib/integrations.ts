@@ -33,7 +33,7 @@ export type IntegrationGroup =
   'art' | 'names' | 'achievements' | 'catalogs' | 'updates';
 export type IntegrationStatus = 'working' | 'planned';
 export type IntegrationTest =
-  'steamgriddb' | 'screenscraper' | 'igdb' | 'retroachievements';
+  'libretro' | 'steamgriddb' | 'screenscraper' | 'igdb' | 'retroachievements';
 
 export interface IntegrationField {
   key: CredentialKey;
@@ -95,6 +95,7 @@ const INPUTS = allOf<FieldInput>({
   secret: true,
 });
 const TESTS = allOf<IntegrationTest>({
+  libretro: true,
   steamgriddb: true,
   screenscraper: true,
   igdb: true,
@@ -221,7 +222,8 @@ export function noticesFromTroubles(
     const problem = TROUBLE_PROBLEM[t.kind];
     if (!problem) continue;
     const entry = integrationForSource(t.source);
-    if (!entry) continue;
+    // A source without a key has nothing to set up.
+    if (!entry || entry.fields.length === 0) continue;
     if (out.some((n) => n.integration === entry.id && n.problem === problem))
       continue;
     out.push({ integration: entry.id, problem });
