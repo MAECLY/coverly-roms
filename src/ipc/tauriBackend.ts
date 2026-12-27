@@ -96,6 +96,7 @@ import type {
   IdentityView,
   IntegrationTestResult,
   IntegrationView,
+  ServiceCheck,
   ArtPlaces,
   CoversProgress,
   JobHistoryItem,
@@ -153,6 +154,8 @@ export const DEDUPE_CHANGED_EVENT = 'dedupe-changed';
 /** Tanda D: a library check's progress and end. */
 export const LIBRARY_CHECK_PROGRESS_EVENT = 'library-check-progress';
 export const LIBRARY_CHECK_DONE_EVENT = 'library-check-done';
+/** Rust's `ipc::INTEGRATIONS_EVENT`. */
+export const INTEGRATIONS_CHANGED_EVENT = 'integrations-changed';
 export const ACHIEVEMENTS_CHANGED_EVENT = 'library-achievements-changed';
 export const CATALOG_PROGRESS_EVENT = 'catalog-progress';
 /** An OS drop Rust recorded under a token (part D D11). */
@@ -904,6 +907,10 @@ export function createTauriBackend(): Backend {
     sourcesInfo: () => call<SourceInfo[]>('sources_info'),
     testSourceKey: (source) => call<KeyCheck>('test_source_key', { source }),
     integrationsView: () => call<IntegrationView[]>('integrations_view'),
+    integrationsStatus: () => call<IntegrationView[]>('integrations_status'),
+    checkService: (id) => call<ServiceCheck>('check_service', { id }),
+    onIntegrationsChanged: (cb) =>
+      listen(INTEGRATIONS_CHANGED_EVENT, () => cb()),
     testIntegration: (id) =>
       call<IntegrationTestResult>('test_integration', { id }),
     forgetIntegration: (id) =>
