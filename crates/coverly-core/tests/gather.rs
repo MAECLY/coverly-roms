@@ -393,7 +393,9 @@ fn going_offline_pauses_gathering() {
         "{:?}",
         g.paused
     );
-    assert!(g.items.is_empty());
+    // The first game says it was not searched to the end.
+    assert_eq!(g.items.len(), 1);
+    assert!(g.items[0].candidates.is_empty());
 }
 
 #[test]
@@ -552,8 +554,9 @@ fn a_hanging_network_pauses_gathering_after_the_first_rom() {
         "{:?}",
         g.paused
     );
-    assert!(g.items.is_empty() && g.warnings.is_empty(), "{g:?}");
-    assert_eq!(hang.connections(), 1, "the second ROM never asks again");
+    assert_eq!(g.items.len(), 1, "{g:?}");
+    // The catalogues and the images are two servers: each is asked once.
+    assert_eq!(hang.connections(), 2, "the second ROM never asks again");
 }
 
 #[test]

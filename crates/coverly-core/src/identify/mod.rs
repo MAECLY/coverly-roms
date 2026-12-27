@@ -137,6 +137,13 @@ impl<'a> Identifier<'a> {
         self
     }
 
+    /// The server of the name catalogues does not answer: the rest of the
+    /// games go by what is here, their file name at the least.
+    pub fn rest_catalogues(&self) {
+        self.dats.rest();
+        self.serials_failed.store(true, Ordering::Relaxed);
+    }
+
     /// A manual identity (D32) first. Arcade: short name → description (no
     /// hashing). Otherwise, unless
     /// name-only: hash (memoised by path + size + mtime) → DAT game. A miss

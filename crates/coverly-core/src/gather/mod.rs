@@ -2,13 +2,19 @@
 //! to fill, identify each ROM and gather art candidates from every enabled
 //! source, in the user's order, merged per ROM and media (D34), into the
 //! SQLite cache. A source whose key, account or quota is refused is skipped
-//! for the rest of the run with one warning. Nothing is downloaded but indexes and DATs;
-//! nothing is written to the library. A rate limit or a transport failure
-//! (offline, timed out) pauses the phase (spec §10).
+//! for the rest of the run with one warning, and so is one that stops
+//! answering or asks to slow down. Nothing is downloaded but indexes and
+//! DATs; nothing is written to the library. The phase pauses (spec §10)
+//! only when no online source is left and trying later can help.
+
+mod run;
+
+pub use run::CATALOGUES_ID;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +41,8 @@ use crate::systems::{System, SystemDb};
 pub const CANDIDATES_NS: &str = "candidates-5";
 /// Images listed per source and game in a fill (D22).
 pub const DEFAULT_MAX_ASSETS: usize = 5;
+/// The usual [`GatherOptions::limited_wait`].
+pub const LIMITED_WAIT: Duration = Duration::from_secs(30);
 const NS: &str = CANDIDATES_NS;
 
 /// Which ROMs get art: only those missing it, or every one (overwrite).
@@ -133,6 +141,9 @@ pub struct GatherOptions {
     pub identify: bool,
     /// How long a cached candidate list stays fresh.
     pub ttl_secs: i64,
+    /// The longest wait, once all is searched, to ask a source that wanted
+    /// to go slower once more.
+    pub limited_wait: Duration,
     /// Most images per game from sources with many (SteamGridDB, D22).
     pub max_assets: usize,
     /// Shape of the bezels the layout wants.
@@ -152,6 +163,7 @@ impl Default for GatherOptions {
             refresh_sources: Vec::new(),
             identify: true,
             ttl_secs: INDEX_TTL_SECS,
+            limited_wait: LIMITED_WAIT,
             max_assets: DEFAULT_MAX_ASSETS,
             bezel: BezelRatio::default(),
             ext_ids: std::collections::BTreeMap::new(),
@@ -194,9 +206,9 @@ pub struct Gathered {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pause_kind: Option<PauseKind>,
     pub cancelled: bool,
-    /// The sources that refused the run (key, account, quota) or were down,
-    /// once each,
-    /// in the order of `warnings`: the same news as data.
+    /// The sources that refused the run (key, account, quota) or stopped
+    /// answering, once each, in the order of `warnings`: the same news as
+    /// data. The server of the name catalogues is one ([`CATALOGUES_ID`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub troubles: Vec<SourceTrouble>,
     /// The sources asked this run that answered at least once (an empty
@@ -218,8 +230,9 @@ pub struct Gathered {
 }
 
 /// Identifies each target and gathers its candidates from `sources`,
-/// caching each candidate list. Stops at a cancel, a rate limit or a
-/// transport failure; the items before it are kept.
+/// caching each candidate list. A source that fails is set aside and the
+/// others go on. Stops at a cancel, or when no online source is left and
+/// trying later can help; the items before it are kept.
 #[allow(clippy::too_many_arguments)]
 pub fn gather(
     targets: &[GatherTarget],
@@ -231,177 +244,10 @@ pub fn gather(
     progress: &dyn ProgressSink,
     cancel: &AtomicBool,
 ) -> Gathered {
-    let mut out = Gathered::default();
-    // Systems whose identification failure was already reported: a DAT that
-    // cannot be read fails every ROM of the system the same way.
-    let mut warned = BTreeSet::new();
-    // Sources that refused the run (key, account, quota): source id → why.
-    let mut skipped: BTreeMap<String, String> = BTreeMap::new();
-    // Games a source did not ask about, to spare its daily limit.
-    let mut held: BTreeMap<String, usize> = BTreeMap::new();
-    let total = targets.len();
-    progress.event(ProgressEvent::Started {
-        phase: Phase::Gather,
-        total,
-    });
-    for (n, t) in targets.iter().enumerate() {
-        if cancel.load(Ordering::SeqCst) {
-            out.cancelled = true;
-            break;
-        }
-        let Some(system) = systems.get(&t.system_id) else {
-            continue;
-        };
-        progress.event(ProgressEvent::Item {
-            phase: Phase::Gather,
-            done: n,
-            total,
-            label: t.rom.stem.clone(),
-        });
-        let by_name =
-            || identifier.unidentified(names::parse_name(t.rom.title_stem(), t.strip_numbering));
-        let identified = if opts.identify {
-            identifier.identify(&t.rom, system, t.strip_numbering)
-        } else {
-            Ok(by_name())
-        };
-        let identity = match identified {
-            Ok(i) => i,
-            Err(DatError::Net(e)) if e.pauses() => {
-                out.paused = Some(e.to_string());
-                out.pause_kind = e.pause_kind();
-                break;
-            }
-            Err(e) => {
-                if warned.insert(t.system_id.clone()) {
-                    let w = format!("{}: identification failed: {e}", t.folder);
-                    progress.event(ProgressEvent::Warning(w.clone()));
-                    out.warnings.push(w);
-                }
-                by_name()
-            }
-        };
-        let mut item = GatherItem {
-            target: summary(t),
-            identity,
-            candidates: BTreeMap::new(),
-            errors: BTreeMap::new(),
-        };
-        let mut paused = None;
-        let mut held_here: BTreeSet<String> = BTreeSet::new();
-        'media: for &media in &t.media {
-            let mut all = Vec::new();
-            let silent = |out: &mut Gathered, id: &str| {
-                out.unanswered
-                    .entry((t.rom.path.clone(), media))
-                    .or_default()
-                    .insert(id.to_string());
-            };
-            let mut errors: Vec<String> = Vec::new();
-            for &src in sources {
-                if let Some(why) = skipped.get(src.id()) {
-                    // Said again per item, so a plan with nothing else says why.
-                    errors.push(why.clone());
-                    silent(&mut out, src.id());
-                    continue;
-                }
-                let unit = || (src.id().to_string(), system.id.clone(), media);
-                match source_candidates(src, system, media, &item.identity, t, cache, opts) {
-                    Ok((found, asked)) => {
-                        if !src.is_local() {
-                            out.searched.insert(unit());
-                        }
-                        // A list from the cache says nothing about the
-                        // source today: only a real answer counts (D29).
-                        if asked {
-                            out.answered.insert(src.id().to_string());
-                            out.asked_at
-                                .entry(src.id().to_string())
-                                .or_insert_with(now_unix);
-                        }
-                        all.extend(found);
-                    }
-                    Err(SourceError::Net(e)) if e.pauses() => {
-                        // "rate limited by … (HTTP 429)" / "offline or unreachable: …"
-                        paused = Some((e.to_string(), e.pause_kind()));
-                        break 'media;
-                    }
-                    Err(e) => {
-                        // It has nothing of that system: that is an answer.
-                        if !src.is_local() {
-                            if matches!(e, SourceError::SystemUnavailable { .. }) {
-                                out.searched.insert(unit());
-                            } else {
-                                silent(&mut out, src.id());
-                            }
-                        }
-                        let w = e.to_string();
-                        if let Some(kind) = e.trouble() {
-                            let trouble = SourceTrouble {
-                                source: src.id().to_string(),
-                                kind,
-                            };
-                            // An outage comes back with every game.
-                            if !out.troubles.contains(&trouble) {
-                                progress.event(ProgressEvent::Warning(w.clone()));
-                                out.warnings.push(w.clone());
-                                out.asked_at.insert(trouble.source.clone(), now_unix());
-                                out.troubles.push(trouble);
-                            }
-                        }
-                        if e.is_source_wide() {
-                            skipped.insert(src.id().to_string(), w.clone());
-                        }
-                        if matches!(e, SourceError::NotAsked { .. }) {
-                            held_here.insert(src.id().to_string());
-                        }
-                        errors.push(w);
-                    }
-                }
-            }
-            if !errors.is_empty() {
-                item.errors.insert(media, errors.join("; "));
-            }
-            merge_candidates(&mut all, opts.consensus);
-            item.candidates.insert(media, all);
-        }
-        for source in held_here {
-            *held.entry(source).or_default() += 1;
-        }
-        // A paused item keeps what was gathered before the pause; the media
-        // not searched to the end say so, so they never read as "no art".
-        if let Some((reason, _)) = &paused {
-            for &media in &t.media {
-                if !item.candidates.contains_key(&media) {
-                    item.errors.insert(media, format!("paused: {reason}"));
-                    let online = sources.iter().filter(|s| !s.is_local());
-                    out.unanswered.insert(
-                        (t.rom.path.clone(), media),
-                        online.map(|s| s.id().to_string()).collect(),
-                    );
-                }
-            }
-        }
-        out.items.push(item);
-        if let Some((reason, kind)) = paused {
-            out.paused = Some(reason);
-            out.pause_kind = kind;
-            break;
-        }
-    }
-    for (source, n) in held {
-        let games = if n == 1 { "game" } else { "games" };
-        let w = format!(
-            "{source}: near today's limit of unanswered questions; {n} {games} not searched. \
-             Run it again tomorrow"
-        );
-        progress.event(ProgressEvent::Warning(w.clone()));
-        out.warnings.push(w);
-    }
-    progress.event(ProgressEvent::Finished {
-        phase: Phase::Gather,
-    });
-    out
+    let run = run::Run::new(
+        targets, systems, sources, identifier, cache, opts, progress, cancel,
+    );
+    run.go()
 }
 
 /// Merges the candidates every source offered for one ROM and media:
@@ -442,10 +288,31 @@ pub fn merge_candidates(all: &mut Vec<Candidate>, consensus: bool) {
     sort_candidates(all);
 }
 
-/// The candidates of one source for one ROM and media: from the cache when
-/// fresh, else asked and stored. The flag says whether the source was asked
-/// (one that answers from this computer never is).
-fn source_candidates(
+/// The candidates of one source for one ROM and media kept from an earlier
+/// run, while fresh. A local answer costs a few reads and changes with the
+/// file or the list it comes from: never cached.
+fn kept_candidates(
+    src: &dyn ArtSource,
+    system: &System,
+    media: Media,
+    identity: &Identity,
+    t: &GatherTarget,
+    cache: &Cache,
+    opts: &GatherOptions,
+) -> Option<Vec<Candidate>> {
+    if src.is_local() || opts.refresh || opts.refresh_sources.iter().any(|s| s == src.id()) {
+        return None;
+    }
+    let key = cache_key(src.id(), system, media, identity, t, opts);
+    // An unreadable cached value is a miss.
+    let s = cache.get_json::<Vec<Candidate>>(NS, &key).ok()??;
+    (now_unix() - s.fetched_at < opts.ttl_secs).then_some(s.value)
+}
+
+/// The candidates of one source for one ROM and media, asked now and
+/// stored. The flag says whether a server was asked (a source that answers
+/// from this computer has none).
+fn ask_candidates(
     src: &dyn ArtSource,
     system: &System,
     media: Media,
@@ -454,27 +321,7 @@ fn source_candidates(
     cache: &Cache,
     opts: &GatherOptions,
 ) -> Result<(Vec<Candidate>, bool), SourceError> {
-    let key = cache_key(
-        src.id(),
-        system,
-        media,
-        identity,
-        &t.rom.stem,
-        &t.rom.path,
-        opts,
-    );
-    // A local answer costs a few reads and changes with the file or the
-    // list it comes from: never cached.
     let cacheable = !src.is_local();
-    let refresh = opts.refresh || opts.refresh_sources.iter().any(|s| s == src.id());
-    if cacheable && !refresh {
-        // An unreadable cached value is a miss.
-        if let Ok(Some(s)) = cache.get_json::<Vec<Candidate>>(NS, &key) {
-            if now_unix() - s.fetched_at < opts.ttl_secs {
-                return Ok((s.value, false));
-            }
-        }
-    }
     let q = ArtQuery {
         system,
         media,
@@ -500,10 +347,11 @@ fn source_candidates(
         bezel: opts.bezel,
     };
     let mut found = src.candidates(&q)?;
-    let counted = !opts.consensus || add_consensus(src, system, media, &mut found)?;
+    let counted = !opts.consensus || add_consensus(src, system, media, &mut found);
     // The cache only saves work: failing to store is not an error. A count
     // made with listings missing would stay low until it expired.
     if cacheable && counted {
+        let key = cache_key(src.id(), system, media, identity, t, opts);
         let _ = cache.put_json(NS, &key, &found, None);
     }
     Ok((found, cacheable))
@@ -517,10 +365,10 @@ fn cache_key(
     system: &System,
     media: Media,
     identity: &Identity,
-    stem: &str,
-    path: &std::path::Path,
+    t: &GatherTarget,
     opts: &GatherOptions,
 ) -> String {
+    let (stem, path) = (&t.rom.stem, &t.rom.path);
     // The stem is always part of it: a source also matches the file name
     // itself, so two ROMs with one DAT identity can get different lists.
     let who = match &identity.canonical {
@@ -572,15 +420,14 @@ fn ext_ids_of<'a>(opts: &'a GatherOptions, path: &std::path::Path) -> &'a [crate
 
 /// `consensus` = 1 + the number of the source's other media listings that
 /// carry the same variant (D9 part b, measured inside one source in M2).
-/// A listing that cannot be read counts as not carrying it, except a rate
-/// limit or going offline, which pause the phase. Whether every listing
-/// could be read.
+/// A listing that cannot be read counts as not carrying it. Whether every
+/// listing could be read.
 fn add_consensus(
     src: &dyn ArtSource,
     system: &System,
     media: Media,
     found: &mut [Candidate],
-) -> Result<bool, SourceError> {
+) -> bool {
     let mut counted = true;
     for c in found.iter_mut() {
         let mut n: u8 = 1;
@@ -588,13 +435,12 @@ fn add_consensus(
             match src.has_name(system, other, &c.name) {
                 Ok(true) => n = n.saturating_add(1),
                 Ok(false) => {}
-                Err(SourceError::Net(e)) if e.pauses() => return Err(SourceError::Net(e)),
                 Err(_) => counted = false,
             }
         }
         c.consensus = n;
     }
-    Ok(counted)
+    counted
 }
 
 /// The summary of `t` stored in a [`GatherItem`].

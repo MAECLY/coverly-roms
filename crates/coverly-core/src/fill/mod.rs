@@ -21,7 +21,7 @@ use crate::art::{OldFiles, SystemArt};
 use crate::cache::Cache;
 use crate::credentials::SourceKeys;
 use crate::gamelist::{merge_into, rel_slash, GameArt};
-use crate::gather::{gather, select_targets, GatherOptions, Scope, TargetFilter};
+use crate::gather::{gather, select_targets, GatherOptions, Scope, TargetFilter, LIMITED_WAIT};
 use crate::identify::dat::{DatStore, DATABASE_BASE};
 use crate::identify::overrides::{rom_key, Overrides, OVERRIDES_FILE};
 use crate::identify::title_ids::read_title_ids;
@@ -158,6 +158,8 @@ pub struct FillSettings {
     /// How long a GameTDB list may take to come before its games are
     /// planned without it.
     pub list_wait: Duration,
+    /// See [`GatherOptions::limited_wait`].
+    pub limited_wait: Duration,
 }
 
 impl Default for FillSettings {
@@ -188,6 +190,7 @@ impl Default for FillSettings {
             wikidata: false,
             switch_images: false,
             list_wait: LIST_TIMEOUT,
+            limited_wait: LIMITED_WAIT,
         }
     }
 }
@@ -217,7 +220,7 @@ pub enum ArtError {
 impl From<SourceError> for ArtError {
     fn from(e: SourceError) -> Self {
         match e {
-            SourceError::Net(n) if n.pauses() => ArtError::Paused(n.to_string()),
+            e if e.pause_kind().is_some() => ArtError::Paused(e.to_string()),
             SourceError::NotResponding { source } => ArtError::NotResponding(source),
             other => ArtError::Source(other.to_string()),
         }
@@ -787,6 +790,7 @@ impl FillEnv<'_> {
             fuzzy: settings.fuzzy,
             ttl_secs: settings.index_ttl_secs,
             ext_ids,
+            limited_wait: settings.limited_wait,
             max_assets: settings.max_assets.max(1),
             bezel: profile
                 .slot(Media::Bezel)
@@ -1133,9 +1137,7 @@ impl FillEnv<'_> {
         for source in &sources {
             match source.candidates(&query) {
                 Ok(c) => found.extend(c),
-                Err(SourceError::Net(e)) if e.pauses() => {
-                    return Err(ArtError::Paused(e.to_string()))
-                }
+                Err(e) if e.pause_kind().is_some() => return Err(ArtError::Paused(e.to_string())),
                 Err(SourceError::NotResponding { source }) => down = Some(source),
                 // A refused key, a bad answer or a missing listing only
                 // loses that source's candidates.

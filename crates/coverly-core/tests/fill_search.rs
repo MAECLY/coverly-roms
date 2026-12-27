@@ -14,14 +14,18 @@ use coverly_core::cache::Cache;
 use coverly_core::credentials::{Secret, SourceKeys};
 use coverly_core::fill::search::{Answered, SearchOutcome, SearchSummary};
 use coverly_core::fill::{Endpoints, FillEnv, FillSettings};
+use coverly_core::gather::CATALOGUES_ID;
 use coverly_core::identify::MatchMethod;
 use coverly_core::jobs::{write_report_csv, ApplyOptions};
-use coverly_core::net::testing::{apache_listing, png_bytes, MockResponse, MockServer};
+use coverly_core::net::testing::{
+    apache_listing, png_bytes, HangingServer, MockResponse, MockServer,
+};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::plan::{Decision, NoneReason, Plan, PlanAction};
 use coverly_core::profiles::Media;
 use coverly_core::progress::{NoProgress, ProgressEvent, ProgressSink};
 use coverly_core::scan::{scan_library, ScanOptions};
+use coverly_core::sources::TroubleKind;
 use coverly_core::systems::SystemDb;
 use tempfile::TempDir;
 
@@ -35,6 +39,7 @@ struct World {
     cache: Cache,
     lib: TempDir,
     dirs: TempDir,
+    at: Endpoints,
 }
 
 /// Two invented games, one GBA and one SNES; the server has both covers.
@@ -56,6 +61,18 @@ fn world() -> World {
         cache: Cache::in_memory().unwrap(),
         dirs: TempDir::new().unwrap(),
         lib,
+        at: Endpoints {
+            libretro: server.base(),
+            libretro_raw: server.url("/raw"),
+            database: server.base(),
+            gametdb: server.base(),
+            gametdb_art: server.base(),
+            wikidata: server.base(),
+            wikidata_sparql: server.base(),
+            x360db: server.base(),
+            steamgriddb: server.url("/sgdb"),
+            screenscraper: server.base(),
+        },
         server,
     }
 }
@@ -83,6 +100,7 @@ struct Ask<'a> {
     key: bool,
     again: &'a [&'a str],
     only: Option<BTreeMap<PathBuf, BTreeSet<Media>>>,
+    method: MatchMethod,
 }
 
 impl Default for Ask<'_> {
@@ -95,6 +113,7 @@ impl Default for Ask<'_> {
             key: false,
             again: &[],
             only: None,
+            method: MatchMethod::NameOnly,
         }
     }
 }
@@ -104,18 +123,6 @@ fn plan(w: &World, ask: &Ask) -> Plan {
 }
 
 fn with_env<T>(w: &World, key: bool, f: impl FnOnce(&FillEnv<'_>) -> T) -> T {
-    let endpoints = Endpoints {
-        libretro: w.server.base(),
-        libretro_raw: w.server.url("/raw"),
-        database: w.server.base(),
-        gametdb: w.server.base(),
-        gametdb_art: w.server.base(),
-        wikidata: w.server.base(),
-        wikidata_sparql: w.server.base(),
-        x360db: w.server.base(),
-        steamgriddb: w.server.url("/sgdb"),
-        screenscraper: w.server.base(),
-    };
     let keys = SourceKeys {
         steamgriddb: key.then(|| Secret::new("sk")),
         ..SourceKeys::default()
@@ -123,7 +130,7 @@ fn with_env<T>(w: &World, key: bool, f: impl FnOnce(&FillEnv<'_>) -> T) -> T {
     f(&FillEnv {
         cache: &w.cache,
         http: &w.http,
-        endpoints: &endpoints,
+        endpoints: &w.at,
         cache_dir: w.dirs.path(),
         data_dir: w.dirs.path(),
         keys: &keys,
@@ -139,7 +146,7 @@ fn plan_saying(w: &World, ask: &Ask, progress: &dyn ProgressSink) -> Plan {
     let settings = FillSettings {
         systems: own(ask.systems),
         media: ask.media.to_vec(),
-        match_method: MatchMethod::NameOnly,
+        match_method: ask.method,
         sources: own(ask.sources),
         refresh_sources: own(ask.again),
         only: ask.only.clone(),
@@ -736,4 +743,149 @@ fn a_job_that_stopped_counts_what_it_did_not_do() {
     })
     .unwrap();
     assert_eq!((r.filled, r.skipped, r.not_done), (0, 0, 2));
+}
+
+/// Nobody listens there: a connection is refused at once.
+const NOWHERE: &str = "http://127.0.0.1:9";
+
+/// The two servers of a fill with a SteamGridDB that works and has nothing.
+fn two_sources() -> World {
+    let mut w = world();
+    let net = NetConfig {
+        retries: 0,
+        timeout: std::time::Duration::from_secs(1),
+        ..NetConfig::default()
+    };
+    w.http = PoliteHttp::new(UreqHttp::new(&net), &net);
+    let none = MockResponse::ok(r#"{"success":true,"data":[]}"#);
+    w.server.mock_prefix("/sgdb/", none);
+    w
+}
+
+#[test]
+fn whatever_happens_to_one_source_the_other_is_searched() {
+    let both = Ask {
+        sources: &["embedded", "libretro", "steamgriddb"],
+        key: true,
+        ..Ask::default()
+    };
+    let hang = HangingServer::start();
+    let limited = || MockResponse::status(429).header("Retry-After", "3600");
+    for bad in ["libretro", "steamgriddb"] {
+        for how in ["429", "5xx", "refused", "timeout"] {
+            let mut w = two_sources();
+            let first = bad == "libretro";
+            let base = if first {
+                &mut w.at.libretro
+            } else {
+                &mut w.at.steamgriddb
+            };
+            match how {
+                "refused" => *base = NOWHERE.into(),
+                "timeout" => *base = hang.base(),
+                _ => {
+                    let answer = match how {
+                        "429" => limited(),
+                        _ => MockResponse::status(503),
+                    };
+                    match first {
+                        true => w.server.mock("/", answer),
+                        false => w.server.mock_prefix("/sgdb/", answer),
+                    }
+                }
+            }
+            let p = plan(&w, &both);
+            let case = format!("{bad} {how}");
+            assert_eq!(p.paused, None, "{case}");
+            let want = match how {
+                "429" => TroubleKind::Limited,
+                _ => TroubleKind::NotResponding,
+            };
+            assert_eq!(p.troubles.len(), 1, "{case}: {:?}", p.troubles);
+            assert_eq!(
+                (p.troubles[0].source.as_str(), p.troubles[0].kind),
+                (bad, want),
+                "{case}"
+            );
+            let s = search(&p);
+            assert_eq!(s.outcome, SearchOutcome::Partial, "{case}");
+            assert_eq!(s.not_searched, 0, "{case}");
+            let good = s.sources.iter().find(|x| x.source != bad).unwrap();
+            assert_eq!(good.answered, Answered::All, "{case}");
+            if first {
+                assert_eq!(reasons(&p).len(), 2, "{case}");
+                assert!(
+                    reasons(&p)
+                        .iter()
+                        .all(|(_, _, why)| not_searched(&[bad], true)(why)),
+                    "{case}: never «no art»: {:?}",
+                    reasons(&p)
+                );
+            } else {
+                assert_eq!(p.totals.auto, 2, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn without_a_connection_the_fill_pauses() {
+    let mut w = two_sources();
+    w.at.libretro = NOWHERE.into();
+    w.at.steamgriddb = NOWHERE.into();
+    w.at.database = NOWHERE.into();
+    let ask = Ask {
+        sources: &["embedded", "libretro", "steamgriddb"],
+        key: true,
+        method: MatchMethod::HashThenName,
+        ..Ask::default()
+    };
+    assert!(plan(&w, &ask).paused.is_some());
+}
+
+#[test]
+fn a_limited_libretro_still_gives_the_lists_it_kept() {
+    let w = two_sources();
+    let gba = Ask {
+        systems: &["GBA"],
+        ..Ask::default()
+    };
+    plan(&w, &gba);
+    let limited = MockResponse::status(429).header("Retry-After", "3600");
+    w.server.mock("/", limited.clone());
+    w.server.mock_prefix("/Nintendo", limited);
+    let p = plan(
+        &w,
+        &Ask {
+            sources: &["libretro", "steamgriddb"],
+            key: true,
+            ..Ask::default()
+        },
+    );
+    assert_eq!((p.paused, p.totals.auto), (None, 1));
+}
+
+#[test]
+fn catalogues_that_do_not_answer_leave_the_search_to_the_file_names() {
+    for how in ["refused", "5xx"] {
+        let mut w = world();
+        match how {
+            "refused" => w.at.database = NOWHERE.into(),
+            _ => w.server.mock_prefix("/metadat/", MockResponse::status(503)),
+        }
+        let p = plan(
+            &w,
+            &Ask {
+                method: MatchMethod::HashThenName,
+                ..Ask::default()
+            },
+        );
+        assert_eq!(p.paused, None, "{how}");
+        assert_eq!(p.totals.auto + p.totals.review, 2, "{how}");
+        assert_eq!(p.troubles.len(), 1, "{how}: {:?}", p.troubles);
+        assert_eq!(p.troubles[0].source, CATALOGUES_ID);
+        assert_eq!(p.troubles[0].kind, TroubleKind::NotResponding, "{how}");
+        // It gives no art: the search itself is complete.
+        assert_eq!(search(&p).outcome, SearchOutcome::Full, "{how}");
+    }
 }

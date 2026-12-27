@@ -13,7 +13,7 @@ use coverly_core::identify::{Identifier, IdentifyOptions, MatchMethod};
 use coverly_core::net::testing::MockServer;
 use coverly_core::net::{NetConfig, NetError, PoliteHttp, UreqHttp};
 use coverly_core::profiles::Media;
-use coverly_core::progress::NoProgress;
+use coverly_core::progress::{NoProgress, PauseKind};
 use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::sources::{
     ArtQuery, ArtSource, Candidate, MatchKind, SourceError, SourceTrouble, TroubleKind,
@@ -251,22 +251,265 @@ fn a_source_with_a_refused_key_is_asked_once_and_the_others_still_answer() {
         .all(|i| !i.candidates[&Media::Cover].is_empty()));
 }
 
+/// Every way a server stops answering, and the trouble each one is.
+fn outages() -> Vec<(&'static str, fn() -> SourceError, TroubleKind)> {
+    vec![
+        ("429", || limited(Some(3600)), TroubleKind::Limited),
+        (
+            "refused",
+            || NetError::Offline("connection refused".into()).into(),
+            TroubleKind::NotResponding,
+        ),
+        (
+            "timeout",
+            || NetError::Timeout.into(),
+            TroubleKind::NotResponding,
+        ),
+        (
+            "closed",
+            || SourceError::Closed {
+                source: "b".into(),
+                status: 423,
+            },
+            TroubleKind::Closed,
+        ),
+    ]
+}
+
+fn limited(secs: Option<u64>) -> SourceError {
+    NetError::RateLimited {
+        host: "h".into(),
+        status: 429,
+        retry_after: secs.map(std::time::Duration::from_secs),
+    }
+    .into()
+}
+
+fn one(id: &'static str) -> Fake {
+    Fake::ok(
+        id,
+        vec![cand(
+            id,
+            "Golden Sun (USA)",
+            &[Usa],
+            &format!("https://{id}/1"),
+        )],
+    )
+}
+
+/// Games on this computer: it always answers.
+struct AtHand;
+
+impl ArtSource for AtHand {
+    fn id(&self) -> &str {
+        "embedded"
+    }
+    fn is_local(&self) -> bool {
+        true
+    }
+    fn candidates(&self, _: &ArtQuery) -> Result<Vec<Candidate>, SourceError> {
+        Ok(vec![cand("embedded", "x", &[], "embedded:x")])
+    }
+    fn has_name(&self, _: &System, _: Media, _: &str) -> Result<bool, SourceError> {
+        Ok(false)
+    }
+    fn fetch(&self, _: &Candidate) -> Result<Vec<u8>, SourceError> {
+        Err(SourceError::NotFound(String::new()))
+    }
+}
+
 #[test]
-fn a_rate_limit_from_any_source_pauses() {
-    let lib = Fake::ok(
-        "libretro",
-        vec![cand("libretro", "Golden Sun (USA)", &[Usa], "https://l/1")],
-    );
-    let sgdb = Fake::failing("steamgriddb", || {
-        NetError::RateLimited {
-            host: "www.steamgriddb.com".into(),
-            status: 429,
+fn a_source_that_stops_answering_does_not_stop_the_others() {
+    for (name, err, kind) in outages() {
+        for first in [true, false] {
+            let (good, bad) = (one("a"), Fake::failing("b", err));
+            let g = match first {
+                true => run(&[&bad, &good], false),
+                false => run(&[&good, &bad], false),
+            };
+            assert_eq!(g.paused, None, "{name}");
+            assert_eq!(g.items.len(), 3, "{name}");
+            assert_eq!(good.calls.load(Ordering::SeqCst), 3, "{name}");
+            assert_eq!(bad.calls.load(Ordering::SeqCst), 1, "{name}: set aside");
+            assert_eq!(g.warnings.len(), 1, "{name}: {:?}", g.warnings);
+            assert!(g.warnings[0].contains('b'), "{name}: {:?}", g.warnings);
+            let trouble = SourceTrouble {
+                source: "b".into(),
+                kind,
+            };
+            assert_eq!(g.troubles, [trouble], "{name}");
+            assert_eq!(g.unanswered.len(), 3, "{name}: nobody reads it as no art");
+            assert!(g.asked_at.contains_key("b"), "{name}");
         }
-        .into()
-    });
-    let g = run(&[&lib, &sgdb], false);
-    assert!(g.paused.unwrap().contains("HTTP 429"));
-    assert_eq!(g.items.len(), 1);
+    }
+}
+
+#[test]
+fn the_run_pauses_when_no_online_source_is_left() {
+    for (name, err, _) in outages() {
+        let (a, b) = (Fake::failing("a", err), Fake::failing("b", err));
+        let g = run(&[&AtHand, &a, &b], false);
+        assert!(
+            g.paused.is_some(),
+            "{name}: the games themselves do not count"
+        );
+        assert!(g.pause_kind.is_some(), "{name}");
+        assert_eq!(g.items.len(), 1, "{name}");
+        let item = &g.items[0];
+        assert!(!item.candidates.contains_key(&Media::Cover), "{name}");
+        assert!(item.errors[&Media::Cover].starts_with("paused: "), "{name}");
+        assert_eq!(g.unanswered.len(), 1);
+    }
+}
+
+#[test]
+fn a_run_without_a_connection_says_so() {
+    let refused = || NetError::Offline("no route".into()).into();
+    let (a, b) = (Fake::failing("a", refused), Fake::failing("b", refused));
+    let g = run(&[&a, &b], false);
+    assert_eq!(g.pause_kind, Some(PauseKind::Offline));
+    assert!(g.troubles.iter().all(|t| t.kind == TroubleKind::Offline));
+    assert_eq!(g.troubles.len(), 2);
+}
+
+#[test]
+fn it_pauses_only_when_waiting_can_help() {
+    let refused = || SourceError::Auth {
+        source: "a".into(),
+        status: 401,
+    };
+    let (key, net) = (
+        Fake::failing("a", refused),
+        Fake::failing("b", || NetError::Timeout.into()),
+    );
+    assert!(run(&[&key, &net], false).paused.is_some());
+    let key = Fake::failing("a", refused);
+    let g = run(&[&key], false);
+    assert_eq!((g.paused, g.items.len()), (None, 3));
+}
+
+/// Answers with a server fault, at the addresses it is told.
+struct Faulty {
+    pages: Vec<Option<&'static str>>,
+    calls: AtomicUsize,
+}
+
+impl ArtSource for Faulty {
+    fn id(&self) -> &str {
+        "faulty"
+    }
+    fn candidates(&self, _: &ArtQuery) -> Result<Vec<Candidate>, SourceError> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        match self.pages.get(n).copied().flatten() {
+            Some(page) => Err(NetError::Status {
+                status: 503,
+                url: format!("https://f/{page}"),
+            }
+            .into()),
+            None => Ok(Vec::new()),
+        }
+    }
+    fn has_name(&self, _: &System, _: Media, _: &str) -> Result<bool, SourceError> {
+        Ok(false)
+    }
+    fn fetch(&self, _: &Candidate) -> Result<Vec<u8>, SourceError> {
+        Err(SourceError::NotFound(String::new()))
+    }
+}
+
+#[test]
+fn two_faults_in_a_row_at_different_addresses_are_an_outage_and_one_is_not() {
+    let asked = |pages: &[Option<&'static str>]| {
+        let (good, bad) = (
+            one("a"),
+            Faulty {
+                pages: pages.to_vec(),
+                calls: AtomicUsize::new(0),
+            },
+        );
+        let g = run(&[&good, &bad], false);
+        assert_eq!((g.paused, g.items.len()), (None, 3));
+        let kinds: Vec<TroubleKind> = g.troubles.iter().map(|t| t.kind).collect();
+        (bad.calls.load(Ordering::SeqCst), kinds)
+    };
+    let down = vec![TroubleKind::NotResponding];
+    assert_eq!(asked(&[Some("1"), Some("2"), None]), (2, down));
+    assert_eq!(asked(&[Some("1"), Some("1"), Some("1")]), (3, vec![]));
+    assert_eq!(asked(&[Some("1"), None, Some("2")]), (3, vec![]));
+}
+
+/// Asks to slow down until it has been asked `until` times.
+struct Busy {
+    until: usize,
+    wait: u64,
+    calls: AtomicUsize,
+}
+
+impl ArtSource for Busy {
+    fn id(&self) -> &str {
+        "busy"
+    }
+    fn candidates(&self, _: &ArtQuery) -> Result<Vec<Candidate>, SourceError> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) < self.until {
+            return Err(limited(Some(self.wait)));
+        }
+        Ok(vec![cand(
+            "busy",
+            "Golden Sun (USA)",
+            &[Usa],
+            "https://b/1",
+        )])
+    }
+    fn has_name(&self, _: &System, _: Media, _: &str) -> Result<bool, SourceError> {
+        Ok(false)
+    }
+    fn fetch(&self, _: &Candidate) -> Result<Vec<u8>, SourceError> {
+        Err(SourceError::NotFound(String::new()))
+    }
+}
+
+#[test]
+fn a_short_wait_is_asked_once_more_at_the_end() {
+    let busy = |until, wait| Busy {
+        until,
+        wait,
+        calls: AtomicUsize::new(0),
+    };
+    let good = one("a");
+    // Back at the end: nothing was missed, so there is nothing to say.
+    let b = busy(1, 0);
+    let g = run(&[&good, &b], true);
+    assert_eq!(b.calls.load(Ordering::SeqCst), 4);
+    assert!(g.troubles.is_empty() && g.warnings.is_empty(), "{g:?}");
+    assert!(g.unanswered.is_empty());
+    for i in &g.items {
+        let c = &i.candidates[&Media::Cover];
+        assert_eq!(c.len(), 2);
+        assert!(c.iter().all(|c| c.consensus == 2), "counted once: {c:?}");
+        assert!(i.errors.is_empty(), "{:?}", i.errors);
+    }
+    // Still busy: asked once more and no further.
+    let b = busy(9, 0);
+    let g = run(&[&good, &b], false);
+    assert_eq!(b.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(g.troubles[0].kind, TroubleKind::Limited);
+    assert_eq!((g.unanswered.len(), g.warnings.len()), (3, 1));
+    // A long wait is not worth it.
+    let b = busy(1, 3600);
+    let g = run(&[&good, &b], false);
+    assert_eq!(b.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(g.unanswered.len(), 3);
+}
+
+#[test]
+fn a_source_set_aside_still_gives_what_an_earlier_run_kept() {
+    let cache = Cache::in_memory().unwrap();
+    let kept = one("b");
+    run_on(&[&kept], false, &cache, false);
+    let bad = Fake::failing("b", || limited(Some(3600)));
+    let g = run_on(&[&one("a"), &bad], false, &cache, false);
+    assert_eq!(bad.calls.load(Ordering::SeqCst), 0);
+    assert!(g.troubles.is_empty());
 }
 
 #[test]

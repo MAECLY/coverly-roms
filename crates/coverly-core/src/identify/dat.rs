@@ -8,6 +8,7 @@
 //! are not remembered: they pause the job, and a resume must try again.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
@@ -386,6 +387,8 @@ pub struct DatStore<'a> {
     ttl: i64,
     max_bytes: u64,
     memo: Mutex<HashMap<String, Result<DatStatus, String>>>,
+    /// Set by [`DatStore::rest`].
+    resting: AtomicBool,
 }
 
 impl<'a> DatStore<'a> {
@@ -397,8 +400,16 @@ impl<'a> DatStore<'a> {
             ttl: DAT_TTL_SECS,
             max_bytes: MAX_DAT_BYTES,
             memo: Mutex::default(),
+            resting: AtomicBool::new(false),
         }
     }
+
+    /// Its server does not answer: from here on only the DATs already here
+    /// are used, whatever their age, and any other is as if it did not exist.
+    pub fn rest(&self) {
+        self.resting.store(true, Ordering::Relaxed);
+    }
+
     pub fn with_ttl_secs(mut self, secs: i64) -> Self {
         self.ttl = secs;
         self
@@ -452,6 +463,13 @@ impl<'a> DatStore<'a> {
             .filter(|m| m.value.found && current(m))
             .and_then(|m| m.etag.clone());
         let found_before = meta.as_ref().is_some_and(|m| m.value.found);
+        if self.resting.load(Ordering::Relaxed) {
+            return Ok(if found_before {
+                DatStatus::Stale
+            } else {
+                DatStatus::Missing
+            });
+        }
         match self.download(dat, etag, found_before) {
             // Older rows beat no rows: any failed refresh falls back to them.
             Err(DatError::Net(_) | DatError::Parse { .. } | DatError::Empty) if found_before => {
