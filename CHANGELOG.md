@@ -8,6 +8,20 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Filling art says why it found nothing.** With libretro down and no
+  SteamGridDB key, the wizard ended in «Run (0)» and the job in «Finished»,
+  without a word about either.
+  - The last step says which sources could not answer, why and since when, and
+    leads to what helps: search again, set up a key or choose sources. A plan
+    that writes nothing can't be run.
+  - The step before the search lists where it will look, so a missing key is
+    seen first.
+  - Jobs says «Could not search» when nobody could answer.
+  - «Search again» really asks again. A libretro folder that is missing while
+    its server recovers is no longer remembered for two days as having no art.
+
 ## [0.6.4] - 2026-12-26
 
 Integrations that could not be turned on, now can: ScreenScraper and IGDB.
