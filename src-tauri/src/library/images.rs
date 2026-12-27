@@ -105,6 +105,9 @@ struct OnDisk {
     mtime: i64,
 }
 
+/// An image and its file.
+type Found = (LibraryImage, (PathBuf, OnDisk));
+
 /// What is known of a file.
 #[derive(Default)]
 struct Known {
@@ -300,10 +303,7 @@ impl AppState {
     }
 
     /// Every image and its file, no file opened.
-    fn walk_images(
-        &self,
-        generation: u64,
-    ) -> Result<Vec<(LibraryImage, (PathBuf, OnDisk))>, IpcError> {
+    fn walk_images(&self, generation: u64) -> Result<Vec<Found>, IpcError> {
         let library = self.open_library(generation)?;
         let choices = self.read_choices();
         let kept_dir = self.fill_config().overrides_dir.join(CHOICES_DIR);
