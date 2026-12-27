@@ -194,7 +194,7 @@ function Preview({
   const changed = useDeviceCopyStore((s) => s.changed);
   const said = useDeviceCopyStore((s) => s.saidYes);
   const busy = useDeviceCopyStore((s) => s.busy);
-  const { games, space, art } = plan.plan;
+  const { games, space, art, lists } = plan.plan;
   const name = device.nickname;
   const say = (key: string, vars = {}) => t(`devices.copy.${key}`, vars);
   const size = (n: number) => formatDecimalSize(n, locale);
@@ -239,9 +239,9 @@ function Preview({
               size: size(Math.max(0, space.free - space.adds - space.art)),
             })}
         </p>
-        {!none && <p>{say('safe')}</p>}
+        {!none && <p>{say(lists.length > 0 ? 'safeLists' : 'safe')}</p>}
       </div>
-      <CopyCovers art={art} alone={games.length === 0} />
+      <CopyCovers plan={plan.plan} alone={games.length === 0} />
       <CopyList plan={plan} />
     </>
   );

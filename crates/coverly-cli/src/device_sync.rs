@@ -152,6 +152,10 @@ pub fn sync(db: &mut LibraryDb, dir: &Path, cache: &Cache, args: &SyncArgs) -> R
             "games": plan.games,
             "pictures": plan.pictures,
             "art": plan.art,
+            "lists": plan.lists,
+            "bad_lists": plan.bad_lists,
+            "unsaved_lists": plan.unsaved_lists,
+            "console_unseen": plan.console_unseen,
             "left": plan.left,
             "never": plan.never,
             "space": plan.space,
@@ -211,9 +215,6 @@ fn pictures(plan: &DevicePlan) -> String {
             Some("the device keeps them in its own memory, not on the card")
         }
         Some(NoPictures::Unknown) => Some("where the device looks for them is not known"),
-        Some(NoPictures::List) => Some(
-            "the device shows only the ones in its list of games, and Coverly does not write it",
-        ),
         None => None,
     };
     if let Some(why) = why {
@@ -225,6 +226,40 @@ fn pictures(plan: &DevicePlan) -> String {
             out,
             "\nPictures: {}.",
             pictures_text(art.covers, art.others)
+        );
+    }
+    if !plan.lists.is_empty() {
+        let _ = writeln!(
+            out,
+            "They are added to the device's own list of games (gamelist.xml) of {}. A copy \
+             of it is kept on this computer first, and nothing that it says changes.",
+            plan.lists.join(", ")
+        );
+    }
+    if plan.console_unseen {
+        let _ = writeln!(
+            out,
+            "\nOnly the games are on this card, so what the console has not saved yet cannot be \
+             seen. Shut it down from its menu before you copy, or it may lose recent favourites \
+             and play time."
+        );
+    }
+    if !plan.unsaved_lists.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nThe console was turned off without saving its changes to the list of games of {}. \
+             The list stays as it is, so that they are not lost, and those games go without \
+             their pictures. To copy them too, start the console and shut it down from its menu \
+             before you copy.",
+            plan.unsaved_lists.join(", ")
+        );
+    }
+    if !plan.bad_lists.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nThe list of games of {} on the device cannot be read. It stays as it is, and \
+             their pictures are not copied: nobody would see them.",
+            plan.bad_lists.join(", ")
         );
     }
     if art.taken > 0 {

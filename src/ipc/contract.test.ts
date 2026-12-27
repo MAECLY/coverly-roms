@@ -1635,12 +1635,16 @@ describe('wire contract', () => {
     ] satisfies (keyof PictureTally)[]);
     expect(keys(plan)).toEqual([
       'art',
+      'bad_lists',
+      'console_unseen',
       'games',
       'left',
+      'lists',
       'never',
       'space',
       'stamp',
       'storage',
+      'unsaved_lists',
     ] satisfies (keyof DeviceCopyPlan['plan'])[]);
     expect(keys(plan.games[0]!)).toEqual([
       'files',
@@ -1729,6 +1733,8 @@ describe('wire contract', () => {
       'job',
       'left',
       'library',
+      'lists_failed',
+      'lists_kept',
       'not_kept',
       'not_kept_games',
       'of',

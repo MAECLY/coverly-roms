@@ -14,7 +14,7 @@ use coverly_core::devices::detect::device_profiles;
 use coverly_core::devices::finish::{finish_job, look_again, look_waits, FinishEnv, SecondLook};
 use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameState, JobGame};
 use coverly_core::devices::leave::{ask_to_write, Asked, CardFace, WriteLeave, WriteProof};
-use coverly_core::devices::plan::{plan_sync, ArtQuery, DevicePlan, PlanQuery};
+use coverly_core::devices::plan::{plan_sync, ArtQuery, DevicePlan, ItemOf, PlanQuery};
 use coverly_core::devices::read::ReadEnv;
 use coverly_core::devices::resume::{left_of, looks_as_left, resume_copy, storage_of, LeftSays};
 use coverly_core::devices::store::{DevicePatch, SystemPatch};
@@ -177,6 +177,11 @@ pub struct CopyEnd {
     pub pictures_left: usize,
     /// Of games that were taken out: the picture is another one by now.
     pub pictures_kept: Vec<String>,
+    /// The systems whose list of games on the console could not be changed,
+    /// by their ids as titles: nobody sees their pictures.
+    pub lists_failed: Vec<NotCopied>,
+    /// The ones whose list keeps some line of what was taken out.
+    pub lists_kept: Vec<NotCopied>,
     /// It was of pictures alone, and `of` is of them.
     pub only_pictures: bool,
     /// All its pictures are covers.
@@ -688,7 +693,8 @@ fn how_far(job: &DeviceJob) -> (bool, usize, usize) {
 fn there(job: &DeviceJob, pictures: bool) -> usize {
     let over = |g: &JobGame| matches!(g.state, GameState::Undone | GameState::Dropped(_));
     (job.games.iter())
-        .filter(|g| g.ready.is_some() && g.is_picture() == pictures && !over(g))
+        .filter(|g| g.ready.is_some() && !g.is_list() && !over(g))
+        .filter(|g| g.is_picture() == pictures)
         .count()
 }
 
@@ -765,7 +771,9 @@ pub fn apply_device_sync<H: StateHost + Clone>(
             "a copy so large is asked twice".into(),
         ));
     }
-    let games = plan.items().chunk_by(|a, b| a.game == b.game).count();
+    let mut items = plan.items();
+    items.retain(|g| g.of != ItemOf::List);
+    let games = items.chunk_by(|a, b| a.game == b.game).count();
     let running = begin(host, &device, CopyKind::Copy, games)?;
     let leave = state.accept(&mut db, asked, &stored, said_yes);
     let leave = leave.inspect_err(|_| forget_view(state))?;
@@ -1052,6 +1060,7 @@ fn finish(
         Done::Copy(r) => {
             (end.pictures, end.pictures_left) = (r.pictures.len(), r.pictures_left);
             end.pictures_failed = not_copied(&r.pictures_failed);
+            end.lists_failed = not_copied(&r.lists_failed);
             log::info!("copy {}: {} games, {} left", r.job, r.done.len(), r.left);
             (end.done, end.gone) = (named(&r.done), named(&r.gone));
             end.failed = not_copied(&r.failed);
@@ -1059,6 +1068,7 @@ fn finish(
         }
         Done::Undo(u) => {
             (end.pictures, end.pictures_kept) = (u.pictures.len(), named(&u.pictures_kept));
+            end.lists_kept = not_copied(&u.lists_kept);
             log::info!("copy {} undone: {} games", u.job, u.undone.len());
             (end.done, end.gone) = (named(&u.undone), named(&u.gone));
             let (undone, whole) = job.undone();

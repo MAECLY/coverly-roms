@@ -2456,6 +2456,31 @@ pub fn folder_gate(
     None
 }
 
+/// Whether the names listed at `path` may be spelled otherwise than on the
+/// disk: macOS gives those of FAT and exFAT decomposed (`e` and its accent),
+/// and writes them composed. The other systems give and write them as they are.
+pub(crate) fn file_system_decomposes(path: &Path) -> bool {
+    #[cfg(feature = "test-util")]
+    if let Some(yes) = DECOMPOSES.with(std::cell::Cell::get) {
+        return yes;
+    }
+    cfg!(target_os = "macos")
+        && file_system_name(path).is_some_and(|n| matches!(&*n, "msdos" | "exfat"))
+}
+
+#[cfg(feature = "test-util")]
+thread_local! {
+    static DECOMPOSES: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Test hook: what [`file_system_decomposes`] answers on the calling thread.
+/// `None` clears it.
+#[doc(hidden)]
+#[cfg(feature = "test-util")]
+pub fn set_decomposes_override(yes: Option<bool>) {
+    DECOMPOSES.with(|c| c.set(yes));
+}
+
 /// Test hook: makes [`file_system_is_fat32`] on the calling thread answer
 /// `fat32`. `None` clears it.
 #[doc(hidden)]

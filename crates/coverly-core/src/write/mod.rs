@@ -25,7 +25,8 @@ use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::devices::journal::{DeviceTag, GameStep, OpenGame, ReadyFile};
+use crate::devices::journal::{DeviceTag, GameStep, ListStep, OpenGame, ReadyFile};
+use crate::devices::pictures::ItemOf;
 use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
@@ -668,6 +669,7 @@ enum Op {
     GameReady {
         files: Vec<ReadyFile>,
     },
+    GameListed(Box<ListStep>),
     GameDone,
     GameDropped {
         why: String,
@@ -687,6 +689,7 @@ impl Op {
             self,
             Op::GameOpen(_)
                 | Op::GameReady { .. }
+                | Op::GameListed(_)
                 | Op::GameDone
                 | Op::GameDropped { .. }
                 | Op::GameUndoing
@@ -1683,6 +1686,7 @@ impl Writer {
         let op = match step {
             GameStep::Open(game) => Op::GameOpen(game),
             GameStep::Ready(files) => Op::GameReady { files },
+            GameStep::Listed(list) => Op::GameListed(list),
             GameStep::Done => Op::GameDone,
             GameStep::Dropped(why) => Op::GameDropped { why },
             GameStep::Undoing => Op::GameUndoing,
@@ -2799,7 +2803,8 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
     Ok(out)
 }
 
-/// The pictures are not games, but in a job of pictures alone.
+/// The pictures are not games, but in a job of pictures alone. The lists of
+/// the console never are.
 fn games_done(entries: &[Line]) -> usize {
     let mut done = HashSet::new();
     let mut pictures = HashSet::new();
@@ -2810,7 +2815,7 @@ fn games_done(entries: &[Line]) -> usize {
                 op: Op::GameOpen(game),
                 item,
                 ..
-            } => {
+            } if game.of != ItemOf::List => {
                 begun.insert(*item);
                 if !game.of.is_game() {
                     pictures.insert(*item);
@@ -2820,7 +2825,7 @@ fn games_done(entries: &[Line]) -> usize {
                 op: Op::GameDone,
                 item,
                 ..
-            } => {
+            } if begun.contains(item) => {
                 done.insert(*item);
             }
             Line::Entry {
@@ -2884,6 +2889,7 @@ pub(crate) fn device_lines(data_dir: &Path, job: &str) -> Result<DeviceLines, Wr
             let step = match op {
                 Op::GameOpen(game) => GameStep::Open(game),
                 Op::GameReady { files } => GameStep::Ready(files),
+                Op::GameListed(list) => GameStep::Listed(list),
                 Op::GameDone => GameStep::Done,
                 Op::GameDropped { why } => GameStep::Dropped(why),
                 Op::GameUndoing => GameStep::Undoing,
@@ -3387,6 +3393,7 @@ fn undo_line(
             | Op::CopiedIn { .. }
             | Op::GameOpen(_)
             | Op::GameReady { .. }
+            | Op::GameListed(_)
             | Op::GameDone
             | Op::GameDropped { .. }
             | Op::GameUndoing

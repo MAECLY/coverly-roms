@@ -44,6 +44,7 @@ fn tag(storage: &str) -> DeviceTag {
 
 fn planned(n: usize) -> PlannedGame {
     PlannedGame {
+        in_list: None,
         of: Default::default(),
         game: format!("game-{n}"),
         title: format!("Game {n}"),
@@ -65,6 +66,7 @@ fn planned(n: usize) -> PlannedGame {
 fn open(j: &DeviceJournal, n: usize) -> OpenGame {
     let g = planned(n);
     OpenGame {
+        in_list: None,
         of: Default::default(),
         game: g.game,
         title: g.title,

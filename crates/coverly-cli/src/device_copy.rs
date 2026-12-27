@@ -436,6 +436,9 @@ fn tell_copy(
             "pictures_failed": report.pictures_failed.iter()
                 .map(|(game, why)| json!({ "game": game, "why": why })).collect::<Vec<_>>(),
             "pictures_left": report.pictures_left,
+            "lists": report.lists,
+            "lists_failed": report.lists_failed.iter()
+                .map(|(system, why)| json!({ "system": system, "why": why })).collect::<Vec<_>>(),
             "paused": report.paused,
             "kept": look != SecondLook::Bad,
         }))?;
@@ -451,6 +454,21 @@ fn tell_copy(
                 why => not_copied(*why),
             };
             let _ = writeln!(out, "  picture not copied: {}: {why}", title(game));
+        }
+        for (system, why) in &report.lists_failed {
+            let why = match why {
+                CopyWhy::BadList => "it cannot be read",
+                CopyWhy::Changed => "something else is writing in it",
+                CopyWhy::UnsavedList => {
+                    "the console was turned off without saving its changes; start it, shut it \
+                     down from its menu, then undo this copy and do it again"
+                }
+                why => not_copied(*why),
+            };
+            let _ = writeln!(
+                out,
+                "  the list of games of {system} stays as it was, without the pictures: {why}"
+            );
         }
         for game in &report.gone {
             let _ = writeln!(
@@ -515,6 +533,9 @@ fn not_copied(why: CopyWhy) -> &'static str {
         CopyWhy::TooBig => "it is too big for this card",
         CopyWhy::FolderFull => "its folder on the card has no room for more names",
         CopyWhy::ReadBack => "the card has something else than what was written",
+        CopyWhy::BadList => "the list of games of the device cannot be read",
+        CopyWhy::UnsavedList => "the console was turned off without saving its changes",
+        CopyWhy::NoBackup => "the copy of it that was kept on this computer is not there",
     }
 }
 
@@ -572,6 +593,21 @@ fn undo_text(name: &str, job: &DeviceJob, undone: &DeviceUndo) -> String {
         let _ = writeln!(
             out,
             "  kept the picture of {title}: it is another one by now"
+        );
+    }
+    for (system, why) in &undone.lists_kept {
+        let why = match why {
+            CopyWhy::Changed => "the device wrote in it",
+            CopyWhy::BadList => "it cannot be read",
+            CopyWhy::UnsavedList => {
+                "the console was turned off without saving its changes; start it, shut it down \
+                 from its menu, and undo again"
+            }
+            why => not_copied(*why),
+        };
+        let _ = writeln!(
+            out,
+            "  the list of games of {system} keeps some line of what went: {why}"
         );
     }
     for game in &undone.gone {

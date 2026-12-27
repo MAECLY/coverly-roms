@@ -8152,6 +8152,8 @@
               "taken": 3,
               "without": 4
             },
+            "bad_lists": ["gba"],
+            "console_unseen": true,
             "games": [
               {
                 "files": [
@@ -8342,6 +8344,7 @@
                 }
               }
             ],
+            "lists": ["snes"],
             "never": {
               "bios": 1,
               "licences": 2,
@@ -8361,7 +8364,8 @@
               "waiting": 0
             },
             "stamp": "40",
-            "storage": "s1"
+            "storage": "s1",
+            "unsaved_lists": ["nes"]
           },
           "question": {
             "face": {
@@ -8438,6 +8442,8 @@
           "taken": 3,
           "without": 4
         },
+        "bad_lists": ["gba"],
+        "console_unseen": true,
         "games": [
           {
             "files": [
@@ -8628,6 +8634,7 @@
             }
           }
         ],
+        "lists": ["snes"],
         "never": {
           "bios": 1,
           "licences": 2,
@@ -8647,7 +8654,8 @@
           "waiting": 0
         },
         "stamp": "40",
-        "storage": "s1"
+        "storage": "s1",
+        "unsaved_lists": ["nes"]
       },
       "question": {
         "face": {
@@ -8708,6 +8716,18 @@
           "job": "20261225-101500-000000000",
           "left": 4,
           "library": "Disco",
+          "lists_failed": [
+            {
+              "title": "gba",
+              "why": "bad-list"
+            }
+          ],
+          "lists_kept": [
+            {
+              "title": "snes",
+              "why": "unsaved-list"
+            }
+          ],
           "not_kept": false,
           "not_kept_games": [],
           "of": 12,
@@ -8764,7 +8784,10 @@
       "bad-name",
       "too-big",
       "folder-full",
-      "read-back"
+      "read-back",
+      "bad-list",
+      "unsaved-list",
+      "no-backup"
     ]
   },
   "device_decisions": ["keep-theirs", "both", "anyway"],

@@ -297,6 +297,7 @@ pub(super) fn undo_entry(
         | Op::Removed { .. }
         | Op::GameOpen(_)
         | Op::GameReady { .. }
+        | Op::GameListed(_)
         | Op::GameDone
         | Op::GameDropped { .. }
         | Op::GameUndoing

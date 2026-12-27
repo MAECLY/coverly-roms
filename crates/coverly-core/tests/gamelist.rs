@@ -273,7 +273,7 @@ fn values_are_escaped_and_hostile_names_stay_text() {
         .unwrap()
         .unwrap();
     assert!(!out.contains("<img"), "{out}");
-    assert!(out.contains("&lt;img src=x onerror=alert(1)&gt; &amp; &quot;q&quot;"));
+    assert!(out.contains("&lt;img src=x onerror=alert(1)&gt; &amp; \"q\""));
     assert_eq!(
         merge(Some(&out), &[g], false, &yes).unwrap(),
         None,
