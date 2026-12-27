@@ -67,8 +67,8 @@ use coverly_core::write::{
 
 use crate::error::IpcError;
 use crate::jobs::view::{
-    candidate_view, candidate_views, candidates_of, CandidateView, ExportFormat, FillRequest,
-    JobHistoryView, JobState, JobView, MovedHistoryView, SourceAnswerView, UndoView,
+    candidate_view, candidate_views, candidates_of, CandidateView, DecisionIn, ExportFormat,
+    FillRequest, JobHistoryView, JobState, JobView, MovedHistoryView, SourceAnswerView, UndoView,
 };
 use crate::jobs::{
     with_env, FillConfig, JobEvents, JobManager, JobPlace, ManualWrite, OfflineSkip, PartSpec,
@@ -1162,11 +1162,35 @@ impl AppState {
         (self.place_check())(&place)
     }
 
-    /// Applies planned fill job `job`. A job on one place is refused when
+    /// Refuses fill job `job` unless its games are the ones on screen. A
+    /// library read again since, or another one, numbers its games anew:
+    /// the image shown as the current one would be another game's.
+    fn check_job_library(&self, job: u64) -> Result<(), IpcError> {
+        match self.jobs.current() {
+            Some(j) if j.id == job => self.open_library(j.generation).map(drop),
+            // The job itself says what is wrong with it.
+            _ => Ok(()),
+        }
+    }
+
+    /// Records review decisions of fill job `job` (see
+    /// [`JobManager::decide`]).
+    pub fn decide_fill(&self, job: u64, decisions: &[DecisionIn]) -> Result<JobView, IpcError> {
+        self.check_job_library(job)?;
+        self.jobs.decide(job, decisions)
+    }
+
+    /// Applies planned fill job `job`, or what was accepted of a finished
+    /// one while its library is the open one. A job on one place is refused when
     /// that place is not there (nothing else could run); a job on several
     /// locations runs, and each part is checked when its turn comes, so a
     /// missing drive pauses on its part with «Continuar sin {disco}».
     pub fn run_fill(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
+        // One not run yet may go on at the new path of its drive (§29).
+        let again = |j: JobView| j.id == job && j.state == JobState::Done;
+        if self.jobs.current().is_some_and(again) {
+            self.check_job_library(job)?;
+        }
         if self.jobs.places(job)?.len() <= 1 {
             self.check_or_rebind(job)?;
         }
