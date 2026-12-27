@@ -21,6 +21,7 @@
  */
 import { csvText } from '@/lib/csv';
 
+import type { JobGap, NoneKind, PlanCounts } from '../types';
 import type { Backend } from '../backend';
 import { BackendError } from '../errors';
 import {
@@ -353,6 +354,7 @@ export interface MockJobsOptions {
 type JobsApi = Pick<
   Backend,
   | 'startFill'
+  | 'checkFillSources'
   | 'fillJob'
   | 'fillJobItems'
   | 'decideFill'
@@ -428,6 +430,19 @@ interface Part {
   journal: Journal | null;
 }
 
+/** Rust's `fill::Gap`. */
+type Gap =
+  | { kind: 'not-offered' }
+  | { kind: 'not-searched'; sources: SourceId[]; answered: boolean }
+  | { kind: 'no-art'; with_key: SourceId[] };
+
+const noneReason = (g: Gap | undefined): NoneKind =>
+  g === undefined || (g.kind === 'no-art' && g.with_key.length === 0)
+    ? 'no-candidates'
+    : g.kind === 'no-art'
+      ? 'only-with-key'
+      : g.kind;
+
 interface Job {
   view: JobView;
   items: JobItemView[];
@@ -442,6 +457,10 @@ interface Job {
   cursor: number;
   offline: OfflineLocation[];
   group: string;
+  /** The journals of the runs before a review of the finished job. */
+  earlier: Journal[];
+  /** Why each item without candidates has none, by item index. */
+  gaps: Map<number, Gap>;
   /** Said once per job, like Rust's source-wide errors. */
   warnings: string[];
   /** The same refusals as data (Rust's `PlanSummary.troubles`). */
@@ -506,7 +525,11 @@ export function createMockJobs(
     ...j.view,
     decided: j.items.filter((i) => i.decision !== null).length,
     skipped: j.items.filter((i) => i.decision?.choice === 'skip').length,
-    journals: j.parts.flatMap((p) => (p.journal ? [p.journal.job] : [])),
+    ready: j.items.filter(isReady).length,
+    journals: [
+      ...j.earlier,
+      ...j.parts.flatMap((p) => (p.journal ? [p.journal] : [])),
+    ].map((x) => x.job),
     locations: j.parts.map((p) => ({
       id: p.id,
       label: p.label,
@@ -665,15 +688,17 @@ export function createMockJobs(
   }
   function summary(j: Job): PlanSummary {
     const { items, warnings, troubles } = j;
-    const totals = { auto: 0, review: 0, none: 0 };
-    const bySystem = new Map<
-      string,
-      { auto: number; review: number; none: number }
-    >();
+    const zero = () => ({ auto: 0, review: 0, none: 0, not_searched: 0 });
+    const totals: PlanCounts = zero();
+    const bySystem = new Map<string, PlanCounts>();
     for (const i of items) {
       totals[i.action] += 1;
-      const s = bySystem.get(i.folder) ?? { auto: 0, review: 0, none: 0 };
+      const s = bySystem.get(i.folder) ?? zero();
       s[i.action] += 1;
+      if (i.none_reason === 'not-searched') {
+        totals.not_searched += 1;
+        s.not_searched += 1;
+      }
       bySystem.set(i.folder, s);
     }
     const per_system = [...bySystem.entries()]
@@ -689,18 +714,111 @@ export function createMockJobs(
       search: search(j),
     };
   }
-  function totals(items: JobItemView[]): JobTotals {
-    const t = { filled: 0, replaced: 0, skipped: 0, no_art: 0, failed: 0 };
-    for (const i of items) {
-      const o = i.outcome;
-      if (o?.status === 'filled') t.filled += 1;
-      else if (o?.status === 'replaced') t.replaced += 1;
-      else if (o?.status === 'failed' && o.error === 'no-art') t.no_art += 1;
-      else if (o?.status === 'failed') t.failed += 1;
-      else t.skipped += 1;
+  /** Rust's `JobTotalsView`. */
+  function totals(j: Job): JobTotals {
+    const t: JobTotals = {
+      filled: 0,
+      from: [],
+      replaced: 0,
+      not_searched: [],
+      not_searched_in: [],
+      review: 0,
+      failed: 0,
+      no_art: 0,
+      with_key: [],
+      not_offered: 0,
+      skipped: 0,
+      existing: 0,
+      not_done: 0,
+    };
+    const blame = (list: JobGap[], sources: SourceId[]) => {
+      const same = list.find((g) => g.sources.join() === sources.join());
+      if (same) same.count += 1;
+      else list.push({ sources: [...sources], count: 1 });
+    };
+    for (const i of j.items) {
+      const gap = j.gaps.get(i.index);
+      const status = i.outcome?.status ?? 'not-attempted';
+      if (i.media === 'cover' && !i.replaces_existing) {
+        t.covers ??= { games: 0, filled: 0 };
+        t.covers.games += 1;
+        if (status === 'filled') t.covers.filled += 1;
+      }
+      switch (status) {
+        case 'filled': {
+          t.filled += 1;
+          const at = i.decision?.choice === 'pick' ? i.decision.candidate : 0;
+          const source = i.candidates[at]?.source;
+          if (source && !t.from.includes(source as SourceId))
+            t.from.push(source as SourceId);
+          break;
+        }
+        case 'not-searched':
+          if (gap?.kind === 'not-searched')
+            blame(
+              gap.answered ? t.not_searched_in : t.not_searched,
+              gap.sources,
+            );
+          break;
+        case 'no-art':
+          t.no_art += 1;
+          if (gap?.kind === 'no-art' && gap.with_key.length > 0)
+            blame(t.with_key, gap.with_key);
+          break;
+        case 'failed':
+          if (i.outcome?.error === 'no-art') t.no_art += 1;
+          else t.failed += 1;
+          break;
+        case 'replaced':
+          t.replaced += 1;
+          break;
+        case 'skipped-review':
+          t.review += 1;
+          break;
+        case 'not-offered':
+          t.not_offered += 1;
+          break;
+        case 'skipped':
+          t.skipped += 1;
+          break;
+        case 'skipped-exists':
+          t.existing += 1;
+          break;
+        case 'not-attempted':
+          t.not_done += 1;
+      }
     }
     return t;
   }
+  /** Accepted after the job ran, not written yet. */
+  const isReady = (i: JobItemView) =>
+    i.outcome?.status === 'skipped-review' &&
+    i.decision !== null &&
+    i.decision.choice !== 'skip';
+  /** Rust's `SearchFacts::gap`. */
+  function gapOf(j: Pick<Job, 'online' | 'searched' | 'troubles'>, m: Media) {
+    const who = j.online.filter((id) => OFFERS[id]?.includes(m));
+    if (who.length === 0) return { kind: 'not-offered' } as const;
+    const quiet = who.filter((id) => !j.searched.includes(id));
+    if (quiet.length === who.length)
+      return {
+        kind: 'not-searched',
+        sources: quiet,
+        answered: false,
+      } as const;
+    const down = quiet.filter((id) =>
+      j.troubles.some((t) => t.source === id && t.kind === 'not-responding'),
+    );
+    if (down.length > 0)
+      return { kind: 'not-searched', sources: down, answered: true } as const;
+    return { kind: 'no-art', with_key: quiet } as const;
+  }
+  const blamed = (g: Gap | undefined): SourceId[] =>
+    g?.kind === 'not-searched'
+      ? g.sources
+      : g?.kind === 'no-art'
+        ? g.with_key
+        : [];
   const wanted = (i: JobItemView) =>
     i.decision?.choice !== 'skip' &&
     (i.action === 'auto' || (i.action === 'review' && i.decision !== null));
@@ -750,9 +868,11 @@ export function createMockJobs(
       if (!wanted(i)) {
         i.outcome = {
           status:
-            i.action === 'review' && i.decision === null
-              ? 'skipped-review'
-              : 'skipped-no-match',
+            i.action === 'none'
+              ? (j.gaps.get(i.index)?.kind ?? 'no-art')
+              : i.action === 'review' && i.decision === null
+                ? 'skipped-review'
+                : 'skipped',
           error: null,
           message: null,
         };
@@ -847,7 +967,7 @@ export function createMockJobs(
       i.outcome ??= { status: 'not-attempted', error: null, message: null };
     }
     await host.tick();
-    j.view.result = totals(j.items);
+    j.view.result = totals(j);
     j.view.progress = null;
     j.view.state = j.cancel ? 'cancelled' : j.view.paused ? 'paused' : 'done';
     const entries = merged(updates);
@@ -901,6 +1021,20 @@ export function createMockJobs(
       set.delete(own);
     });
   };
+
+  /** The images of `j` that these sources could still have (`id media`);
+   * no source named = all of them. */
+  function waiting(j: Job, sources: readonly string[]): Set<string> {
+    return new Set(
+      j.items
+        .filter(
+          (i) =>
+            sources.length === 0 ||
+            blamed(j.gaps.get(i.index)).some((s) => sources.includes(s)),
+        )
+        .map((i) => `${i.entry_id} ${i.media}`),
+    );
+  }
 
   return {
     exports,
@@ -1015,6 +1149,13 @@ export function createMockJobs(
       const searched = online.filter((id) =>
         id === 'libretro' ? !down : id === 'steamgriddb' && sgdb,
       );
+      // Like Rust: only what that job left waiting for these sources.
+      const { pending } = request;
+      const only = pending && waiting(current(pending.job), pending.sources);
+      if (only?.size === 0)
+        throw new BackendError('bad-request', 'nothing is pending');
+      const facts = { online, searched, troubles };
+      const gaps = new Map<number, Gap>();
       for (const id of ids) {
         const e = view.entries[id];
         if (!e) continue;
@@ -1025,8 +1166,11 @@ export function createMockJobs(
           const mark = e.art[m];
           const replace = request.overwrite === 'backup' && mark === 'present';
           if (mark !== 'missing' && !replace) continue;
+          if (only && !only.has(`${e.id} ${m}`)) continue;
           const c = candidatesFor(e, m, request.strategy, sgdb, libretro);
           partOf.push(part);
+          const gap = c.action === 'none' ? gapOf(facts, m) : undefined;
+          if (gap) gaps.set(items.length, gap);
           items.push({
             index: items.length,
             entry_id: e.id,
@@ -1036,7 +1180,7 @@ export function createMockJobs(
             action: c.action,
             confidence: c.candidates[0]?.confidence ?? null,
             note: c.note,
-            none_reason: c.action === 'none' ? 'no-candidates' : null,
+            none_reason: c.action === 'none' ? noneReason(gap) : null,
             candidates: c.candidates,
             replaces_existing: mark === 'present',
             decision: null,
@@ -1055,6 +1199,7 @@ export function createMockJobs(
           plan: null,
           decided: 0,
           skipped: 0,
+          ready: 0,
           journals: [],
           locations: [],
           locations_written: [],
@@ -1070,6 +1215,8 @@ export function createMockJobs(
         cursor: 0,
         offline,
         group: `group-${seq + 1}`,
+        earlier: [],
+        gaps,
         warnings,
         troubles,
         answered: sgdb ? ['steamgriddb'] : [],
@@ -1079,6 +1226,18 @@ export function createMockJobs(
       job = j;
       void gather(j);
       return snapshot(j);
+    },
+    async checkFillSources(id, sources) {
+      current(id);
+      await host.tick();
+      return sources.map((source) => ({
+        source: source as SourceId,
+        answers:
+          source === 'libretro'
+            ? opts.sources !== 'down'
+            : source === 'steamgriddb' && host.sgdbReady(),
+        asked_at: host.now,
+      }));
     },
     fillJob: () => Promise.resolve(job ? snapshot(job) : null),
     async fillJobItems(id, filter) {
@@ -1095,7 +1254,8 @@ export function createMockJobs(
     },
     async decideFill(id, decisions) {
       const j = current(id);
-      if (j.view.state !== 'planned') {
+      const after = j.view.state === 'done';
+      if (j.view.state !== 'planned' && !after) {
         throw new BackendError(
           'bad-request',
           'decisions are taken before the job runs',
@@ -1112,6 +1272,16 @@ export function createMockJobs(
             `item ${d.index} has nothing to decide`,
           );
         }
+        if (
+          after &&
+          item.outcome?.status !== 'skipped-review' &&
+          item.outcome?.status !== 'skipped'
+        ) {
+          throw new BackendError(
+            'bad-request',
+            `item ${d.index} is already done`,
+          );
+        }
         if (d.choice === 'pick' && d.candidate >= count) {
           throw new BackendError(
             'bad-request',
@@ -1121,16 +1291,40 @@ export function createMockJobs(
       }
       for (const d of decisions) {
         const { index, ...decision } = d;
-        j.items[index]!.decision = decision as Decision;
+        const item = j.items[index]!;
+        item.decision = decision as Decision;
+        if (after && item.outcome)
+          item.outcome = {
+            ...item.outcome,
+            status: d.choice === 'skip' ? 'skipped' : 'skipped-review',
+          };
       }
+      if (after) j.view.result = totals(j);
       return snapshot(j);
     },
     async runFill(id) {
       const j = current(id);
-      if (j.view.state !== 'planned') {
+      const after = j.view.state === 'done';
+      if (j.view.state !== 'planned' && !after) {
         throw new BackendError('bad-request', 'the job is not ready to run');
       }
-      if (!j.items.some(wanted)) throw new BackendError('nothing-to-write');
+      if (!j.items.some(after ? isReady : wanted))
+        throw new BackendError('nothing-to-write');
+      if (after) {
+        // Like Rust: a journal of its own for what was reviewed later.
+        const again = new Set<number>();
+        for (const i of j.items.filter(isReady)) {
+          i.outcome = null;
+          again.add(j.partOf[i.index]!);
+        }
+        for (const k of again) {
+          const p = j.parts[k]!;
+          if (p.journal) j.earlier.push(p.journal);
+          p.journal = null;
+          p.state = 'pending';
+        }
+        j.cursor = 0;
+      }
       j.view.state = 'applying';
       void apply(j);
       return snapshot(j);
@@ -1172,7 +1366,7 @@ export function createMockJobs(
       j.view.paused = null;
       if (j.parts.slice(j.cursor).every((x) => x.state !== 'pending')) {
         j.view.state = 'done';
-        j.view.result = totals(j.items);
+        j.view.result = totals(j);
         emitChanged(j);
         return snapshot(j);
       }

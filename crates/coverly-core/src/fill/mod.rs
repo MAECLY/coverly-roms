@@ -121,6 +121,9 @@ pub struct FillSettings {
     /// Ignore them for these sources only (a repeat asks again the ones
     /// that had a problem).
     pub refresh_sources: Vec<String>,
+    /// Only these images, by ROM (absolute path): what an earlier fill left
+    /// pending. `None` = everything `scope` and `media` say.
+    pub only: Option<BTreeMap<PathBuf, BTreeSet<Media>>>,
     /// Larger ROMs are identified by name.
     pub hash_max_bytes: u64,
     pub arcade_translation: bool,
@@ -169,6 +172,7 @@ impl Default for FillSettings {
             match_method: MatchMethod::HashThenName,
             refresh: false,
             refresh_sources: Vec::new(),
+            only: None,
             hash_max_bytes: crate::identify::hash::DEFAULT_HASH_MAX_BYTES,
             arcade_translation: true,
             fuzzy: true,
@@ -367,6 +371,12 @@ impl Sources<'_> {
                 let Some(system) = systems.get(system_id) else {
                     continue;
                 };
+                if !known
+                    && id != crate::sources::library::LIBRARY_SOURCE_ID
+                    && self.by_id(id).is_some_and(|s| s.offers(system, *media))
+                {
+                    out.at_hand.insert((system_id.clone(), *media));
+                }
                 if known && self.offers_online(id, system, *media) == Some(true) {
                     out.units.insert((id.clone(), system_id.clone(), *media));
                 } else if catalogue
@@ -543,6 +553,9 @@ fn any_can_answer(
     able
 }
 
+/// How many lists [`FillEnv::can_answer`] tries before giving up.
+const PROBED_LISTS: usize = 4;
+
 /// The largest side of a gallery thumbnail, in pixels.
 pub const THUMB_MAX: u32 = 512;
 
@@ -695,7 +708,7 @@ impl FillEnv<'_> {
         progress: &dyn ProgressSink,
         cancel: &AtomicBool,
     ) -> Plan {
-        let targets = select_targets(
+        let mut targets = select_targets(
             art,
             &TargetFilter {
                 systems: settings.systems.clone(),
@@ -703,6 +716,13 @@ impl FillEnv<'_> {
                 scope: settings.scope,
             },
         );
+        if let Some(only) = &settings.only {
+            for t in &mut targets {
+                let wanted = only.get(&t.rom.path);
+                t.media.retain(|m| wanted.is_some_and(|w| w.contains(m)));
+            }
+            targets.retain(|t| !t.media.is_empty());
+        }
         let dats = DatStore::new(self.http, self.cache, self.endpoints.database.clone());
         let overrides_dir = settings.overrides_dir.as_deref().unwrap_or(self.data_dir);
         let overrides = Overrides::read(&overrides_dir.join(OVERRIDES_FILE));
@@ -809,6 +829,11 @@ impl FillEnv<'_> {
         let (said, known): (Vec<String>, Vec<Option<SourceTrouble>>) =
             skipped.into_iter().map(|s| (s.warning, s.trouble)).unzip();
         plan.troubles.splice(0..0, known.into_iter().flatten());
+        let mut off: BTreeSet<String> = plan.search.online.iter().cloned().collect();
+        for s in &sources {
+            off.remove(s.id());
+        }
+        plan.explain_gaps(&gathered.unanswered, &off);
         plan.warnings
             .splice(0..0, said.into_iter().chain(lists).chain(bridge_warning));
         // The library's uploads and picks without URL (§12.2): a slot the
@@ -836,6 +861,37 @@ impl FillEnv<'_> {
         // Also where the job notes the origin of what it writes.
         plan.library_dir = settings.library_dir.clone();
         plan
+    }
+
+    /// Asks source `id` now, whatever is kept of it, whether it can answer
+    /// about any of `units` (system id, kind of image).
+    pub fn can_answer(
+        &self,
+        settings: &FillSettings,
+        id: &str,
+        units: &BTreeSet<(String, Media)>,
+        systems: &SystemDb,
+    ) -> bool {
+        let sources = self.sources_of(&FillSettings {
+            refresh_sources: vec![id.to_string()],
+            ..settings.clone()
+        });
+        let units: Vec<(&System, Media)> = units
+            .iter()
+            .filter_map(|(system, media)| Some((systems.get(system)?, *media)))
+            .collect();
+        let Some(source) = sources.by_id(id) else {
+            return false;
+        };
+        // A server can be half back, its first page alone: the lists these
+        // images need must answer too, one of them at least.
+        let answers = |(system, media): &(&System, Media)| {
+            matches!(
+                source.has_name(system, *media, ""),
+                Ok(_) | Err(SourceError::SystemUnavailable { .. })
+            )
+        };
+        source.prepare(&units, &|| {}).is_ok() && units.iter().take(PROBED_LISTS).any(answers)
     }
 
     /// Downloads the GameTDB lists these targets cannot do without: those

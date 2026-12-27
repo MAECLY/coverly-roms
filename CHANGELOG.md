@@ -130,6 +130,17 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - Jobs says «Could not search» when nobody could answer.
   - «Search again» really asks again. A libretro folder that is missing while
     its server recovers is no longer remembered for two days as having no art.
+  - Jobs says how many games got their cover, and splits «Skipped» into what
+    was not searched and why, what no source has, the types no source offers
+    and what you skipped. The numbers add up to what you asked for.
+  - From a finished job you can review what it left and write it, and then
+    search only what is pending. It asks the source first: if it is still
+    down, or has reached its daily limit, no job starts and Coverly says why.
+  - A job of another library, or of an earlier reading of this one, can no
+    longer be reviewed or written: the images would be compared with those of
+    other games.
+  - `coverly fill` prints the same counts, and ends with code 5 when no source
+    could be asked. It ended with 0.
 
 ## [0.6.4] - 2026-12-26
 

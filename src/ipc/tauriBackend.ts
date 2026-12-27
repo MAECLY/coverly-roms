@@ -121,6 +121,7 @@ import type {
   Settings,
   SettingsUpdate,
   SettingsView,
+  SourceAnswer,
   SourceInfo,
   UndoView,
   UpdateCheck,
@@ -701,6 +702,8 @@ export function createTauriBackend(): Backend {
       ),
     startFill: (generation, request) =>
       call<JobView>('start_fill', { generation, request }),
+    checkFillSources: (job, sources) =>
+      call<SourceAnswer[]>('check_fill_sources', { job, sources }),
     fillJob: () => call<JobView | null>('fill_job'),
     fillJobItems: (job, filter) =>
       call<JobItemView[]>('fill_job_items', { job, filter }),

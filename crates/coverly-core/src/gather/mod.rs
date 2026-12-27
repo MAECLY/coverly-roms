@@ -211,6 +211,10 @@ pub struct Gathered {
     /// one in trouble, when that was seen.
     #[serde(skip)]
     pub asked_at: BTreeMap<String, i64>,
+    /// The online sources that gave no answer about one image of one ROM
+    /// (absolute path); images everybody answered about are not here.
+    #[serde(skip)]
+    pub unanswered: BTreeMap<(PathBuf, Media), BTreeSet<String>>,
 }
 
 /// Identifies each target and gathers its candidates from `sources`,
@@ -287,11 +291,18 @@ pub fn gather(
         let mut held_here: BTreeSet<String> = BTreeSet::new();
         'media: for &media in &t.media {
             let mut all = Vec::new();
+            let silent = |out: &mut Gathered, id: &str| {
+                out.unanswered
+                    .entry((t.rom.path.clone(), media))
+                    .or_default()
+                    .insert(id.to_string());
+            };
             let mut errors: Vec<String> = Vec::new();
             for &src in sources {
                 if let Some(why) = skipped.get(src.id()) {
                     // Said again per item, so a plan with nothing else says why.
                     errors.push(why.clone());
+                    silent(&mut out, src.id());
                     continue;
                 }
                 let unit = || (src.id().to_string(), system.id.clone(), media);
@@ -317,10 +328,16 @@ pub fn gather(
                     }
                     Err(e) => {
                         // It has nothing of that system: that is an answer.
-                        if matches!(e, SourceError::SystemUnavailable { .. }) && !src.is_local() {
-                            out.searched.insert(unit());
+                        if !src.is_local() {
+                            if matches!(e, SourceError::SystemUnavailable { .. }) {
+                                out.searched.insert(unit());
+                            } else {
+                                silent(&mut out, src.id());
+                            }
                         }
                         let w = e.to_string();
+                        // Counted, and said once at the end.
+                        let held_back = matches!(e, SourceError::NotAsked { .. });
                         if let Some(kind) = e.trouble() {
                             let trouble = SourceTrouble {
                                 source: src.id().to_string(),
@@ -328,8 +345,10 @@ pub fn gather(
                             };
                             // An outage comes back with every game.
                             if !out.troubles.contains(&trouble) {
-                                progress.event(ProgressEvent::Warning(w.clone()));
-                                out.warnings.push(w.clone());
+                                if !held_back {
+                                    progress.event(ProgressEvent::Warning(w.clone()));
+                                    out.warnings.push(w.clone());
+                                }
                                 out.asked_at.insert(trouble.source.clone(), now_unix());
                                 out.troubles.push(trouble);
                             }
@@ -337,7 +356,7 @@ pub fn gather(
                         if e.is_source_wide() {
                             skipped.insert(src.id().to_string(), w.clone());
                         }
-                        if matches!(e, SourceError::NotAsked { .. }) {
+                        if held_back {
                             held_here.insert(src.id().to_string());
                         }
                         errors.push(w);
@@ -359,6 +378,11 @@ pub fn gather(
             for &media in &t.media {
                 if !item.candidates.contains_key(&media) {
                     item.errors.insert(media, format!("paused: {reason}"));
+                    let online = sources.iter().filter(|s| !s.is_local());
+                    out.unanswered.insert(
+                        (t.rom.path.clone(), media),
+                        online.map(|s| s.id().to_string()).collect(),
+                    );
                 }
             }
         }

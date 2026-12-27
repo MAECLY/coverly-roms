@@ -272,6 +272,7 @@ pub fn run() {
             ipc::read_child_art,
             ipc::read_child_art_bytes,
             ipc::start_fill,
+            ipc::check_fill_sources,
             ipc::fill_job,
             ipc::fill_job_items,
             ipc::decide_fill,

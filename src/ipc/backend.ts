@@ -121,6 +121,7 @@ import type {
   SettingsUpdate,
   SettingsView,
   SourceId,
+  SourceAnswer,
   SourceInfo,
   UndoView,
   UpdateCheck,
@@ -762,6 +763,8 @@ export interface Backend {
   /** A background add ended. */
   onExtrasAdded(cb: (e: AddFinishedEvent) => void): Promise<() => void>;
   startFill(generation: number, request: FillRequest): Promise<JobView>;
+  /** Asks these sources now about what `job` left waiting for them. */
+  checkFillSources(job: number, sources: string[]): Promise<SourceAnswer[]>;
   fillJob(): Promise<JobView | null>;
   fillJobItems(job: number, filter: ItemFilter): Promise<JobItemView[]>;
   decideFill(job: number, decisions: DecisionIn[]): Promise<JobView>;

@@ -340,6 +340,7 @@ fn target_created_after_planning_is_skipped() {
     common::write(w.lib.path(), "ROMS/GBA/Imgs/001 Golden Sun.png", "user art");
     let r = apply(&w, &p, &ApplyOptions::default(), false);
     assert_eq!(status(&r, "001"), &ItemStatus::SkippedExists);
+    assert_eq!((r.existing, r.skipped), (1, 0));
     assert_eq!(
         fs::read_to_string(img(&w, "001 Golden Sun")).unwrap(),
         "user art"

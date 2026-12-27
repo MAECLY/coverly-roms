@@ -15,10 +15,11 @@ use coverly_core::volumes::Volume;
 use coverly_core::write::OverwritePolicy;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::view::{
-    ActionKind, CandidateView, DecisionIn, EntriesUpdatedEvent, ExportFormat, FillRequest,
-    HistoryLocationView, ItemFilter, ItemOutcomeView, JobHistoryView, JobItemView, JobLocationView,
-    JobProgressEvent, JobProgressView, JobState, JobTotalsView, JobView, OfflineView, OutcomeKind,
-    PartStateView, PauseLocationView, PauseView, PlanSummaryView, SystemCountsView, UndoView,
+    ActionKind, CandidateView, CoversView, DecisionIn, EntriesUpdatedEvent, ExportFormat,
+    FillRequest, GapView, HistoryLocationView, ItemFilter, ItemOutcomeView, JobHistoryView,
+    JobItemView, JobLocationView, JobProgressEvent, JobProgressView, JobState, JobTotalsView,
+    JobView, OfflineView, OutcomeKind, PartStateView, PauseLocationView, PauseView, PendingOf,
+    PlanSummaryView, SourceAnswerView, SystemCountsView, UndoView,
 };
 use coverly_roms_lib::library::identify::IdentityView;
 use coverly_roms_lib::library::misplaced::{
@@ -152,8 +153,8 @@ fn rust_serialises_the_shared_sample() {
                 location: Some(PauseLocationView { id: "loc-tiny".into(), label: "TinyExt".into() }),
             }),
             plan: Some(PlanSummaryView {
-                totals: Counts { auto: 3, review: 1, none: 1 },
-                per_system: vec![SystemCountsView { folder: "SFC".into(), auto: 3, review: 1, none: 1 }],
+                totals: Counts { auto: 3, review: 1, none: 1, not_searched: 1 },
+                per_system: vec![SystemCountsView { folder: "SFC".into(), auto: 3, review: 1, none: 1, not_searched: 1 }],
                 warnings: vec![],
                 offline: vec![OfflineView { id: "loc-card".into(), label: "CARD".into(), entries: 12 }],
                 troubles: vec![
@@ -184,13 +185,29 @@ fn rust_serialises_the_shared_sample() {
             }),
             decided: 1,
             skipped: 0,
+            ready: 1,
             journals: vec!["20261016T050401Z-1bfb-0000".into(), "20261016T050409Z-1bfc-0000".into()],
             locations: vec![
                 JobLocationView { id: Some("loc-main".into()), label: "Macintosh HD".into(), state: PartStateView::Done },
                 JobLocationView { id: Some("loc-tiny".into()), label: "TinyExt".into(), state: PartStateView::Paused },
             ],
             locations_written: vec!["loc-main".into()],
-            result: Some(JobTotalsView { filled: 2, replaced: 0, skipped: 2, no_art: 0, failed: 1 }),
+            result: Some(JobTotalsView {
+                filled: 2,
+                from: vec!["libretro".into(), "steamgriddb".into()],
+                replaced: 1,
+                not_searched: vec![GapView { sources: vec!["libretro".into(), "steamgriddb".into()], count: 5 }],
+                not_searched_in: vec![GapView { sources: vec!["libretro".into()], count: 2 }],
+                review: 1,
+                failed: 1,
+                no_art: 4,
+                with_key: vec![GapView { sources: vec!["steamgriddb".into()], count: 3 }],
+                not_offered: 2,
+                skipped: 1,
+                existing: 1,
+                not_done: 6,
+                covers: Some(CoversView { games: 9, filled: 2 }),
+            }),
             error: None,
         },
         "job_item": JobItemView {
@@ -230,6 +247,7 @@ fn rust_serialises_the_shared_sample() {
                 message: Some("write denied".into()),
             }),
         },
+        "source_answer": SourceAnswerView { source: "screenscraper".into(), answers: false, trouble: Some(TroubleKind::Exhausted), asked_at: 1_792_130_640 },
         "job_progress": JobProgressEvent { job: 4, phase: Phase::Gather, done: 1, total: 5, label: "Zelda (USA)".into(), asking: Some("libretro".into()) },
         "entries_updated": EntriesUpdatedEvent {
             generation: 3,
@@ -333,11 +351,19 @@ fn rust_reads_the_shared_requests() {
     assert_eq!(one.strategy, StrategyKind::RomRegion);
     assert_eq!(one.overwrite, OverwritePolicy::Never);
     assert!(one.refresh_sources.is_empty(), "may be left out");
+    assert!(one.pending.is_none());
     let all: FillRequest = serde_json::from_value(req["fill_request_all"].clone()).unwrap();
     assert_eq!(all.entry_ids, None);
     assert_eq!(all.media, vec![Media::Cover, Media::Title]);
     assert_eq!(all.overwrite, OverwritePolicy::Backup);
     assert_eq!(all.refresh_sources, vec!["libretro"]);
+    assert_eq!(
+        all.pending,
+        Some(PendingOf {
+            job: 4,
+            sources: vec!["libretro".into()],
+        })
+    );
     let decisions: Vec<DecisionIn> = serde_json::from_value(req["decisions"].clone()).unwrap();
     assert_eq!(
         decisions,

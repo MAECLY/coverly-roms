@@ -52,7 +52,11 @@ export function ReviewQueue({
   const [selected, setSelected] = useState<Record<number, number>>({});
   const [decisions, setDecisions] = useState<Record<number, Decision>>({});
   const jobId = job?.id ?? null;
-  const editable = job?.state === 'planned';
+  /** A finished job still takes the images it left for review. */
+  const done = job?.state === 'done';
+  /** Read again, or another library: its games have other numbers here. */
+  const stale = job !== null && job.generation !== view.generation;
+  const editable = !stale && (done || job?.state === 'planned');
   /** A decision is in flight: a second key press must not decide (or move) again. */
   const busy = useRef(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -63,8 +67,11 @@ export function ReviewQueue({
     void getBackend()
       .then((b) => b.fillJobItems(jobId, 'review'))
       .then(
-        (list) => {
+        (all) => {
           if (!alive) return;
+          const list = done
+            ? all.filter((i) => i.outcome?.status === 'skipped-review')
+            : all;
           setItems(list);
           setDecisions(
             Object.fromEntries(
@@ -77,6 +84,8 @@ export function ReviewQueue({
     return () => {
       alive = false;
     };
+    // The list is the one it opened with: deciding must not shrink it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId]);
 
   const item = items?.[pos] ?? null;
@@ -172,7 +181,7 @@ export function ReviewQueue({
   });
 
   const entry =
-    item?.entry_id !== null && item?.entry_id !== undefined
+    !stale && item?.entry_id !== null && item?.entry_id !== undefined
       ? (view.entries[item.entry_id] ?? null)
       : null;
   const status = (d: Decision | undefined) =>
@@ -218,6 +227,7 @@ export function ReviewQueue({
           {items !== null && items.length === 0 && (
             <p className="m-0">{t('review.empty')}</p>
           )}
+          {stale && <Alert variant="warning">{t('jobs.otherReading')}</Alert>}
           {item && items && (
             <>
               <div className="grid gap-0.5">

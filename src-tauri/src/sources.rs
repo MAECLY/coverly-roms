@@ -2,11 +2,11 @@
 //! answers are presence flags and a `KeyCheck`.
 
 use coverly_core::credentials::{CredentialKey, DevCredentials};
-use coverly_core::integrations::{self, SsQuota};
+use coverly_core::integrations;
 
 use coverly_core::net::{key_check_net, PoliteHttp, UreqHttp};
 use coverly_core::settings::KNOWN_SOURCES;
-use coverly_core::sources::screenscraper::{check_account, SsConfig};
+use coverly_core::sources::screenscraper::{check_account, AccountCheck, SsConfig};
 use coverly_core::sources::{steamgriddb, KeyCheck};
 use serde::Serialize;
 
@@ -62,17 +62,13 @@ impl AppState {
     /// One cheap authenticated request with the stored key ("Test key").
     /// Only the verdict comes back; the key is never returned or logged.
     pub fn test_source_key(&self, source: &str) -> Result<KeyCheck, IpcError> {
-        let (check, _) = self.check_source(source)?;
+        let check = self.check_source(source)?.verdict;
         log::info!("source key checked: {source} -> {check:?}");
         Ok(check)
     }
 
-    /// The connection test of `source` with the stored keys: the verdict
-    /// and, for ScreenScraper, the quota its answer reported.
-    pub(crate) fn check_source(
-        &self,
-        source: &str,
-    ) -> Result<(KeyCheck, Option<SsQuota>), IpcError> {
+    /// The connection test of `source` with the stored keys.
+    pub(crate) fn check_source(&self, source: &str) -> Result<AccountCheck, IpcError> {
         let cfg = self.fill_config();
         // A keychain that could not be read is not «no key»: say why
         // (spec D6/D16), unless this build cannot use the source anyway.
@@ -84,42 +80,44 @@ impl AppState {
         }
         let net = key_check_net(&cfg.net);
         let http = PoliteHttp::new(UreqHttp::new(&net), &net);
+        let only = |verdict| AccountCheck {
+            verdict,
+            quota: None,
+            spent: false,
+        };
         let check = match source {
-            "steamgriddb" => (
-                steamgriddb::check_key(
-                    &http,
-                    &cfg.endpoints.steamgriddb,
-                    cfg.keys.steamgriddb.as_ref(),
-                ),
-                None,
-            ),
+            "steamgriddb" => only(steamgriddb::check_key(
+                &http,
+                &cfg.endpoints.steamgriddb,
+                cfg.keys.steamgriddb.as_ref(),
+            )),
             "screenscraper" => match &cfg.keys.screenscraper_dev {
-                None => (KeyCheck::Unavailable, None),
+                None => only(KeyCheck::Unavailable),
                 Some(dev) => {
                     let ss = SsConfig {
                         base: cfg.endpoints.screenscraper.clone(),
                         ..SsConfig::default()
                     };
-                    let c = check_account(&http, &ss, dev, cfg.keys.screenscraper_user.as_ref());
-                    (c.verdict, c.quota)
+                    check_account(&http, &ss, dev, cfg.keys.screenscraper_user.as_ref())
                 }
             },
             // A token request only (tanda B B10), never a game query.
-            "igdb" => match (&cfg.keys.igdb, coverly_core::cache::Cache::in_memory()) {
-                (Some((id, secret)), Ok(cache)) => (
-                    coverly_core::metadata::igdb::IgdbSource::with_config(
-                        &http,
-                        &cache,
-                        id.clone(),
-                        secret.clone(),
-                        self.igdb_config.clone(),
-                    )
-                    .check(),
-                    None,
-                ),
-                (None, _) => (KeyCheck::Missing, None),
-                (Some(_), Err(_)) => (KeyCheck::Unavailable, None),
-            },
+            "igdb" => only(
+                match (&cfg.keys.igdb, coverly_core::cache::Cache::in_memory()) {
+                    (Some((id, secret)), Ok(cache)) => {
+                        coverly_core::metadata::igdb::IgdbSource::with_config(
+                            &http,
+                            &cache,
+                            id.clone(),
+                            secret.clone(),
+                            self.igdb_config.clone(),
+                        )
+                        .check()
+                    }
+                    (None, _) => KeyCheck::Missing,
+                    (Some(_), Err(_)) => KeyCheck::Unavailable,
+                },
+            ),
             _ => {
                 return Err(IpcError::BadRequest(
                     "this source has no key to test".into(),
