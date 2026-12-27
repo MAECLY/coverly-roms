@@ -108,12 +108,25 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   damaged or with no game of that system are not listed, and `coverly audit`
   says why.
 
+- **See how your services are doing.** «Integrations», in the status bar, on the
+  start screen and in Organize, shows an icon and how many need your attention.
+  - It says which one does not answer, since when, what you miss meanwhile and
+    where that art comes from instead. A missing key shows there too.
+  - Opening it asks nobody: it shows what Coverly saw while it worked, with the
+    time. An old answer is said as old, never as if it were from now.
+  - «Check now» makes one small request to each service that can be checked. The
+    same service is not asked again for a minute.
+- **libretro has its card in Integrations.** You can test it there and with
+  `coverly integrations test libretro`.
+
 ### Changed
 
 - **The viewer zooms where you point and fills the screen.** The wheel, a
   trackpad pinch and a double click zoom an image at the pointer, and you drag
   it to move it. «Full screen» (F) works for the images, PDFs, videos and texts
   of Extras. Escape leaves full screen first, then closes the viewer.
+- The status bar stays on one line. In a narrow window it leaves out the scan
+  time and shortens what your games have inside.
 - A game in a `.zip` or `.7z` that ES-DE, Batocera or Knulli does not show, like
   one of PC-88, is extracted when it is the only thing inside, and takes the name of
   the archive. With anything else inside, like a second disk, the archive goes as

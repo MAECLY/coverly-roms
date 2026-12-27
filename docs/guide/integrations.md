@@ -9,6 +9,7 @@ the optional ones, and turn the online services on or off:
 
 | Service               | What it adds                                              | What it needs                                                                                           |
 | --------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| libretro              | Covers, screenshots, title screens and logos              | Nothing; on by default                                                                                  |
 | SteamGridDB           | Community covers in Fill, and the votes behind Popularity | Your own API key, from [SteamGridDB's API page](https://www.steamgriddb.com/profile/preferences/api)    |
 | ScreenScraper         | Identifying files by hash when organising                 | A free account, from [ScreenScraper's sign-up page](https://www.screenscraper.fr/membreinscription.php) |
 | RetroAchievements     | Each game's achievements and the ones you have earned     | Your user name and web API key, from [your settings page](https://retroachievements.org/settings)       |
@@ -30,6 +31,17 @@ create a free account and enter its user name and password. Then press
 wrong, whether you are offline or the service is down and, for
 ScreenScraper (in builds that include it), how much of the daily quota is
 used.
+
+**How they are doing.** «Integrations» is in the status bar of the library, at
+the foot of the start screen and at the top of Organize. It shows an icon and
+how many services need your attention; point at it to read the sentence. Open it
+to see which one does not answer, since when, what you miss meanwhile and what to
+do. Everything there is what Coverly saw while it worked, with its time: opening
+it asks nobody, and nothing is checked at launch or on a timer. A missing key
+shows after Coverly first reads the keychain, as when you open Fill. **Check now**
+makes one small request to each service that is on, set up and can be checked
+(ScreenScraper has its own test, on its card), and does not ask the same one again
+for a minute.
 
 **What is sent.** Each card says it. SteamGridDB gets the name of the game
 being looked up and your key; ScreenScraper gets the file name, its size, its
@@ -61,6 +73,7 @@ coverly integrations set screenscraper --field password
 coverly integrations set retroachievements-api-key  # the web API key first
 coverly integrations set retroachievements-user     # then your user name
 coverly integrations test steamgriddb              # one request with the saved key
+coverly integrations test libretro                 # one request, no key
 coverly integrations forget steamgriddb            # asks first; --yes without a terminal
 ```
 
@@ -84,8 +97,8 @@ with `--from-env`. The flags and exit codes are under
   RetroAchievements. Nothing shows a saved key again, and logs
   only say whether one is set. Settings, their export and their import never
   carry a key or a password, and `coverly integrations` never prints one.
-  Opening Settings sends nothing; "Test connection" makes one request when you
-  press it.
+  Opening Settings or the list of services sends nothing; "Test connection"
+  makes one request when you press it, and "Check now" one to each service.
 - **The audit only reads.** Fill, organise and duplicates write nothing until
   you apply, never outside the library root, and every job can be undone.
   Duplicates are moved aside or to the Trash, never deleted.

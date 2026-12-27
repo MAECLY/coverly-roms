@@ -246,6 +246,7 @@ const GALLERY_CARDS: IntegrationView[] = [
     fields: [{ key: 'steamgriddb-api-key', set: false }],
     state: 'not-configured',
     reason: { kind: 'missing', detail: 'api-key' },
+    status: { state: 'unchecked' },
   },
   {
     id: 'steamgriddb',
@@ -255,6 +256,7 @@ const GALLERY_CARDS: IntegrationView[] = [
     state: 'error',
     reason: { kind: 'check', detail: 'invalid' },
     checked_at: Math.floor(Date.now() / 1000) - 120,
+    status: { state: 'unchecked' },
   },
   {
     id: 'screenscraper',
@@ -271,6 +273,7 @@ const GALLERY_CARDS: IntegrationView[] = [
       max_threads: 1,
     },
     quota_at: Math.floor(Date.now() / 1000) - 120,
+    status: { state: 'unchecked' },
   },
   {
     id: 'screenscraper',
@@ -281,6 +284,7 @@ const GALLERY_CARDS: IntegrationView[] = [
       { key: 'screenscraper-password', set: false },
     ],
     state: 'off',
+    status: { state: 'unchecked' },
   },
 ];
 

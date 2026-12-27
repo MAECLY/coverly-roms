@@ -14,6 +14,7 @@ export function SettingsLink({
   disabled,
   describedBy,
   onOpen,
+  className = 'ml-auto',
 }: {
   section: SettingsSection;
   label: string;
@@ -24,12 +25,14 @@ export function SettingsLink({
   describedBy?: string | undefined;
   /** Runs before Settings opens (the screen stamps its settings). */
   onOpen?: () => void;
+  /** Its place in the header; at the end by default. */
+  className?: string;
 }) {
   return (
     <Button
       size="sm"
       variant="ghost"
-      className="ml-auto"
+      className={className}
       data-settings-opener
       disabled={disabled ?? false}
       aria-describedby={describedBy}

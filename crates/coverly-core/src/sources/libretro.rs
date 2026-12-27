@@ -12,7 +12,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use percent_encoding::{percent_decode_str, utf8_percent_encode};
 use unicode_normalization::UnicodeNormalization;
 
-use super::{sort_candidates, ArtQuery, ArtSource, Candidate, MatchKind, SourceError};
+use super::{sort_candidates, ArtQuery, ArtSource, Candidate, KeyCheck, MatchKind, SourceError};
 use crate::cache::{now_unix, Cache, Stored};
 use crate::identify::dat::SEGMENT;
 use crate::identify::names::{
@@ -182,6 +182,24 @@ fn parse_root(html: &str) -> Vec<String> {
         folders
     } else {
         Vec::new()
+    }
+}
+
+/// «Probar conexión»: one read of the root, now. It is up when the page
+/// names folders this build knows, whatever the status says.
+pub fn check_server(http: &dyn Http, base: &str) -> KeyCheck {
+    let url = format!("{}/", base.trim_end_matches('/'));
+    match http.get(&HttpRequest::get(url)) {
+        Ok(r) if (200..300).contains(&r.status) => {
+            let page = String::from_utf8_lossy(&r.body);
+            if parse_root(&page).is_empty() {
+                KeyCheck::Unavailable
+            } else {
+                KeyCheck::Ok
+            }
+        }
+        Ok(_) => KeyCheck::Unavailable,
+        Err(e) => KeyCheck::of_error(&e.into()),
     }
 }
 
@@ -901,6 +919,34 @@ impl ArtSource for LibretroSource<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The status code is not enough: seen on 2026-12-22, a 200 with an
+    /// empty listing.
+    #[test]
+    fn the_check_reads_the_folders_not_the_status() {
+        use crate::net::testing::{apache_listing, MockResponse, MockServer};
+        use crate::net::{NetConfig, PoliteHttp, UreqHttp};
+
+        let cfg = NetConfig {
+            retries: 0,
+            ..NetConfig::default()
+        };
+        let http = PoliteHttp::new(UreqHttp::new(&cfg), &cfg);
+        let server = MockServer::start();
+        let check = || check_server(&http, &server.base());
+        server.serve_libretro_root(&["Nintendo - Game Boy Advance"]);
+        assert_eq!(check(), KeyCheck::Ok);
+        assert_eq!(server.requests().len(), 1, "one page, once");
+        server.mock("/", MockResponse::ok(apache_listing("Index of /", &[])));
+        assert_eq!(check(), KeyCheck::Unavailable);
+        server.mock("/", MockResponse::ok("<html>Sign in to the hotel</html>"));
+        assert_eq!(check(), KeyCheck::Unavailable);
+        server.mock("/", MockResponse::status(503));
+        assert_eq!(check(), KeyCheck::Unavailable);
+        server.mock("/", MockResponse::status(429));
+        assert_eq!(check(), KeyCheck::RateLimited);
+        assert_eq!(check_server(&http, "http://127.0.0.1:1"), KeyCheck::Offline);
+    }
 
     /// The DSiWare case (spec D9): `nds` keeps its primary folder and
     /// tries the DSi folder only when the primary has nothing.
