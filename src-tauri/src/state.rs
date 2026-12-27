@@ -1521,6 +1521,7 @@ impl AppState {
     fn manual_options_for(&self, cfg: &FillConfig, generation: u64, id: u32) -> ManualOptions {
         ManualOptions {
             tag: self.entry_tag(generation, id),
+            library_dir: Some(self.library_dir.clone()),
             ..cfg.settings.manual_options()
         }
     }

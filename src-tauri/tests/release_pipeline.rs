@@ -1145,18 +1145,22 @@ fn the_runbook_names_every_owner_step() {
     ] {
         assert!(r.contains(needle), "RELEASING.md lacks {needle}");
     }
-    for readme in ["README.md", "README.es.md"] {
-        let t = read(readme);
-        assert!(t.contains("SHA256SUMS"), "{readme}");
+    for (readme, guide) in [
+        ("README.md", "docs/guide/install.md"),
+        ("README.es.md", "docs/guide/install.es.md"),
+    ] {
+        assert!(read(readme).contains(guide), "{readme} lacks {guide}");
+        let t = read(guide);
+        assert!(t.contains("SHA256SUMS"), "{guide}");
         assert!(
             t.contains("Open Anyway") || t.contains("Abrir igualmente"),
-            "{readme}"
+            "{guide}"
         );
     }
     assert!(read("docs/adr/0011-release-pipeline-and-update-key.md").contains("updater.pub"));
 }
 
-/// The runbook, the READMEs and the architecture docs name the files
+/// The runbook, the install guides and the architecture docs name the files
 /// `stage-builds` publishes (spec §4), never the old universal or Tauri ones.
 #[test]
 fn the_docs_use_the_release_names() {
@@ -1178,7 +1182,7 @@ fn the_docs_use_the_release_names() {
             ],
         ),
         (
-            "README.md",
+            "docs/guide/install.md",
             &[
                 "Coverly-ROMs_<version>_mac_arm.dmg",
                 "Coverly-ROMs_<version>_mac_intel.dmg",
@@ -1191,7 +1195,7 @@ fn the_docs_use_the_release_names() {
             ],
         ),
         (
-            "README.es.md",
+            "docs/guide/install.es.md",
             &[
                 "Coverly-ROMs_<versión>_mac_arm.dmg",
                 "Coverly-ROMs_<versión>_mac_intel.dmg",
@@ -1242,7 +1246,9 @@ fn the_docs_use_the_release_names() {
     for doc in [
         "RELEASING.md",
         "README.md",
+        "docs/guide/install.md",
         "README.es.md",
+        "docs/guide/install.es.md",
         "docs/07-build-and-release/ci-cd.md",
         "docs/04-architecture/updates.md",
     ] {
@@ -1261,7 +1267,9 @@ fn the_docs_use_the_release_names() {
     }
     for doc in [
         "README.md",
+        "docs/guide/install.md",
         "README.es.md",
+        "docs/guide/install.es.md",
         "docs/04-architecture/updates.md",
     ] {
         let text = read(doc);
