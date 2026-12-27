@@ -1026,13 +1026,21 @@ impl FillEnv<'_> {
             let _ = crate::jobs::trim_art_store(self.cache_dir, max);
         }
         if let Some(dir) = &plan.library_dir {
-            // A note about what was written: failing is not an error.
-            let _ = crate::library::art_origins::record(
+            // A note about what was written: failing is not an error, but
+            // it is said, or nobody would know why the note is missing.
+            let written = report.written.len();
+            match crate::library::art_origins::record(
                 dir,
                 &plan.root,
                 &report.written,
                 &crate::volumes::OsVolumeResolver,
-            );
+            ) {
+                Err(e) => log::warn!("origin of {written} images not recorded: {e}"),
+                Ok(kept) if kept < written => {
+                    log::info!("origin of {kept} of {written} images recorded");
+                }
+                Ok(_) => {}
+            }
         }
         Ok(report)
     }

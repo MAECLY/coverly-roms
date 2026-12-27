@@ -12,7 +12,7 @@ use rusqlite::params;
 use super::art_store::KeptArt;
 use super::choices_sync::mirrorable;
 use super::roots::is_within;
-use super::LibraryDb;
+use super::{LibraryDb, LibraryDbError};
 use crate::identify::overrides::rom_key;
 use crate::profiles::Media;
 use crate::volumes::VolumeResolver;
@@ -50,17 +50,16 @@ pub(super) fn locations_under(
     db: &LibraryDb,
     root: &Path,
     resolver: &dyn VolumeResolver,
-) -> Option<Under> {
-    let root = std::path::absolute(root).ok()?;
+) -> Result<Under, LibraryDbError> {
+    let root = std::path::absolute(root)?;
     let croot = root.canonicalize().unwrap_or_else(|_| root.clone());
     let locations = db
-        .roots(resolver)
-        .ok()?
+        .roots(resolver)?
         .into_iter()
         .filter_map(|loc| Some((loc.id.clone(), loc.path.clone()?)))
         .filter(|(_, lp)| is_within(lp, &croot) || is_within(&croot, lp))
         .collect();
-    Some(Under {
+    Ok(Under {
         root,
         croot,
         locations,
@@ -88,7 +87,7 @@ impl LibraryPins {
             root,
             croot,
             locations,
-        } = locations_under(&db, root, resolver)?;
+        } = locations_under(&db, root, resolver).ok()?;
         let mut by_rom: HashMap<String, Vec<KeptArt>> = HashMap::new();
         for (loc, lp) in locations {
             for (game_id, rel) in games_with_kept_art(&db, &loc).ok()? {
