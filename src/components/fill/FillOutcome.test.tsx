@@ -237,7 +237,9 @@ describe('a fill with nothing to write', () => {
       })),
     );
     expect(await title('Preguntando a libretro…')).toHaveFocus();
-    expect(dialog).toHaveTextContent('se mira si su servidor entrega imágenes');
+    expect(dialog).toHaveTextContent(
+      'Se comprueba si su servidor entrega imágenes',
+    );
     expect(within(dialog).queryByText(/0 de 0/)).not.toBeInTheDocument();
   });
 
@@ -297,6 +299,36 @@ describe('a fill with nothing to write', () => {
       expect(footer(dialog)).toEqual(buttons);
     },
   );
+
+  it('each source that did not answer says how, and what to do', async () => {
+    await setup({ sources: 'down' });
+    const dialog = await search();
+    await title('No se ha podido buscar arte');
+    const row = (trouble: 'limited' | 'closed' | 'offline' | 'app-rejected') =>
+      planned('none', {
+        sources: [
+          {
+            source: 'libretro',
+            answered: 'nothing',
+            trouble,
+            asked_at: FIXTURE_NOW,
+          },
+        ],
+      });
+    for (const [trouble, state, cause] of [
+      ['limited', 'Pide esperar', 'Prueba en unos minutos.'],
+      ['closed', 'Cerrado por ahora', 'Está saturado.'],
+      ['offline', 'Sin conexión', 'Revisa tu conexión a internet.'],
+      ['app-rejected', 'No acepta esta versión', 'no tiene la culpa'],
+    ] as const) {
+      row(trouble);
+      const list = within(dialog).getByRole('list', {
+        name: 'Fuentes en línea',
+      });
+      expect(list).toHaveTextContent(state);
+      expect(list).toHaveTextContent(cause);
+    }
+  });
 
   it('a complete library says so, without a word about sources', async () => {
     await setup({ sources: 'down' });

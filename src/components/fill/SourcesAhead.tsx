@@ -3,6 +3,7 @@ import { useId } from 'react';
 import { IntegrationLink } from '@/components/settings/IntegrationLink';
 import { useT } from '@/i18n/useT';
 import type { Media, SourceId, SourceInfo } from '@/ipc/types';
+import { asksToWait } from '@/lib/fillOutcome';
 import {
   integration,
   integrationForSource,
@@ -111,13 +112,30 @@ export function SourcesAhead({
         </SourceRow>
       );
     }
-    if (before?.trouble === 'not-responding' && before.asked_at !== undefined) {
+    if (before?.trouble === 'app-rejected') {
+      return (
+        <SourceRow
+          key={id}
+          tone="off"
+          name={name}
+          state={t('fill.outcome.state.app-rejected')}
+        >
+          {t('fill.outcome.cause.app-rejected')}
+        </SourceRow>
+      );
+    }
+    const waits = asksToWait(before?.trouble);
+    const down =
+      before?.trouble === 'not-responding' || before?.trouble === 'offline';
+    if ((down || waits) && before?.asked_at !== undefined) {
       return (
         <SourceRow
           key={id}
           tone="warn"
           name={name}
-          state={t('fill.ahead.down', { time: clock(before.asked_at) })}
+          state={t(waits ? 'fill.ahead.waits' : 'fill.ahead.down', {
+            time: clock(before.asked_at),
+          })}
         >
           {t('fill.ahead.downHint')}
         </SourceRow>

@@ -372,7 +372,7 @@ describe('Fill wizard', () => {
     it('says that a source was down', async () => {
       await setup();
       const dialog = await preview();
-      const down = /libretro-thumbnails is not responding right now/;
+      const down = /libretro is not responding right now/;
       expect(screen.queryByText(down)).not.toBeInTheDocument();
       const troubles = [
         { source: 'libretro', kind: 'not-responding' },
@@ -386,6 +386,34 @@ describe('Fill wizard', () => {
         })),
       );
       expect(within(dialog).getByText(down)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['limited', /libretro asked to slow down/],
+      ['closed', /libretro is closed for now, too busy/],
+      ['offline', /libretro is not responding right now/],
+      ['app-rejected', /does not accept this version of Coverly/],
+    ] as const)('says what a source answered: %s', async (kind, text) => {
+      await setup();
+      const dialog = await preview();
+      act(() =>
+        useJobStore.setState(({ job }) => ({
+          job: job && {
+            ...job,
+            plan: {
+              ...job.plan!,
+              troubles: [
+                { source: 'libretro', kind },
+                { source: 'libretro-database', kind: 'offline' },
+              ],
+            },
+          },
+        })),
+      );
+      expect(within(dialog).getByText(text)).toBeInTheDocument();
+      // The catalogues are no art source: their own words, once.
+      expect(within(dialog).getAllByText(/name catalogues/)).toHaveLength(1);
+      expect(within(dialog).queryByText(/libretro-database/)).toBeNull();
     });
 
     it('says nothing when every source answered', async () => {

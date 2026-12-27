@@ -11,6 +11,7 @@ import {
   keySources,
   pendingWork,
   resultLines,
+  asksToWait,
   troubleOf,
   type ResultLine,
 } from '@/lib/fillOutcome';
@@ -81,6 +82,7 @@ export function JobResult({
       case 'auth':
         return one('stuckRejected', ids);
       case 'not-in-build':
+      case 'app-rejected':
         return one('stuckBuild', ids);
       default:
         return one(
@@ -91,8 +93,12 @@ export function JobResult({
         );
     }
   }
-  const limited = (ids: readonly SourceId[]) =>
-    ids.every((id) => troubleOf(job, id) === 'exhausted');
+  /** One reason for several sources: the one they share, or the plainest. */
+  function reason<T>(ids: readonly SourceId[], quota: T, wait: T, down: T): T {
+    const all = ids.map((id) => troubleOf(job, id));
+    if (all.every((k) => k === 'exhausted')) return quota;
+    return all.every(asksToWait) ? wait : down;
+  }
 
   function label(l: ResultLine): string {
     return l.kind === 'not_searched_in'
@@ -110,12 +116,15 @@ export function JobResult({
       case 'not_searched':
         return list('disjunction', [
           ...(l.down.length > 0
-            ? [one(limited(l.down) ? 'limited' : 'down', l.down)]
+            ? [one(reason(l.down, 'limited', 'waiting', 'down'), l.down)]
             : []),
           ...(l.stuck.length > 0 ? [stuckWhy(l.stuck)] : []),
         ]);
       case 'not_searched_in':
-        return one(limited(l.sources) ? 'itsQuota' : 'itsServer', l.sources);
+        return one(
+          reason(l.sources, 'itsQuota', 'itsWait', 'itsServer'),
+          l.sources,
+        );
       case 'failed':
         return firstError ? t(`jobs.error.${firstError}`) : '';
       default:

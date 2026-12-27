@@ -251,8 +251,10 @@ fn a_source_with_a_refused_key_is_asked_once_and_the_others_still_answer() {
         .all(|i| !i.candidates[&Media::Cover].is_empty()));
 }
 
+type Outage = (&'static str, fn() -> SourceError, TroubleKind);
+
 /// Every way a server stops answering, and the trouble each one is.
-fn outages() -> Vec<(&'static str, fn() -> SourceError, TroubleKind)> {
+fn outages() -> Vec<Outage> {
     vec![
         ("429", || limited(Some(3600)), TroubleKind::Limited),
         (

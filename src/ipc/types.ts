@@ -1540,9 +1540,18 @@ export interface IntegrationNotice {
 
 /** A source that refused a run or was down, and why (Rust `SourceTrouble`). */
 export interface SourceTrouble {
-  source: SourceId;
+  /** `libretro-database`: the server of the name catalogues. */
+  source: SourceId | 'libretro-database';
   kind:
-    'missing-key' | 'auth' | 'exhausted' | 'not-responding' | 'not-in-build';
+    | 'missing-key'
+    | 'auth'
+    | 'exhausted'
+    | 'not-responding'
+    | 'not-in-build'
+    | 'limited'
+    | 'offline'
+    | 'closed'
+    | 'app-rejected';
 }
 
 export interface SlotFile {

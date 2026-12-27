@@ -179,6 +179,18 @@ describe('what can still be done', () => {
     expect(keySources(job)).toEqual([]);
   });
 
+  it('a source that asked to wait is worth a repeat; one that refuses this version is not', () => {
+    const gap = { not_searched_in: [{ sources: SGDB, count: 3 }] };
+    for (const kind of ['limited', 'closed', 'offline'] as const) {
+      const job = done(gap, { steamgriddb: kind });
+      expect(pendingWork(job, []).n).toBe(3);
+      expect(partlyFinished(job)).toBe(true);
+    }
+    const job = done(gap, { steamgriddb: 'app-rejected' });
+    expect(pendingWork(job, []).n).toBe(0);
+    expect(partlyFinished(job)).toBe(false);
+  });
+
   it('a missing key alone does not make a job partial; a limit does', () => {
     const gap = { not_searched: [{ sources: SGDB, count: 3 }] };
     expect(partlyFinished(done(gap, NO_KEY))).toBe(false);

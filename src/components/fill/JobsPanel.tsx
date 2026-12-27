@@ -65,7 +65,7 @@ import { useOrganizeStore } from '@/stores/organizeStore';
 import { FillOutcome, OutcomeActions } from './FillOutcome';
 import { spokenSource } from './fillSources';
 import { JobResult, ResultActions } from './JobResult';
-import { SourcesDown } from './SourcesDown';
+import { CataloguesDown, SourcesDown } from './SourcesDown';
 
 /** Covers done before a rate or a time left shows (spec §6.4, D12). */
 const RATE_MIN_DONE = 5;
@@ -592,6 +592,9 @@ export function JobsPanel({
               {/* The counts of a result say it by themselves. */}
               {!job.result && !unsearched && (
                 <SourcesDown troubles={job.plan?.troubles} />
+              )}
+              {job.result && !unsearched && (
+                <CataloguesDown troubles={job.plan?.troubles} />
               )}
               {job.result && !unsearched && (
                 <JobResult

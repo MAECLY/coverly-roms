@@ -21,6 +21,7 @@ import {
   useClock,
   useSourcesChanged,
 } from './fillSources';
+import { CataloguesDown } from './SourcesDown';
 import { SourceList, SourceRow, type SourceTone } from './SourceRow';
 
 interface Said {
@@ -49,7 +50,12 @@ function describe(s: SearchSource): Said {
     case 'exhausted':
       return plain('warn', 'exhausted');
     case 'not-in-build':
-      return plain('off', 'not-in-build');
+    case 'app-rejected':
+      return plain('off', s.trouble);
+    case 'limited':
+    case 'closed':
+    case 'offline':
+      return plain('warn', s.trouble);
     case 'not-responding':
       if (s.answered !== 'nothing') return plain('warn', 'some');
       return plain(
@@ -100,7 +106,9 @@ export function FillOutcome({
   // A repeat that failed again must not read like the first time.
   const still = missing
     ? sources.find(
-        (s) => s.trouble === 'not-responding' && askedAgain.includes(s.source),
+        (s) =>
+          (s.trouble === 'not-responding' || s.trouble === 'offline') &&
+          askedAgain.includes(s.source),
       )
     : undefined;
   let text: string;
@@ -195,6 +203,10 @@ export function FillOutcome({
             </details>
           )}
         </>
+      )}
+      {/* Said of a search that somebody answered. */}
+      {(outcome === 'partial' || outcome === 'full') && (
+        <CataloguesDown troubles={job.plan?.troubles} />
       )}
     </div>
   );

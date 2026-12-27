@@ -62,7 +62,14 @@ type Trouble = NonNullable<SearchSource['trouble']>;
 /** Problems that pass on their own: the server is down or limits us. The
  * others wait for a key, an account or another build. */
 const passes = (t: Trouble | undefined) =>
-  t !== 'missing-key' && t !== 'auth' && t !== 'not-in-build';
+  t !== 'missing-key' &&
+  t !== 'auth' &&
+  t !== 'not-in-build' &&
+  t !== 'app-rejected';
+
+/** The server is not down: it wants to be asked later. */
+export const asksToWait = (t: Trouble | undefined) =>
+  t === 'limited' || t === 'closed';
 
 /** What stopped source `id` in the search of `job`, if anything did. */
 export function troubleOf(job: JobView, id: string): Trouble | undefined {

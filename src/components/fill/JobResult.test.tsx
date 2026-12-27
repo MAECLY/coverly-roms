@@ -205,6 +205,25 @@ describe('the result of a fill', () => {
     ]);
   });
 
+  it('a source that asked to wait is not one that is down', async () => {
+    const dialog = await finished({ opts: { sources: 'limited' } });
+    expect(lines(dialog).join()).toMatch(
+      /Sin buscar en libretro \d+ su servidor pedía esperar/,
+    );
+    expect(dialog).toHaveTextContent(
+      'Los catálogos de nombres no responden; se ha buscado por el nombre del archivo.',
+    );
+  });
+
+  it('a source that refuses this version offers no repeat', async () => {
+    const dialog = await finished({
+      opts: { sources: 'app-rejected' },
+      media: ['background'],
+    });
+    expect(dialog).toHaveTextContent('esta versión');
+    expect(footer(dialog).join()).not.toMatch(/Buscar/);
+  });
+
   it('without covers among the types, no games are counted', async () => {
     const dialog = await finished({ media: ['screenshot'] });
     expect(dialog).not.toHaveTextContent('juegos sin portada');

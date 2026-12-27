@@ -2399,6 +2399,7 @@ fn every_integration_state_is_listed(s: coverly_core::integrations::State) {
 
 #[test]
 fn integration_views_match_the_shared_sample() {
+    use coverly_core::gather::CATALOGUES_ID;
     use coverly_core::integrations::{
         Input, KeychainKind, Notice, Problem, Reason, SsQuota, State,
     };
@@ -2485,6 +2486,10 @@ fn integration_views_match_the_shared_sample() {
             SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::Exhausted },
             SourceTrouble { source: "libretro".into(), kind: TroubleKind::NotResponding },
             SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::NotInBuild },
+            SourceTrouble { source: "steamgriddb".into(), kind: TroubleKind::Limited },
+            SourceTrouble { source: CATALOGUES_ID.into(), kind: TroubleKind::Offline },
+            SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::Closed },
+            SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::AppRejected },
         ],
         "integration_notices": [
             Notice { integration: "steamgriddb".into(), problem: Problem::Missing },

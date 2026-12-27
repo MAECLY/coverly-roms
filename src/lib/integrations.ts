@@ -195,7 +195,7 @@ export function integration(id: string): Integration | undefined {
 
 /** The working integration that unlocks the art source `source`. */
 export function integrationForSource(
-  source: SourceId,
+  source: SourceTrouble['source'],
 ): Integration | undefined {
   return WORKING.find((e) => e.source === source);
 }
