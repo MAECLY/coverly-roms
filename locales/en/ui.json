@@ -1653,8 +1653,14 @@
     "searchPending": "Search the {n} pending",
     "searchPendingOne": "Search the pending one",
     "write": "Fill ({n})",
-    "stillDown": "Checked at {time}: {source} is still not responding. No job was started.",
-    "stillDownMany": "Checked at {time}: {source} are still not responding. No job was started.",
+    "nothingStarted": "Checked at {time}: {why}. No job was started.",
+    "still": {
+      "down": "{source} is still not responding",
+      "downMany": "{source} are still not responding",
+      "limited": "{source} has reached its limit for today",
+      "limitedMany": "{source} have reached their limits for today"
+    },
+    "otherReading": "This job is from another library or an earlier reading. For what it left, start a new fill.",
     "why": {
       "from": "from {sources}",
       "replaced": "with a backup",
@@ -1663,7 +1669,7 @@
       "not_offered": "no active source offers that kind of image",
       "skipped": "you skipped them",
       "existing": "left as they were",
-      "not_done": "the job stopped first",
+      "not_done": "the job did not get to them",
       "down": "{source} was not responding",
       "downMany": "{source} were not responding",
       "limited": "{source} used up its quota for today",

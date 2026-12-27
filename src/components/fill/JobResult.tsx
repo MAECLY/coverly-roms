@@ -9,6 +9,7 @@ import { getBackend } from '@/ipc/backend';
 import type { ItemErrorKind, JobView, SourceId } from '@/ipc/types';
 import {
   keySources,
+  leftToSettle,
   pendingWork,
   resultLines,
   troubleOf,
@@ -50,9 +51,12 @@ const NONE: readonly string[] = [];
  * 2026-12-26 §1.4): the games first, then the counts and why. */
 export function JobResult({
   job,
+  generation,
   firstError,
 }: {
   job: JobView;
+  /** The open library's (see {@link ResultActions}). */
+  generation: number;
   /** Why the first image that failed did. */
   firstError: ItemErrorKind | null;
 }) {
@@ -123,7 +127,30 @@ export function JobResult({
     }
   }
 
+  /** Why the check of a repeat started nothing, source by source. */
+  function stillWhy(ids: readonly SourceId[], limited: readonly SourceId[]) {
+    const say = (key: string, of: readonly SourceId[]) =>
+      of.length > 0
+        ? [
+            t(`jobs.still.${key}${of.length > 1 ? 'Many' : ''}`, {
+              source: names(of),
+            }),
+          ]
+        : [];
+    return list('conjunction', [
+      ...say(
+        'down',
+        ids.filter((id) => !limited.includes(id)),
+      ),
+      ...say('limited', limited),
+    ]);
+  }
+
   const covers = job.result?.covers;
+  const stale =
+    job.state === 'done' &&
+    job.generation !== generation &&
+    (leftToSettle(job) > 0 || pendingWork(job, ready).n > 0);
   const left = covers ? covers.games - covers.filled : 0;
   return (
     <div className="grid gap-2.5">
@@ -167,15 +194,16 @@ export function JobResult({
               />
             </p>
           ))}
+      {stale && (
+        <p className="m-0 text-cr-text-secondary">{t('jobs.otherReading')}</p>
+      )}
       <div role="status">
         {stillDown?.job === job.id && (
           <Alert variant="warning" role="none">
-            {t(
-              stillDown.sources.length > 1
-                ? 'jobs.stillDownMany'
-                : 'jobs.stillDown',
-              { time: clock(stillDown.at), source: names(stillDown.sources) },
-            )}
+            {t('jobs.nothingStarted', {
+              time: clock(stillDown.at),
+              why: stillWhy(stillDown.sources, stillDown.limited),
+            })}
           </Alert>
         )}
       </div>
@@ -193,7 +221,8 @@ export function ResultActions({
   onWrite,
 }: {
   job: JobView;
-  /** The open library's: a fill of another view cannot be repeated. */
+  /** The open library's: what a job of another reading left cannot be
+   * reviewed, written or searched from here. */
   generation: number;
   onClose(): void;
   onReview(): void;
@@ -205,12 +234,15 @@ export function ResultActions({
   const busy = useJobStore((s) => s.pending);
   const repeatable = useCanRepeat(job, generation);
   const wait = pendingWork(job, useReadySources(job));
-  const review = (job.result?.review ?? 0) - job.ready;
+  const here = job.generation === generation;
+  const ready = here ? job.ready : 0;
+  const review = here ? leftToSettle(job) - ready : 0;
   const n = (x: number) => new Intl.NumberFormat(locale).format(x);
-  const search = repeatable && wait.n > 0;
-  // Reviewing comes before searching: a new search starts another job.
+  // A search starts another job, and what this one has ready or to review
+  // would go with it: that is settled first.
+  const search = repeatable && wait.n > 0 && leftToSettle(job) === 0;
   const main =
-    job.ready > 0
+    ready > 0
       ? 'write'
       : review > 0
         ? 'review'
@@ -242,9 +274,9 @@ export function ResultActions({
           {t('review.open', { n: n(review) })}
         </Button>
       )}
-      {job.ready > 0 && (
+      {ready > 0 && (
         <Button variant="primary" disabled={busy} onClick={onWrite}>
-          {t('jobs.write', { n: n(job.ready) })}
+          {t('jobs.write', { n: n(ready) })}
         </Button>
       )}
       {main === 'close' && close}

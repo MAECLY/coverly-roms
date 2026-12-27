@@ -37,6 +37,12 @@ export function written(job: JobView): number {
   return (job.result?.filled ?? 0) + (job.result?.replaced ?? 0);
 }
 
+/** The images of a finished job still to review, or accepted and not
+ * written yet: another job would lose them. */
+export function leftToSettle(job: JobView): number {
+  return job.state === 'done' ? (job.result?.review ?? 0) : 0;
+}
+
 /** Something was not searched because a source was down or limited. A
  * missing key alone does not make a job partial. */
 export function partlyFinished(job: JobView): boolean {
