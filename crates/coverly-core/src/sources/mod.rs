@@ -309,7 +309,8 @@ pub enum TroubleKind {
     MissingKey,
     /// The key or account was refused.
     Auth,
-    /// The daily quota is used up.
+    /// The daily quota is used up, or so little is left of it that a
+    /// question was not asked.
     Exhausted,
     /// The source is down for now; a later run asks it again.
     NotResponding,
@@ -327,13 +328,16 @@ pub struct SourceTrouble {
 impl SourceError {
     /// The trouble an error about the source itself means; `None` for every
     /// other error. All those [`SourceError::is_source_wide`] accepts have
-    /// one, and so has an outage, which does not stop the source: it still
-    /// answers for the systems whose lists are already here.
+    /// one, and so have two that do not stop the source: an outage (it still
+    /// answers for the systems whose lists are already here) and a question
+    /// held back (the ones sure to find their game are still asked).
     pub fn trouble(&self) -> Option<TroubleKind> {
         match self {
             SourceError::MissingKey { .. } => Some(TroubleKind::MissingKey),
             SourceError::Auth { .. } => Some(TroubleKind::Auth),
-            SourceError::Exhausted { .. } => Some(TroubleKind::Exhausted),
+            SourceError::Exhausted { .. } | SourceError::NotAsked { .. } => {
+                Some(TroubleKind::Exhausted)
+            }
             SourceError::NotResponding { .. } => Some(TroubleKind::NotResponding),
             _ => None,
         }

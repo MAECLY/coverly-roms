@@ -11,7 +11,8 @@ use coverly_core::plan::{
 };
 use coverly_core::profiles::Media;
 use coverly_core::progress::{PauseKind, Phase};
-use coverly_core::sources::{Candidate, MatchKind, SourceTrouble, Votes};
+use coverly_core::sources::screenscraper::AccountCheck;
+use coverly_core::sources::{Candidate, KeyCheck, MatchKind, SourceTrouble, TroubleKind, Votes};
 use coverly_core::write::{JobKind, JobSummary, OverwritePolicy, UndoReport};
 use serde::{Deserialize, Serialize};
 
@@ -51,8 +52,24 @@ pub struct PendingOf {
 pub struct SourceAnswerView {
     pub source: String,
     pub answers: bool,
+    /// Why not, when it is known: `exhausted`, its daily limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<TroubleKind>,
     /// Unix seconds.
     pub asked_at: i64,
+}
+
+impl SourceAnswerView {
+    /// What the connection test of `source` means for a fill: a good key
+    /// whose daily limit is reached would bring nothing.
+    pub fn of_check(source: &str, check: &AccountCheck, asked_at: i64) -> SourceAnswerView {
+        SourceAnswerView {
+            source: source.to_string(),
+            answers: check.verdict == KeyCheck::Ok && !check.spent,
+            trouble: check.spent.then_some(TroubleKind::Exhausted),
+            asked_at,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

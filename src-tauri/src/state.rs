@@ -57,7 +57,7 @@ use coverly_core::settings::{
     LoadReport, RecentLibrary, Settings,
 };
 use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
-use coverly_core::sources::{Candidate, KeyCheck, SourceTrouble, TroubleKind};
+use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
     group_members, job_targets, later_jobs, list_jobs, new_group_id, undo_group,
@@ -1063,14 +1063,14 @@ impl AppState {
             .map(|source| {
                 let keyed = coverly_core::integrations::for_source(source)
                     .is_some_and(|e| !e.fields.is_empty());
-                let answers = if keyed {
-                    self.check_source(source)?.0 == KeyCheck::Ok
-                } else {
-                    self.jobs.source_answers(&cfg, job, source)?
-                };
+                if keyed {
+                    let check = self.check_source(source)?;
+                    return Ok(SourceAnswerView::of_check(source, &check, now_unix()));
+                }
                 Ok(SourceAnswerView {
                     source: source.clone(),
-                    answers,
+                    answers: self.jobs.source_answers(&cfg, job, source)?,
+                    trouble: None,
                     asked_at: now_unix(),
                 })
             })

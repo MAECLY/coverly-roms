@@ -336,6 +336,8 @@ pub fn gather(
                             }
                         }
                         let w = e.to_string();
+                        // Counted, and said once at the end.
+                        let held_back = matches!(e, SourceError::NotAsked { .. });
                         if let Some(kind) = e.trouble() {
                             let trouble = SourceTrouble {
                                 source: src.id().to_string(),
@@ -343,8 +345,10 @@ pub fn gather(
                             };
                             // An outage comes back with every game.
                             if !out.troubles.contains(&trouble) {
-                                progress.event(ProgressEvent::Warning(w.clone()));
-                                out.warnings.push(w.clone());
+                                if !held_back {
+                                    progress.event(ProgressEvent::Warning(w.clone()));
+                                    out.warnings.push(w.clone());
+                                }
                                 out.asked_at.insert(trouble.source.clone(), now_unix());
                                 out.troubles.push(trouble);
                             }
@@ -352,7 +356,7 @@ pub fn gather(
                         if e.is_source_wide() {
                             skipped.insert(src.id().to_string(), w.clone());
                         }
-                        if matches!(e, SourceError::NotAsked { .. }) {
+                        if held_back {
                             held_here.insert(src.id().to_string());
                         }
                         errors.push(w);
