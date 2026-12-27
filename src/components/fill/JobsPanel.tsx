@@ -61,7 +61,8 @@ import { counted } from '@/lib/storage';
 import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 
-import { FillOutcome, OutcomeActions, spokenSource } from './FillOutcome';
+import { FillOutcome, OutcomeActions } from './FillOutcome';
+import { spokenSource } from './fillSources';
 import { SourcesDown } from './SourcesDown';
 
 /** Covers done before a rate or a time left shows (spec §6.4, D12). */

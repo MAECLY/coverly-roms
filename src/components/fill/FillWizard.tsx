@@ -63,13 +63,8 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { CandidateImage } from './CandidateImage';
-import {
-  FillOutcome,
-  OutcomeActions,
-  spokenSource,
-  useCanRepeat,
-  useSourcesChanged,
-} from './FillOutcome';
+import { FillOutcome, OutcomeActions } from './FillOutcome';
+import { spokenSource, useCanRepeat, useSourcesChanged } from './fillSources';
 import { SourcesAhead } from './SourcesAhead';
 import { SourcesDown } from './SourcesDown';
 
