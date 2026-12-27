@@ -4,7 +4,12 @@
  * and the entries of the library.
  */
 import type { LibraryImage } from '@/ipc/imageTypes';
-import { MEDIA, type EntryView, type Media } from '@/ipc/types';
+import {
+  MEDIA,
+  type EntryView,
+  type LibraryView,
+  type Media,
+} from '@/ipc/types';
 
 /** An image with the game it belongs to. */
 export interface ShownImage extends LibraryImage {
@@ -17,6 +22,13 @@ export interface ShownImage extends LibraryImage {
   ratio: number;
 }
 
+/** Art changes in bursts (a fill): it is read once they settle. */
+export const SETTLE_MS = 600;
+/** Which locations are connected, to read the images again when that
+ * changes. */
+export const placesOf = (view: LibraryView) =>
+  view.locations.map((l) => `${l.id}:${l.state}`).join();
+
 export type ImageScope = 'mine' | 'all';
 export type ImageGroup = 'day' | 'game' | 'type' | 'none';
 
@@ -26,7 +38,7 @@ export interface ImageFilters {
   /** One type, or every one. */
   slot: Media | null;
   system: number | null;
-  /** An art source id, `upload`, or `unknown`. */
+  /** An art source id, `upload`, `before` or `unknown`. */
   source: string | null;
 }
 
@@ -37,8 +49,12 @@ export const NO_FILTERS: Omit<ImageFilters, 'scope'> = {
   source: null,
 };
 
-/** The source an image without one is listed under. */
+/** The source an image without one is listed under; `before`, when it was
+ * there before Coverly. */
 export const UNKNOWN = 'unknown';
+export const BEFORE = 'before';
+export const sourceKey = (i: LibraryImage) =>
+  i.source ?? (i.before ? BEFORE : UNKNOWN);
 
 /** The usual shape of each type, for an image whose size is not known. */
 const USUAL: Partial<Record<Media, number>> = {
@@ -98,9 +114,7 @@ function passes(
     (f.scope === 'all' || image.mine) &&
     (but === 'slot' || f.slot === null || image.slot === f.slot) &&
     (but === 'system' || f.system === null || image.system === f.system) &&
-    (but === 'source' ||
-      f.source === null ||
-      (image.source ?? UNKNOWN) === f.source) &&
+    (but === 'source' || f.source === null || sourceKey(image) === f.source) &&
     (words.length === 0 || words.every((w) => plain(image.title).includes(w)))
   );
 }

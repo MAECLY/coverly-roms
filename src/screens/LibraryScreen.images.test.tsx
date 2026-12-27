@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '@/App';
-import { Toaster } from '@/components/ui/toaster';
+import { Toaster, toast } from '@/components/ui/toaster';
 import { I18nProvider } from '@/i18n/I18nProvider';
 import { setBackend, type Backend } from '@/ipc/backend';
 import { BackendError } from '@/ipc/errors';
@@ -27,6 +27,8 @@ let unstub: () => void = () => {};
 let backend: Backend;
 let list: LibraryImage[];
 let nextTicket: number;
+/** The images only Coverly keeps: no job has them once removed. */
+let kept: Set<string>;
 
 const view = () => useLibraryStore.getState().view as LibraryView;
 const DAY = 86_400;
@@ -39,6 +41,7 @@ function fakeImages() {
   const real = createMockBackend({ delayMs: 0, now: FIXTURE_NOW });
   const gone = new Map<number, LibraryImage>();
   nextTicket = 0;
+  kept = new Set();
   backend = Object.assign(Object.create(real) as Backend, {
     countLibraryImages: async () => list.filter((i) => i.mine).length,
     libraryImages: async () => [...list],
@@ -51,7 +54,8 @@ function fakeImages() {
       list = list.filter((i) => i !== image);
       nextTicket += 1;
       gone.set(nextTicket, image);
-      return { entries: [], ticket: nextTicket };
+      const in_jobs = !kept.has(`${entry}:${slot}`);
+      return { entries: [], ticket: nextTicket, in_jobs };
     }),
     undoRemoveLibraryImage: vi.fn(async (_g: number, ticket: number) => {
       list = [...list, gone.get(ticket)!];
@@ -61,7 +65,7 @@ function fakeImages() {
   setBackend(backend);
 }
 
-async function openImages() {
+async function openLibrary() {
   render(
     <I18nProvider locale="es">
       <App />
@@ -74,6 +78,10 @@ async function openImages() {
     .home!.roots.find((r) => r.path === MOCK_LIBRARY_HOME)!;
   await useMyLibraryStore.getState().openRoot(root.id);
   await waitFor(() => expect(useLibraryStore.getState().status).toBe('ready'));
+}
+
+async function openImages() {
+  await openLibrary();
   await userEvent.click(
     await screen.findByRole('button', { name: /^Imágenes/ }),
   );
@@ -101,6 +109,8 @@ describe('the images screen', () => {
     resetSettingsStore();
     resetNavStore();
     useSelectionStore.getState().select(null);
+    // A viewer an earlier test left open offers its way back.
+    toast.dismiss();
     unstub = stubLayout(1200, 800);
   });
   afterEach(() => {
@@ -238,6 +248,232 @@ describe('the images screen', () => {
       expect(useSelectionStore.getState().selectedId).toBe(Number(entry)),
     );
     expect(document.querySelector('.drawer')).not.toBeNull();
+  });
+
+  it('says an image was there only when that is known', async () => {
+    list = [
+      { entry: 0, slot: 'cover', mine: false, before: true },
+      { entry: 1, slot: 'cover', mine: false },
+    ];
+    await openImages();
+    await userEvent.click(await screen.findByRole('radio', { name: 'Todas' }));
+    await waitFor(() => expect(tiles()).toHaveLength(2));
+    const source = screen.getByRole('combobox', { name: 'Fuente' });
+    expect(
+      [...source.querySelectorAll('option')].map((o) => o.textContent),
+    ).toEqual(['Todas', 'Ya estaba', 'No se sabe']);
+    for (const [key, text] of [
+      ['0:cover', 'Ya estaba'],
+      ['1:cover', 'No se sabe'],
+    ] as const) {
+      await userEvent.click(tiles().find((x) => x.dataset.image === key)!);
+      const viewer = await screen.findByRole('dialog');
+      expect(within(viewer).getByText(text)).toBeVisible();
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+  });
+
+  it('is read again when a drive leaves, and drops a filter without images', async () => {
+    await openImages();
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    act(() =>
+      useImagesStore.getState().setFilters({
+        source: 'upload',
+        system: view().entries[0]!.system,
+      }),
+    );
+    await waitFor(() => expect(keys()).toEqual(['0:logo']));
+    // The images of entry 0 were on it; so was its system.
+    const others = view().entries.filter(
+      (e) => e.system !== view().entries[0]!.system,
+    );
+    list = [{ entry: others[0]!.id, slot: 'cover', mine: true }];
+    act(() => {
+      const v = view();
+      useLibraryStore.setState({
+        view: {
+          ...v,
+          locations: v.locations.map((l, i) =>
+            i === 0 ? { ...l, state: 'offline' as const } : l,
+          ),
+        },
+      });
+    });
+    await waitFor(() => expect(keys()).toEqual([`${others[0]!.id}:cover`]), {
+      timeout: 3000,
+    });
+    expect(useImagesStore.getState().filters).toMatchObject({
+      system: null,
+      source: null,
+    });
+  });
+
+  it('keeps the filter of a system whose number changed', async () => {
+    await openImages();
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    const at = view().entries[0]!.system;
+    act(() => useImagesStore.getState().setFilters({ system: at }));
+    act(() => {
+      const v = view();
+      const systems = [...v.systems].reverse();
+      const n = v.systems.length - 1;
+      useLibraryStore.setState({
+        view: {
+          ...v,
+          generation: v.generation + 1,
+          systems,
+          entries: v.entries.map((e) => ({ ...e, system: n - e.system })),
+        },
+      });
+    });
+    await waitFor(() => expect(tiles().length).toBeGreaterThan(0));
+    expect(useImagesStore.getState().filters.system).toBe(
+      view().systems.length - 1 - at,
+    );
+  });
+
+  it('counts again after a change while it is closed', async () => {
+    await openLibrary();
+    const entry = () => screen.getByRole('button', { name: /^Imágenes/ });
+    await waitFor(() => expect(entry()).toHaveTextContent('3'));
+    list = [...list, { entry: 3, slot: 'cover', mine: true }];
+    act(() => {
+      const { id, art } = view().entries[3]!;
+      useLibraryStore
+        .getState()
+        .applyArtUpdates(view().generation, [{ id, art }]);
+    });
+    await waitFor(() => expect(entry()).toHaveTextContent('4'), {
+      timeout: 3000,
+    });
+  });
+
+  it('gives the focus back to the gap when the panel closes', async () => {
+    await openImages();
+    await userEvent.click(screen.getByRole('radio', { name: 'Por juego' }));
+    const grid = await screen.findByRole('grid', { name: 'Por juego' });
+    const gap = within(grid).getAllByRole('button', { name: /^Buscar / })[0]!;
+    const name = gap.getAttribute('aria-label')!;
+    for (const how of ['button', 'Escape']) {
+      await userEvent.click(within(grid).getByRole('button', { name }));
+      const close = await screen.findByRole('button', {
+        name: 'Cerrar detalles',
+      });
+      if (how === 'button') await userEvent.click(close);
+      else {
+        // It is on the slot the gap opened.
+        await waitFor(() =>
+          expect(document.querySelector('.drawer')).toContainElement(
+            document.activeElement as HTMLElement,
+          ),
+        );
+        await userEvent.keyboard('{Escape}');
+      }
+      await waitFor(() => expect(document.querySelector('.drawer')).toBeNull());
+      await waitFor(() =>
+        expect(within(grid).getByRole('button', { name })).toHaveFocus(),
+      );
+    }
+  });
+
+  it('gives the focus back to the image after «Ver el juego»', async () => {
+    await openImages();
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    const see = async () => {
+      await userEvent.click(tiles().at(-1)!);
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Ver el juego' }),
+      );
+      await waitFor(() =>
+        expect(screen.queryByRole('region', { name: 'Imágenes' })).toBeNull(),
+      );
+      await waitFor(() =>
+        expect(useViewStore.getState().fullSheet).not.toBeNull(),
+      );
+    };
+    await see();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(document.activeElement).toHaveAttribute('data-image', '1:cover'),
+    );
+    // Gone meanwhile: the screen itself.
+    await see();
+    list = list.filter((i) => i.entry !== 1);
+    act(() =>
+      useImagesStore.setState({
+        images: useImagesStore.getState().images.filter((i) => i.entry !== 1),
+      }),
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Imágenes' })).toHaveFocus(),
+    );
+  });
+
+  it('brings back every image only Coverly kept, and says they are nowhere else', async () => {
+    kept = new Set(['0:cover', '0:logo']);
+    await openImages();
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    await userEvent.click(tiles()[0]!);
+    const viewer = await screen.findByRole('dialog');
+    const press = (name: string) =>
+      userEvent.click(within(viewer).getByRole('button', { name }));
+    await press('Quitar');
+    await within(viewer).findByText('1 de 2');
+    expect(within(viewer).getByText(/No queda en Trabajos/)).toBeVisible();
+    await press('Quitar');
+    await within(viewer).findByText('1 de 1');
+    await press('Recuperar');
+    await within(viewer).findByText('1 de 2');
+    await press('Recuperar');
+    await within(viewer).findByText('1 de 3');
+    expect(within(viewer).queryByText(/No queda en Trabajos/)).toBeNull();
+  });
+
+  it('says why a kept image cannot come back, without sending to Trabajos', async () => {
+    kept = new Set(['0:cover']);
+    backend.undoRemoveLibraryImage = () =>
+      Promise.reject(new BackendError('nothing-to-undo'));
+    await openImages();
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    await userEvent.click(tiles()[0]!);
+    const viewer = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(viewer).getByRole('button', { name: 'Quitar' }),
+    );
+    await userEvent.click(
+      await within(viewer).findByRole('button', { name: 'Recuperar' }),
+    );
+    expect(
+      await screen.findByText('Ya hay otra imagen en su lugar.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/primero en Trabajos/)).toBeNull();
+  });
+
+  it('offers the way back when the viewer closes before the removal ends', async () => {
+    const remove = backend.removeLibraryImage.bind(backend);
+    let go: () => void = () => undefined;
+    const wait = new Promise<void>((done) => (go = done));
+    backend.removeLibraryImage = async (...args) => {
+      await wait;
+      return remove(...args);
+    };
+    await openImages();
+    await waitFor(() => expect(tiles()).toHaveLength(3));
+    await userEvent.click(tiles()[0]!);
+    const viewer = await screen.findByRole('dialog');
+    await userEvent.click(
+      within(viewer).getByRole('button', { name: 'Quitar' }),
+    );
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => go());
+    const back = await screen.findByRole('button', { name: 'Recuperar' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(tiles()).toHaveLength(2));
+    await userEvent.click(back);
+    await waitFor(() => expect(tiles()).toHaveLength(3));
   });
 
   it('gives the place back to the library from the sidebar', async () => {

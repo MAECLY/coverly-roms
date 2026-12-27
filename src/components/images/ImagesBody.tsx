@@ -2,8 +2,8 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
-  useState,
   type ReactNode,
 } from 'react';
 
@@ -19,9 +19,12 @@ import { errorKey } from '@/ipc/errors';
 import { MEDIA, type LibraryView, type Media } from '@/ipc/types';
 import {
   NO_FILTERS,
-  UNKNOWN,
+  SETTLE_MS,
   countBy,
   gameColumns,
+  imageKey,
+  placesOf,
+  sourceKey,
   type ImageGroup,
 } from '@/lib/images';
 import { MAX_SIZE, MIN_SIZE, useImagesStore } from '@/stores/imagesStore';
@@ -30,11 +33,10 @@ import { ImagesByGame } from './ImagesByGame';
 import { ImagesViewer } from './ImagesViewer';
 import { ImagesWall } from './ImagesWall';
 import { imageSource } from './labels';
+import { focusScreen } from './useFocusBack';
 import { useShownImages } from './useShownImages';
 
 const GROUPS: readonly ImageGroup[] = ['day', 'game', 'type', 'none'];
-/** Art changes in bursts (a fill); the list is read once they settle. */
-const SETTLE_MS = 600;
 
 function Pick({
   label,
@@ -87,11 +89,13 @@ export function ImagesBody({
   const { all, byKey, shown, games, groups, inOrder } = useShownImages(view);
   const store = useImagesStore();
   const { filters, setFilters, tab, group, size, loading, error } = store;
-  const [current, setCurrent] = useState<string | null>(null);
+  const { current, setCurrent, setSystems, focusAsked, focusGiven } = store;
 
-  // The list, and again when the art of the library changes.
+  // The list, and again when the art of the library changes or a drive
+  // comes or goes.
   const { refresh } = store;
-  const { generation, entries } = view;
+  const { generation, entries, systems: known } = view;
+  const places = placesOf(view);
   useEffect(() => {
     const now = useImagesStore.getState();
     const fresh = now.generation !== generation || now.images.length === 0;
@@ -100,7 +104,29 @@ export function ImagesBody({
       fresh ? 0 : SETTLE_MS,
     );
     return () => clearTimeout(timer);
-  }, [refresh, generation, entries]);
+  }, [refresh, generation, entries, places]);
+
+  // Another reading of the library may number its systems otherwise.
+  useLayoutEffect(
+    () => setSystems(known.map((s) => s.system_id ?? s.folder)),
+    [setSystems, known],
+  );
+  // A filter of what is not in the list any more would hide the rest.
+  const listed = store.generation === generation && !loading && !error;
+  useEffect(() => {
+    if (!listed) return;
+    const { system, source } = filters;
+    if (system !== null && !all.some((i) => i.system === system))
+      setFilters({ system: null });
+    if (source !== null && !all.some((i) => sourceKey(i) === source))
+      setFilters({ source: null });
+  }, [listed, all, filters, setFilters]);
+  // With images, the list itself gives the focus back.
+  useEffect(() => {
+    if (!focusAsked || !listed || shown.length > 0) return;
+    focusScreen();
+    focusGiven();
+  }, [focusAsked, focusGiven, listed, shown]);
 
   const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
   const columns = useMemo(
@@ -109,7 +135,7 @@ export function ImagesBody({
   );
   const types = countBy(all, filters, 'slot', (i) => i.slot);
   const systems = countBy(all, filters, 'system', (i) => i.system);
-  const sources = countBy(all, filters, 'source', (i) => i.source ?? UNKNOWN);
+  const sources = countBy(all, filters, 'source', sourceKey);
   const total = [...types.values()].reduce((s, k) => s + k, 0);
   const none = Object.entries(NO_FILTERS).every(
     ([k, v]) => filters[k as keyof typeof filters] === v,
@@ -117,6 +143,10 @@ export function ImagesBody({
   const open = (image: { key: string }) => {
     setCurrent(image.key);
     store.view(image.key);
+  };
+  const search = (entry: number, slot: Media) => {
+    setCurrent(imageKey(entry, slot));
+    onOpenArt(entry, slot);
   };
   const chip = (value: string, label: string, count: number) => (
     <ToggleGroupItem key={value} value={value} className="images-chip">
@@ -126,7 +156,12 @@ export function ImagesBody({
   );
 
   return (
-    <section className="images" aria-label={t('images.title')}>
+    <section
+      className="images"
+      aria-label={t('images.title')}
+      // The focus comes here when what had it is gone.
+      tabIndex={-1}
+    >
       <div className="images-filters">
         <ToggleGroup
           type="single"
@@ -264,7 +299,7 @@ export function ImagesBody({
             current={current}
             onCurrent={setCurrent}
             onOpen={open}
-            onSearch={onOpenArt}
+            onSearch={search}
           />
         ))}
       {store.viewing !== null && byKey.has(store.viewing) && (

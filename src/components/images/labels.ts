@@ -1,19 +1,20 @@
 import type { TFunction } from '@/i18n/useT';
 import type { LibraryImage } from '@/ipc/imageTypes';
-import { UNKNOWN } from '@/lib/images';
+import { BEFORE, UNKNOWN, sourceKey } from '@/lib/images';
 
 import { sourceName } from '@/components/library/sourceName';
 
-/** The name of a source of the images (`upload` and `unknown` too). */
+/** The name of a source of the images, or of not having one. */
 export function imageSource(t: TFunction, source: string): string {
   if (source === 'upload') return t('images.source.upload');
   if (source === UNKNOWN) return t('images.source.unknown');
+  if (source === BEFORE) return t('images.before');
   return sourceName(t, source);
 }
 
 /** Where an image came from, as it is known. */
 export const sourceOf = (t: TFunction, i: LibraryImage) =>
-  i.mine ? imageSource(t, i.source ?? UNKNOWN) : t('images.before');
+  imageSource(t, sourceKey(i));
 
 const DAY = 86_400_000;
 

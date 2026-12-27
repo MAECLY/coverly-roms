@@ -7,7 +7,7 @@ import { create } from 'zustand';
 
 import { getBackend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
-import type { LibraryImage } from '@/ipc/imageTypes';
+import type { LibraryImage, RemovedImage } from '@/ipc/imageTypes';
 
 import {
   NO_FILTERS,
@@ -38,22 +38,38 @@ interface ImagesStore {
   count: number | null;
   /** The image in the viewer (`entry:slot`). */
   viewing: string | null;
+  /** The image or gap the Tab key reaches (`entry:slot`); it outlives the
+   * list, which the full sheet of a game takes the place of. */
+  current: string | null;
+  /** The focus is to go back to `current`. */
+  focusAsked: boolean;
+  /** The ids of the systems `filters.system` counts in. */
+  systems: readonly string[];
   setOpen(open: boolean): void;
   setTab(tab: ImagesTab): void;
   setFilters(patch: Partial<ImageFilters>): void;
   setGroup(group: ImageGroup): void;
   setSize(size: number): void;
   view(key: string | null): void;
+  setCurrent(key: string): void;
+  /** What covered the screen, or was beside it, was closed. */
+  askFocus(): void;
+  focusGiven(): void;
+  /** The systems of the library as it is read now: the filter goes on with
+   * its own, or goes when that one is not there. */
+  setSystems(ids: readonly string[]): void;
   /** Reads the number for the sidebar. */
   loadCount(generation: number): Promise<void>;
   refresh(generation: number): Promise<void>;
-  /** Removes an image, and the viewer goes on to `next` with it; answers
+  /** Removes an image, and a viewer still on it goes on to `next`; answers
    * what brings it back. */
   remove(
     generation: number,
     image: LibraryImage,
     next: string | null,
-  ): Promise<number>;
+  ): Promise<RemovedImage>;
+  /** Brings it back to the library as it is read now, also when it was
+   * another reading (`generation`) it was removed from. */
   recover(
     generation: number,
     image: LibraryImage,
@@ -74,29 +90,62 @@ const initial = {
   error: null,
   count: null,
   viewing: null,
+  current: null,
+  focusAsked: false,
+  systems: [],
 };
 
 export const useImagesStore = create<ImagesStore>((set, get) => {
   let asked = 0;
+  let counted = 0;
   const without = (image: LibraryImage) => {
     const key = imageKey(image.entry, image.slot);
     return get().images.filter((i) => imageKey(i.entry, i.slot) !== key);
   };
-  const setImages = (images: readonly LibraryImage[]) =>
+  const setImages = (images: readonly LibraryImage[]) => {
+    counted += 1;
     set({ images, count: images.filter((i) => i.mine).length });
+  };
+  /** Shows a change at once, when the list it is of is the one here. */
+  const change = (generation: number, images: () => LibraryImage[]) => {
+    if (get().generation !== generation || get().loading) return;
+    // A list asked for before the change would take it back.
+    asked += 1;
+    setImages(images());
+  };
   return {
     ...initial,
-    setOpen: (open) => set(open ? { open } : { open, viewing: null }),
+    setOpen: (open) =>
+      set(open ? { open } : { open, viewing: null, focusAsked: false }),
     setTab: (tab) => set({ tab }),
     setFilters: (patch) => set({ filters: { ...get().filters, ...patch } }),
     setGroup: (group) => set({ group }),
     setSize: (size) => set({ size }),
     view: (viewing) => set({ viewing }),
+    setCurrent: (current) => set({ current }),
+    askFocus: () => set({ focusAsked: true }),
+    focusGiven: () => set({ focusAsked: false }),
+    setSystems(ids) {
+      const { systems, filters } = get();
+      if (
+        ids.length === systems.length &&
+        ids.every((s, i) => s === systems[i])
+      )
+        return;
+      const at =
+        filters.system === null
+          ? -1
+          : ids.indexOf(systems[filters.system] ?? '');
+      set({
+        systems: ids,
+        filters: { ...filters, system: at < 0 ? null : at },
+      });
+    },
     async loadCount(generation) {
+      const mine = ++counted;
       try {
         const count = await (await getBackend()).countLibraryImages(generation);
-        if (useLibraryStore.getState().view?.generation === generation)
-          set({ count });
+        if (mine === counted) set({ count });
       } catch {
         // The entry goes without its number.
       }
@@ -116,28 +165,36 @@ export const useImagesStore = create<ImagesStore>((set, get) => {
     },
     async remove(generation, image, next) {
       const b = await getBackend();
-      const { entries, ticket } = await b.removeLibraryImage(
+      const removed = await b.removeLibraryImage(
         generation,
         image.entry,
         image.slot,
       );
-      // A list asked for before the removal would bring it back.
-      asked += 1;
-      if (get().viewing !== null) set({ viewing: next });
-      setImages(without(image));
-      useLibraryStore.getState().applyArtUpdates(generation, entries);
-      return ticket;
+      if (get().viewing === imageKey(image.entry, image.slot))
+        set({ viewing: next });
+      change(generation, () => without(image));
+      useLibraryStore.getState().applyArtUpdates(generation, removed.entries);
+      return removed;
     },
     async recover(generation, image, ticket) {
       const b = await getBackend();
-      const entries = await b.undoRemoveLibraryImage(generation, ticket);
-      asked += 1;
-      setImages([...without(image), image]);
-      useLibraryStore.getState().applyArtUpdates(generation, entries);
+      const now = useLibraryStore.getState().view?.generation ?? generation;
+      const entries = await b.undoRemoveLibraryImage(now, ticket);
+      if (now === generation)
+        change(generation, () => [...without(image), image]);
+      useLibraryStore.getState().applyArtUpdates(now, entries);
     },
     reset: () => {
       asked += 1;
+      counted += 1;
       set(initial);
     },
   };
 });
+
+/** With «Imágenes» open, sends the focus back to where it was in it. */
+export function focusImages(): boolean {
+  const { open, askFocus } = useImagesStore.getState();
+  if (open) askFocus();
+  return open;
+}

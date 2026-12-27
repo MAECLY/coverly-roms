@@ -1,18 +1,14 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Plus } from 'lucide-react';
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
 import { useT } from '@/i18n/useT';
 import type { EntryView, LibraryView, Media } from '@/ipc/types';
 import { imageKey, type GameRow, type ShownImage } from '@/lib/images';
 
 import { ImageTile } from './ImageTile';
+import { sourceOf } from './labels';
+import { useFocusBack } from './useFocusBack';
 
 const ROW = 104;
 const TILE = 84;
@@ -68,12 +64,13 @@ export function ImagesByGame({
 }) {
   const t = useT();
   const scroller = useRef<HTMLDivElement>(null);
-  const at = useMemo(() => {
-    const [entry, slot] = (current ?? '').split(':');
+  const place = (key: string) => {
+    const [entry, slot] = key.split(':');
     const row = rows.findIndex((r) => String(r.entry) === entry);
     const col = columns.indexOf(slot as Media);
-    return row >= 0 && col >= 0 ? { row, col } : { row: 0, col: 0 };
-  }, [current, rows, columns]);
+    return row >= 0 && col >= 0 ? { row, col } : null;
+  };
+  const at = place(current ?? '') ?? { row: 0, col: 0 };
   const [head, setHead] = useState(33);
   const headRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line react-hooks/incompatible-library -- the virtualizer is meant to be read on every render
@@ -93,6 +90,12 @@ export function ImagesByGame({
   }, []);
 
   const wanted = useRef<string | null>(null);
+  useFocusBack(
+    rows.length > 0,
+    (key) => place(key)?.row,
+    (row) => virtual.scrollToIndex(row, { align: 'auto' }),
+    wanted,
+  );
   useEffect(() => {
     if (wanted.current === null) return;
     const el = scroller.current?.querySelector<HTMLElement>(
@@ -231,7 +234,11 @@ export function ImagesByGame({
                         {missing ? (
                           <Plus aria-hidden className="size-4" />
                         ) : other ? (
-                          t(other.mine ? 'images.filtered' : 'images.before')
+                          other.mine ? (
+                            t('images.filtered')
+                          ) : (
+                            sourceOf(t, other)
+                          )
                         ) : (
                           t('images.cannot')
                         )}

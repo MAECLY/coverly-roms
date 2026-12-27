@@ -21,6 +21,7 @@ import {
 
 import { dayLabel } from './labels';
 import { ImageTile } from './ImageTile';
+import { useFocusBack } from './useFocusBack';
 
 /** The width of the room inside `ref`, kept current. */
 function useWidth(ref: RefObject<HTMLElement | null>): number {
@@ -101,6 +102,12 @@ export function ImagesWall({
   // The focus follows the current image, also one that was not drawn yet
   // and the one the viewer was closed on.
   const wanted = useRef<string | null>(null);
+  useFocusBack(
+    rows.length > 0,
+    (key) => order.get(key)?.row,
+    (row) => virtual.scrollToIndex(row, { align: 'auto' }),
+    wanted,
+  );
   useEffect(() => {
     if (wanted.current === null) return;
     const el = scroller.current?.querySelector<HTMLElement>(

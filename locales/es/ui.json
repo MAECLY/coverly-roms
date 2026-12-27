@@ -3273,6 +3273,8 @@
     "removed": "Imagen quitada",
     "recover": "Recuperar",
     "later": "Hay cambios más nuevos. Deshazlos primero en Trabajos.",
+    "replaced": "Ya hay otra imagen en su lugar.",
+    "removedKept": "Imagen quitada. No queda en Trabajos.",
     "unreadable": "No se puede abrir esta imagen.",
     "none": "Aún no hay imágenes",
     "noneMine": "Aún no has añadido imágenes",

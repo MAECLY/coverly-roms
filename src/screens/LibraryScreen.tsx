@@ -79,7 +79,8 @@ import { CollectionMarksContext } from '@/components/library/collections/marks';
 import { useMarks } from '@/components/library/collections/useMarks';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { useCollectionSortSync } from '@/stores/useCollectionSort';
-import { useImagesStore } from '@/stores/imagesStore';
+import { focusImages, useImagesStore } from '@/stores/imagesStore';
+import { useImagesCount } from '@/stores/useImagesCount';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useViewStore } from '@/stores/viewStore';
 import { awayLocations, duplicatesRoot, viewOffline } from '@/lib/locations';
@@ -119,11 +120,7 @@ export function LibraryScreen() {
   // «Imágenes» takes the place of the view and its bar, not of the full
   // sheet; it belongs to this library session too.
   const imagesOpen = useImagesStore((s) => s.open);
-  const generation = view?.generation;
-  useEffect(() => {
-    if (generation !== undefined)
-      void useImagesStore.getState().loadCount(generation);
-  }, [generation]);
+  useImagesCount(view);
   useEffect(() => () => useImagesStore.getState().reset(), []);
   useEffect(() => {
     if (gridOpen) useImagesStore.getState().setOpen(false);
@@ -263,6 +260,8 @@ export function LibraryScreen() {
         searchRef.current?.focus();
       } else if (ev.key === 'Escape') {
         // A docked inspector is a pane, not a popover: Escape leaves it.
+        const panel = document.querySelector('.drawer:not([data-docked])');
+        if (panel?.contains(document.activeElement)) focusImages();
         closeDrawer();
       }
     }
@@ -291,6 +290,7 @@ export function LibraryScreen() {
     // Back to the game in the view once the view is reachable again (the
     // view root holds the focus; the selection marks the game).
     if (id !== undefined) select(id);
+    if (focusImages()) return;
     requestAnimationFrame(() =>
       document
         .querySelector<HTMLElement>('.library-content [data-view-root]')
@@ -630,6 +630,7 @@ export function LibraryScreen() {
                 // button that held the focus is gone: the view takes it back.
                 if (docked) setPrefs({ inspector: false });
                 closeDrawer();
+                if (focusImages()) return;
                 document
                   .querySelector<HTMLElement>(
                     '.library-content [data-view-root]',

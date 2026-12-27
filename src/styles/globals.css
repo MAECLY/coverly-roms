@@ -8281,6 +8281,11 @@ time {
   color: inherit;
 }
 
+/* It holds the focus only when what had it is gone. */
+.images:focus-visible {
+  outline: none;
+}
+
 .images-scroll {
   flex: 1;
   min-height: 0;

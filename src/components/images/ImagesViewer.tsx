@@ -13,21 +13,21 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError } from '@/ipc/errors';
-import type { LibraryImage } from '@/ipc/imageTypes';
+import type { LibraryImage, RemovedImage } from '@/ipc/imageTypes';
 import type { LibraryView, Media } from '@/ipc/types';
 import { loadArtUrl } from '@/lib/artCache';
 import { formatSize } from '@/lib/format';
 import type { ShownImage } from '@/lib/images';
 import { useImagesStore } from '@/stores/imagesStore';
+import { useLibraryStore } from '@/stores/libraryStore';
 
 import { addedLabel, sourceOf } from './labels';
 
 /** Long enough to read it and go back to the button. */
 const TOAST_MS = 10_000;
 /** An image taken away, and what brings it back. */
-interface Gone {
+interface Gone extends Pick<RemovedImage, 'ticket' | 'in_jobs'> {
   image: ShownImage;
-  ticket: number;
 }
 const FORMATS: Record<string, string> = { jpg: 'JPEG', webp: 'WebP' };
 
@@ -87,69 +87,34 @@ export function ImagesViewer({
   const [zoomed, setZoomed] = useState<{ key: string; at: ImageZoom }>();
   const zoom = zoomed?.key === key ? zoomed.at : null;
   const [removing, setRemoving] = useState(false);
-  const [note, setNote] = useState<{ gone: Gone } | { error: string } | null>(
-    null,
-  );
-  // It goes by itself; an error stays until the next thing done.
+  /** What was taken away and can come back, the last one at the end. */
+  const [gone, setGone] = useState<readonly Gone[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  // It goes by itself, but not the only way back to an image that no job
+  // has; an error stays until the next thing done.
   useEffect(() => {
-    if (!note || !('gone' in note)) return;
-    const timer = setTimeout(() => setNote(null), TOAST_MS);
+    if (!gone.some((g) => g.in_jobs)) return;
+    const timer = setTimeout(
+      () => setGone((all) => all.filter((g) => !g.in_jobs)),
+      TOAST_MS,
+    );
     return () => clearTimeout(timer);
-  }, [note]);
+  }, [gone]);
 
-  /** Closes the viewer and gives the focus to what `then` opens. */
-  const left = useRef(false);
-  function leave(then: () => void) {
-    left.current = true;
-    close();
-    then();
-  }
-
-  const failed = (e: unknown, later = false) => {
+  const failed = (e: unknown, of?: Gone) => {
     const { code, detail } = toBackendError(e);
-    return later && code === 'nothing-to-undo'
-      ? t('images.later')
+    return of && code === 'nothing-to-undo'
+      ? t(of.in_jobs ? 'images.later' : 'images.replaced')
       : t(errorKey(code), { detail: detail ?? '' });
   };
 
-  async function remove() {
-    if (removing) return;
-    setRemoving(true);
-    const store = useImagesStore.getState();
-    const next = images[at + 1] ?? images[at - 1];
-    try {
-      const ticket = await store.remove(generation, image, next?.key ?? null);
-      const gone: Gone = { image, ticket };
-      if (next) {
-        setNote({ gone });
-        onGo(next.key);
-      } else {
-        onClose();
-        offer(gone);
-      }
-    } catch (e) {
-      setNote({ error: failed(e) });
-    } finally {
-      setRemoving(false);
-    }
-  }
-
-  async function recover({ image: back, ticket }: Gone) {
-    try {
-      await useImagesStore.getState().recover(generation, back, ticket);
-      setNote(null);
-      onGo(back.key);
-    } catch (e) {
-      setNote({ error: failed(e, true) });
-    }
-  }
-
-  /** Out of the viewer, the way back goes on in a message of the app. */
-  function offer({ image: back, ticket }: Gone) {
-    toast(t('images.removed'), {
+  /** The way back out of the viewer, while its library is open. */
+  function offer(last: Gone) {
+    if (!useLibraryStore.getState().view) return;
+    toast(t(last.in_jobs ? 'images.removed' : 'images.removedKept'), {
       description: t('images.tile', {
-        type: t(`art.media.${back.slot}`),
-        game: back.title,
+        type: t(`art.media.${last.image.slot}`),
+        game: last.image.title,
       }),
       duration: TOAST_MS,
       action: {
@@ -157,17 +122,79 @@ export function ImagesViewer({
         onClick: () =>
           void useImagesStore
             .getState()
-            .recover(generation, back, ticket)
-            .catch((e: unknown) => toast.error(failed(e, true))),
+            .recover(generation, last.image, last.ticket)
+            .catch((e: unknown) => toast.error(failed(e, last))),
       },
     });
   }
 
-  function close() {
+  // However the viewer closes, also with a removal running, the way back
+  // goes on in a message of the app.
+  const live = useRef({ closed: false, gone, offer });
+  useEffect(() => {
+    live.current.gone = gone;
+    live.current.offer = offer;
+  });
+  useEffect(() => {
+    const here = live.current;
+    here.closed = false;
+    return () => {
+      here.closed = true;
+      here.gone
+        .filter((g, i, all) => !g.in_jobs || i === all.length - 1)
+        .forEach((g) => here.offer(g));
+    };
+  }, []);
+
+  /** Closes the viewer and gives the focus to what `then` opens. */
+  const left = useRef(false);
+  function leave(then: () => void) {
+    left.current = true;
     onClose();
-    if (note && 'gone' in note) offer(note.gone);
+    then();
   }
 
+  async function remove() {
+    if (removing) return;
+    setRemoving(true);
+    setError(null);
+    const next = images[at + 1] ?? images[at - 1] ?? null;
+    try {
+      const { ticket, in_jobs } = await useImagesStore
+        .getState()
+        .remove(generation, image, next?.key ?? null);
+      const last: Gone = { image, ticket, in_jobs };
+      if (live.current.closed) {
+        live.current.offer(last);
+        return;
+      }
+      setGone((all) => [...all, last]);
+      // Unless another one was gone to meanwhile.
+      const { viewing } = useImagesStore.getState();
+      if (next && viewing === next.key) onGo(next.key);
+    } catch (e) {
+      if (live.current.closed) toast.error(failed(e));
+      else setError(failed(e));
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  async function recover(last: Gone) {
+    setError(null);
+    try {
+      await useImagesStore
+        .getState()
+        .recover(generation, last.image, last.ticket);
+      setGone((all) => all.filter((g) => g !== last));
+      if (!live.current.closed) onGo(last.image.key);
+    } catch (e) {
+      if (live.current.closed) toast.error(failed(e, last));
+      else setError(failed(e, last));
+    }
+  }
+
+  const last = gone.at(-1);
   const rows: [string, string][] = [
     [t('images.from'), sourceOf(t, facts)],
     ...(facts.mine
@@ -274,19 +301,20 @@ export function ImagesViewer({
         </>
       }
       note={
-        note &&
-        ('gone' in note ? (
-          <>
-            {t('images.removed')}
-            <Button size="sm" onClick={() => void recover(note.gone)}>
-              {t('images.recover')}
-            </Button>
-          </>
+        error !== null ? (
+          <span className="text-cr-danger">{error}</span>
         ) : (
-          <span className="text-cr-danger">{note.error}</span>
-        ))
+          last && (
+            <>
+              {t(last.in_jobs ? 'images.removed' : 'images.removedKept')}
+              <Button size="sm" onClick={() => void recover(last)}>
+                {t('images.recover')}
+              </Button>
+            </>
+          )
+        )
       }
-      onClose={close}
+      onClose={onClose}
       returnFocus={() =>
         left.current
           ? null

@@ -3273,6 +3273,8 @@
     "removed": "Image removed",
     "recover": "Bring back",
     "later": "There are newer changes. Undo them first in Jobs.",
+    "replaced": "There is another image in its place.",
+    "removedKept": "Image removed. It is not kept in Jobs.",
     "unreadable": "This image cannot be opened.",
     "none": "No images yet",
     "noneMine": "You have not added images yet",
