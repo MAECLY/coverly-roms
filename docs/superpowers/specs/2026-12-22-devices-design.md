@@ -664,7 +664,7 @@ Copying to the wrong folder is worse than not copying. The [layouts dossier](../
   7. The offer belongs to a folder opened as a library. The «Dispositivos» screens write nothing but the card's own file until C1a.
 - **Settled in C1b,** 2026-12-26 ([plan](../plans/2026-12-26-devices-c1b.md), §2):
   1. The art root is looked for on the card at each plan (`fit_art`). No `art` or `gamelists` place is stored, and one in the console's memory is for the cable (F).
-  2. ES-DE gets no list entries: it finds pictures by the name of the file. Only Batocera and Knulli need them, and until Miguel says whether Coverly may add lines to that list, no picture goes to them.
+  2. ES-DE gets no list entries: it finds pictures by the name of the file. Only Batocera and Knulli need them. Miguel said on 2026-12-26 that Coverly may add lines to that list, with a copy of it on the computer first (C1b-3).
   3. A picture is an item of its own. If it fails, or changed on the console, its game is not affected.
   4. Games that were on the card from the first day, and covers removed on the console, get one only if the user says so.
 - **On Miguel's Android consoles** ES-DE's own folder, **if he uses ES-DE,** is likely in the internal memory, so the cover arrives with the cable (tanda F), not with the card. Which program opens his games on each one is asked in §16.2.

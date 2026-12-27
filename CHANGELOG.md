@@ -75,7 +75,13 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - **With their covers.** Each game arrives with its cover, and the other
     pictures that the console shows, where the console looks for them. A cover
     that is on the card already stays. «Copy missing covers» does it for the
-    games that were there before. On Batocera and Knulli they do not go yet.
+    games that were there before.
+  - **Batocera and Knulli too.** They only show the covers that their list of
+    games names (`gamelist.xml`), so Coverly adds the games to it. Your
+    favourites, your play time and everything else in it stay as they are. A
+    copy of the list is kept on this computer first, and undoing takes out only
+    what Coverly added. A list that cannot be read is left alone, and Coverly
+    says so.
   - **It asks which card it is before writing on it,** the first time always,
     and in each copy unless the card carries Coverly's own file.
   - **It can stop at any point.** Pull the card out, fill it, or close Coverly:

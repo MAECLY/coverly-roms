@@ -184,9 +184,11 @@ copied, and with 3 if the device is not there.
 The covers go with the games, where the console looks for them, and so do the
 other pictures that it shows and your library has. One that is on the card
 stays, and none is downloaded. `--missing-covers` also copies those of the games
-that were there before, or whose cover you removed on the console. On Batocera
-and Knulli they do not go yet, and Coverly says so for the consoles that keep
-them in their own memory.
+that were there before, or whose cover you removed on the console. Batocera and
+Knulli only show the ones that their list of games (`gamelist.xml`) names, so
+Coverly adds the games to it: it keeps a copy of the list on this computer first
+and changes nothing that it says. If the console keeps them in its own memory,
+Coverly says so.
 **`device missing`:** without `--take` it only lists, also what is
 already chosen; `--game ID` for some.
 **`device rules`:** without options it shows what goes and who said it;
