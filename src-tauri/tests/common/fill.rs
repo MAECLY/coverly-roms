@@ -123,6 +123,7 @@ pub fn request(entry_ids: Option<Vec<u32>>) -> FillRequest {
             .to_vec(),
         overwrite: OverwritePolicy::Never,
         refresh_sources: Vec::new(),
+        pending: None,
     }
 }
 

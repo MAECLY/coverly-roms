@@ -34,7 +34,7 @@ use crate::devices::{
 use crate::error::IpcError;
 use crate::jobs::view::{
     CandidateView, DecisionIn, EntriesUpdatedEvent, ExportFormat, FillRequest, ItemFilter,
-    JobHistoryView, JobItemView, JobProgressEvent, JobView, UndoView,
+    JobHistoryView, JobItemView, JobProgressEvent, JobView, SourceAnswerView, UndoView,
 };
 use crate::jobs::JobEvents;
 use crate::library::art::entry_path;
@@ -1638,6 +1638,16 @@ pub async fn start_fill(
             .start_fill(generation, &request, events)
     })
     .await
+}
+
+/// Asks the sources a fill is waiting for whether they answer now.
+#[tauri::command]
+pub async fn check_fill_sources(
+    app: AppHandle,
+    job: u64,
+    sources: Vec<String>,
+) -> Result<Vec<SourceAnswerView>, IpcError> {
+    blocking(move || app.state::<AppState>().check_fill_sources(job, &sources)).await
 }
 
 /// The current (or last) fill job of this app session, if any.

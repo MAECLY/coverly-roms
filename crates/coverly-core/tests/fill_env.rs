@@ -218,7 +218,7 @@ fn apply_writes_the_picked_candidate() {
     assert!(
         matches!(&r.items[sun].status, ItemStatus::Filled { name, .. } if name == "Golden Sun (Japan)")
     );
-    assert_eq!(r.items[rush].status, ItemStatus::SkippedNoMatch);
+    assert_eq!(r.items[rush].status, ItemStatus::Skipped);
     let (wd, ht) = probe_dimensions(&fs::read(w.img(SUN)).unwrap()).unwrap();
     assert!(wd <= 250 && ht <= 360, "{wd}x{ht}");
 }

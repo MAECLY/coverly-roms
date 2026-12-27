@@ -57,7 +57,7 @@ use coverly_core::settings::{
     LoadReport, RecentLibrary, Settings,
 };
 use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
-use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
+use coverly_core::sources::{Candidate, KeyCheck, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
     group_members, job_targets, later_jobs, list_jobs, new_group_id, undo_group,
@@ -68,7 +68,7 @@ use coverly_core::write::{
 use crate::error::IpcError;
 use crate::jobs::view::{
     candidate_view, candidate_views, candidates_of, CandidateView, ExportFormat, FillRequest,
-    JobHistoryView, JobState, JobView, MovedHistoryView, UndoView,
+    JobHistoryView, JobState, JobView, MovedHistoryView, SourceAnswerView, UndoView,
 };
 use crate::jobs::{
     with_env, FillConfig, JobEvents, JobManager, JobPlace, ManualWrite, OfflineSkip, PartSpec,
@@ -1047,6 +1047,34 @@ impl AppState {
         )?;
         log::info!("fill job {} started", view.id);
         Ok(view)
+    }
+
+    /// Asks each of `sources` now whether it answers, before a fill is
+    /// repeated for what job `job` left waiting for them. A source with a
+    /// key gets the request of «Test key».
+    pub fn check_fill_sources(
+        &self,
+        job: u64,
+        sources: &[String],
+    ) -> Result<Vec<SourceAnswerView>, IpcError> {
+        let cfg = self.fill_config();
+        sources
+            .iter()
+            .map(|source| {
+                let keyed = coverly_core::integrations::for_source(source)
+                    .is_some_and(|e| !e.fields.is_empty());
+                let answers = if keyed {
+                    self.check_source(source)?.0 == KeyCheck::Ok
+                } else {
+                    self.jobs.source_answers(&cfg, job, source)?
+                };
+                Ok(SourceAnswerView {
+                    source: source.clone(),
+                    answers,
+                    asked_at: now_unix(),
+                })
+            })
+            .collect()
     }
 
     /// The check a fill job runs before each part starts (and the run and

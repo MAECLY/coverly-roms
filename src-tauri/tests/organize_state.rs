@@ -474,6 +474,7 @@ fn apply_runs_behind_the_manual_guard_and_refuses_a_parallel_fill() {
         regions: vec![],
         overwrite: OverwritePolicy::Never,
         refresh_sources: Vec::new(),
+        pending: None,
     };
     struct NoJobEvents;
     impl coverly_roms_lib::jobs::JobEvents for NoJobEvents {

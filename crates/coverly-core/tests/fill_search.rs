@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
@@ -13,9 +15,10 @@ use coverly_core::credentials::{Secret, SourceKeys};
 use coverly_core::fill::search::{Answered, SearchOutcome, SearchSummary};
 use coverly_core::fill::{Endpoints, FillEnv, FillSettings};
 use coverly_core::identify::MatchMethod;
+use coverly_core::jobs::{write_report_csv, ApplyOptions};
 use coverly_core::net::testing::{apache_listing, png_bytes, MockResponse, MockServer};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
-use coverly_core::plan::Plan;
+use coverly_core::plan::{Decision, NoneReason, Plan, PlanAction};
 use coverly_core::profiles::Media;
 use coverly_core::progress::{NoProgress, ProgressEvent, ProgressSink};
 use coverly_core::scan::{scan_library, ScanOptions};
@@ -79,6 +82,7 @@ struct Ask<'a> {
     systems: &'a [&'a str],
     key: bool,
     again: &'a [&'a str],
+    only: Option<BTreeMap<PathBuf, BTreeSet<Media>>>,
 }
 
 impl Default for Ask<'_> {
@@ -90,6 +94,7 @@ impl Default for Ask<'_> {
             systems: &[],
             key: false,
             again: &[],
+            only: None,
         }
     }
 }
@@ -98,8 +103,7 @@ fn plan(w: &World, ask: &Ask) -> Plan {
     plan_saying(w, ask, &NoProgress)
 }
 
-fn plan_saying(w: &World, ask: &Ask, progress: &dyn ProgressSink) -> Plan {
-    let own = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+fn with_env<T>(w: &World, key: bool, f: impl FnOnce(&FillEnv<'_>) -> T) -> T {
     let endpoints = Endpoints {
         libretro: w.server.base(),
         libretro_raw: w.server.url("/raw"),
@@ -113,37 +117,45 @@ fn plan_saying(w: &World, ask: &Ask, progress: &dyn ProgressSink) -> Plan {
         screenscraper: w.server.base(),
     };
     let keys = SourceKeys {
-        steamgriddb: ask.key.then(|| Secret::new("sk")),
+        steamgriddb: key.then(|| Secret::new("sk")),
         ..SourceKeys::default()
     };
-    let profile = common::profile(ask.profile);
-    let db = SystemDb::builtin();
-    let scan = scan_library(w.lib.path(), &profile, &db, &ScanOptions::default());
-    let art = resolve_art(&scan, &profile, &db, ask.media);
-    FillEnv {
+    f(&FillEnv {
         cache: &w.cache,
         http: &w.http,
         endpoints: &endpoints,
         cache_dir: w.dirs.path(),
         data_dir: w.dirs.path(),
         keys: &keys,
-    }
-    .plan(
-        w.lib.path(),
-        &profile,
-        &db,
-        &art,
-        &FillSettings {
-            systems: own(ask.systems),
-            media: ask.media.to_vec(),
-            match_method: MatchMethod::NameOnly,
-            sources: own(ask.sources),
-            refresh_sources: own(ask.again),
-            ..FillSettings::default()
-        },
-        progress,
-        &AtomicBool::new(false),
-    )
+    })
+}
+
+fn plan_saying(w: &World, ask: &Ask, progress: &dyn ProgressSink) -> Plan {
+    let own = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let profile = common::profile(ask.profile);
+    let db = SystemDb::builtin();
+    let scan = scan_library(w.lib.path(), &profile, &db, &ScanOptions::default());
+    let art = resolve_art(&scan, &profile, &db, ask.media);
+    let settings = FillSettings {
+        systems: own(ask.systems),
+        media: ask.media.to_vec(),
+        match_method: MatchMethod::NameOnly,
+        sources: own(ask.sources),
+        refresh_sources: own(ask.again),
+        only: ask.only.clone(),
+        ..FillSettings::default()
+    };
+    with_env(w, ask.key, |env| {
+        env.plan(
+            w.lib.path(),
+            &profile,
+            &db,
+            &art,
+            &settings,
+            progress,
+            &AtomicBool::new(false),
+        )
+    })
 }
 
 fn search(p: &Plan) -> SearchSummary {
@@ -507,4 +519,221 @@ fn it_says_it_is_asking_only_while_it_asks() {
     // Everything it needs is kept: nothing is asked, so nothing is said.
     plan_saying(&w, &ask, &heard);
     assert!(heard.1.lock().unwrap().is_empty());
+}
+
+/// Why each image has none, by game and kind.
+fn reasons(p: &Plan) -> Vec<(&str, Media, &NoneReason)> {
+    p.items
+        .iter()
+        .filter_map(|i| match &i.action {
+            PlanAction::None { reason } => Some((i.stem.as_str(), i.media, reason)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn not_searched(sources: &[&str], answered: bool) -> impl Fn(&NoneReason) -> bool {
+    let want: Vec<String> = sources.iter().map(|s| s.to_string()).collect();
+    move |r| {
+        matches!(r, NoneReason::NotSearched { sources, answered: a, .. }
+            if *sources == want && *a == answered)
+    }
+}
+
+const WIDE: &[Media] = &[Media::Cover, Media::Background, Media::BoxBack];
+
+/// Lays the library out as ES-DE does, with `games` alone.
+fn esde_games(w: &World, games: &[&str]) {
+    std::fs::remove_dir_all(w.lib.path().join("ROMS")).unwrap();
+    for g in games {
+        common::write(w.lib.path(), &format!("ROMs/{g}"), g);
+    }
+}
+
+#[test]
+fn nobody_answered_and_nobody_offers_are_two_reasons() {
+    let w = world();
+    esde_games(
+        &w,
+        &["gba/Moss Harbor (USA).gba", "snes/Tin Comet (USA).sfc"],
+    );
+    outage(&w.server);
+    let p = plan(
+        &w,
+        &Ask {
+            profile: "esde",
+            sources: &["libretro", "steamgriddb"],
+            media: WIDE,
+            ..Ask::default()
+        },
+    );
+    let why = reasons(&p);
+    assert_eq!(why.len(), 6, "{why:?}");
+    for (_, media, r) in why {
+        match media {
+            Media::Cover => assert!(not_searched(&["libretro", "steamgriddb"], false)(r)),
+            Media::Background => assert!(not_searched(&["steamgriddb"], false)(r), "{r:?}"),
+            _ => assert_eq!(*r, NoneReason::NotOffered),
+        }
+    }
+    assert_eq!((p.totals.none, p.totals.not_searched), (6, 4));
+}
+
+#[test]
+fn a_gap_only_a_key_can_close_is_no_art_with_a_way_out() {
+    let w = world();
+    w.server
+        .serve_libretro_index(GBA, "Named_Boxarts", &["Other Game (USA).png"]);
+    let p = plan(
+        &w,
+        &Ask {
+            sources: &["libretro", "steamgriddb"],
+            ..Ask::default()
+        },
+    );
+    let sgdb = NoneReason::OnlyWithKey {
+        sources: vec!["steamgriddb".into()],
+    };
+    assert_eq!(reasons(&p), [("Moss Harbor (USA)", Media::Cover, &sgdb)]);
+    // With libretro alone everybody answered.
+    let p = plan(&w, &Ask::default());
+    assert_eq!(reasons(&p)[0].2, &NoneReason::NoCandidates);
+    assert_eq!(p.totals.not_searched, 0);
+}
+
+#[test]
+fn one_source_down_beside_one_that_answered_is_named_alone() {
+    let w = world();
+    outage(&w.server);
+    // SteamGridDB answers, and knows neither game.
+    for game in ["Moss%20Harbor", "Tin%20Comet"] {
+        w.server.mock(
+            &format!("/sgdb/search/autocomplete/{game}"),
+            MockResponse::ok(r#"{"success":true,"data":[]}"#),
+        );
+    }
+    let p = plan(
+        &w,
+        &Ask {
+            sources: &["libretro", "steamgriddb"],
+            key: true,
+            ..Ask::default()
+        },
+    );
+    let why = reasons(&p);
+    assert_eq!(why.len(), 2);
+    for (_, _, r) in why {
+        assert!(not_searched(&["libretro"], true)(r), "{r:?}");
+    }
+}
+
+#[test]
+fn a_repeat_looks_only_for_what_was_left() {
+    let w = world();
+    let only = [(
+        w.lib.path().join("ROMS/SFC/Tin Comet (USA).sfc"),
+        [Media::Cover].into(),
+    )];
+    let p = plan(
+        &w,
+        &Ask {
+            only: Some(only.into()),
+            ..Ask::default()
+        },
+    );
+    assert_eq!(p.items.len(), 1);
+    assert_eq!(p.items[0].stem, "Tin Comet (USA)");
+    assert_eq!(p.search.wanted.len(), 1);
+}
+
+/// Every kind of ending in one job: nothing is lost between the counts.
+#[test]
+fn the_counts_of_a_mixed_job_add_up_to_what_was_asked_for() {
+    let w = world();
+    let games = [
+        "Moss Harbor",
+        "Copper Lagoon",
+        "Paper Falcon",
+        "Velvet Orchard",
+    ];
+    let files: Vec<String> = games.iter().map(|g| format!("{g} (USA).png")).collect();
+    let list: Vec<&str> = files.iter().map(String::as_str).collect();
+    w.server.serve_libretro_index(GBA, "Named_Boxarts", &list);
+    for f in &files {
+        let body = match f.starts_with("Copper") {
+            true => b"not an image".to_vec(),
+            false => png_bytes(20, 20),
+        };
+        w.server.serve_libretro_image(GBA, "Named_Boxarts", f, body);
+    }
+    esde_games(
+        &w,
+        &[
+            "gba/Moss Harbor (USA).gba",
+            "gba/Copper Lagoon (USA).gba",
+            "gba/Paper Falcon (USA).gba",
+            "gba/Velvt Orchrd (USA).gba",
+            "gba/Quiet Ember (USA).gba",
+            "snes/Tin Comet (USA).sfc",
+        ],
+    );
+    let snes = SNES.replace(' ', "%20");
+    w.server.mock(
+        &format!("/{snes}/Named_Boxarts/"),
+        MockResponse::status(500),
+    );
+    let mut p = plan(
+        &w,
+        &Ask {
+            profile: "esde",
+            sources: &["libretro", "steamgriddb"],
+            media: WIDE,
+            ..Ask::default()
+        },
+    );
+    let falcon = p
+        .items
+        .iter()
+        .position(|i| i.stem.starts_with("Paper") && i.media == Media::Cover)
+        .unwrap();
+    p.decide(&BTreeMap::from([(falcon, Decision::Skip)]));
+    let opts = ApplyOptions {
+        include_review: false,
+        ..ApplyOptions::default()
+    };
+    let r = with_env(&w, false, |env| {
+        let cancel = AtomicBool::new(false);
+        env.apply(&p, &common::profile("esde"), &opts, &NoProgress, &cancel)
+    })
+    .unwrap();
+    assert_eq!(r.items.len(), 18);
+    assert_eq!((r.filled, r.replaced, r.failed), (1, 0, 1), "{r:?}");
+    assert_eq!((r.review, r.skipped, r.no_art), (1, 1, 1), "{r:?}");
+    // Six backgrounds only SteamGridDB has, and one cover libretro failed.
+    assert_eq!((r.not_searched, r.not_offered), (7, 6));
+    assert_eq!((r.existing, r.not_done), (0, 0));
+    let mut csv = Vec::new();
+    write_report_csv(&r, &mut csv).unwrap();
+    let csv = String::from_utf8(csv).unwrap();
+    for (status, n) in [("not-searched", 7), ("not-offered", 6), ("no-art", 1)] {
+        let rows = csv
+            .lines()
+            .filter(|l| l.split(',').any(|c| c == status))
+            .count();
+        assert_eq!(rows, n, "{status}: {csv}");
+    }
+    assert!(csv.contains("not-searched,libretro steamgriddb,"), "{csv}");
+    assert!(csv.contains("not-searched,steamgriddb,"), "{csv}");
+}
+
+#[test]
+fn a_job_that_stopped_counts_what_it_did_not_do() {
+    let w = world();
+    let p = plan(&w, &Ask::default());
+    let r = with_env(&w, false, |env| {
+        let (profile, opts) = (common::profile("anbernic-stock"), ApplyOptions::default());
+        env.apply(&p, &profile, &opts, &NoProgress, &AtomicBool::new(true))
+    })
+    .unwrap();
+    assert_eq!((r.filled, r.skipped, r.not_done), (0, 0, 2));
 }

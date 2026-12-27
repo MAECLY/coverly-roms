@@ -9,7 +9,8 @@ use std::sync::Arc;
 use common::fill::{fill_world, request, wait_for, FillWorld, Recorder, BOX, GBA};
 use common::open;
 use coverly_core::net::testing::{apache_listing, MockResponse};
-use coverly_roms_lib::jobs::view::{FillRequest, JobState};
+use coverly_roms_lib::error::IpcError;
+use coverly_roms_lib::jobs::view::{FillRequest, ItemFilter, JobState, PendingOf};
 use coverly_roms_lib::jobs::JobManager;
 use serde_json::{json, Value};
 
@@ -117,4 +118,102 @@ fn a_repeat_after_the_outage_finds_the_covers() {
     assert_eq!(p["search"]["outcome"], "full");
     assert!(p.get("troubles").is_none());
     jobs.run(id, Arc::new(Recorder::default())).unwrap();
+}
+
+fn totals(jobs: &JobManager) -> Value {
+    serde_json::to_value(jobs.current().unwrap().result.unwrap()).unwrap()
+}
+
+fn pending_of(job: u64, sources: &[&str]) -> FillRequest {
+    let sources: Vec<String> = sources.iter().map(|s| s.to_string()).collect();
+    FillRequest {
+        refresh_sources: sources.clone(),
+        pending: Some(PendingOf { job, sources }),
+        ..request(None)
+    }
+}
+
+/// One system of two answers: its covers are written, the others wait, and
+/// a repeat looks for those alone.
+#[test]
+fn what_was_not_searched_is_counted_and_can_be_searched_alone() {
+    let mut w = fill_world();
+    enable(&mut w, &["libretro", "steamgriddb"]);
+    common::write(w.lib.path(), "ROMS/SFC/Tin Comet (USA).sfc", b"tin");
+    let snes = "Nintendo - Super Nintendo Entertainment System";
+    w.server.serve_libretro_root(&[GBA, snes]);
+    let folder = "/Nintendo%20-%20Super%20Nintendo%20Entertainment%20System/Named_Boxarts/";
+    w.server.mock(folder, MockResponse::status(503));
+
+    let jobs = JobManager::default();
+    let (id, p) = plan(&w, &jobs, &request(None));
+    assert_eq!(p["totals"]["none"], 1);
+    assert_eq!(p["totals"]["not_searched"], 1);
+    let rec = Arc::new(Recorder::default());
+    jobs.run(id, rec.clone()).unwrap();
+    wait_for(&rec, JobState::Done);
+    let t = totals(&jobs);
+    assert_eq!(
+        t["not_searched"],
+        json!([{ "sources": ["libretro", "steamgriddb"], "count": 1 }])
+    );
+    assert_eq!(t["covers"], json!({ "games": 5, "filled": 2 }));
+    let sum: u64 = ["filled", "replaced", "review", "failed", "no_art"]
+        .into_iter()
+        .map(|k| t[k].as_u64().unwrap())
+        .sum();
+    assert_eq!(sum + 1, 5, "{t}");
+
+    // Still down: asking says so, and the job stays as it was.
+    assert!(!jobs.source_answers(&w.cfg, id, "libretro").unwrap());
+    assert_eq!(jobs.current().unwrap().id, id);
+
+    w.server
+        .serve_libretro_index(snes, BOX, &["Tin Comet (USA).png"]);
+    assert!(jobs.source_answers(&w.cfg, id, "libretro").unwrap());
+    let (next, p) = plan(&w, &jobs, &pending_of(id, &["libretro"]));
+    assert_eq!(
+        p["totals"],
+        json!({ "auto": 1, "review": 0, "none": 0, "not_searched": 0 })
+    );
+    let items = jobs.items(next, ItemFilter::All).unwrap();
+    assert_eq!(items[0].name, "Tin Comet (USA)");
+
+    // The job it came from is gone, and nothing waits in this one.
+    let start = |req: &FillRequest| {
+        let session = Arc::new(open(w.lib.path(), None).unwrap().0);
+        jobs.start(
+            7,
+            w.cfg.clone(),
+            session,
+            req,
+            Arc::new(Recorder::default()),
+        )
+        .unwrap_err()
+    };
+    assert_eq!(start(&pending_of(id, &["libretro"])), IpcError::StaleJob);
+    assert!(matches!(
+        start(&pending_of(next, &["libretro"])),
+        IpcError::BadRequest(_)
+    ));
+}
+
+#[test]
+fn art_a_key_could_find_is_counted_apart() {
+    let mut w = fill_world();
+    enable(&mut w, &["libretro", "steamgriddb"]);
+    common::write(w.lib.path(), "ROMS/GBA/Quiet Ember.gba", b"quiet");
+    let jobs = JobManager::default();
+    let (id, _) = plan(&w, &jobs, &request(None));
+    let rec = Arc::new(Recorder::default());
+    jobs.run(id, rec.clone()).unwrap();
+    wait_for(&rec, JobState::Done);
+    let t = totals(&jobs);
+    assert_eq!(t["not_searched"], json!([]));
+    // The missing image of 003 and the game nobody knows.
+    assert_eq!(t["no_art"], 2);
+    assert_eq!(
+        t["with_key"],
+        json!([{ "sources": ["steamgriddb"], "count": 1 }])
+    );
 }

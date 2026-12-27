@@ -3,11 +3,11 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::fill::{fill_world, request, wait_for, Recorder, ADVENTURE_USA};
+use common::fill::{fill_world, request, wait_for, Recorder, ADVENTURE_USA, BOX, GBA};
 use common::open;
 use coverly_core::fill::Endpoints;
 use coverly_core::jobs::ItemErrorKind;
-use coverly_core::net::testing::{HangingServer, MockResponse};
+use coverly_core::net::testing::{png_bytes, HangingServer, MockResponse};
 use coverly_core::net::NetConfig;
 use coverly_core::plan::Decision;
 use coverly_core::profiles::Media;
@@ -177,6 +177,79 @@ fn undecided_review_items_are_not_written() {
         review[0].outcome.as_ref().unwrap().status,
         OutcomeKind::SkippedReview
     );
+}
+
+fn choice(index: u32, decision: Decision) -> DecisionIn {
+    DecisionIn { index, decision }
+}
+
+/// What the finished job left for review is still there to review: it goes
+/// into a journal of its own, and what was written stays written.
+#[test]
+fn an_image_reviewed_after_the_job_is_written_then() {
+    let w = fill_world();
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let id = planned(&w, &jobs, &rec, None);
+    jobs.run(id, rec.clone()).unwrap();
+    let first = wait_for(&rec, JobState::Done);
+    let totals = first.result.unwrap();
+    assert_eq!((totals.filled, totals.review, totals.no_art), (2, 1, 1));
+    assert_eq!(totals.from, ["libretro"]);
+    let covers = totals.covers.unwrap();
+    assert_eq!((covers.games, covers.filled), (4, 2));
+
+    // One already written cannot be decided again, and there is nothing
+    // to run until something is accepted.
+    assert!(jobs.decide(id, &[choice(0, Decision::Accept)]).is_err());
+    assert_eq!(
+        jobs.run(id, rec.clone()).unwrap_err(),
+        IpcError::NothingToWrite
+    );
+    let no = jobs.decide(id, &[choice(3, Decision::Skip)]).unwrap();
+    assert_eq!((no.ready, no.state), (0, JobState::Done));
+    let totals = no.result.unwrap();
+    assert_eq!((totals.review, totals.skipped), (0, 1));
+
+    let yes = jobs.decide(id, &[choice(3, Decision::Accept)]).unwrap();
+    assert_eq!(yes.ready, 1);
+    let rec = Arc::new(Recorder::default());
+    jobs.run(id, rec.clone()).unwrap();
+    let done = wait_for(&rec, JobState::Done);
+    assert_eq!(done.ready, 0);
+    let totals = done.result.unwrap();
+    assert_eq!((totals.filled, totals.review), (3, 0));
+    assert!(cover(&w, "004 Gldn Rsh").exists());
+    assert_eq!(rec.written.lock().unwrap()[0].1, [3], "only that one");
+    assert_eq!(done.journals.len(), 2);
+    assert_eq!(done.journals[0], first.journals[0]);
+    // Undo takes back the review alone.
+    assert_eq!(undo_last(&w.cfg.data_dir).unwrap().removed.len(), 1);
+    assert!(cover(&w, "001 Golden Sun").exists());
+}
+
+/// A second run paused half way resumes into its own journal.
+#[test]
+fn a_paused_second_run_resumes_where_it_was() {
+    let w = fill_world();
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let id = planned(&w, &jobs, &rec, None);
+    jobs.run(id, rec.clone()).unwrap();
+    wait_for(&rec, JobState::Done);
+    let rush = "/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/Golden%20Rush%20(USA).png";
+    w.server
+        .mock(rush, MockResponse::status(429).header("Retry-After", "0"));
+    jobs.decide(id, &[choice(3, Decision::Accept)]).unwrap();
+    let rec = Arc::new(Recorder::default());
+    jobs.run(id, rec.clone()).unwrap();
+    let paused = wait_for(&rec, JobState::Paused);
+    assert_eq!(paused.journals.len(), 2);
+    w.server
+        .serve_libretro_image(GBA, BOX, "Golden Rush (USA).png", png_bytes(50, 50));
+    jobs.resume(id, rec.clone()).unwrap();
+    let done = wait_for(&rec, JobState::Done);
+    assert_eq!(done.journals, paused.journals);
+    let totals = done.result.unwrap();
+    assert_eq!((totals.filled, totals.not_done), (3, 0));
 }
 
 #[test]
