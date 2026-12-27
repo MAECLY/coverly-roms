@@ -32,6 +32,7 @@ use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
 mod beside;
 mod disks;
+mod filled;
 #[cfg(windows)]
 pub(crate) use disks::serial_number;
 mod in_use;
@@ -45,6 +46,7 @@ pub use disks::HeldDisks;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use disks::{set_volume_hook, VolumeHook};
+pub use filled::{filled_files, FilledFile};
 pub(crate) use in_use::any_open;
 use noclobber::is_cross_device;
 pub(crate) use noclobber::{remove_dir, remove_file, rename_noclobber_indexed};
