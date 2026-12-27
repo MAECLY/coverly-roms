@@ -715,15 +715,23 @@ fn same_host_redirect(from: &str, location: &str) -> Option<String> {
 }
 
 /// `Retry-After` as delta-seconds or as an HTTP-date relative to `now`
-/// (Unix seconds); a date in the past means no wait.
+/// (Unix seconds); a date in the past means no wait. A server cannot ask
+/// for more than `LONGEST_RETRY_AFTER`: what it says ends up as a date on
+/// screen, and one out of range cannot be shown.
 fn retry_after(value: &str, now: i64) -> Option<Duration> {
     let value = value.trim();
-    if let Ok(secs) = value.parse::<u64>() {
-        return Some(Duration::from_secs(secs));
-    }
-    let at = crate::time::unix_from_http_date(value)?;
-    Some(Duration::from_secs(at.saturating_sub(now).max(0) as u64))
+    let wait = match value.parse::<u64>() {
+        Ok(secs) => Duration::from_secs(secs),
+        Err(_) => {
+            let at = crate::time::unix_from_http_date(value)?;
+            Duration::from_secs(at.saturating_sub(now).max(0) as u64)
+        }
+    };
+    Some(wait.min(LONGEST_RETRY_AFTER))
 }
+
+/// Longer than any daily limit of the services Coverly asks.
+const LONGEST_RETRY_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// Slack on the wire cap so a small body may still carry gzip framing.
 const WIRE_SLACK: u64 = 64 * 1024;
@@ -894,6 +902,9 @@ mod tests {
             "a date in the past means retry now"
         );
         assert_eq!(retry_after("soon", now), None);
+        for endless in ["18446744073709551615", "Fri, 31 Dec 9999 23:59:59 GMT"] {
+            assert_eq!(retry_after(endless, now), Some(LONGEST_RETRY_AFTER));
+        }
     }
 
     #[test]

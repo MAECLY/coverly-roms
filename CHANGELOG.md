@@ -108,6 +108,30 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   damaged or with no game of that system are not listed, and `coverly audit`
   says why.
 
+### Changed
+
+- A game in a `.zip` or `.7z` that ES-DE, Batocera or Knulli does not show, like
+  one of PC-88, is extracted when it is the only thing inside, and takes the name of
+  the archive. With anything else inside, like a second disk, the archive goes as
+  it is, and Coverly says that it will not appear. Arcade games are never
+  extracted for this.
+
+### Fixed
+
+- Checking the library no longer compares a compressed disc, like a `.cso`, in a
+  `.zip` with the catalogue, which never has its sum: it is known by its name.
+- Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
+  for the systems where they do not list it, like Neo Geo CD.
+- Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
+  already happened with loose discs.
+
+## [0.6.5] - 2026-12-27
+
+Coverly says when a service is down, keeps filling with the others, and tells
+you what it found and what it could not.
+
+### Added
+
 - **See how your services are doing.** «Integrations», in the status bar, on the
   start screen and in Organize, shows an icon and how many need your attention.
   - It says which one does not answer, since when, what you miss meanwhile and
@@ -127,22 +151,9 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   of Extras. Escape leaves full screen first, then closes the viewer.
 - The status bar stays on one line. In a narrow window it leaves out the scan
   time and shortens what your games have inside.
-- A game in a `.zip` or `.7z` that ES-DE, Batocera or Knulli does not show, like
-  one of PC-88, is extracted when it is the only thing inside, and takes the name of
-  the archive. With anything else inside, like a second disk, the archive goes as
-  it is, and Coverly says that it will not appear. Arcade games are never
-  extracted for this.
 
 ### Fixed
 
-- A game's sheet says where an image came from also when it was picked from a
-  title search. Images picked that way before stay without it.
-- Checking the library no longer compares a compressed disc, like a `.cso`, in a
-  `.zip` with the catalogue, which never has its sum: it is known by its name.
-- Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
-  for the systems where they do not list it, like Neo Geo CD.
-- Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
-  already happened with loose discs.
 - **Filling art says why it found nothing.** With libretro down and no
   SteamGridDB key, the wizard ended in «Run (0)» and the job in «Finished»,
   without a word about either.
@@ -177,6 +188,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - ScreenScraper says when it is closed for now or does not accept this
     version of Coverly, instead of blaming your account. «Test connection»
     does say when the user or the password is wrong.
+- A game's sheet says where an image came from also when it was picked from a
+  title search. Images picked that way before stay without it.
 
 ## [0.6.4] - 2026-12-26
 
