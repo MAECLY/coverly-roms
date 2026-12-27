@@ -32,7 +32,7 @@ struct Pair<'a> {
 impl Pair<'_> {
     /// The new one was there: it did not stop before that.
     fn was_there(&self) -> bool {
-        (self.new).is_some_and(|g| matches!(g.state, GameState::Done | GameState::Undoing))
+        self.new.is_some_and(|g| g.was_named)
     }
 
     /// Nothing of the old one was deleted.

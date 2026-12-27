@@ -24,7 +24,7 @@ use coverly_core::devices::change::{
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyWhy, Step};
 use coverly_core::devices::journal::paused_job;
 use coverly_core::devices::plan::{ArtQuery, LeftOut, PlanQuery};
-use coverly_core::devices::put_back::{undo_removal, RemovalUndo};
+use coverly_core::devices::put_back::{undo_removal, BackWhy, NewWhy, RemovalUndo};
 use coverly_core::devices::removal::NotOut;
 use coverly_core::devices::DeviceError;
 use coverly_core::profiles::builtin_profiles;
@@ -90,7 +90,7 @@ fn several() -> Copying {
     let mut there: Vec<File> = vec![
         (OLD, noise(OLD_SIZE)),
         ("roms/snes/Game (USA).srm", noise(80)),
-        ("roms/gba/Other (Europe).gba", noise(5000)),
+        ("roms/gba/Other (Europe).gba", noise(100)),
         (LIST, LINES.as_bytes().to_vec()),
         ("system/configs/emulationstation/es_settings.cfg", noise(9)),
     ];
@@ -673,4 +673,81 @@ fn a_folder_with_something_else_inside_does_not_change() {
         panic!("{why:?}");
     };
     assert!(matches!(why, NotOut::UnknownFiles { .. }), "{why:?}");
+}
+
+/// What the first one takes is not there for the second one.
+#[test]
+fn the_room_is_counted_once() {
+    let c = several();
+    let cluster = coverly_core::organize::cluster_size(&c.card()).unwrap_or(1);
+    let blocks = |n: usize| (n as u64).div_ceil(cluster) * cluster;
+    let second = blocks(NEW_SIZE) + blocks(copying::png(40, 60).len());
+    (c.p.f.fake).set_space("uuid:console", 1 << 40, (64 << 20) + second);
+    // The library's other game goes first, by its place on the card.
+    let plan = plan_of(&c);
+    let orders: Vec<_> = plan.changes.iter().map(|c| c.order).collect();
+    let why = ApartWhy::NoRoom;
+    assert_eq!(orders, [Order::Both, Order::OldFirst { why }], "{plan:#?}");
+}
+
+/// The change was cut, and its undo too, more than once.
+#[test]
+fn undoing_twice_after_two_cuts_loses_nothing() {
+    let mut cuts = 0;
+    for first in [Step::Ready, Step::SetAside, Step::Done] {
+        for step in STEPS {
+            for n in 0.. {
+                let mut c = same_name();
+                let (before, had) = (files(&c), contents(&c.card()));
+                let (plan, when) = (plan_of(&c), format!("{first:?}, {step:?} {n}"));
+                set_copy_cut(Some((first, 0)));
+                assert!(try_change(&mut c, &plan).is_err(), "{when}");
+                let (job, leave) = (c.job_id(), c.leave());
+                set_copy_cut(Some((step, n)));
+                let done = c.with(|db, env| undo_removal(db, leave, &job, false, env));
+                set_copy_cut(None);
+                nothing_is_lost(&c, &had, &when);
+                if done.is_ok() {
+                    break;
+                }
+                cuts += 1;
+                let undone = undo(&mut c);
+                assert!(undone.stays.is_empty(), "{when}: {undone:#?}");
+                assert!(files(&c) == before, "{when}: {:?}", names(&c));
+            }
+        }
+    }
+    assert!(cuts > 3, "only {cuts} cuts");
+}
+
+/// The new one got its name, the job stopped, and the user changed the new
+/// one: it is the user's now, and the old one is not left with a name that
+/// nobody knows.
+#[test]
+fn a_new_one_that_the_user_changed_stays_with_the_old_one() {
+    let stopped = |make: fn() -> Copying, new: &str| {
+        let mut c = make();
+        let plan = plan_of(&c);
+        set_copy_cut(Some((Step::Done, 0)));
+        assert!(try_change(&mut c, &plan).is_err());
+        set_copy_cut(None);
+        put(&c.card(), new, b"changed by the user", T);
+        let undone = undo(&mut c);
+        let why = NewWhy::Changed;
+        assert_eq!(undone.stays.len(), 1, "{undone:#?}");
+        assert_eq!(files(&c)[new], Some(b"changed by the user".to_vec()));
+        (c, undone.stays[0].why.clone(), BackWhy::NewStays { why })
+    };
+    let (c, why, new_stays) = stopped(two, NEW);
+    assert_eq!(why, new_stays);
+    assert_eq!(files(&c)[OLD], Some(noise(OLD_SIZE)));
+    assert!(paused_job(&c.data(), &c.storage()).unwrap().is_none());
+    // Its name is taken: it waits aside, and the job with it.
+    let (mut c, why, _) = stopped(same_name, OLD);
+    assert_eq!(why, BackWhy::NameTaken);
+    assert!(contents(&c.card()).contains(&noise(OLD_SIZE)));
+    assert!(paused_job(&c.data(), &c.storage()).unwrap().is_some());
+    std::fs::remove_file(c.card().join(OLD)).unwrap();
+    assert!(undo(&mut c).stays.is_empty());
+    assert_eq!(files(&c)[OLD], Some(noise(OLD_SIZE)));
 }

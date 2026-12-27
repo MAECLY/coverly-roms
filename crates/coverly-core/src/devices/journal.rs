@@ -291,6 +291,8 @@ pub struct JobGame {
     pub ready: Option<Vec<ReadyFile>>,
     /// Of a list of games that was whole.
     pub list: Option<ListStep>,
+    /// It got its names, whatever came after that.
+    pub was_named: bool,
     pub state: GameState,
 }
 
@@ -482,6 +484,7 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
                 open: None,
                 ready: None,
                 list: None,
+                was_named: false,
                 state: GameState::Open,
             });
             games.len() - 1
@@ -498,7 +501,7 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
                 }
                 game.of = open.of;
                 (game.open, game.ready, game.list) = (Some(*open), None, None);
-                game.state = GameState::Open;
+                (game.was_named, game.state) = (false, GameState::Open);
             }
             GameStep::Ready(files) => {
                 let of = game.open.as_ref().map_or(0, |g| g.files.len());
@@ -511,7 +514,7 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
                 game.ready = Some(vec![list.file.clone()]);
                 (game.list, game.state) = (Some(*list), GameState::Ready);
             }
-            GameStep::Done => game.state = GameState::Done,
+            GameStep::Done => (game.was_named, game.state) = (true, GameState::Done),
             GameStep::Dropped(why) => game.state = GameState::Dropped(why),
             GameStep::Undoing => game.state = GameState::Undoing,
             GameStep::Undone => game.state = GameState::Undone,
