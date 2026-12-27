@@ -509,7 +509,8 @@
   "source_answer": {
     "answers": false,
     "asked_at": 1792130640,
-    "source": "libretro"
+    "source": "screenscraper",
+    "trouble": "exhausted"
   },
   "job_progress": {
     "job": 4,
