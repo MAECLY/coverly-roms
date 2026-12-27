@@ -54,9 +54,8 @@ impl<'a> Watched<'a> {
     }
 
     /// Watches the addresses that start with `base` too.
-    pub fn with(mut self, base: impl Into<String>, id: &'static str) -> Watched<'a> {
+    pub fn add(&mut self, base: impl Into<String>, id: &'static str) {
         self.addresses.push((base.into(), id));
-        self
     }
 
     /// What was seen of each service, once.
@@ -170,7 +169,8 @@ mod tests {
     }
 
     fn ask(urls: &[&str]) -> Vec<(&'static str, Seen)> {
-        let watched = Watched::new(&Fake, &endpoints()).with("https://igdb.test", "igdb");
+        let mut watched = Watched::new(&Fake, &endpoints());
+        watched.add("https://igdb.test", "igdb");
         for url in urls {
             let _ = watched.get(&HttpRequest::get(*url));
         }
