@@ -1061,3 +1061,23 @@ fn an_image_that_was_not_tried_tells_nothing() {
         .1
         .is_empty());
 }
+
+/// It is tried again when the job goes on, so it did not come to an end.
+#[cfg(unix)]
+#[test]
+fn an_image_that_pauses_the_job_is_not_told_as_failed() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = world();
+    let p = plan(&w);
+    let imgs = w.lib.path().join("ROMS/GBA/Imgs");
+    fs::create_dir_all(&imgs).unwrap();
+    fs::set_permissions(&imgs, fs::Permissions::from_mode(0o555)).unwrap();
+    let opts = ApplyOptions {
+        concurrency: 1,
+        ..ApplyOptions::default()
+    };
+    let (r, told) = apply_telling(&w, &p, &opts, false);
+    fs::set_permissions(&imgs, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!((r.failed, r.resumable_items().is_empty()), (1, false));
+    assert_eq!(told, []);
+}

@@ -372,8 +372,27 @@ pub fn write_report_csv<W: Write>(report: &JobReport, mut w: W) -> io::Result<()
 }
 
 impl ItemStatus {
-    /// What a written item came to; `None` for one that was not tried.
+    /// Whether a resumed job tries it (again): it was never attempted, or a
+    /// full, read-only or ejected volume stopped it.
+    pub fn resumable(&self) -> bool {
+        matches!(
+            self,
+            ItemStatus::NotAttempted
+                | ItemStatus::Failed {
+                    kind: ItemErrorKind::WriteDenied
+                        | ItemErrorKind::DiskFull
+                        | ItemErrorKind::VolumeGone,
+                    ..
+                }
+        )
+    }
+
+    /// What a written item came to; `None` for one that was not tried, or
+    /// that will be tried again.
     pub fn ending(&self) -> Option<Ending> {
+        if self.resumable() {
+            return None;
+        }
         Some(match self {
             ItemStatus::Filled { .. } => Ending::Filled,
             ItemStatus::Replaced { .. } => Ending::Replaced,
@@ -662,18 +681,7 @@ impl JobReport {
         self.items
             .iter()
             .enumerate()
-            .filter(|(_, i)| {
-                matches!(
-                    i.status,
-                    ItemStatus::NotAttempted
-                        | ItemStatus::Failed {
-                            kind: ItemErrorKind::WriteDenied
-                                | ItemErrorKind::DiskFull
-                                | ItemErrorKind::VolumeGone,
-                            ..
-                        }
-                )
-            })
+            .filter(|(_, i)| i.status.resumable())
             .map(|(n, _)| n)
             .collect()
     }
