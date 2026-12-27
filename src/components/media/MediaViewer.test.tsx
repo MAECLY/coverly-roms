@@ -484,6 +484,38 @@ describe('MediaViewer (extras D17, D23, §8.1)', () => {
     });
   });
 
+  it('stays full screen while the next file loads', async () => {
+    let arrive: (url: string) => void = () => undefined;
+    const first = { url: 'blob:first', mime: 'image/png', kind: 'image' };
+    const extrasMedia = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockImplementation(
+        () =>
+          new Promise((done) => {
+            arrive = (url) => done({ ...first, url });
+          }),
+      );
+    fakeBackend({ extrasMedia });
+    show();
+    openAt('Artwork/Box Front.png');
+    await screen.findByRole('img', { name: 'Box Front.png' });
+    fireEvent.keyDown(dialog(), { key: 'f' });
+    fireEvent.keyDown(dialog(), { key: 'ArrowRight' });
+    await waitFor(() => expect(extrasMedia).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(dialog()).toHaveAttribute('data-full');
+    expect(
+      screen.getByRole('button', { name: 'Salir de pantalla completa' }),
+    ).toBeInTheDocument();
+    // Escape in the meantime leaves full screen, not the viewer.
+    fireEvent.keyDown(dialog(), { key: 'Escape' });
+    expect(dialog()).not.toHaveAttribute('data-full');
+    await act(async () => arrive('blob:second'));
+    await screen.findByRole('img', { name: 'Box Back.png' });
+    expect(dialog()).not.toHaveAttribute('data-full');
+  });
+
   it('full screen is for text and video too, not for what is not shown', async () => {
     fakeBackend();
     show();

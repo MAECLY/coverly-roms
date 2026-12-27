@@ -123,7 +123,9 @@ export function ViewerFrame({
   const reduced = useReducedMotion();
   const contentRef = useRef<HTMLDivElement>(null);
   const { full: asked, setFull } = useFullscreen();
-  const full = asked && canFill;
+  // Between two files nothing is shown yet: that does not leave it.
+  const full = asked && (canFill || busy);
+  const fills = canFill || full;
 
   // Stepping on to something that is not shown here leaves full screen.
   useEffect(() => {
@@ -190,7 +192,7 @@ export function ViewerFrame({
       zoom.actual();
       return;
     }
-    if ((e.key === 'f' || e.key === 'F') && canFill) {
+    if ((e.key === 'f' || e.key === 'F') && fills) {
       e.preventDefault();
       if (!e.repeat) setFull(!full);
       return;
@@ -328,7 +330,7 @@ export function ViewerFrame({
                   </Button>
                 </div>
               )}
-              {canFill && (
+              {fills && (
                 <Button
                   variant="ghost"
                   size="sm"
