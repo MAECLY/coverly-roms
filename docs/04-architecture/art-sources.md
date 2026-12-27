@@ -24,7 +24,7 @@ pub trait ArtSource: Send + Sync {
   - `BadResponse { source, detail }` — the answer could not be read (not JSON, `success: false` with HTTP 200, an over-size body). That ROM gets nothing from the source; the run goes on.
   - `Exhausted { source, status }` — ScreenScraper's daily quota is used up.
   - `Closed { source, status }` — ScreenScraper is closed for now, too busy (401/423): set aside like a rate limit.
-  - `AppRejected { source, status }` — ScreenScraper refuses this version of Coverly or its developer credentials (403/426). The user's account is not to blame.
+  - `AppRejected { source, status }` — ScreenScraper refuses this version of Coverly or its developer credentials (403/426). The user's account is not to blame, except in `check_account`, where a 403 is the answer to a wrong user or password.
 - `SourceError::is_source_wide()` is true for `Auth`, `MissingKey`, `Exhausted` and `AppRejected`: the problem is the source, not this ROM, so [gathering](./fill-pipeline.md#gathering-from-several-sources-m6) asks that source no more for the rest of the run and records one warning (never a pause).
 - `KeyCheck` (`ok`, `invalid`, `missing`, `rate-limited`, `offline`, `unavailable`) is the answer of «Probar conexión» on a card of Settings › Integrations and of `coverly integrations test`: `steamgriddb::check_key` and `screenscraper::check_account` make one cheap request and never return the key. `check_account` answers an `AccountCheck { verdict, quota }`, with the `SsQuota` (`requests_today`, `max_requests_per_day`, `max_threads`) from `ssuserInfos` when the service sends it.
 - `SourceError::NotResponding` is an outage of the source: it says nothing about the system or the game and is never kept. It is not source-wide, because the source still answers for the systems whose lists are cached.
@@ -138,7 +138,7 @@ The list is sorted by kind, score and name, and bounded.
 | Errors | Every error text is scrubbed: each credential, raw and percent-encoded, becomes `***` (a 500 or a timeout of a URL with `devpassword=` never shows it). |
 | Cache | Game answers 7 days (`ss-game-1`); keys carry the base, the system and the request parameters, never a credential. |
 | System ids | `screenscraper = <id>` in `systems.toml` for 39 systems (from `systemesListe.php` research; to confirm against the live list once credentials exist). Others are "not available on screenscraper". |
-| Test | `check_account`: `ssuserInfos.php`; no account → `missing` without a request. The answer's quota is kept (`last_quota()`) and shown on the card: requests today of the daily maximum, and threads. |
+| Test | `check_account`: `ssuserInfos.php`; no account → `missing` without a request; 403 → `invalid` (a wrong user or password, with a valid developer pair); 426 → `unavailable`. The answer's quota is kept (`last_quota()`) and shown on the card: requests today of the daily maximum, and threads. |
 
 ## GameTDB, titledb images, Wikidata and x360db (block 3.1, tanda 2)
 
