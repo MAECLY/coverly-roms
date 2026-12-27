@@ -927,3 +927,26 @@ fn covers_of_one_card_are_not_written_on_another() {
         assert_eq!(pngs(&f.tiny()), [] as [PathBuf; 0], "{folder} {weak}");
     }
 }
+
+#[test]
+fn the_counts_go_on_from_one_location_to_the_next() {
+    use coverly_core::progress::Tally;
+    let f = fx();
+    let (st, view) = opened(&f);
+    let (rec, done) = run_to(&st, &view, JobState::Done);
+    let all = rec.progress.lock().unwrap().clone();
+    for phase in [P::Gather, P::Apply] {
+        let mut sum = Tally::default();
+        for e in all
+            .iter()
+            .filter(|e| e.phase == phase && e.asking.is_none())
+        {
+            e.landed.iter().for_each(|x| sum.count(*x));
+            assert_eq!(e.tally, sum, "{phase:?}");
+        }
+        assert!(sum.found + sum.filled > 1, "{phase:?}: {sum:?}");
+    }
+    let last = all.iter().rfind(|e| e.phase == P::Apply).unwrap();
+    assert_eq!(last.done, last.total);
+    assert_eq!(last.tally.filled, done.result.unwrap().filled);
+}

@@ -237,7 +237,9 @@ import {
   type MisplacedCovers,
   type MovedCovers,
   type JobItemView,
+  type Ending,
   type JobProgressEvent,
+  type Tally,
   type JobView,
   type LibraryView,
   type LocationView,
@@ -553,7 +555,30 @@ const JOB_PROGRESS_KEYS = [
   'total',
   'label',
   'asking',
+  'tally',
+  'landed',
+  'troubles',
 ] as const;
+const TALLY_KEYS = [
+  'found',
+  'not_searched',
+  'filled',
+  'replaced',
+  'no_art',
+  'failed',
+] as const;
+/** Every ending; one missing here or in the union fails to compile. */
+const ENDINGS = {
+  found: true,
+  'found-partly': true,
+  nothing: true,
+  'not-searched': true,
+  filled: true,
+  replaced: true,
+  'no-art': true,
+  failed: true,
+  kept: true,
+} satisfies Record<Ending, true>;
 const PLAN_SUMMARY_KEYS = [
   'totals',
   'per_system',
@@ -1199,6 +1224,11 @@ const checks: [string, readonly string[], object][] = [
       typeof JOB_PROGRESS_KEYS
     >,
     sample.job_progress,
+  ],
+  [
+    'Tally',
+    TALLY_KEYS satisfies AllKeys<Tally, typeof TALLY_KEYS>,
+    sample.job_progress.tally,
   ],
   [
     'EntriesUpdated',
@@ -2233,6 +2263,7 @@ describe('wire contract', () => {
     ]);
     expect(sample.job_item.decision).toEqual({ choice: 'pick', candidate: 0 });
     expect(sample.job_item.outcome.error).toBe('write-denied');
+    expect(sample.job_progress.landed).toEqual(Object.keys(ENDINGS));
     expect(sample.item_error_kinds).toEqual([
       ...(ITEM_ERROR_KINDS satisfies AllMembers<
         ItemErrorKind,
