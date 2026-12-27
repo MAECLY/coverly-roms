@@ -72,7 +72,8 @@ function scrollsSideways(el: HTMLElement | null): boolean {
 
 /**
  * The viewer's window: a large Dialog with a title, what it shows, and a
- * bar that steps, zooms and fills the screen. It owns the keys (←/→, + − 0
+ * bar that steps, zooms and fills the screen. With a `panel` the title is at
+ * its side and the step buttons are over the picture. It owns the keys (←/→, + − 0
  * 1, F, Escape), full screen and the way back of the focus; what it shows
  * comes from `MediaViewer`. Escape leaves full screen first, then closes.
  */
@@ -87,6 +88,8 @@ export function ViewerFrame({
   canFill,
   status,
   actions,
+  panel,
+  note,
   busy,
   onKey,
   onClose,
@@ -108,6 +111,10 @@ export function ViewerFrame({
   status?: ReactNode;
   /** At the end of the bar. */
   actions?: ReactNode;
+  /** What is said of it, at its side; not in full screen. */
+  panel?: ReactNode;
+  /** A message over the picture, with what can be done about it. */
+  note?: ReactNode;
   busy: boolean;
   /** Keys of what is shown; `true` when it took this one. */
   onKey?(e: KeyboardEvent<HTMLElement>): boolean;
@@ -206,6 +213,21 @@ export function ViewerFrame({
     },
   });
 
+  const step = (dir: 1 | -1) => (
+    <Button
+      variant={panel === undefined ? 'ghost' : 'outline'}
+      size="icon-sm"
+      className={cn(
+        panel !== undefined && 'media-viewer__side',
+        panel !== undefined && dir > 0 && 'media-viewer__side--next',
+      )}
+      aria-label={dir < 0 ? labels.previous : labels.next}
+      {...unless(dir < 0 ? canGo.previous : canGo.next, () => onGo(dir))}
+    >
+      {dir < 0 ? <ChevronLeft aria-hidden /> : <ChevronRight aria-hidden />}
+    </Button>
+  );
+
   return (
     <DialogPrimitive.Root
       open
@@ -224,6 +246,7 @@ export function ViewerFrame({
           <DialogPrimitive.Content
             className={cn(
               'media-viewer pointer-events-auto',
+              panel !== undefined && 'media-viewer--panel',
               !reduced && 'media-viewer--fade',
             )}
             data-route={route}
@@ -272,27 +295,27 @@ export function ViewerFrame({
 
             <div className="media-viewer__body" aria-busy={busy}>
               {children(full)}
+              <div className="media-viewer__note" role="status">
+                {note}
+              </div>
+              {panel !== undefined && (
+                <>
+                  {step(-1)}
+                  {step(1)}
+                </>
+              )}
             </div>
+            {panel !== undefined && (
+              <div className="media-viewer__panel">{panel}</div>
+            )}
 
             <footer className="media-viewer__bar">
-              <div className="media-viewer__group">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={labels.previous}
-                  {...unless(canGo.previous, () => onGo(-1))}
-                >
-                  <ChevronLeft aria-hidden />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={labels.next}
-                  {...unless(canGo.next, () => onGo(1))}
-                >
-                  <ChevronRight aria-hidden />
-                </Button>
-              </div>
+              {panel === undefined && (
+                <div className="media-viewer__group">
+                  {step(-1)}
+                  {step(1)}
+                </div>
+              )}
               {status}
               {zoom && (
                 <div className="media-viewer__group">
