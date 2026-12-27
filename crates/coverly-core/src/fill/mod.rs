@@ -477,6 +477,9 @@ pub struct ManualOptions {
     /// The library location the write lands in (library A.2): undo finds
     /// the journal by it even after the drive's path changed.
     pub tag: crate::write::JournalTag,
+    /// The folder of the library that is told where the image came from;
+    /// `None` when there is none.
+    pub library_dir: Option<PathBuf>,
 }
 
 impl Default for ManualOptions {
@@ -488,6 +491,7 @@ impl Default for ManualOptions {
             keep_jobs: KEEP_JOBS,
             keep_organize_days: KEEP_ORGANIZE_DAYS,
             tag: Default::default(),
+            library_dir: None,
         }
     }
 }
@@ -1082,13 +1086,21 @@ impl FillEnv<'_> {
             let _ = crate::jobs::trim_art_store(self.cache_dir, max);
         }
         if let Some(dir) = &plan.library_dir {
-            // A note about what was written: failing is not an error.
-            let _ = crate::library::art_origins::record(
+            // A note about what was written: failing is not an error, but
+            // it is said, or nobody would know why the note is missing.
+            let written = report.written.len();
+            match crate::library::art_origins::record(
                 dir,
                 &plan.root,
                 &report.written,
                 &crate::volumes::OsVolumeResolver,
-            );
+            ) {
+                Err(e) => log::warn!("origin of {written} images not recorded: {e}"),
+                Ok(kept) if kept < written => {
+                    log::info!("origin of {kept} of {written} images recorded");
+                }
+                Ok(_) => {}
+            }
         }
         Ok(report)
     }
@@ -1190,7 +1202,10 @@ impl FillEnv<'_> {
                 alternatives: Vec::new(),
             },
         };
-        let plan = Plan::single(root, profile, item);
+        let plan = Plan {
+            library_dir: history.library_dir.clone(),
+            ..Plan::single(root, profile, item)
+        };
         let opts = ApplyOptions {
             overwrite: OverwritePolicy::Backup,
             include_review: false,

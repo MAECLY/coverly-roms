@@ -151,6 +151,43 @@ fn the_sheet_says_where_a_picked_image_came_from() {
     assert!(origins[0].changed);
 }
 
+/// A title search writes through its own path: its image has an origin
+/// too, also for a game in a folder of its own.
+#[test]
+fn the_sheet_says_where_a_searched_image_came_from() {
+    let w = fill_world();
+    let st = AppState::new(w.dirs.path().to_path_buf(), (*w.cfg).clone());
+    common::fast(&st);
+    let card = tempfile::TempDir::new().unwrap();
+    let root = card.path().canonicalize().unwrap().join("Library");
+    let rom = "GBA/002 Golden Adventure/002 Golden Adventure.gba";
+    write(&root, rom, b"golden-adventure");
+    st.create_library(
+        "Mi biblioteca",
+        "coverly-library",
+        &[root.display().to_string()],
+    )
+    .unwrap();
+    let view = st.open_my_library(&mut |_| {}).unwrap();
+    let generation = view.generation;
+    let id = view
+        .entries
+        .iter()
+        .find(|e| e.rel_path.contains("Golden Adventure"))
+        .unwrap()
+        .id;
+    let found = st
+        .search_entry_art(generation, id, Media::Cover, "golden sun")
+        .unwrap();
+    st.set_entry_art_from_search(generation, id, Media::Cover, found[0].index)
+        .unwrap();
+    let origins = st.game_sheet(generation, id, 1).unwrap().art_origins;
+    assert_eq!(origins.len(), 1, "{origins:?}");
+    let o = &origins[0];
+    assert_eq!((o.slot, o.source.as_str()), (Media::Cover, "libretro"));
+    assert!(!o.changed && o.bytes > 0);
+}
+
 /// Writes the Japanese cover of entry 1, then makes the Golden Sun box
 /// (entry 0) answer `broken` and tries to change entry 0 to it.
 fn failed_change_after_a_real_one(broken: MockResponse) -> (FillWorld, AppState, u64, IpcError) {

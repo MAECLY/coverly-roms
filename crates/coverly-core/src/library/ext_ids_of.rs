@@ -70,7 +70,7 @@ fn try_load(
         root,
         croot,
         locations,
-    } = locations_under(&db, root, resolver)?;
+    } = locations_under(&db, root, resolver).ok()?;
     let mut out = BTreeMap::new();
     for (loc, lp) in locations {
         for (rel, rows) in rows_of(&db, &loc).ok()? {
