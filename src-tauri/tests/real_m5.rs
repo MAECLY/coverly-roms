@@ -121,6 +121,7 @@ fn settings_change_a_real_dry_run_and_fill_on_a_copy() {
         // Empty: the settings' region order is used.
         regions: Vec::new(),
         overwrite: OverwritePolicy::Never,
+        refresh_sources: Vec::new(),
     };
     let t0 = Instant::now();
     let job = st.start_fill(v1.generation, &request, rec.clone()).unwrap();

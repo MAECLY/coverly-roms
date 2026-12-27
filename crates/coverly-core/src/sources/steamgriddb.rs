@@ -1008,7 +1008,17 @@ fn tie_break(games: &mut [&Game], year: Option<i32>) {
     });
 }
 
+/// Whether SteamGridDB has `media` (it has every system: games are found
+/// by title).
+pub fn offers(_system: &System, media: Media) -> bool {
+    media.sgdb_family().is_some()
+}
+
 impl ArtSource for SteamGridDbSource<'_> {
+    fn offers(&self, system: &System, media: Media) -> bool {
+        offers(system, media)
+    }
+
     fn id(&self) -> &str {
         SOURCE_ID
     }

@@ -316,11 +316,17 @@ fn screenscraper_is_skipped_in_a_build_without_dev_credentials() {
     let keys = SourceKeys::default();
     let env = w.env(&keys);
     let sources = env.sources(false, 3600);
-    let (on, warnings) = sources.enabled(&["screenscraper".into(), "libretro".into()]);
+    let (on, skipped) = sources.enabled(&["screenscraper".into(), "libretro".into()]);
     assert_eq!(on.iter().map(|s| s.id()).collect::<Vec<_>>(), ["libretro"]);
+    assert_eq!(skipped.len(), 1);
     assert_eq!(
-        warnings,
-        ["screenscraper: not available in this build; skipped"]
+        skipped[0].warning,
+        "screenscraper: not available in this build; skipped"
+    );
+    let trouble = skipped[0].trouble.as_ref().unwrap();
+    assert_eq!(
+        serde_json::to_value(trouble).unwrap(),
+        serde_json::json!({ "source": "screenscraper", "kind": "not-in-build" })
     );
     assert!(sources.by_id("screenscraper").is_none());
     assert_eq!(
