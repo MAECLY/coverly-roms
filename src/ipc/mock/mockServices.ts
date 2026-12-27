@@ -62,9 +62,15 @@ export function createMockServices(opts: {
   const seen = new Map<string, ServiceStatus>();
   const checked = new Map<string, number>();
   const listeners = new Set<() => void>();
-  /** Checks that libretro still fails. */
+  /** Checks of libretro that still fail; of any service, when offline. */
   let failures = { down: 1, aged: 0, both: Infinity }[scenario as string] ?? 0;
-  if (scenario === 'offline') failures = 1;
+  if (scenario === 'offline') failures = 2;
+  /** Whether this check finds no connection: the first two do. */
+  const noConnection = () => {
+    if (scenario !== 'offline' || failures === 0) return false;
+    failures -= 1;
+    return true;
+  };
 
   const note = (id: string, state: ServiceState, at = now()) => {
     const was = seen.get(id);
@@ -130,12 +136,10 @@ export function createMockServices(opts: {
       const s = seen.get(id)?.state;
       if (s !== 'down' && s !== 'offline') seen.delete(id);
     },
+    noConnection,
     /** libretro's own check: its server, not a key. */
     checkLibretro(down: boolean): KeyCheck {
-      if (scenario === 'offline' && failures > 0) {
-        failures -= 1;
-        return 'offline';
-      }
+      if (noConnection()) return 'offline';
       if (failures > 0) {
         failures -= 1;
         return 'unavailable';

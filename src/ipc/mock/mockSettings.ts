@@ -556,6 +556,7 @@ export function createMockSettings(opts: {
     if (!built(source)) return { verdict: 'unavailable' };
     keychainFails();
     if (!keys.every((k) => creds[k])) return { verdict: 'missing' };
+    if (services.noConnection()) return { verdict: 'offline' };
     const said = keys.map((k) => verdicts.get(k)).find((v) => v);
     if (said) return { verdict: said };
     if (source !== 'screenscraper') return { verdict: 'ok' };
@@ -567,6 +568,7 @@ export function createMockSettings(opts: {
     keychainFails();
     const keys = e.fields.map((f) => f.key);
     if (!keys.every((k) => creds[k])) return { verdict: 'missing' };
+    if (services.noConnection()) return { verdict: 'offline' };
     const said = keys.map((k) => verdicts.get(k)).find((v) => v);
     return { verdict: said ?? 'ok' };
   };

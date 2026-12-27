@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { toast } from '@/components/ui/toaster';
 import { Root } from '@/Root';
 import { setBackend } from '@/ipc/backend';
 import {
@@ -9,6 +10,7 @@ import {
   MOCK_LIBRARIES,
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
+import type { ServiceState } from '@/ipc/types';
 import type { MockServicesScenario } from '@/ipc/mock/mockServices';
 import { MOCK_MIXED } from '@/ipc/mock/mockOrganize';
 import {
@@ -68,6 +70,8 @@ describe('service status item', () => {
     restore = stubLayout(1280, 800);
   });
   afterEach(() => {
+    // Toasts outlive the screen that showed them.
+    toast.dismiss();
     restore();
     vi.restoreAllMocks();
     setBackend(null);
@@ -245,6 +249,53 @@ describe('service status item', () => {
       }),
     );
     expect(await screen.findByText('Still no connection.')).toBeInTheDocument();
+  });
+
+  /** libretro cannot be reached; `other` is how SteamGridDB stands once
+   * it is asked, and `end` how Rust then tells libretro. */
+  async function onlyLibretroLost(other: 'ok' | 'offline') {
+    const panel = await open('ok');
+    const views = await backend.integrationsStatus();
+    let states: Record<string, ServiceState> = { libretro: 'offline' };
+    const ask = vi.spyOn(backend, 'checkService');
+    vi.spyOn(backend, 'integrationsStatus').mockImplementation(async () =>
+      views.map((v) => {
+        const state = states[v.id];
+        return state
+          ? { ...v, status: { state, since: 1_793_577_590, at: 1_793_577_590 } }
+          : v;
+      }),
+    );
+    ask.mockImplementation(async (id) => {
+      if (id !== 'libretro')
+        states =
+          other === 'ok'
+            ? { libretro: 'down', [id]: 'ok' }
+            : { libretro: 'offline', [id]: 'offline' };
+      return { asked: true };
+    });
+    await act(() => useIntegrationsStore.getState().load());
+    await userEvent.click(
+      within(panel).getByRole('button', {
+        name: 'Check: No internet connection',
+      }),
+    );
+    return ask;
+  }
+
+  it('with libretro alone lost, it asks another before blaming the connection', async () => {
+    const ask = await onlyLibretroLost('ok');
+    expect(
+      await screen.findByText(/libretro images are not responding/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Still no connection/)).toBeNull();
+    expect(ask.mock.calls).toEqual([['libretro'], ['steamgriddb']]);
+  });
+
+  it('two that cannot be reached are no connection, and nobody else is asked', async () => {
+    const ask = await onlyLibretroLost('offline');
+    expect(await screen.findByText('Still no connection.')).toBeInTheDocument();
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 
   it('Escape goes back to the item, and the panel takes focus itself', async () => {

@@ -22,14 +22,18 @@ import { nowSeconds, readServices } from './useServices';
 const K = 'integrations.status.toast';
 
 /** Whom to ask about the connection: libretro first, which needs no key,
- * then the others that could not be reached. */
+ * then the others that could not be reached. With only one of those,
+ * another service too: one alone cannot tell its own outage from a lost
+ * connection. */
 export function connectionTargets(services: readonly Service[]): string[] {
   const all = checkableNow(services);
   const lost = all.filter(
     (id) => services.find((s) => s.id === id)?.kind === 'offline',
   );
   const first = all.includes(LIBRETRO) ? [LIBRETRO] : all.slice(0, 1);
-  return [...new Set([...first, ...lost])];
+  const asked = [...new Set([...first, ...lost])];
+  if (asked.length > 1) return asked;
+  return [...asked, ...all.filter((id) => !asked.includes(id)).slice(0, 1)];
 }
 
 /** «Responden: imágenes de libretro y SteamGridDB.», then each other. */
@@ -44,6 +48,7 @@ function sentences(
   const said = new Set<string>();
   let good = true;
   const asked = answers.filter((a) => a.asked);
+  const wasLost = before.some((s) => s.kind === 'offline');
   for (const a of answers) {
     const was = before.find((s) => s.id === a.id);
     const now = after.find((s) => s.id === a.id);
@@ -68,12 +73,20 @@ function sentences(
     } else if (now) {
       const quiet = now.kind === 'ok' && was?.kind !== 'down';
       if (quiet) well.push(nameWithin(a.id, tx));
+      // One sentence for the connection, whoever was asked about it.
+      else if (now.kind === 'offline')
+        said.add(t(`${K}.${wasLost ? 'stillOffline' : 'offline'}`));
       else said.add(outcomeOf(was, now, tx));
       good &&= now.kind === 'ok';
     }
   }
-  const lost = before.some((s) => s.kind === 'offline');
-  const back = lost && !after.some((s) => s.kind === 'offline');
+  // It was not the connection if all that was lost is down by itself.
+  const back =
+    before.some(
+      (s) =>
+        s.kind === 'offline' &&
+        after.find((x) => x.id === s.id)?.kind !== 'down',
+    ) && !after.some((s) => s.kind === 'offline');
   const list = new Intl.ListFormat(tx.locale, { type: 'conjunction' });
   const only = asked.length === 1 ? asked[0] : undefined;
   const one = only && after.find((s) => s.id === only.id);
@@ -97,12 +110,19 @@ export function useServiceCheck(texts: Texts): (ids: string[]) => void {
         const before = readServices();
         const connection = ids.includes(CONNECTION);
         const targets = connection ? connectionTargets(before) : ids;
+        const kindOf = (id: string, all: readonly Service[]) =>
+          all.find((s) => s.id === id)?.kind;
+        let lost = 0;
         const answers = await useIntegrationsStore
           .getState()
-          // Still no connection: there is no point in asking the rest.
           .check(targets, (last) => {
-            const s = readServices().find((x) => x.id === last.id);
-            return !(connection && s?.kind === 'offline');
+            if (!connection) return true;
+            // Two out of reach: there is no point in asking the rest.
+            if (kindOf(last.id, readServices()) === 'offline')
+              return ++lost < 2;
+            // It works: only those that were lost are left to ask.
+            const next = targets[targets.indexOf(last.id) + 1];
+            return next !== undefined && kindOf(next, before) === 'offline';
           });
         if (answers.length === 0) return;
         const now = nowSeconds();
