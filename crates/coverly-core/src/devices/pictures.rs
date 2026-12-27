@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::listing::join;
+use super::lists::InList;
 use super::shows::Folders;
 use super::{ArtPlace, DeviceError};
 use crate::art::{resolve_art, target_path, ArtState, IMAGE_EXTS};
@@ -50,6 +51,8 @@ pub enum ItemOf {
     Game,
     /// Of its game, that may be on the card already.
     Picture(PictureSpec),
+    /// The list of the games of a system, that names their pictures.
+    List,
 }
 
 impl ItemOf {
@@ -59,7 +62,7 @@ impl ItemOf {
 
     pub fn picture(&self) -> Option<PictureSpec> {
         match self {
-            ItemOf::Game => None,
+            ItemOf::Game | ItemOf::List => None,
             ItemOf::Picture(spec) => Some(*spec),
         }
     }
@@ -73,14 +76,11 @@ pub enum NoPictures {
     Memory,
     /// Nobody knows where its frontend looks for them.
     Unknown,
-    /// It shows only the ones that its list of games names.
-    List,
 }
 
 impl NoPictures {
     pub(super) fn of(profile: &Profile, card: &Path) -> Option<NoPictures> {
         match ArtPlace::of(profile, card) {
-            _ if profile.gamelist => Some(NoPictures::List),
             ArtPlace::Card => None,
             ArtPlace::Internal => Some(NoPictures::Memory),
             ArtPlace::Unknown => Some(NoPictures::Unknown),
@@ -137,6 +137,8 @@ pub(super) struct Shown {
     /// From the root of the card.
     system_dir: String,
     rel_dir: String,
+    /// Of its file or folder.
+    name: String,
     stem: String,
     /// It is copied now.
     pub new: bool,
@@ -178,6 +180,7 @@ impl Shown {
             system: system.to_string(),
             system_dir: join(&folders.roms, own),
             rel_dir: rel_dir.to_string(),
+            name: name.to_string(),
             stem: stem.to_string(),
             new: false,
             as_is: false,
@@ -210,6 +213,15 @@ impl Shown {
 
     pub fn system_dir(&self) -> &str {
         &self.system_dir
+    }
+
+    /// As the list of its system has it.
+    pub fn in_list(&self) -> InList {
+        InList {
+            dir: self.system_dir.clone(),
+            rom: format!("./{}", join(&self.rel_dir, &self.name)),
+            name: self.stem.clone(),
+        }
     }
 }
 

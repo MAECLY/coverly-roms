@@ -19,6 +19,7 @@ use super::journal::{
 };
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
+use super::lists::{take_out_of_list, InList, Taken};
 use super::resume::is_its_card;
 use super::{inside, DeviceError};
 use crate::archive::{file_entries, open_archive, ArchiveError, Budget, Limits};
@@ -50,6 +51,9 @@ pub struct DeviceUndo {
     /// The picture stays, and its game went: it is another one by now, or
     /// something has it open.
     pub pictures_kept: Vec<String>,
+    /// The systems whose list of games has some line of the job still, of a
+    /// game that went: the console wrote in it, or it cannot be read.
+    pub lists_kept: Vec<String>,
     pub paused: Option<Paused>,
 }
 
@@ -105,27 +109,31 @@ pub fn undo_copy(
         ..DeviceUndo::default()
     };
     for g in &read.games {
-        if g.state == GameState::Undone {
+        if g.state == GameState::Undone && !g.is_list() {
             undoing.forget_rows(db, g)?;
         }
     }
     let todo: Vec<&JobGame> = (in_order(&read.games).into_iter())
-        .filter(|g| !matches!(g.state, GameState::Undone | GameState::Dropped(_)))
+        .filter(|g| !is_over(g))
         .collect();
     let of_pictures = read.is_of_pictures();
     let is_counted = |g: &JobGame| g.ready.is_some() && g.is_picture() == of_pictures;
     // One that never got to be whole was never said to be there.
     let whole = todo.iter().filter(|g| is_counted(g)).count();
     let of_game: HashMap<&str, &OpenGame> = (read.games.iter())
-        .filter(|g| !g.is_picture())
+        .filter(|g| g.of.is_game())
         .filter_map(|g| Some((&*g.open.as_ref()?.game, g.open.as_ref()?)))
         .collect();
     let mut at = 0;
     let mut kept: HashSet<&str> = HashSet::new();
+    // The pictures that stay, by the lists that name them.
+    let mut listed: Vec<InList> = Vec::new();
     for g in todo {
         let mut gone = false;
         let id = g.open.as_ref().map_or("", |o| &o.game);
+        let in_list = g.open.as_ref().and_then(|o| o.in_list.clone());
         if g.is_picture() && kept.contains(id) {
+            listed.extend(in_list);
             continue;
         }
         if is_counted(g) {
@@ -187,6 +195,9 @@ pub fn undo_copy(
             Fate::Partly => &mut out.partly,
         };
         stays |= !gone;
+        if !gone {
+            listed.extend(in_list);
+        }
         // Its pictures stay with a game. One that stays says nothing of the
         // others.
         if !gone && !g.is_picture() {
@@ -194,6 +205,32 @@ pub fn undo_copy(
         }
         if g.ready.is_some() && !was_gone {
             list.extend(g.open.iter().map(|o| o.game.clone()));
+        }
+    }
+    // The lines of a game go after it, and stay with it.
+    let go_on = out.paused.is_none();
+    let lists = (read.games.iter().rev()).filter(|g| go_on && g.is_list() && !is_over(g));
+    for g in lists {
+        let system = g.open.as_ref().map_or("", |o| &o.system);
+        let taken = take_out_of_list(&card, &mut journal, env.data_dir, g, &listed, env.cancel);
+        let taken = match taken {
+            Ok(taken) => taken,
+            Err(Stop::Drop(_)) => Taken::Kept,
+            Err(Stop::Kill) => return Err(DeviceError::Cancelled),
+            Err(Stop::Pause(why)) => {
+                out.paused = Some(why);
+                break;
+            }
+        };
+        if matches!(taken, Taken::Kept) {
+            out.lists_kept.push(system.to_string());
+        }
+        // While a game stays it can be undone again, and its lines with it.
+        if !stays {
+            if let Err(Stop::Pause(why)) = journal.undone(g.item).map_err(journal_full) {
+                out.paused = Some(why);
+                break;
+            }
         }
     }
     if card.there().is_ok() {
@@ -209,6 +246,11 @@ pub fn undo_copy(
     Ok(out)
 }
 
+/// Nothing of it is on the card any more, or ever was.
+fn is_over(g: &JobGame) -> bool {
+    matches!(g.state, GameState::Undone | GameState::Dropped(_))
+}
+
 /// The last one first, and the pictures of each game after it: they go only
 /// if it does.
 fn in_order(games: &[JobGame]) -> Vec<&JobGame> {
@@ -218,7 +260,7 @@ fn in_order(games: &[JobGame]) -> Vec<&JobGame> {
         of.entry(id(g)).or_default().push(g);
     }
     let mut out = Vec::with_capacity(games.len());
-    for g in games.iter().rev().filter(|g| !g.is_picture()) {
+    for g in games.iter().rev().filter(|g| g.of.is_game()) {
         out.push(g);
         out.extend(of.remove(&id(g)).into_iter().flatten());
     }

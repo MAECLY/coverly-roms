@@ -4545,6 +4545,7 @@
       "sumOnly": "No hay juegos que copiar, solo {what}.",
       "left": "Quedarán {size} libres.",
       "safe": "No se quitará ni se cambiará nada de lo que hay.",
+      "safeLists": "No se quitará nada de lo que hay. Lo único que cambia es la lista de juegos de la consola, que gana líneas.",
       "covers": {
         "title": "Carátulas",
         "go": "También irán {what}.",
@@ -4558,9 +4559,10 @@
         "offeredOne": "1 juego que ya estaba en la tarjeta no tiene carátula.",
         "none": {
           "memory": "Las carátulas no se copian: esta consola las guarda en su propia memoria, no en la tarjeta.",
-          "unknown": "Las carátulas no se copian: todavía no sabemos dónde las busca esta consola.",
-          "list": "Las carátulas de esta consola llegarán en otra versión."
+          "unknown": "Las carátulas no se copian: todavía no sabemos dónde las busca esta consola."
         },
+        "list": "Esta consola solo muestra las que están en su lista de juegos, así que Coverly las añade ahí. Tus favoritos y tus horas de juego no cambian, y antes se guarda una copia de la lista en este ordenador.",
+        "badList": "No se puede leer la lista de juegos de {systems} que hay en la tarjeta. Se queda como está, y sus carátulas no se copian porque no se verían.",
         "copied": "Carátulas copiadas: {n}.",
         "copiedImages": "Imágenes copiadas: {n}.",
         "removed": "Carátulas quitadas: {n}.",
@@ -4768,7 +4770,14 @@
         "bad-name": "La tarjeta no admite su nombre",
         "too-big": "Un archivo es demasiado grande para la tarjeta",
         "folder-full": "En esa carpeta no caben más archivos",
-        "read-back": "La tarjeta no guardó lo mismo que se escribió"
+        "read-back": "La tarjeta no guardó lo mismo que se escribió",
+        "bad-list": "La lista de juegos de la consola no se puede leer"
+      },
+      "lists": {
+        "failed": "Listas de juegos que no cambiaron: esas carátulas no se verán",
+        "bad-list": "No se puede leer. Se queda como está",
+        "changed": "Algo más está escribiendo en ella. Se queda como está",
+        "kept": "En la lista de juegos de {systems} queda alguna línea de lo que se quitó: la consola escribió en ella, o no se puede leer."
       },
       "inUse": "{by} está usando la tarjeta. Ciérralo y vuelve a expulsarla.",
       "broke": "La copia a {name} no pudo seguir.",

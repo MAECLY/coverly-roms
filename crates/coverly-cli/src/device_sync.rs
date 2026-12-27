@@ -211,9 +211,6 @@ fn pictures(plan: &DevicePlan) -> String {
             Some("the device keeps them in its own memory, not on the card")
         }
         Some(NoPictures::Unknown) => Some("where the device looks for them is not known"),
-        Some(NoPictures::List) => Some(
-            "the device shows only the ones in its list of games, and Coverly does not write it",
-        ),
         None => None,
     };
     if let Some(why) = why {
@@ -225,6 +222,22 @@ fn pictures(plan: &DevicePlan) -> String {
             out,
             "\nPictures: {}.",
             pictures_text(art.covers, art.others)
+        );
+    }
+    if !plan.lists.is_empty() {
+        let _ = writeln!(
+            out,
+            "They are added to the device's own list of games (gamelist.xml) of {}, that is kept \
+             on this computer first. Nothing that it says changes.",
+            plan.lists.join(", ")
+        );
+    }
+    if !plan.bad_lists.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nThe list of games of {} on the device cannot be read. It stays as it is, and \
+             their pictures are not copied: nobody would see them.",
+            plan.bad_lists.join(", ")
         );
     }
     if art.taken > 0 {

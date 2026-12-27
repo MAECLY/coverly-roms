@@ -125,3 +125,11 @@ export function copiedText(
       })
     : counted(t, `jobs.copied${what}`, games, locale, { name });
 }
+
+/** Systems by their names: «Game Boy Advance y SNES». */
+export const systemsText = (
+  ids: readonly string[],
+  names: Record<string, string>,
+  locale: string,
+): string =>
+  new Intl.ListFormat(locale).format(ids.map((id) => names[id] ?? id));

@@ -5301,6 +5301,7 @@ fn device_copy_samples() -> Value {
         plan: DevicePlan {
             storage: "s1".into(),
             games: vec![PlannedGame {
+                in_list: None,
                 of: Default::default(),
                 game: "g1".into(),
                 title: "Copper Fields".into(),
@@ -5327,6 +5328,8 @@ fn device_copy_samples() -> Value {
                 ],
             }],
             pictures: Vec::new(),
+            lists: vec!["snes".into()],
+            bad_lists: vec!["gba".into()],
             art: PictureTally {
                 covers: 1,
                 others: 2,
@@ -5411,6 +5414,11 @@ fn device_copy_samples() -> Value {
                     }],
                     pictures_left: 2,
                     pictures_kept: vec!["Ember Harbor".into()],
+                    lists_failed: vec![NotCopied {
+                        title: "gba".into(),
+                        why: CopyWhy::BadList,
+                    }],
+                    lists_kept: vec!["snes".into()],
                     ..CopyEnd::default()
                 }),
                 ..view.clone()

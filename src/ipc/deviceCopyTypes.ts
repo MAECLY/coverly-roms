@@ -117,7 +117,7 @@ export interface PictureTally {
   /** They were there before, without a cover: it goes only if it is asked. */
   offered: number;
   /** Why this console gets none. */
-  none: 'memory' | 'unknown' | 'list' | null;
+  none: 'memory' | 'unknown' | null;
 }
 
 export interface DeviceCopyPlan {
@@ -128,6 +128,10 @@ export interface DeviceCopyPlan {
     games: PlannedGame[];
     left: LeftGame[];
     art: PictureTally;
+    /** The systems whose list of games on the console gets lines. */
+    lists: string[];
+    /** The ones whose list cannot be read: they get no pictures. */
+    bad_lists: string[];
     /** Files that never leave the library, told by their names. */
     never: { licences: number; bios: number; saves: number };
     space: DeviceSpace;
@@ -178,6 +182,7 @@ export const COPY_WHYS = [
   'too-big',
   'folder-full',
   'read-back',
+  'bad-list',
 ] as const;
 export type CopyWhy = (typeof COPY_WHYS)[number];
 
@@ -213,6 +218,10 @@ export interface DeviceCopyEnd {
   pictures_left: number;
   /** Of games that were taken out: these stay on the card. */
   pictures_kept: string[];
+  /** The lists of games of the console that were left, by their systems. */
+  lists_failed: { title: string; why: CopyWhy }[];
+  /** The ones that keep some line of what was taken out. */
+  lists_kept: string[];
   /** It was of pictures alone, and `of` is of them. */
   only_pictures: boolean;
   only_covers: boolean;

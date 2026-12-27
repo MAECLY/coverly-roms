@@ -8068,6 +8068,7 @@
               "taken": 3,
               "without": 4
             },
+            "bad_lists": ["gba"],
             "games": [
               {
                 "files": [
@@ -8258,6 +8259,7 @@
                 }
               }
             ],
+            "lists": ["snes"],
             "never": {
               "bios": 1,
               "licences": 2,
@@ -8354,6 +8356,7 @@
           "taken": 3,
           "without": 4
         },
+        "bad_lists": ["gba"],
         "games": [
           {
             "files": [
@@ -8544,6 +8547,7 @@
             }
           }
         ],
+        "lists": ["snes"],
         "never": {
           "bios": 1,
           "licences": 2,
@@ -8624,6 +8628,13 @@
           "job": "20261225-101500-000000000",
           "left": 4,
           "library": "Disco",
+          "lists_failed": [
+            {
+              "title": "gba",
+              "why": "bad-list"
+            }
+          ],
+          "lists_kept": ["snes"],
           "not_kept": false,
           "not_kept_games": [],
           "of": 12,

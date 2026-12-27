@@ -3,26 +3,29 @@ import { useContext, useId, type JSX } from 'react';
 
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
-import type { PictureTally } from '@/ipc/types';
+import type { DeviceCopyPlan } from '@/ipc/types';
 import { counted } from '@/lib/storage';
 import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
+import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 import { CheckLine } from '../CheckLine';
-import { picturesText } from './copyText';
+import { picturesText, systemsText } from './copyText';
 
 /** What happens with the covers of the games: how many go, which ones stay
  * out and why, and the ones that go only if the user says so. */
 export function CopyCovers({
-  art,
+  plan,
   alone,
 }: {
-  art: PictureTally;
+  plan: DeviceCopyPlan['plan'];
   /** No game goes: how many covers do is said above. */
   alone: boolean;
 }): JSX.Element | null {
   const t = useT();
   const locale = useContext(LocaleContext);
   const id = useId();
+  const names = useMyLibraryStore((s) => s.systemNames);
+  const { art, lists, bad_lists: bad } = plan;
   const all = useDeviceCopyStore((s) => s.allCovers);
   const say = (key: string, vars = {}) => t(`devices.copy.covers.${key}`, vars);
   const count = (key: 'taken' | 'without' | 'offered') =>
@@ -31,8 +34,8 @@ export function CopyCovers({
       : null;
   const go = art.covers + art.others;
   const asks = art.offered > 0 || all;
-  if (go + art.taken + art.without === 0 && !asks && art.none === null)
-    return null;
+  const says = go + art.taken + art.without + bad.length > 0;
+  if (!says && !asks && art.none === null) return null;
   return (
     <section aria-labelledby={id} className="copy-covers">
       <Image aria-hidden size={18} />
@@ -49,6 +52,12 @@ export function CopyCovers({
                     what: picturesText(t, art, locale),
                   })}
                 </strong>
+              </p>
+            )}
+            {lists.length > 0 && <p>{say('list')}</p>}
+            {bad.length > 0 && (
+              <p>
+                {say('badList', { systems: systemsText(bad, names, locale) })}
               </p>
             )}
             {(['taken', 'without'] as const).map(

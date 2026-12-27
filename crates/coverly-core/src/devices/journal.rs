@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
-use super::plan::{ItemOf, PackedEntry, PlannedGame};
+pub use super::lists::ListStep;
+use super::plan::{InList, ItemOf, PackedEntry, PlannedGame};
 use super::DeviceError;
 use crate::library::LibraryDb;
 use crate::write::{
@@ -76,6 +77,9 @@ pub struct OpenGame {
     /// first. Those inside `folder` go with it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dirs: Vec<String>,
+    /// Of a picture that the list of its system names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_list: Option<InList>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +120,8 @@ pub(crate) enum GameStep {
     Open(Box<OpenGame>),
     /// Of each of its files, in their order.
     Ready(Vec<ReadyFile>),
+    /// A new list of games is whole, and the one there is about to go.
+    Listed(Box<ListStep>),
     Done,
     Dropped(String),
     /// Its files are about to be deleted.
@@ -142,10 +148,13 @@ pub enum GameState {
 pub struct JobGame {
     /// Its place in the plan.
     pub item: usize,
+    pub of: ItemOf,
     /// The last time it was opened, with every folder that was missing at
     /// any of them. `None`: it was left out before.
     pub open: Option<OpenGame>,
     pub ready: Option<Vec<ReadyFile>>,
+    /// Of a list of games that was whole.
+    pub list: Option<ListStep>,
     pub state: GameState,
 }
 
@@ -157,7 +166,12 @@ impl JobGame {
     }
 
     pub fn is_picture(&self) -> bool {
-        self.open.as_ref().is_some_and(|o| !o.of.is_game())
+        self.of.picture().is_some()
+    }
+
+    /// It is the list of a system, that is no game and no picture.
+    pub fn is_list(&self) -> bool {
+        self.of == ItemOf::List
     }
 }
 
@@ -187,7 +201,10 @@ impl DeviceJob {
     /// It copied only pictures, of games that were there.
     pub fn is_of_pictures(&self) -> bool {
         match self.is_list_lost() {
-            true => !self.games.is_empty() && self.games.iter().all(JobGame::is_picture),
+            true => {
+                let mut own = self.games.iter().filter(|g| !g.is_list()).peekable();
+                own.peek().is_some() && own.all(JobGame::is_picture)
+            }
             false => !self.planned.iter().any(|g| g.of.is_game()),
         }
     }
@@ -196,7 +213,7 @@ impl DeviceJob {
     /// cover that is not there any more says nothing of the card or the game.
     pub fn counted(&self) -> impl Iterator<Item = &JobGame> + Clone {
         let pictures = self.is_of_pictures();
-        (self.games.iter()).filter(move |g| g.is_picture() == pictures)
+        (self.games.iter()).filter(move |g| !g.is_list() && g.is_picture() == pictures)
     }
 
     /// How many games it was of, as far as it is known.
@@ -204,7 +221,9 @@ impl DeviceJob {
         let pictures = self.is_of_pictures();
         match self.is_list_lost() {
             true => self.counted().count(),
-            false => (self.planned.iter().filter(|g| g.of.is_game() != pictures)).count(),
+            false => (self.planned.iter())
+                .filter(|g| g.of != ItemOf::List && g.of.is_game() != pictures)
+                .count(),
         }
     }
 
@@ -242,6 +261,8 @@ impl DeviceJob {
             let folder = g.folder.iter().map(|f| &f.temp);
             folder.chain(g.files.iter().map(|f| &f.temp)).cloned()
         });
+        let asides = self.games.iter().filter_map(|g| g.list.as_ref());
+        let temps = temps.chain(asides.map(|l| l.aside.clone()));
         let top = temps.filter_map(|t| {
             let ours = t.split('/').find(|p| p.starts_with(".coverly-"))?;
             number(ours)
@@ -263,8 +284,10 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
         let n = *at.entry(item).or_insert_with(|| {
             games.push(JobGame {
                 item,
+                of: planned.get(item).map_or(ItemOf::Game, |g| g.of),
                 open: None,
                 ready: None,
+                list: None,
                 state: GameState::Open,
             });
             games.len() - 1
@@ -279,7 +302,8 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
                     dirs.append(&mut open.dirs);
                     open.dirs = dirs;
                 }
-                (game.open, game.ready) = (Some(*open), None);
+                game.of = open.of;
+                (game.open, game.ready, game.list) = (Some(*open), None, None);
                 game.state = GameState::Open;
             }
             GameStep::Ready(files) => {
@@ -288,6 +312,10 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
                     return Err(WriteError::Journal(format!("{job}: a game lacks files")));
                 }
                 (game.ready, game.state) = (Some(files), GameState::Ready);
+            }
+            GameStep::Listed(list) => {
+                game.ready = Some(vec![list.file.clone()]);
+                (game.list, game.state) = (Some(*list), GameState::Ready);
             }
             GameStep::Done => game.state = GameState::Done,
             GameStep::Dropped(why) => game.state = GameState::Dropped(why),
@@ -395,6 +423,11 @@ impl DeviceJournal {
 
     pub fn ready(&mut self, item: usize, files: Vec<ReadyFile>) -> Result<(), WriteError> {
         self.writer.note_game(item, "", GameStep::Ready(files))
+    }
+
+    pub(super) fn listed(&mut self, item: usize, list: ListStep) -> Result<(), WriteError> {
+        self.writer
+            .note_game(item, "", GameStep::Listed(Box::new(list)))
     }
 
     pub fn done(&mut self, item: usize) -> Result<(), WriteError> {

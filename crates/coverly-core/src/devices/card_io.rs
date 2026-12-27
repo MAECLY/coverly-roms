@@ -25,6 +25,16 @@ pub(super) struct Sums {
     pub sha1: String,
 }
 
+impl Sums {
+    pub fn of(bytes: &[u8]) -> Sums {
+        Sums {
+            size: bytes.len() as u64,
+            crc32: format!("{:08X}", crc32fast::hash(bytes)),
+            sha1: hex_upper(&Sha1::digest(bytes)),
+        }
+    }
+}
+
 /// Which side failed, or that the user stopped it.
 #[derive(Debug)]
 pub(super) enum Broke {

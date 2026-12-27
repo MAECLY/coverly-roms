@@ -4544,6 +4544,7 @@
       "sumNone": "There is nothing to copy.",
       "sumOnly": "There are no games to copy, only {what}.",
       "left": "{size} will be left free.",
+      "safeLists": "Nothing that is there will be removed. The only thing that changes is the console's list of games, which gets new lines.",
       "safe": "Nothing that is there will be removed or changed.",
       "covers": {
         "title": "Covers",
@@ -4558,9 +4559,10 @@
         "offeredOne": "1 game that was already on the card has no cover.",
         "none": {
           "memory": "Covers are not copied: this console keeps them in its own memory, not on the card.",
-          "unknown": "Covers are not copied: we do not know yet where this console looks for them.",
-          "list": "Covers for this console will come in another version."
+          "unknown": "Covers are not copied: we do not know yet where this console looks for them."
         },
+        "list": "This console only shows the ones in its list of games, so Coverly adds them there. Your favourites and your play time do not change, and a copy of the list is kept on this computer first.",
+        "badList": "The list of games of {systems} on the card cannot be read. It stays as it is, and its covers are not copied because nobody would see them.",
         "copied": "Covers copied: {n}.",
         "copiedImages": "Pictures copied: {n}.",
         "removed": "Covers removed: {n}.",
@@ -4768,7 +4770,14 @@
         "bad-name": "The card cannot hold its name",
         "too-big": "A file is too big for the card",
         "folder-full": "No more files fit in that folder",
-        "read-back": "The card did not keep what was written"
+        "read-back": "The card did not keep what was written",
+        "bad-list": "The console's list of games cannot be read"
+      },
+      "lists": {
+        "failed": "Lists of games that did not change: those covers will not be seen",
+        "bad-list": "It cannot be read. It stays as it is",
+        "changed": "Something else is writing in it. It stays as it is",
+        "kept": "The list of games of {systems} keeps some line of what was removed: the console wrote in it, or it cannot be read."
       },
       "inUse": "{by} is using the card. Close it and eject the card again.",
       "broke": "The copy to {name} could not go on.",

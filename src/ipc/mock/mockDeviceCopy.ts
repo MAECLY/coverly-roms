@@ -24,6 +24,8 @@ export const MOCK_COPY_SCENARIOS = [
   'copy-large',
   'copy-expired',
   'copy-no-covers',
+  'copy-lists',
+  'copy-lists-failed',
   'copy-only-covers',
   // Of how it ends.
   'copy-slow',
@@ -202,7 +204,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
   /** One is there already, and one is not in the library. */
   function art(games: number): PictureTally {
     const some = { covers: 0, others: 0, taken: 0, without: 0, offered: 0 };
-    if (scenario === 'copy-no-covers') return { ...some, none: 'list' };
+    if (scenario === 'copy-no-covers') return { ...some, none: 'unknown' };
     const [taken, without] = games > 2 ? [1, 1] : [0, 0];
     return {
       ...some,
@@ -212,6 +214,14 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       offered: allCovers ? 0 : 5,
       none: null,
     };
+  }
+
+  /** Of a console that shows only the covers that its lists name. The first
+   * one is damaged, and another one breaks later. */
+  function lists(systems: string[]) {
+    const of = [...new Set(systems)];
+    if (!scenario.startsWith('copy-lists')) return { lists: [], bad_lists: [] };
+    return { lists: of.slice(1), bad_lists: of.slice(0, 1) };
   }
 
   function plan(id: string): DeviceCopyPlan {
@@ -302,6 +312,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
               : Math.max(0, need - d.free),
         },
         art: tally,
+        ...lists(going.map((r) => r.system_id)),
         stamp: String(going.length),
       },
     };
@@ -342,6 +353,8 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     pictures_failed: [],
     pictures_left: 0,
     pictures_kept: [],
+    lists_failed: [],
+    lists_kept: [],
     only_pictures: false,
     only_covers: true,
   };
@@ -435,6 +448,13 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
           why: at === 0 ? 'unreadable' : 'name-taken',
         })),
         pictures_left: paused ? left.length : 0,
+        lists_failed:
+          scenario === 'copy-lists-failed'
+            ? [
+                { title: 'gba', why: 'bad-list' },
+                { title: 'snes', why: 'changed' },
+              ]
+            : [],
         only_pictures: only,
         failed: failed.map((title) => ({ title, why: 'unreadable' })),
         left: left.length,
@@ -516,6 +536,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
         done: [...back],
         pictures,
         pictures_kept: kept,
+        lists_kept: scenario === 'copy-lists-failed' ? ['gba'] : [],
         only_pictures: all.length === 0,
         gone,
         ...holds,

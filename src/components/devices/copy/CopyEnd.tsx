@@ -8,7 +8,9 @@ import { errorKey, type BackendError } from '@/ipc/errors';
 import type { DeviceCard, DeviceCopyView, DeviceJob } from '@/ipc/types';
 import { counted } from '@/lib/storage';
 import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
+import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
+import { systemsText } from './copyText';
 import { Games, Listed } from './Listed';
 
 const store = () => useDeviceCopyStore.getState();
@@ -168,6 +170,7 @@ export function CopyEnd({
   // Asked again, the answer would be the same.
   const stays = error?.code === 'device-disk-stays';
   const [details, setDetails] = useState(false);
+  const names = useMyLibraryStore((s) => s.systemNames);
   const { end } = view;
   if (!end) return null;
   const undoing = view.kind === 'undo';
@@ -292,6 +295,33 @@ export function CopyEnd({
             </>
           )}
         />
+      )}
+      {end.lists_failed.length > 0 && (
+        <Listed
+          title={<strong>{say('lists.failed')}</strong>}
+          label={say('lists.failed')}
+          open
+          items={end.lists_failed}
+          row={(f) => (
+            <>
+              <span className="truncate">{names[f.title] ?? f.title}</span>
+              <span className="copy-list__why">
+                {say(
+                  ['bad-list', 'changed'].includes(f.why)
+                    ? `lists.${f.why}`
+                    : `failed.${f.why}`,
+                )}
+              </span>
+            </>
+          )}
+        />
+      )}
+      {end.lists_kept.length > 0 && (
+        <p className="m-0">
+          {say('lists.kept', {
+            systems: systemsText(end.lists_kept, names, locale),
+          })}
+        </p>
       )}
       <Titles
         title={count(undoing ? 'undoneGone' : 'gone', end.gone)}

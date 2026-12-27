@@ -561,7 +561,7 @@ pub fn remove_games(existing: &str, roms: &[String]) -> Result<Option<String>, M
     let doc = scan(existing)?;
     let index = PathIndex::new(existing, &doc);
     let mut used = vec![false; doc.games.len()];
-    let mut cuts: Vec<(usize, usize)> = Vec::new();
+    let mut cuts: Vec<(usize, usize, &str)> = Vec::new();
     let mut keys: Vec<String> = roms.iter().map(|r| norm(r)).collect();
     keys.sort_by_key(|k| !index.exact.contains_key(k));
     for key in keys {
@@ -569,46 +569,175 @@ pub fn remove_games(existing: &str, roms: &[String]) -> Result<Option<String>, M
             continue;
         };
         used[i] = true;
-        let g = &doc.games[i].elem;
-        let indent = indent_before(existing, g.start);
-        let own_line = existing[..g.start - indent.len()].is_empty()
-            || existing[..g.start - indent.len()].ends_with('\n');
-        let (mut start, mut end) = (g.start, g.end);
-        if own_line {
-            let tail = &existing[end..];
-            let ws = tail.len() - tail.trim_start_matches([' ', '\t']).len();
-            let rest = &tail[ws..];
-            let nl = if rest.starts_with("\r\n") {
-                2
-            } else if rest.starts_with('\n') {
-                1
-            } else {
-                0
-            };
-            if nl > 0 || rest.is_empty() {
-                start -= indent.len();
-                end += ws + nl;
-            }
-        }
-        cuts.push((start, end));
+        let (start, end) = with_its_line(existing, &doc.games[i].elem);
+        cuts.push((start, end, ""));
     }
     if cuts.is_empty() {
         return Ok(None);
     }
-    cuts.sort_unstable();
-    let mut out = String::with_capacity(existing.len());
+    replaced(existing, cuts).map(Some)
+}
+
+/// Where `game` is in `xml`, with its line if nothing else is on it.
+fn with_its_line(xml: &str, game: &Elem) -> (usize, usize) {
+    let indent = indent_before(xml, game.start);
+    let head = &xml[..game.start - indent.len()];
+    let (start, end) = (game.start, game.end);
+    if !head.is_empty() && !head.ends_with('\n') {
+        return (start, end);
+    }
+    let tail = &xml[end..];
+    let ws = tail.len() - tail.trim_start_matches([' ', '\t']).len();
+    let rest = &tail[ws..];
+    let nl = if rest.starts_with("\r\n") {
+        2
+    } else if rest.starts_with('\n') {
+        1
+    } else {
+        0
+    };
+    match nl > 0 || rest.is_empty() {
+        true => (start - indent.len(), end + ws + nl),
+        false => (start, end),
+    }
+}
+
+/// `xml` with another text at each of those places. A result that does not
+/// parse is an error.
+fn replaced(xml: &str, mut edits: Vec<(usize, usize, &str)>) -> Result<String, MergeError> {
+    edits.sort_unstable();
+    let mut out = String::with_capacity(xml.len());
     let mut at = 0;
-    for (start, end) in cuts {
+    for (start, end, text) in edits {
         if start < at {
             return Err(MergeError::Malformed("overlapping edits".into()));
         }
-        out.push_str(&existing[at..start]);
+        out.push_str(&xml[at..start]);
+        out.push_str(text);
         at = end;
     }
-    out.push_str(&existing[at..]);
+    out.push_str(&xml[at..]);
     scan(&out)
         .map_err(|e| MergeError::Malformed(format!("the edited file would be broken: {e}")))?;
-    Ok(Some(out))
+    Ok(out)
+}
+
+fn scan_bounded(xml: &str) -> Result<Doc, MergeError> {
+    match xml.len() > MAX_GAMELIST_BYTES {
+        true => Err(MergeError::TooLarge),
+        false => scan(xml),
+    }
+}
+
+/// The form of a path of the list that says which game it is, whatever its
+/// case.
+pub(crate) fn path_key(rom: &str) -> String {
+    norm(rom).to_lowercase()
+}
+
+/// The games of a list that name an image, and which one, by [`path_key`].
+/// Whether it is there is the user's business.
+pub(crate) fn with_image(xml: &str) -> Result<HashMap<String, String>, MergeError> {
+    let doc = scan_bounded(xml)?;
+    let games = doc.games.iter().filter_map(|g| {
+        let child = |name: &str| g.children.iter().find(|c| c.name == name);
+        // Markup in it is something, also if it cannot be told what.
+        let image = child("image").map(|c| text_of(xml, c).unwrap_or("?".into()))?;
+        let image = Some(path_key(&image)).filter(|i| !i.is_empty())?;
+        text_of(xml, child("path")?).map(|p| (path_key(&p), image))
+    });
+    Ok(games.collect())
+}
+
+/// Adds `games` to a list of the user's (a new one when `None`), and changes
+/// nothing that it says: a game that names another image stays as it is, and
+/// in the others only what is empty or missing is filled. `None`: there is
+/// nothing to add.
+pub(crate) fn add(existing: Option<&str>, games: &[GameArt]) -> Result<Option<String>, MergeError> {
+    let own = existing.map(with_image).transpose()?.unwrap_or_default();
+    let games: Vec<GameArt> = (games.iter())
+        .filter(|g| {
+            let image = own.get(&path_key(&g.rom));
+            image.is_none_or(|i| g.art.iter().any(|(_, ours)| path_key(ours) == *i))
+        })
+        .cloned()
+        .collect();
+    merge(existing, &games, false, &|_| true)
+}
+
+/// What is left of a list without what [`add`] put in it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Without {
+    /// `None`: it is already so.
+    pub text: Option<String>,
+    /// Something wrote in a game after it was added or filled: it stays.
+    pub stays: bool,
+}
+
+/// Takes out of the list `now` what was put in `before` to make `written`:
+/// a game that was added goes, and one that was filled is again as it was.
+/// Only if nothing wrote in it since, and it is not one of `keep`, by
+/// [`path_key`].
+pub(crate) fn remove_added(
+    now: &str,
+    before: Option<&str>,
+    written: &str,
+    keep: &HashSet<String>,
+) -> Result<Without, MergeError> {
+    let before = before.unwrap_or("<gameList></gameList>");
+    let docs = (scan_bounded(now)?, scan(before)?, scan(written)?);
+    let in_now = PathIndex::new(now, &docs.0);
+    let in_before = PathIndex::new(before, &docs.1);
+    let in_written = PathIndex::new(written, &docs.2);
+    fn text<'a>(xml: &'a str, g: &GameNode) -> &'a str {
+        &xml[g.elem.start..g.elem.end]
+    }
+    let mut stays = false;
+    let mut edits = Vec::new();
+    for (path, i) in &in_written.exact {
+        let ours = text(written, &docs.2.games[*i]);
+        let was = in_before.exact.get(path);
+        let was = was.map(|b| text(before, &docs.1.games[*b]));
+        if was == Some(ours) || keep.contains(&path.to_lowercase()) {
+            continue;
+        }
+        let Some(n) = in_now.exact.get(path) else {
+            continue;
+        };
+        let (game, is) = (&docs.0.games[*n].elem, text(now, &docs.0.games[*n]));
+        // An undo that was cut had done it.
+        if was.is_some_and(|w| without_spaces(w) == without_spaces(is)) {
+            continue;
+        }
+        if without_spaces(is) != without_spaces(ours) {
+            stays = true;
+            continue;
+        }
+        edits.push(match was {
+            Some(was) => (game.start, game.end, was),
+            None => {
+                let (start, end) = with_its_line(now, game);
+                (start, end, "")
+            }
+        });
+    }
+    let text = match edits.is_empty() {
+        true => None,
+        false => Some(replaced(now, edits)?),
+    };
+    Ok(Without { text, stays })
+}
+
+/// `xml` without the spaces between its elements: a console that saves the
+/// list writes them its own way.
+fn without_spaces(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    for piece in xml.split_inclusive('>') {
+        // What is before a `<` and is only spaces.
+        let spaces = piece.trim_start().starts_with('<');
+        out.push_str(if spaces { piece.trim_start() } else { piece });
+    }
+    out
 }
 
 /// Removes the `<game>` entries of `roms` from the game list at `path`
