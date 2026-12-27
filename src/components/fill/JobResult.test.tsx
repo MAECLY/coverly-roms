@@ -254,6 +254,10 @@ describe('the result of a fill', () => {
       ),
     ).toBeVisible();
     expect(asked).toHaveLength(1);
+    // The keyboard is still where it was.
+    expect(
+      within(dialog).getByRole('button', { name: /^Buscar las \d+ pend/ }),
+    ).toHaveFocus();
     expect(useJobStore.getState().job!.id).toBe(before);
     // What works now is still the main thing to do.
     expect(footer(dialog).at(-1)).toMatch(/^Revisar \(\d+\)$/);

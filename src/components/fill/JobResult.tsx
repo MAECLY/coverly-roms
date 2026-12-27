@@ -229,8 +229,10 @@ export function ResultActions({
       {search && (
         <Button
           variant={variant('search')}
-          disabled={busy}
-          onClick={() => onSearch(wait.sources)}
+          // Not `disabled`: the check answers here, and the focus must stay.
+          aria-disabled={busy}
+          className="aria-disabled:opacity-60"
+          onClick={() => !busy && onSearch(wait.sources)}
         >
           {counted(t, 'jobs.searchPending', wait.n, locale)}
         </Button>

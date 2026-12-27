@@ -58,6 +58,7 @@ import { useDedupeStore } from '@/stores/dedupeStore';
 import { useNavStore, WHOLE_LIBRARY } from '@/stores/navStore';
 import { useViewStore } from '@/stores/viewStore';
 import { counted } from '@/lib/storage';
+import { cn } from '@/lib/utils';
 import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 
@@ -408,7 +409,12 @@ export function JobsPanel({
                   where="jobs"
                 />
               ) : (
-                <p className="m-0">
+                <p
+                  className={cn(
+                    'm-0',
+                    job.state === 'done' && 'font-semibold text-cr-text',
+                  )}
+                >
                   {job.state === 'done' && job.result
                     ? counted(
                         t,
