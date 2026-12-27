@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::params;
 use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
 
 use super::card_io::{pour, Broke, Sums};
 use super::copy::{
@@ -24,7 +25,7 @@ use super::{inside, DeviceError};
 use crate::archive::{file_entries, open_archive, ArchiveError, Budget, Limits};
 use crate::library::LibraryDb;
 use crate::organize::inspect::is_metadata_entry;
-use crate::write::{any_open, device_lines, Known};
+use crate::write::{any_open, device_lines, name_key, Known};
 
 /// What became of the games of a job, by their ids in the library.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -480,18 +481,22 @@ impl Undoing<'_, '_> {
             .map(|f| f.to.as_str())
             .filter(|rel| !self.is_of_another_job(db, rel))
             .collect();
-        let all = serde_json::to_string(&of_job).map_err(io::Error::from)?;
+        // macOS lists an accent in another way than it was written.
+        let forms = |path: &str| [path.nfc().collect::<String>(), path.nfd().collect()];
+        let all: Vec<String> = of_job.iter().flat_map(|path| forms(path)).collect();
+        let all = serde_json::to_string(&all).map_err(io::Error::from)?;
         for path in &of_job {
+            let [nfc, nfd] = forms(path);
             db.conn().execute(
                 "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2 AND job = ?3",
                 params![self.storage, path, self.job],
             )?;
             db.conn().execute(
                 "DELETE FROM device_games WHERE storage_id = ?1
-                   AND id IN (SELECT device_game_id FROM device_files WHERE rel_path = ?2)
+                   AND id IN (SELECT device_game_id FROM device_files WHERE rel_path IN (?2, ?4))
                    AND NOT EXISTS (SELECT 1 FROM device_files f WHERE f.device_game_id = device_games.id
                                      AND f.rel_path NOT IN (SELECT value FROM json_each(?3)))",
-                params![self.storage, path, all],
+                params![self.storage, nfc, all, nfd],
             )?;
         }
         // Nor is the card known by them any more.
@@ -501,7 +506,8 @@ impl Undoing<'_, '_> {
             Err(e) => return Err(e),
         };
         let before = sample.len();
-        sample.retain(|f| !of_job.contains(f.rel_path.as_str()));
+        let of_job: HashSet<String> = of_job.iter().map(|path| name_key(path)).collect();
+        sample.retain(|f| !of_job.contains(&name_key(&f.rel_path)));
         if sample.len() < before {
             let json = serde_json::to_string(&sample).map_err(io::Error::from)?;
             db.conn().execute(

@@ -249,7 +249,7 @@ describe('what goes on a device', () => {
     await open();
     expect(
       screen.getByText(
-        'Coverly guarda lo que digas aquí, pero todavía no copia ni cuenta los mods, los trucos ni los extras.',
+        'Coverly guarda lo que digas aquí, pero todavía no copia ni cuenta los trucos ni los extras. Los mods se eligen uno a uno en la ficha de cada juego.',
       ),
     ).toBeVisible();
     await user.click(button('Extras'));

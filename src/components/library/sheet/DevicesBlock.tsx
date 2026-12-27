@@ -109,13 +109,14 @@ function OnDevice({
     goes === 'picked' || goes === 'collection' || goes === 'everything';
   const held = on.will === 'held';
   // What the device does not take would not be added.
-  const lacks = on.items.some((i) => goesNow(i) && i.take);
+  const lacks = on.items.some((i) => i.part !== 'mods' && goesNow(i) && i.take);
+  // One that stays as it was gets only the mods that were ticked.
+  const going = (i: DeviceChoiceItem) =>
+    goesNow(i) && i.take && (goes !== 'as-is' || i.part === 'mods');
   // Only what will really be copied.
   const adds =
     on.will === 'copy' || on.will === 'complete'
-      ? on.items
-          .filter((i) => goesNow(i) && i.take)
-          .reduce((n, i) => n + i.bytes, 0)
+      ? on.items.filter(going).reduce((n, i) => n + i.bytes, 0)
       : 0;
   /** The buttons change when it is stored: the keys stay here. */
   const stay = () => title.current?.focus({ preventScroll: true });
@@ -166,7 +167,7 @@ function OnDevice({
                     collection: collectionName(t, on.by),
                   })
                 : say(`goes.${on.unsure ? 'unsure' : goes}`)}{' '}
-          {wanted && !held && <Will on={on} />}
+          {(wanted || on.will === 'complete') && !held && <Will on={on} />}
         </span>
         {button}
       </p>
@@ -188,6 +189,9 @@ function OnDevice({
             <Part key={part} part={part} gameId={gameId} on={on} act={act} />
           ))}
         </div>
+      )}
+      {(wanted || goes === 'as-is') && !on.alone && (
+        <Mods gameId={gameId} on={on} act={act} />
       )}
       {on.gone.map((rel) => (
         <p key={rel} className="device-note">
@@ -232,6 +236,36 @@ function Will({ on }: { on: GameOnDevice }): JSX.Element {
     <span className="on-device__will">
       {t(`devices.sheet.will.${on.will}`)}
     </span>
+  );
+}
+
+/** The mods of the game, that go only one by one. */
+function Mods({
+  gameId,
+  on,
+  act,
+}: {
+  gameId: string;
+  on: GameOnDevice;
+  act: Act;
+}): JSX.Element | null {
+  const t = useT();
+  const id = useId();
+  const mods = on.items.filter((i) => i.part === 'mods');
+  if (mods.length === 0 && !on.mods_away) return null;
+  return (
+    <div role="group" aria-labelledby={id} className="on-device__mods">
+      <h4 id={id}>{t('devices.sheet.mods')}</h4>
+      {on.mods_away && (
+        <p className="device-note">{t('devices.sheet.modsAway')}</p>
+      )}
+      {mods.some(goesNow) && (
+        <p className="device-note">
+          {t('devices.sheet.modsNote', { name: on.nickname })}
+        </p>
+      )}
+      <Items items={mods} gameId={gameId} on={on} act={act} />
+    </div>
   );
 }
 
@@ -317,17 +351,44 @@ function Part({
       {may.length > 0 || part === 'art'
         ? line(part === 'art' ? from : count, which)
         : line('')}
-      {mine.map((i) =>
+      <Items items={mine} gameId={gameId} on={on} act={act} />
+    </>
+  );
+}
+
+/** Each file, with its tick or with why it has none. */
+function Items({
+  items,
+  gameId,
+  on,
+  act,
+}: {
+  items: readonly DeviceChoiceItem[];
+  gameId: string;
+  on: GameOnDevice;
+  act: Act;
+}): JSX.Element {
+  const t = useT();
+  const say = (key: string, vars = {}) =>
+    t(`devices.sheet.${key}`, { name: on.nickname, ...vars });
+  // The mods have their own title, and their names say what they are.
+  const name = (i: DeviceChoiceItem) =>
+    i.part === 'mods' ? i.rel.split('/').at(-1)! : itemName(t, i);
+  return (
+    <>
+      {items.map((i) =>
         goesNow(i) ? (
           <label key={i.rel} className="on-device__item">
             <Checkbox
               aria-label={itemName(t, i)}
               checked={i.take}
               onCheckedChange={(v) =>
-                act((b) => b.setDeviceItem(device, gameId, i.rel, v === true))
+                act((b) =>
+                  b.setDeviceItem(on.device_id, gameId, i.rel, v === true),
+                )
               }
             />
-            <span>{itemName(t, i)}</span>
+            <span>{name(i)}</span>
           </label>
         ) : (
           <p key={i.rel} className="on-device__item">
@@ -335,10 +396,10 @@ function Part({
             <span>
               {i.fit.kind === 'goes'
                 ? say(i.on_device ? 'has' : 'maybeHas', {
-                    item: itemName(t, i),
+                    item: name(i),
                   })
                 : say('stays', {
-                    item: itemName(t, i),
+                    item: name(i),
                     why: t(`devices.choice.stays.${i.fit.kind}`),
                   })}
             </span>

@@ -763,6 +763,20 @@
 p.on-device__item {
   color: var(--cr-text-secondary);
 }
+.on-device__mods {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+  width: 100%;
+}
+.on-device__mods h4 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+.on-device__mods .on-device__item {
+  padding-left: 0;
+}
 @media (max-width: 1000px) {
   .device-wide {
     display: none;

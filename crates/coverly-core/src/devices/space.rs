@@ -2,7 +2,7 @@
 //! It reads the database only: a card that is away is counted too.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -27,26 +27,43 @@ const UNKNOWN_BLOCK: u64 = 128 * 1024;
 /// An image is written again for the device, never larger than this.
 const LARGEST_IMAGE: u64 = 512 * 1024;
 
-/// The version the user chose of each game that has several, by location.
+/// What of the locations is not in the database: where they are, and the
+/// version the user chose there of each game that has several.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Versions(HashMap<String, BTreeMap<String, String>>);
+pub struct Versions {
+    chosen: HashMap<String, BTreeMap<String, String>>,
+    /// Where each location is, or was.
+    roots: HashMap<String, PathBuf>,
+}
 
 impl Versions {
     /// `roots`: the id of each location and its folder, also of one that is
     /// not connected.
     pub fn of<'a>(settings: &Settings, roots: impl Iterator<Item = (&'a str, &'a Path)>) -> Self {
-        Versions(
-            roots
-                .filter_map(|(id, path)| {
-                    let chosen = settings.revision_defaults_of(path)?;
-                    Some((id.to_string(), chosen.clone()))
-                })
-                .collect(),
-        )
+        let mut out = Versions::default();
+        for (id, path) in roots {
+            if let Some(chosen) = settings.revision_defaults_of(path) {
+                out.chosen.insert(id.to_string(), chosen.clone());
+            }
+            out.roots.insert(id.to_string(), path.to_path_buf());
+        }
+        out
+    }
+
+    /// The same, with the locations at `roots`.
+    pub(super) fn at(self, roots: &HashMap<String, PathBuf>) -> Versions {
+        Versions {
+            roots: roots.clone(),
+            ..self
+        }
+    }
+
+    pub(super) fn root(&self, id: &str) -> Option<&PathBuf> {
+        self.roots.get(id)
     }
 
     fn is_chosen(&self, root: &str, group: &str, rel_path: &str) -> bool {
-        (self.0.get(root).and_then(|groups| groups.get(group)))
+        (self.chosen.get(root).and_then(|groups| groups.get(group)))
             .is_some_and(|rel| same_rel(rel, rel_path))
     }
 }
@@ -218,13 +235,13 @@ impl Going {
 pub(super) struct Wanted<'a> {
     pub game: &'a str,
     pub system: &'a str,
-    pub lacks: Option<&'a [Item]>,
+    pub lacks: Option<Vec<&'a Item>>,
     /// Not all of it was compared: it may be there already.
     pub unsure: bool,
 }
 
-/// The files of each of `wanted`. Mods, cheats and extras are not counted:
-/// nothing copies them yet.
+/// The files of each of `wanted`. Cheats and extras are not counted: nothing
+/// copies them yet.
 pub(super) fn going(
     conn: &Connection,
     rules: &Rules,
@@ -237,8 +254,11 @@ pub(super) fn going(
         if w.lacks.is_none() {
             at.insert(w.game, out.len());
         }
-        let items = w.lacks.unwrap_or_default();
-        let mut kinds: Vec<&ChoicePart> = items.iter().map(|i| &i.part).collect();
+        let items = w.lacks.as_deref().unwrap_or_default();
+        // A mod has no folder: it goes beside the game.
+        let mut kinds: Vec<&ChoicePart> = (items.iter().map(|i| &i.part))
+            .filter(|p| **p != ChoicePart::Mods)
+            .collect();
         kinds.dedup();
         out.push(Going {
             game: w.game.into(),
@@ -284,7 +304,9 @@ pub(super) fn going(
         let going = &mut out[*i];
         let mut kinds: HashSet<&ChoicePart> = HashSet::new();
         for item in going_with(rules, &going.system, game, parts) {
-            kinds.insert(&item.part);
+            if item.part != ChoicePart::Mods {
+                kinds.insert(&item.part);
+            }
             going.files.push((item.rel.clone(), item.bytes));
         }
         going.folders += kinds.len();

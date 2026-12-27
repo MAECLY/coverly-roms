@@ -4917,6 +4917,7 @@ fn device_samples() -> Value {
             brings: Tally {
                 updates: 0,
                 dlc: usize::from(will == Will::Complete),
+                mods: 0,
             },
             all_updates: false,
             alone: false,
@@ -4942,10 +4943,22 @@ fn device_samples() -> Value {
         Fit::ExtractFirst,
         Fit::NotSupported(NotSupportedWhy::OlderUpdate),
         Fit::NoEmulator,
+        Fit::InArchive,
+        Fit::NotOnDiscs,
+        Fit::OtherRom,
+        Fit::OtherThere,
+        Fit::NotSame,
         Fit::NotKnown,
     ]
     .into_iter()
-    .map(|f| (f.key(), Tally { updates: 1, dlc: 2 }))
+    .map(|f| {
+        let tally = Tally {
+            updates: 1,
+            dlc: 2,
+            mods: 1,
+        };
+        (f.key(), tally)
+    })
     .collect();
     let read = DeviceReadEvent {
         id: "d1".into(),
@@ -4991,7 +5004,11 @@ fn device_samples() -> Value {
             to_decide: 2,
             held: 1,
             takeable: 7,
-            brings: Tally { updates: 3, dlc: 2 },
+            brings: Tally {
+                updates: 3,
+                dlc: 2,
+                mods: 1,
+            },
             stays: stays.clone(),
             all_updates: 1,
             chosen: 4,
@@ -5067,8 +5084,20 @@ fn device_samples() -> Value {
                         from: From::Game,
                     },
                 )],
-                items: vec![],
+                items: vec![ChoiceItem {
+                    item: Item {
+                        part: ChoicePart::Mods,
+                        rel: "Mods/Spanish.ips".into(),
+                        bytes: 300,
+                        version: None,
+                        newest: false,
+                        fit: Fit::Goes,
+                        on_device: Some(false),
+                    },
+                    take: true,
+                }],
                 gone: vec!["DLC/Extra.nsp".into()],
+                mods_away: false,
                 system_id: "switch".into(),
                 system_says: true,
                 unsure: false,
