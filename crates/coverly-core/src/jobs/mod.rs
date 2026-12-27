@@ -826,15 +826,15 @@ impl Ctx<'_, '_> {
                 None => match src.fetch_unless(asked, &|| self.halted()) {
                     Ok(b) => (b, false),
                     Err(SourceError::Stopped) => return ItemStatus::NotAttempted,
-                    Err(SourceError::Net(e)) if e.pauses() => {
-                        self.pause(e.to_string(), e.pause_kind().unwrap_or(PauseKind::Offline));
-                        return ItemStatus::NotAttempted;
-                    }
                     Err(e @ SourceError::NotFound(_)) => {
                         last = (ItemErrorKind::NoArt, e.to_string());
                         continue;
                     }
                     Err(e) => {
+                        if let Some(kind) = e.pause_kind() {
+                            self.pause(e.to_string(), kind);
+                            return ItemStatus::NotAttempted;
+                        }
                         last = (ItemErrorKind::Network, e.to_string());
                         continue;
                     }

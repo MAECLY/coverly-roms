@@ -19,8 +19,10 @@ coverly fill ROOT [--system …] [--media …] [--apply]
  │        cached candidate list?  ── yes ─▶ use it
  │                                └─ no ──▶ source.candidates (libretro listing, SteamGridDB, ScreenScraper)
  │        Auth / MissingKey / Exhausted ─▶ skip the source for the run, one warning
- │      merge_candidates (dedupe, cross-source consensus D34)
- │      rate limit (429; 403 from libretro) / offline / timeout ─▶ PAUSE (partial result, exit 5)
+ │        429 / offline / timeout / closed / two games' server faults in a row ─▶ set the source aside
+ │      no online source left and waiting can help ─▶ PAUSE (partial result, exit 5)
+ │    a limited source with a short wait ─▶ asked once more for what it left out
+ │    merge_candidates (dedupe, cross-source consensus D34)
  │
  ├─ build_plan                       strategy ranks; explain → PickReason; auto / review / none
  │    dry run: print the table (or --report json) and stop
@@ -99,7 +101,9 @@ Without votes this is exactly the M2 behaviour. Priority and RomRegion are uncha
 - **Which sources.** The enabled entries of Settings › Sources, in their order (`--sources libretro,steamgriddb` overrides it in the CLI), kept to `available_sources()`: libretro and SteamGridDB always, ScreenScraper only in a build with developer credentials. Settings from another build (ScreenScraper on, an unknown id, a duplicate) load and normalise instead of failing.
 - **Keys snapshot.** `FillEnv.keys` is a `SourceKeys` read once when the job starts (keychain in the app; in the CLI the environment, then the keychain for what it leaves empty) and kept for every resume of that job. Workers never read the keychain; a key never reaches a plan, a journal, a report or the webview.
 - **Merge.** `gather::merge_candidates` drops repeats of one image (same source and URL, the strongest kept), adds cross-source consensus under Popularity (D34) and sorts strongest first. Each candidate keeps its `source` and `origin`. The candidate-list cache namespace was bumped for M6 (`candidates-3`).
-- **Source-wide skip.** `Auth`, `MissingKey` and `Exhausted` (`SourceError::is_source_wide`) stop that source for the rest of the run with **one** warning in `plan.warnings` (e.g. `steamgriddb: no API key stored; skipped`), and the run goes on with the other sources. This is never a pause: a pause would come back on every resume. The same refusal is kept as a `SourceTrouble` in `plan.troubles`, and the sources that answered in `plan.answered`: the app updates the integration cards from them (`note_troubles`) and the wizard and its summary show a notice that links to the card (`IntegrationNotice`). An outage (`NotResponding`) also gives one warning and one trouble, but the source is still asked for the other systems, whose lists may be cached; the wizard and the job panel say it (`SourcesDown`). A 429 or going offline from any source still pauses the whole phase.
+- **Source-wide skip.** `Auth`, `MissingKey`, `Exhausted` and `AppRejected` (`SourceError::is_source_wide`) stop that source for the rest of the run with **one** warning in `plan.warnings` (e.g. `steamgriddb: no API key stored; skipped`), and the run goes on with the other sources. This is never a pause: a pause would come back on every resume. The same refusal is kept as a `SourceTrouble` in `plan.troubles`, and the sources that answered in `plan.answered`: the app updates the integration cards from them (`note_troubles`) and the wizard and its summary show a notice that links to the card (`IntegrationNotice`). An outage (`NotResponding`) also gives one warning and one trouble, but the source is still asked for the other systems, whose lists may be cached; the wizard and the job panel say it (`SourcesDown`). 
+- **Set aside, not paused.** The gather (`gather/run.rs`) decides per source. A 429, a refused connection or a timeout (after the retries of `PoliteHttp`), or ScreenScraper closed (401/423), set the source aside at once; a 5xx only when two **different games** in a row get one, at different addresses, because a broken page, or the broken pages of one game, are not an outage. A source set aside is not asked again in that run, but its cached candidate lists still serve, and libretro still answers from the listings it kept (`ArtSource::rest`). The trouble says which it was (`limited`, `offline`, `closed`, `not-responding`); `offline` becomes `not-responding` as soon as another source answers. The run **pauses** only when no online source with something to offer is left and at least one of them failed for a reason that passes by itself; sources on this computer (`is_local`) do not count. If none does (a refused key, a quota, a server that is down), it finishes and says why. After the last game, a limited source whose wait is at most `GatherOptions::limited_wait` (30 s; none in the gallery of one game) is asked once more for what it left out: `Asking` while it waits, then an `Item` per game it is asked about.
+- **Name catalogues.** Their server failing never pauses: the DATs already here are used, the other games go by file name (under hash-only, by nothing), and `plan.troubles` has `libretro-database`. A game that wanted a DAT that is not here (`Identifier::take_lacked`) and gets no image is `NotSearched` with `libretro-database` among its sources, not `NoCandidates`: the search is then `partial`, the catalogues are one more row of `search.sources`, and a repeat asks them first (`FillEnv::can_answer` downloads the DAT). A game whose DATs are kept, or that got an image by its name, is not affected.
 - **Apply.** `FillEnv::apply`, the drawer and "Search by title" fetch through the source a candidate came from; search asks every enabled source and dedupes by `(source, url)`.
 
 ## Image pipeline
@@ -153,7 +157,7 @@ The image is fitted into the profile slot's box (`Contain` keeps the aspect rati
 
 | Event | Gather | Apply |
 |---|---|---|
-| 403 / 429 (after retries for 429) | stop, partial plan, exit 5, nothing written | stop scheduling, finish the journal, exit 5 |
+| 403 / 429 (after retries for 429) | the source is set aside; with no online source left: stop, partial plan, exit 5, nothing written | stop scheduling, finish the journal, exit 5 |
 | Offline or timeout after retries (D15) | same as a rate limit | same as a rate limit |
 | Volume full or read-only, write denied | — | stop, journal kept |
 | Volume ejected (library root gone) | — | stop before downloading more, journal kept, the item is resumable |

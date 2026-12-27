@@ -52,6 +52,7 @@ import {
   type PickReason,
   type PlanSummary,
   type SearchSummary,
+  type AskedId,
   type SourceId,
   type SourceTrouble,
   type Region,
@@ -78,8 +79,25 @@ const FAIL_KINDS: readonly ItemErrorKind[] = [
 
 /** How the fake art server behaves (`?mockSources=`): `down` = libretro
  * does not respond; `down-once` = only for the first search; `empty` = it
- * answers and has none of the art. */
-export const MOCK_SOURCES_SCENARIOS = ['down', 'down-once', 'empty'] as const;
+ * answers and has none of the art; `limited` = it asks to slow down and the
+ * name catalogues do not respond; `closed` and `app-rejected` = SteamGridDB
+ * answers like ScreenScraper does then. */
+export const MOCK_SOURCES_SCENARIOS = [
+  'down',
+  'down-once',
+  'empty',
+  'limited',
+  'closed',
+  'app-rejected',
+] as const;
+/** Rust's `needs_more_than_time`, the other way round. */
+const PASSING: readonly SourceTrouble['kind'][] = [
+  'exhausted',
+  'not-responding',
+  'limited',
+  'offline',
+  'closed',
+];
 export type MockSourcesScenario = (typeof MOCK_SOURCES_SCENARIOS)[number];
 
 /** What each online source has (Rust's `ArtSource::offers`, without the
@@ -807,7 +825,7 @@ export function createMockJobs(
         answered: false,
       } as const;
     const down = quiet.filter((id) =>
-      j.troubles.some((t) => t.source === id && t.kind === 'not-responding'),
+      j.troubles.some((t) => t.source === id && PASSING.includes(t.kind)),
     );
     if (down.length > 0)
       return { kind: 'not-searched', sources: down, answered: true } as const;
@@ -1144,10 +1162,27 @@ export function createMockJobs(
         (opts.sources === 'down' ||
           (opts.sources === 'down-once' && seq === 0));
       if (down) troubles.push({ source: 'libretro', kind: 'not-responding' });
+      const limited = online.includes('libretro') && opts.sources === 'limited';
+      if (limited)
+        troubles.push(
+          { source: 'libretro', kind: 'limited' },
+          { source: 'libretro-database', kind: 'not-responding' },
+        );
+      const refusing =
+        opts.sources === 'closed' || opts.sources === 'app-rejected'
+          ? opts.sources
+          : null;
+      if (sgdb && refusing)
+        troubles.push({ source: 'steamgriddb', kind: refusing });
       const libretro =
-        online.includes('libretro') && !down && opts.sources !== 'empty';
+        online.includes('libretro') &&
+        !down &&
+        !limited &&
+        opts.sources !== 'empty';
       const searched = online.filter((id) =>
-        id === 'libretro' ? !down : id === 'steamgriddb' && sgdb,
+        id === 'libretro'
+          ? !down && !limited
+          : id === 'steamgriddb' && sgdb && !refusing,
       );
       // Like Rust: only what that job left waiting for these sources.
       const { pending } = request;
@@ -1167,7 +1202,13 @@ export function createMockJobs(
           const replace = request.overwrite === 'backup' && mark === 'present';
           if (mark !== 'missing' && !replace) continue;
           if (only && !only.has(`${e.id} ${m}`)) continue;
-          const c = candidatesFor(e, m, request.strategy, sgdb, libretro);
+          const c = candidatesFor(
+            e,
+            m,
+            request.strategy,
+            sgdb && !refusing,
+            libretro,
+          );
           partOf.push(part);
           const gap = c.action === 'none' ? gapOf(facts, m) : undefined;
           if (gap) gaps.set(items.length, gap);
@@ -1219,7 +1260,7 @@ export function createMockJobs(
         gaps,
         warnings,
         troubles,
-        answered: sgdb ? ['steamgriddb'] : [],
+        answered: sgdb && !refusing ? ['steamgriddb'] : [],
         online,
         searched,
       };
@@ -1231,9 +1272,9 @@ export function createMockJobs(
       current(id);
       await host.tick();
       return sources.map((source) => ({
-        source: source as SourceId,
+        source: source as AskedId,
         answers:
-          source === 'libretro'
+          source === 'libretro' || source === 'libretro-database'
             ? opts.sources !== 'down'
             : source === 'steamgriddb' && host.sgdbReady(),
         asked_at: host.now,

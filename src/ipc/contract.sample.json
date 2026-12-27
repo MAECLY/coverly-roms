@@ -4011,6 +4011,22 @@
     {
       "source": "screenscraper",
       "kind": "not-in-build"
+    },
+    {
+      "source": "steamgriddb",
+      "kind": "limited"
+    },
+    {
+      "source": "libretro-database",
+      "kind": "offline"
+    },
+    {
+      "source": "screenscraper",
+      "kind": "closed"
+    },
+    {
+      "source": "screenscraper",
+      "kind": "app-rejected"
     }
   ],
   "integration_notices": [

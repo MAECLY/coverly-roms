@@ -42,7 +42,7 @@ import type {
   JobHistoryItem,
   JobItemView,
   LibraryView,
-  SourceId,
+  AskedId,
   StructureUndo,
 } from '@/ipc/types';
 import { CopyHistory } from '@/components/devices/copy/CopyHistory';
@@ -65,7 +65,7 @@ import { useOrganizeStore } from '@/stores/organizeStore';
 import { FillOutcome, OutcomeActions } from './FillOutcome';
 import { spokenSource } from './fillSources';
 import { JobResult, ResultActions } from './JobResult';
-import { SourcesDown } from './SourcesDown';
+import { CataloguesDown, SourcesDown } from './SourcesDown';
 
 /** Covers done before a rate or a time left shows (spec §6.4, D12). */
 const RATE_MIN_DONE = 5;
@@ -367,7 +367,7 @@ export function JobsPanel({
   }
 
   /** Asks first; the dry run is shown again before anything is written. */
-  async function searchPending(sources: readonly SourceId[]) {
+  async function searchPending(sources: readonly AskedId[]) {
     if (await useJobStore.getState().repeatPending(sources))
       useViewStore.getState().setOverlay('wizard');
   }
@@ -591,10 +591,15 @@ export function JobsPanel({
                   {t('jobs.failed', { detail: job.error })}
                 </Alert>
               )}
-              {/* The counts of a result say it by themselves. */}
-              {!result && !unsearched && (
-                <SourcesDown troubles={job.plan?.troubles} />
-              )}
+              {/* The counts of a result say it by themselves, and a pause is
+                  said alone: the search goes on after it. */}
+              {job.state !== 'paused' &&
+                !unsearched &&
+                (result ? (
+                  <CataloguesDown plan={job.plan} />
+                ) : (
+                  <SourcesDown plan={job.plan} />
+                ))}
               {result && !unsearched && (
                 <JobResult
                   job={job}

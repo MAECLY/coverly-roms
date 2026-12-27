@@ -20,6 +20,7 @@ use crate::identify::names::{ParsedName, Region};
 use crate::identify::title_ids::TitleIds;
 use crate::net::NetError;
 use crate::profiles::{BezelRatio, ImageFormat, Media};
+use crate::progress::PauseKind;
 use crate::systems::System;
 
 /// How a candidate matched the ROM, weakest first (the derived order is
@@ -221,6 +222,18 @@ pub enum SourceError {
         source: String,
         status: u16,
     },
+    /// Closed for now, too busy to serve this account (ScreenScraper 401
+    /// and 423): nobody's fault, and it opens again by itself.
+    Closed {
+        source: String,
+        status: u16,
+    },
+    /// It refuses this version of Coverly, whatever the account
+    /// (ScreenScraper 403 and 426): only a newer version can help.
+    AppRejected {
+        source: String,
+        status: u16,
+    },
     /// The question was not asked, to keep what is left of a daily limit
     /// for the ones sure to be answered. Says nothing about the game:
     /// never kept as «no art».
@@ -265,6 +278,14 @@ impl std::fmt::Display for SourceError {
                     "{source} daily quota used up (HTTP {status}); skipped for this run"
                 )
             }
+            SourceError::Closed { source, status } => {
+                write!(f, "{source} is closed for now, too busy (HTTP {status})")
+            }
+            SourceError::AppRejected { source, status } => write!(
+                f,
+                "{source} does not accept this version of Coverly (HTTP {status}); \
+                 the account is not to blame"
+            ),
             SourceError::NotAsked { source } => write!(
                 f,
                 "{source}: not searched, near today's limit of unanswered questions"
@@ -287,7 +308,7 @@ impl std::error::Error for SourceError {
 
 impl SourceError {
     /// Whether the error is about the source itself (its key, account or
-    /// daily quota), not this ROM: gathering stops asking that source for
+    /// daily quota, or this version of Coverly), not this ROM: gathering stops asking that source for
     /// the rest of the run, and the run goes on with the other sources
     /// (never a pause).
     pub fn is_source_wide(&self) -> bool {
@@ -296,7 +317,18 @@ impl SourceError {
             SourceError::Auth { .. }
                 | SourceError::MissingKey { .. }
                 | SourceError::Exhausted { .. }
+                | SourceError::AppRejected { .. }
         )
+    }
+
+    /// The pause this error causes once no other source is left: its source
+    /// is out of reach or asked to wait, so that trying later can help.
+    pub fn pause_kind(&self) -> Option<PauseKind> {
+        match self {
+            SourceError::Net(e) => e.pause_kind(),
+            SourceError::Closed { .. } => Some(PauseKind::RateLimit),
+            _ => None,
+        }
     }
 }
 
@@ -316,6 +348,15 @@ pub enum TroubleKind {
     NotResponding,
     /// This build of Coverly cannot use it.
     NotInBuild,
+    /// It asked to slow down (HTTP 429).
+    Limited,
+    /// It could not be reached, and nobody else answered after it: the
+    /// connection, more likely than the source.
+    Offline,
+    /// It is closed for now, too busy.
+    Closed,
+    /// It does not accept this version of Coverly.
+    AppRejected,
 }
 
 /// A source that refused a run or was down, and why.
@@ -327,10 +368,12 @@ pub struct SourceTrouble {
 
 impl SourceError {
     /// The trouble an error about the source itself means; `None` for every
-    /// other error. All those [`SourceError::is_source_wide`] accepts have
-    /// one, and so have two that do not stop the source: an outage (it still
-    /// answers for the systems whose lists are already here) and a question
-    /// held back (the ones sure to find their game are still asked).
+    /// other error. All those [`SourceError::is_source_wide`] and
+    /// [`SourceError::pause_kind`] accept have one, and so have two that do
+    /// not stop the source: an outage, and a question held back (the ones
+    /// sure to find their game are still asked). A server error alone has
+    /// none: one broken page is not an outage, two in a row are (the gather
+    /// counts them).
     pub fn trouble(&self) -> Option<TroubleKind> {
         match self {
             SourceError::MissingKey { .. } => Some(TroubleKind::MissingKey),
@@ -338,7 +381,13 @@ impl SourceError {
             SourceError::Exhausted { .. } | SourceError::NotAsked { .. } => {
                 Some(TroubleKind::Exhausted)
             }
-            SourceError::NotResponding { .. } => Some(TroubleKind::NotResponding),
+            SourceError::NotResponding { .. } | SourceError::Net(NetError::Timeout) => {
+                Some(TroubleKind::NotResponding)
+            }
+            SourceError::Closed { .. } => Some(TroubleKind::Closed),
+            SourceError::AppRejected { .. } => Some(TroubleKind::AppRejected),
+            SourceError::Net(NetError::RateLimited { .. }) => Some(TroubleKind::Limited),
+            SourceError::Net(NetError::Offline(_)) => Some(TroubleKind::Offline),
             _ => None,
         }
     }
@@ -362,9 +411,9 @@ impl KeyCheck {
         match e {
             SourceError::Auth { .. } => KeyCheck::Invalid,
             SourceError::MissingKey { .. } => KeyCheck::Missing,
-            SourceError::Exhausted { .. } | SourceError::Net(NetError::RateLimited { .. }) => {
-                KeyCheck::RateLimited
-            }
+            SourceError::Exhausted { .. }
+            | SourceError::Closed { .. }
+            | SourceError::Net(NetError::RateLimited { .. }) => KeyCheck::RateLimited,
             SourceError::Net(NetError::Offline(_) | NetError::Timeout) => KeyCheck::Offline,
             _ => KeyCheck::Unavailable,
         }
@@ -443,6 +492,17 @@ pub trait ArtSource: Send + Sync {
     /// request.
     fn prepare(&self, _units: &[(&System, Media)], _asking: &dyn Fn()) -> Result<(), SourceError> {
         Ok(())
+    }
+    /// From here on its server is not asked: the run set it aside. True when
+    /// it can still answer from what it keeps; then it goes on being asked.
+    fn rest(&self) -> bool {
+        false
+    }
+    /// The end of a [`rest`](Self::rest): its server may be asked again.
+    fn wake(&self) {}
+    /// Whether it knows its whole server to be down, not only a page of it.
+    fn is_down(&self) -> bool {
+        false
     }
 }
 
@@ -550,13 +610,43 @@ mod tests {
                 },
                 None,
             ),
-            (SourceError::from(NetError::Timeout), None),
+            (
+                SourceError::AppRejected {
+                    source: src(),
+                    status: 426,
+                },
+                Some(TroubleKind::AppRejected),
+            ),
             (SourceError::NotFound("u".into()), None),
         ];
         for (e, want) in cases {
             assert_eq!(e.trouble(), want, "{e}");
             assert_eq!(e.trouble().is_some(), e.is_source_wide(), "{e}");
         }
+        // These pass by themselves: a pause, once nobody else is left.
+        let limited = NetError::RateLimited {
+            host: "h".into(),
+            status: 429,
+            retry_after: None,
+        };
+        let closed = SourceError::Closed {
+            source: src(),
+            status: 423,
+        };
+        for (e, want) in [
+            (limited.into(), TroubleKind::Limited),
+            (NetError::Offline("x".into()).into(), TroubleKind::Offline),
+            (NetError::Timeout.into(), TroubleKind::NotResponding),
+            (closed, TroubleKind::Closed),
+        ] {
+            assert_eq!(e.trouble(), Some(want), "{e}");
+            assert!(e.pause_kind().is_some() && !e.is_source_wide(), "{e}");
+        }
+        let fault = SourceError::from(NetError::Status {
+            status: 500,
+            url: "u".into(),
+        });
+        assert_eq!((fault.trouble(), fault.pause_kind()), (None, None));
         let json = serde_json::to_string(&SourceTrouble {
             source: src(),
             kind: TroubleKind::MissingKey,
@@ -659,7 +749,8 @@ mod tests {
             KeyCheck::of_error(
                 &NetError::RateLimited {
                     host: "h".into(),
-                    status: 429
+                    status: 429,
+                    retry_after: None,
                 }
                 .into()
             ),

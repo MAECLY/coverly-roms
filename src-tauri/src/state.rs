@@ -28,7 +28,7 @@ use coverly_core::fill::{
     read_children_art, remove_art_and, write_child_image, write_local_image, ArtError,
     FillSettings, ManualOptions, RomRef,
 };
-use coverly_core::gather::Scope;
+use coverly_core::gather::{Scope, CATALOGUES_ID};
 use coverly_core::identify::dat::DatStore;
 use coverly_core::identify::overrides::{
     forget_manual, remember_manual, Overrides, OVERRIDES_FILE,
@@ -1700,6 +1700,7 @@ impl AppState {
                 // Someone is looking at the gallery: a slow GameTDB must
                 // not hold the other sources back.
                 list_wait: Duration::from_secs(15),
+                limited_wait: Duration::ZERO,
                 ..cfg.settings.fill_settings()
             };
             Ok(env.plan(
@@ -1757,9 +1758,16 @@ impl AppState {
         let candidates = plan.items.first().map(candidate_views).unwrap_or_default();
         if candidates.is_empty() {
             // Nothing found while a source was down is not «no images».
-            let down = |t: &&SourceTrouble| t.kind == TroubleKind::NotResponding;
-            if let Some(t) = plan.troubles.iter().find(down) {
-                return Err(IpcError::SourceDown(t.source.clone()));
+            for t in plan.troubles.iter().filter(|t| t.source != CATALOGUES_ID) {
+                match t.kind {
+                    TroubleKind::NotResponding | TroubleKind::Offline => {
+                        return Err(IpcError::SourceDown(t.source.clone()))
+                    }
+                    TroubleKind::Limited | TroubleKind::Closed => {
+                        return Err(IpcError::RateLimited)
+                    }
+                    _ => {}
+                }
             }
         }
         *self.picks.lock().unwrap_or_else(PoisonError::into_inner) = Some(EntryPick {

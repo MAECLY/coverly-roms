@@ -223,7 +223,7 @@ impl PlanSummaryView {
             }
             out.warnings.extend(one.warnings);
             for t in one.troubles {
-                if !out.troubles.contains(&t) {
+                if !out.troubles.iter().any(|o| o.source == t.source) {
                     out.troubles.push(t);
                 }
             }

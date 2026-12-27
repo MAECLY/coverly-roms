@@ -86,7 +86,12 @@ pub enum NetError {
     #[error("timed out")]
     Timeout,
     #[error("rate limited by {host} (HTTP {status})")]
-    RateLimited { host: String, status: u16 },
+    RateLimited {
+        host: String,
+        status: u16,
+        /// How long the server asked to wait, when it said so.
+        retry_after: Option<Duration>,
+    },
     #[error("HTTP {status} for {url}")]
     Status { status: u16, url: String },
     #[error("response larger than {limit} bytes")]
@@ -809,6 +814,7 @@ impl<H: Http> PoliteHttp<H> {
                     return Err(NetError::RateLimited {
                         host: host_of(&req.url),
                         status: 403,
+                        retry_after: r.retry_after,
                     });
                 }
                 Ok(r) if r.status == 429 || r.status >= 500 => r.retry_after,
@@ -820,6 +826,7 @@ impl<H: Http> PoliteHttp<H> {
                     Ok(r) if r.status == 429 => Err(NetError::RateLimited {
                         host: host_of(&req.url),
                         status: 429,
+                        retry_after: r.retry_after,
                     }),
                     Ok(r) => Err(NetError::Status {
                         status: r.status,

@@ -23,7 +23,7 @@ use crate::credentials::{DevCredentials, UserCredentials};
 use crate::identify::hash::HashOutcome;
 use crate::identify::names::{parse_name, Region};
 use crate::integrations::SsQuota;
-use crate::net::{host_of, Http, HttpRequest, HttpResponse, Limiter, NetError};
+use crate::net::{Http, HttpRequest, HttpResponse, Limiter, NetError};
 use crate::profiles::{BezelRatio, ImageFormat, Media};
 use crate::systems::{Family, System};
 
@@ -191,6 +191,27 @@ pub fn region_code(region: Region) -> Option<&'static str> {
 
 fn enc(v: &str) -> String {
     utf8_percent_encode(v, QUERY_VALUE).to_string()
+}
+
+/// The parameters of a request that say who asks.
+const PRIVATE_PARAMS: [&str; 4] = ["devid", "devpassword", "ssid", "sspassword"];
+
+/// `url` without the credentials: what tells one question from another
+/// stays, and can be shown.
+fn public_url(url: &str) -> String {
+    let (page, query) = url.split_once('?').unwrap_or((url, ""));
+    let asked: Vec<&str> = query
+        .split('&')
+        .filter(|p| {
+            let name = p.split('=').next().unwrap_or_default();
+            !name.is_empty() && !PRIVATE_PARAMS.contains(&name)
+        })
+        .collect();
+    if asked.is_empty() {
+        page.to_string()
+    } else {
+        format!("{page}?{}", asked.join("&"))
+    }
 }
 
 fn bad(detail: impl Into<String>) -> SourceError {
@@ -852,7 +873,7 @@ impl<'a> ScreenScraperSource<'a> {
         let resp = resp.map_err(|e| match e {
             NetError::Status { status, .. } => NetError::Status {
                 status,
-                url: public.clone(),
+                url: public_url(url),
             },
             NetError::Offline(m) => NetError::Offline(self.scrub(&m)),
             NetError::Invalid(m) => NetError::Invalid(self.scrub(&m)),
@@ -862,24 +883,24 @@ impl<'a> ScreenScraperSource<'a> {
         })?;
         match resp.status {
             200..=299 | 404 => Ok(resp),
-            // The API is closed for now (or for non-members): pause.
-            401 | 423 => Err(NetError::RateLimited {
-                host: host_of(url),
+            // Too busy: closed for everybody, or for non-members.
+            401 | 423 => Err(SourceError::Closed {
+                source: SOURCE_ID.into(),
                 status: resp.status,
-            }
-            .into()),
+            }),
             430 | 431 => {
                 self.exhausted.store(true, Ordering::SeqCst);
                 Err(self.exhausted(resp.status))
             }
-            403 | 426 => Err(SourceError::Auth {
+            // The program's own credentials, or its version: never the user's.
+            403 | 426 => Err(SourceError::AppRejected {
                 source: SOURCE_ID.into(),
                 status: resp.status,
             }),
             400 => Err(bad("request refused (HTTP 400)")),
             status => Err(NetError::Status {
                 status,
-                url: public,
+                url: public_url(url),
             }
             .into()),
         }
@@ -1385,7 +1406,9 @@ impl AccountCheck {
 
 /// One cheap call with the account ("Test" in Settings): `ssuserInfos.php`.
 /// No account → `Missing` without a request; never returns a credential.
-/// An answer that works but carries no readable quota is still `Ok`.
+/// An answer that works but carries no readable quota is still `Ok`. A wrong
+/// user or password comes back as a 403, as a refused program does: here,
+/// where the account is what is asked about, it is the account.
 pub fn check_account(
     http: &dyn Http,
     cfg: &SsConfig,
@@ -1410,6 +1433,7 @@ pub fn check_account(
             }
         }
         Ok(_) => AccountCheck::only(KeyCheck::Unavailable),
+        Err(SourceError::AppRejected { status: 403, .. }) => AccountCheck::only(KeyCheck::Invalid),
         Err(e) => AccountCheck {
             spent: src.is_exhausted(),
             ..AccountCheck::only(KeyCheck::of_error(&e))

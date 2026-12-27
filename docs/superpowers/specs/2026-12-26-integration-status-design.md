@@ -319,7 +319,7 @@ Today a refused connection or a 429 from one source pauses the whole search even
 **Precisely:**
 
 - «Source» here means online: `is_local() == false`, enabled and with its key. `embedded` always answers, so counting it would mean a search without internet never pauses.
-- `PoliteHttp` already makes 4 tries (`retries: 3`, `net/mod.rs:308`). So a 429, a refused connection or a timeout sets the source aside at the first exhausted try. A 5xx needs two different addresses in a row, because one broken page is not an outage.
+- `PoliteHttp` already makes 4 tries (`retries: 3`, `net/mod.rs:308`). So a 429, a refused connection or a timeout sets the source aside at the first exhausted try. A 5xx needs two different games in a row, at different addresses, because one broken page, or one broken game, is not an outage.
 - When none is left: **pause** if at least one was set aside by the network or a wait, because resuming can help; otherwise **finish** and say why (section 1.3).
 - The name catalogues have their own pause in the same loop (`gather/mod.rs:241` onwards, `DatError::Net`). If only they fail, the fill goes on by file name.
 
@@ -346,13 +346,13 @@ Today a refused connection or a 429 from one source pauses the whole search even
 | | ScreenScraper | 401, 423 | GO ON; set aside | ScreenScraper está cerrado por ahora por saturación. Se ha seguido sin esa fuente. | ScreenScraper is closed for now, too busy. The search went on without it. |
 | | any | 429 | GO ON; set aside, asked once more at the end if the wait is short | S-wait | S-wait |
 | | ScreenScraper | daily quota | GO ON | S-quota | S-quota |
-| | any | 5xx on two addresses in a row | GO ON; not asked again in this run | S-down | S-down |
+| | any | 5xx for two games in a row | GO ON; not asked again in this run | S-down | S-down |
 | | libretro | down, or one system folder broken; fresh kept list | KEPT, no notice needed | | |
 | | libretro | same; no list, or one older than 2 days | the GitHub copy (PR 5) | S-copy | S-copy |
 | | libretro | same, and the copy fails too (or before PR 5) | KEPT if there is an old list, else GO ON | S-kept or S-down | S-kept or S-down |
 | | libretro + SteamGridDB | down + no key | STOP | section 1.3 | section 1.3 |
 | | all | offline | PAUSE | En pausa: no hay conexión a internet. Reanuda cuando vuelva; no se ha escrito nada. | Paused: there is no internet connection. Resume when it is back; nothing was written. |
-| | libretro catalogues | down or offline alone | GO ON by file name | Los catálogos de nombres no responden; se ha buscado por el nombre del archivo. | The name catalogues are not responding; the search used file names. |
+| | libretro catalogues | down or offline alone | GO ON by file name | Los catálogos de nombres no responden; se ha seguido sin ellos. Un juego que los necesitaba y se queda sin imagen cuenta como «Sin identificar» y se puede repetir. | The name catalogues are not responding; the search went on without them. A game that needed them and gets no image counts as «Not identified» and can be repeated. |
 | | GameTDB | list not updated | KEPT | Se usa la lista de GameTDB del {date}. | The GameTDB list from {date} is used. |
 | | eShop images | no Switch catalogue | GO ON + SET UP | Las imágenes de la eShop necesitan el catálogo de Switch. | eShop images need the Switch catalogue. |
 | **Fill, write** | image host | offline or 429 | PAUSE, as today | existing text | existing text |
@@ -575,7 +575,7 @@ PR 1, 2, 3 and 6 touch `FillWizard.tsx`, `JobsPanel.tsx` and `src-tauri/src/jobs
 | Alternative | Decision | Reason |
 |---|---|---|
 | Name «Portadas de libretro» | «Imágenes de libretro» | That source also gives screenshots, title screens and logos |
-| Set a host aside at the first exhausted try, always | For 5xx, two different addresses in a row | One broken page on a healthy server must not remove the source from the whole run |
+| Set a host aside at the first exhausted try, always | For 5xx, two different games in a row | One broken page on a healthy server must not remove the source from the whole run |
 | Check libretro's root before every search | Not when every list needed is kept and fresh | The search would not contact the server, so the request would have no reason |
 | Treat the drawing as a total | Send the outcome per game, as short codes | The scene stays true game by game; the event stays small |
 | `n > 0` with `search: none` as a separate case | Merged into the row «with troubles» | Same screen: notice above, «Ejecutar ({n})» kept |

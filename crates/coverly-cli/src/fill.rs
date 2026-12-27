@@ -452,7 +452,10 @@ fn could_search(plan: &Plan) -> Result<(), Failure> {
     let why: Vec<String> = search
         .sources
         .iter()
-        .filter(|s| s.trouble != Some(TroubleKind::NotInBuild))
+        .filter(|s| {
+            let of_build = [TroubleKind::NotInBuild, TroubleKind::AppRejected];
+            !s.trouble.is_some_and(|k| of_build.contains(&k))
+        })
         .map(|s| format!("{} {}", s.source, trouble_text(s.trouble)))
         .collect();
     if search.outcome != SearchOutcome::None || why.is_empty() {
@@ -470,6 +473,10 @@ fn trouble_text(kind: Option<TroubleKind>) -> &'static str {
         Some(TroubleKind::Auth) => "rejected the credentials",
         Some(TroubleKind::Exhausted) => "has no quota left today",
         Some(TroubleKind::NotInBuild) => "is not in this build",
+        Some(TroubleKind::AppRejected) => "does not accept this version of Coverly",
+        Some(TroubleKind::Limited) => "asked to slow down",
+        Some(TroubleKind::Closed) => "is closed for now, too busy",
+        Some(TroubleKind::Offline) => "could not be reached",
         Some(TroubleKind::NotResponding) | None => "is not responding",
     }
 }

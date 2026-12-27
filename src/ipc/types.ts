@@ -841,9 +841,14 @@ export interface PlanSummary {
 export type SearchOutcome =
   'nothing' | 'no-source' | 'no-offer' | 'none' | 'partial' | 'full';
 
-/** One online source of a search. */
+/** Who can leave an image without an answer: a source, or the server of the
+ * name catalogues (`libretro-database`), which gives names and no art. */
+export type AskedId = SourceId | 'libretro-database';
+
+/** One online source of a search, or the name catalogues when an image was
+ * not searched for want of them. */
 export interface SearchSource {
-  source: SourceId;
+  source: AskedId;
   /** How much of what it offers it answered. */
   answered: 'nothing' | 'some' | 'all';
   trouble?: SourceTrouble['kind'];
@@ -882,7 +887,7 @@ export interface JobLocationView {
 
 /** Images left behind by the same sources. */
 export interface JobGap {
-  sources: SourceId[];
+  sources: AskedId[];
   count: number;
 }
 
@@ -913,7 +918,7 @@ export interface JobTotals {
 
 /** Whether a source can answer now what a job left waiting for it. */
 export interface SourceAnswer {
-  source: SourceId;
+  source: AskedId;
   answers: boolean;
   /** Why not, when it is known: `exhausted`, its daily limit. */
   trouble?: SearchSource['trouble'];
@@ -1542,9 +1547,17 @@ export interface IntegrationNotice {
 
 /** A source that refused a run or was down, and why (Rust `SourceTrouble`). */
 export interface SourceTrouble {
-  source: SourceId;
+  source: AskedId;
   kind:
-    'missing-key' | 'auth' | 'exhausted' | 'not-responding' | 'not-in-build';
+    | 'missing-key'
+    | 'auth'
+    | 'exhausted'
+    | 'not-responding'
+    | 'not-in-build'
+    | 'limited'
+    | 'offline'
+    | 'closed'
+    | 'app-rejected';
 }
 
 export interface SlotFile {

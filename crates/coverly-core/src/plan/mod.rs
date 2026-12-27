@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::art::{target_path, OldFiles};
 use crate::fill::search::{Gap, SearchFacts};
-use crate::gather::Gathered;
+use crate::gather::{Gathered, CATALOGUES_ID};
 use crate::identify::IdMethod;
 use crate::matching::{
     default_region_order, explain, is_unreleased_variant, language_rank, strategy_for, PickReason,
@@ -378,6 +378,7 @@ impl Plan {
             {
                 Gap::NotOffered => *reason = NoneReason::NotOffered,
                 Gap::NotSearched { sources, answered } => {
+                    self.search.unnamed |= sources.iter().any(|s| s == CATALOGUES_ID);
                     *reason = NoneReason::NotSearched {
                         sources,
                         answered,
