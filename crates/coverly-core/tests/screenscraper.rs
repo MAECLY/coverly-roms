@@ -465,7 +465,13 @@ fn the_user_account_is_sent_only_when_complete_and_checked_cheaply() {
         check_account(&w.http, &w.cfg, &dev(), None).verdict,
         KeyCheck::Missing
     );
+    // Its answer to a wrong user or password, the program being right.
     w.server.mock(&path, MockResponse::status(403));
+    assert_eq!(
+        check_account(&w.http, &w.cfg, &dev(), Some(&user())).verdict,
+        KeyCheck::Invalid
+    );
+    w.server.mock(&path, MockResponse::status(426));
     assert_eq!(
         check_account(&w.http, &w.cfg, &dev(), Some(&user())).verdict,
         KeyCheck::Unavailable,

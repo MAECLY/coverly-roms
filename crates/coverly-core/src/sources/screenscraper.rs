@@ -1406,7 +1406,9 @@ impl AccountCheck {
 
 /// One cheap call with the account ("Test" in Settings): `ssuserInfos.php`.
 /// No account → `Missing` without a request; never returns a credential.
-/// An answer that works but carries no readable quota is still `Ok`.
+/// An answer that works but carries no readable quota is still `Ok`. A wrong
+/// user or password comes back as a 403, as a refused program does: here,
+/// where the account is what is asked about, it is the account.
 pub fn check_account(
     http: &dyn Http,
     cfg: &SsConfig,
@@ -1431,6 +1433,7 @@ pub fn check_account(
             }
         }
         Ok(_) => AccountCheck::only(KeyCheck::Unavailable),
+        Err(SourceError::AppRejected { status: 403, .. }) => AccountCheck::only(KeyCheck::Invalid),
         Err(e) => AccountCheck {
             spent: src.is_exhausted(),
             ..AccountCheck::only(KeyCheck::of_error(&e))
