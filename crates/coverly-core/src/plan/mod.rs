@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::art::{target_path, OldFiles};
-use crate::fill::search::SearchFacts;
+use crate::fill::search::{Gap, SearchFacts};
 use crate::gather::Gathered;
 use crate::identify::IdMethod;
 use crate::matching::{
@@ -94,6 +94,18 @@ fn prefer_languages(order: &mut [usize], cands: &[Candidate], langs: &[String]) 
 pub enum NoneReason {
     /// No source offered a candidate.
     NoCandidates,
+    /// Those who answered have none; `sources` need a key to be asked.
+    OnlyWithKey { sources: Vec<String> },
+    /// `sources` offer this kind of image and gave no answer. `answered`:
+    /// another source did, and has none.
+    NotSearched {
+        sources: Vec<String>,
+        answered: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+    },
+    /// No source that is on offers this kind of image.
+    NotOffered,
     /// The best candidate is below the review threshold.
     BelowThreshold { best: f32 },
     /// A source failed and nothing else was found.
@@ -188,6 +200,8 @@ pub struct Counts {
     pub auto: usize,
     pub review: usize,
     pub none: usize,
+    /// Those of `none` that were not searched ([`NoneReason::NotSearched`]).
+    pub not_searched: usize,
 }
 
 impl Counts {
@@ -195,7 +209,12 @@ impl Counts {
         match action {
             PlanAction::Auto { .. } => self.auto += 1,
             PlanAction::Review { .. } => self.review += 1,
-            PlanAction::None { .. } => self.none += 1,
+            PlanAction::None { reason } => {
+                self.none += 1;
+                if matches!(reason, NoneReason::NotSearched { .. }) {
+                    self.not_searched += 1;
+                }
+            }
         }
     }
 }
@@ -323,6 +342,53 @@ impl Plan {
             };
             item.note = None;
             item.reason = reason;
+        }
+        self.recount();
+    }
+
+    /// Says why each item without an image has none, now that
+    /// [`Plan::search`] and the troubles are known. `unanswered` is
+    /// [`Gathered::unanswered`]; `off` are the sources that could not run.
+    pub fn explain_gaps(
+        &mut self,
+        unanswered: &BTreeMap<(PathBuf, Media), BTreeSet<String>>,
+        off: &BTreeSet<String>,
+    ) {
+        for item in &mut self.items {
+            let PlanAction::None { reason } = &mut item.action else {
+                continue;
+            };
+            let message = match reason {
+                NoneReason::SourceError { message } => Some(message.clone()),
+                NoneReason::NoCandidates | NoneReason::BelowThreshold { .. } => None,
+                _ => continue,
+            };
+            let rom = item.system_dir.join(&item.rel_path);
+            let mut silent = off.clone();
+            silent.extend(
+                unanswered
+                    .get(&(rom, item.media))
+                    .into_iter()
+                    .flatten()
+                    .cloned(),
+            );
+            match self
+                .search
+                .gap(&item.system_id, item.media, &silent, &self.troubles)
+            {
+                Gap::NotOffered => *reason = NoneReason::NotOffered,
+                Gap::NotSearched { sources, answered } => {
+                    *reason = NoneReason::NotSearched {
+                        sources,
+                        answered,
+                        message,
+                    }
+                }
+                Gap::NoArt { with_key } if !with_key.is_empty() => {
+                    *reason = NoneReason::OnlyWithKey { sources: with_key }
+                }
+                Gap::NoArt { .. } => {}
+            }
         }
         self.recount();
     }

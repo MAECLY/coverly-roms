@@ -27,7 +27,7 @@ use crate::dedupe::DedupeEvents;
 use crate::error::IpcError;
 use crate::jobs::view::{
     CandidateView, DecisionIn, EntriesUpdatedEvent, ExportFormat, FillRequest, ItemFilter,
-    JobHistoryView, JobItemView, JobProgressEvent, JobView, UndoView,
+    JobHistoryView, JobItemView, JobProgressEvent, JobView, SourceAnswerView, UndoView,
 };
 use crate::jobs::JobEvents;
 use crate::library::art::entry_path;
@@ -1146,6 +1146,16 @@ pub async fn start_fill(
     .await
 }
 
+/// Asks the sources a fill is waiting for whether they answer now.
+#[tauri::command]
+pub async fn check_fill_sources(
+    app: AppHandle,
+    job: u64,
+    sources: Vec<String>,
+) -> Result<Vec<SourceAnswerView>, IpcError> {
+    blocking(move || app.state::<AppState>().check_fill_sources(job, &sources)).await
+}
+
 /// The current (or last) fill job of this app session, if any.
 #[tauri::command]
 pub fn fill_job(state: State<'_, AppState>) -> Option<JobView> {
@@ -1169,7 +1179,7 @@ pub fn decide_fill(
     job: u64,
     decisions: Vec<DecisionIn>,
 ) -> Result<JobView, IpcError> {
-    state.jobs().decide(job, &decisions)
+    state.decide_fill(job, &decisions)
 }
 
 /// Applies a planned job (progress and the result arrive as events).

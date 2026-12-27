@@ -90,35 +90,10 @@ describe('Jobs panel', () => {
       within(banner).getByRole('button', { name: 'Resume' }),
     );
     await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
-    expect(await within(dialog).findByText('Finished')).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText(/^Finished: \d+ images filled$/),
+    ).toBeInTheDocument();
   });
-
-  it.each([
-    ['en', 'Jobs', /^libretro-thumbnails is not responding right now/],
-    ['es', 'Trabajos', /^libretro-thumbnails no responde ahora/],
-  ] as const)(
-    'says that a source was down, not that the games have no art (%s)',
-    async (locale, title, down) => {
-      await running({}, locale);
-      await waitFor(() =>
-        expect(useJobStore.getState().job?.state).toBe('done'),
-      );
-      const dialog = await openPanel(title);
-      expect(within(dialog).queryByText(down)).not.toBeInTheDocument();
-      act(() =>
-        useJobStore.setState(({ job }) => ({
-          job: job && {
-            ...job,
-            plan: {
-              ...job.plan!,
-              troubles: [{ source: 'libretro', kind: 'not-responding' }],
-            },
-          },
-        })),
-      );
-      expect(within(dialog).getByText(down)).toBeInTheDocument();
-    },
-  );
 
   it('lists per-item errors with their reasons', async () => {
     const { view } = await running();
@@ -858,6 +833,7 @@ describe('Jobs panel readout', () => {
     plan: null,
     decided: 0,
     skipped: 0,
+    ready: 0,
     journals: [],
     locations: [],
     locations_written: [],

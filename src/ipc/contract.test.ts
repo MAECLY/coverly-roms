@@ -155,6 +155,11 @@ import {
   type ChildArtMarks,
   type ChildOrigin,
   type FillRequest,
+  type JobGap,
+  type JobTotals,
+  type PendingOf,
+  type PlanCounts,
+  type SourceAnswer,
   type IdentityView,
   type ItemErrorKind,
   type ArtPlaces,
@@ -405,6 +410,7 @@ const JOB_KEYS = [
   'plan',
   'decided',
   'skipped',
+  'ready',
   'journals',
   'locations',
   'locations_written',
@@ -525,6 +531,32 @@ const REQUEST_KEYS = [
   'regions',
   'overwrite',
   'refresh_sources',
+  'pending',
+] as const;
+const PENDING_KEYS = ['job', 'sources'] as const;
+const PLAN_COUNTS_KEYS = ['auto', 'review', 'none', 'not_searched'] as const;
+const JOB_TOTALS_KEYS = [
+  'filled',
+  'from',
+  'replaced',
+  'not_searched',
+  'not_searched_in',
+  'review',
+  'failed',
+  'no_art',
+  'with_key',
+  'not_offered',
+  'skipped',
+  'existing',
+  'not_done',
+  'covers',
+] as const;
+const JOB_GAP_KEYS = ['sources', 'count'] as const;
+const SOURCE_ANSWER_KEYS = [
+  'source',
+  'answers',
+  'trouble',
+  'asked_at',
 ] as const;
 
 const PROBE_KEYS = [
@@ -1020,6 +1052,29 @@ const checks: [string, readonly string[], object][] = [
     sample.job_view.plan,
   ],
   [
+    'PlanCounts',
+    PLAN_COUNTS_KEYS satisfies AllKeys<PlanCounts, typeof PLAN_COUNTS_KEYS>,
+    sample.job_view.plan.totals,
+  ],
+  [
+    'JobTotals',
+    JOB_TOTALS_KEYS satisfies AllKeys<JobTotals, typeof JOB_TOTALS_KEYS>,
+    sample.job_view.result,
+  ],
+  [
+    'JobGap',
+    JOB_GAP_KEYS satisfies AllKeys<JobGap, typeof JOB_GAP_KEYS>,
+    sample.job_view.result.not_searched[0]!,
+  ],
+  [
+    'SourceAnswer',
+    SOURCE_ANSWER_KEYS satisfies AllKeys<
+      SourceAnswer,
+      typeof SOURCE_ANSWER_KEYS
+    >,
+    sample.source_answer,
+  ],
+  [
     'SearchSummary',
     SEARCH_KEYS satisfies AllKeys<SearchSummary, typeof SEARCH_KEYS>,
     sample.job_view.plan.search,
@@ -1384,6 +1439,11 @@ const checks: [string, readonly string[], object][] = [
     'FillRequest',
     REQUEST_KEYS satisfies AllKeys<FillRequest, typeof REQUEST_KEYS>,
     requests.fill_request_all,
+  ],
+  [
+    'PendingOf',
+    PENDING_KEYS satisfies AllKeys<PendingOf, typeof PENDING_KEYS>,
+    requests.fill_request_all.pending,
   ],
 ];
 

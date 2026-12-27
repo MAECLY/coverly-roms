@@ -765,6 +765,15 @@ export interface FillRequest {
   /** Sources to ask again whatever is kept of them: the ones that had a
    * problem in the fill this one repeats. */
   refresh_sources?: string[];
+  /** Only what an earlier job left without an image. */
+  pending?: PendingOf;
+}
+
+/** What job `job` left waiting for these sources; none named = every image
+ * that job looked for. */
+export interface PendingOf {
+  job: number;
+  sources: string[];
 }
 
 export type JobState =
@@ -800,6 +809,8 @@ export interface PlanCounts {
   auto: number;
   review: number;
   none: number;
+  /** Those of `none` that nobody, or not everybody, could be asked for. */
+  not_searched: number;
 }
 
 export interface SystemCounts extends PlanCounts {
@@ -866,12 +877,45 @@ export interface JobLocationView {
   state: JobPartState;
 }
 
+/** Images left behind by the same sources. */
+export interface JobGap {
+  sources: SourceId[];
+  count: number;
+}
+
+/** What became of every image a fill was asked for: `filled` to `not_done`
+ * add up to all of them (`with_key` and `covers` look at them again). */
 export interface JobTotals {
   filled: number;
+  /** Where those came from. */
+  from: SourceId[];
   replaced: number;
-  skipped: number;
-  no_art: number;
+  /** Nobody who offers them answered. */
+  not_searched: JobGap[];
+  /** Somebody answered without art, and these sources did not answer. */
+  not_searched_in: JobGap[];
+  review: number;
   failed: number;
+  no_art: number;
+  /** Those of `no_art` that a source without a key could still have. */
+  with_key: JobGap[];
+  not_offered: number;
+  /** Skipped by the user. */
+  skipped: number;
+  existing: number;
+  not_done: number;
+  /** Games without a cover, when covers were looked for. */
+  covers?: { games: number; filled: number };
+}
+
+/** Whether a source can answer now what a job left waiting for it. */
+export interface SourceAnswer {
+  source: SourceId;
+  answers: boolean;
+  /** Why not, when it is known: `exhausted`, its daily limit. */
+  trouble?: SearchSource['trouble'];
+  /** Unix seconds. */
+  asked_at: number;
 }
 
 export interface JobView {
@@ -884,6 +928,8 @@ export interface JobView {
   decided: number;
   /** Review items decided as skip: decided, but not written. */
   skipped: number;
+  /** Images accepted after the job ran, not written yet. */
+  ready: number;
   /** One journal per location written, in run order (library A.2 D55):
    * every journal of one job shares a group. */
   journals: string[];
@@ -973,6 +1019,9 @@ export type NoneKind =
   | 'no-candidates'
   | 'below-threshold'
   | 'source-error'
+  | 'only-with-key'
+  | 'not-searched'
+  | 'not-offered'
   | 'no-target'
   | 'skipped';
 export type Decision =
@@ -995,7 +1044,10 @@ export type OutcomeKind =
   | 'replaced'
   | 'skipped-exists'
   | 'skipped-review'
-  | 'skipped-no-match'
+  | 'skipped'
+  | 'no-art'
+  | 'not-searched'
+  | 'not-offered'
   | 'not-attempted'
   | 'failed';
 

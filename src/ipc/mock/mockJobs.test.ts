@@ -66,6 +66,7 @@ describe('mock fill jobs', () => {
       auto: count('auto'),
       review: count('review'),
       none: count('none'),
+      not_searched: 0,
     });
     expect(progress[0]).toBe(0);
     const items = await b.fillJobItems(v.id, 'all');
@@ -108,7 +109,15 @@ describe('mock fill jobs', () => {
       (i) => mockFailure(i.entry_id!) !== null,
     ).length;
     expect(result.filled).toBe(autos.length - failing + 1);
-    expect(result.no_art + result.failed).toBe(failing);
+    const none = await b
+      .fillJobItems(v.id, 'all')
+      .then((all) => all.filter((i) => i.action === 'none'));
+    expect(result.no_art + result.failed).toBe(failing + none.length);
+    expect(result.skipped).toBe(1);
+    expect(result.covers).toEqual({
+      games: v.plan!.totals.auto + v.plan!.totals.review + none.length,
+      filled: result.filled,
+    });
     expect(await b.fillJobItems(v.id, 'failed')).toHaveLength(failing);
     expect(updated).toContain(picked.entry_id);
     const art = await b.readArt(view.generation, picked.entry_id!, 'cover');
@@ -116,7 +125,106 @@ describe('mock fill jobs', () => {
     const skipped = (await b.fillJobItems(v.id, 'review')).find(
       (i) => i.index === review[1]!.index,
     );
-    expect(skipped?.outcome?.status).toBe('skipped-no-match');
+    expect(skipped?.outcome?.status).toBe('skipped');
+  });
+
+  /** libretro down, SteamGridDB with a key: covers have who to ask. */
+  async function halfDown() {
+    const { b, view } = await opened({ sources: 'down-once' });
+    await b.setCredential('steamgriddb-api-key', 'good');
+    const { sources } = (await b.getSettings()).settings;
+    await b.updateSettings({
+      sources: {
+        order: sources.order.map((s) => ({
+          ...s,
+          enabled: s.id === 'libretro' || s.id === 'steamgriddb',
+        })),
+      },
+    });
+    const v = await planned(b, view.generation, {
+      ...REQUEST,
+      media: ['cover', 'screenshot'],
+    });
+    const done = next(b, 'done');
+    await b.runFill(v.id);
+    return { b, view, planned: v, done: await done };
+  }
+  const asked = (v: JobView) => {
+    const { auto, review, none } = v.plan!.totals;
+    return auto + review + none;
+  };
+  const counted = (v: JobView) => {
+    const t = v.result!;
+    const gaps = [...t.not_searched, ...t.not_searched_in];
+    return (
+      gaps.reduce((n, g) => n + g.count, 0) +
+      t.filled +
+      t.replaced +
+      t.review +
+      t.failed +
+      t.no_art +
+      t.not_offered +
+      t.skipped +
+      t.existing +
+      t.not_done
+    );
+  };
+
+  it('counts what was not searched, and searches only that', async () => {
+    const { b, view, planned: p, done } = await halfDown();
+    const t = done.result!;
+    expect(t.from).toEqual(['steamgriddb']);
+    expect(t.not_searched).toEqual([
+      { sources: ['libretro'], count: expect.any(Number) },
+    ]);
+    expect(counted(done)).toBe(asked(p));
+    expect(await b.checkFillSources(done.id, ['libretro'])).toEqual([
+      { source: 'libretro', answers: true, asked_at: FIXTURE_NOW },
+    ]);
+    const waiting = [...t.not_searched, ...t.not_searched_in].reduce(
+      (n, g) => n + g.count,
+      0,
+    );
+    const again = await planned(b, view.generation, {
+      ...REQUEST,
+      media: ['cover', 'screenshot'],
+      pending: { job: done.id, sources: ['libretro'] },
+    });
+    expect(asked(again)).toBe(waiting);
+    await expect(
+      b.startFill(view.generation, {
+        ...REQUEST,
+        pending: { job: done.id, sources: ['libretro'] },
+      }),
+    ).rejects.toMatchObject({ code: 'stale-job' });
+  });
+
+  it('writes what is reviewed after the job in a journal of its own', async () => {
+    const { b, view } = await opened();
+    const v = await planned(b, view.generation);
+    let end = next(b, 'done');
+    await b.runFill(v.id);
+    const first = await end;
+    const [item] = await b.fillJobItems(v.id, 'review');
+    await expect(b.runFill(v.id)).rejects.toMatchObject({
+      code: 'nothing-to-write',
+    });
+    const [auto] = await b.fillJobItems(v.id, 'auto');
+    await expect(
+      b.decideFill(v.id, [{ index: auto!.index, choice: 'accept' }]),
+    ).rejects.toMatchObject({ code: 'bad-request' });
+    const said = await b.decideFill(v.id, [
+      { index: item!.index, choice: 'accept' },
+    ]);
+    expect(said.ready).toBe(1);
+    end = next(b, 'done');
+    await b.runFill(v.id);
+    const last = await end;
+    expect(last.ready).toBe(0);
+    expect(last.result!.filled).toBe(first.result!.filled + 1);
+    expect(last.result!.review).toBe(first.result!.review - 1);
+    expect(last.journals).toHaveLength(2);
+    expect((await b.undoLastJob(view.generation)).removed).toBe(1);
   });
 
   it('pauses once with a rate limit and resumes into the same journal', async () => {

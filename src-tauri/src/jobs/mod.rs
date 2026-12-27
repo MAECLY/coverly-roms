@@ -28,7 +28,7 @@ use coverly_core::gather::Scope;
 use coverly_core::jobs::{ApplyOptions, ItemStatus, JobReport};
 use coverly_core::matching::parse_region_order;
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
-use coverly_core::plan::{Decision, Plan, PlanAction};
+use coverly_core::plan::{Decision, NoneReason, Plan, PlanAction, PlanItem};
 use coverly_core::profiles::Media;
 use coverly_core::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
 use coverly_core::settings::Settings;
@@ -42,7 +42,7 @@ use crate::library::Session;
 use view::{
     candidates_of, DecisionIn, FillRequest, ItemFilter, JobItemView, JobLocationView,
     JobProgressEvent, JobProgressView, JobState, JobTotalsView, JobView, PartStateView,
-    PauseLocationView, PauseView, PlanSummaryView,
+    PauseLocationView, PauseView, PendingOf, PlanSummaryView,
 };
 
 /// Where fills keep their cache and journals, how they reach the network,
@@ -163,6 +163,8 @@ enum PartState {
     Applying,
     Paused,
     Done,
+    /// Done, and then the user accepted images it had left for review.
+    Reviewed,
     Skipped,
 }
 
@@ -179,6 +181,8 @@ struct JobPart {
     decisions: BTreeMap<usize, Decision>,
     /// Outcomes, aligned with `plan.items`.
     report: Option<JobReport>,
+    /// The finished journals of its earlier runs.
+    earlier: Vec<String>,
     state: PartState,
     /// Set when the part's drive left (D56): the core pauses before the
     /// next item.
@@ -203,6 +207,37 @@ impl JobPart {
         Some(plan)
     }
 
+    /// Items accepted in the review after the part ran, not written yet.
+    fn ready(&self) -> Vec<usize> {
+        let Some(report) = &self.report else {
+            return Vec::new();
+        };
+        let accepted = |n: &usize| {
+            self.decisions
+                .get(n)
+                .is_some_and(|d| !matches!(d, Decision::Skip))
+        };
+        (0..report.items.len())
+            .filter(|&n| report.items[n].status == ItemStatus::SkippedReview)
+            .filter(accepted)
+            .collect()
+    }
+
+    /// The outcome of each item; one that never ran is not attempted,
+    /// unless its plan already said that nothing would be written.
+    fn outcomes(&self) -> impl Iterator<Item = (&PlanItem, ItemStatus)> {
+        let ran = self.report.as_ref().map(|r| &r.items);
+        let items = self.plan.iter().flat_map(|p| &p.items).enumerate();
+        items.map(move |(n, item)| {
+            let status = match (ran.and_then(|r| r.get(n)), &item.action) {
+                (Some(r), _) => r.status.clone(),
+                (None, PlanAction::None { reason }) => reason.into(),
+                (None, _) => ItemStatus::NotAttempted,
+            };
+            (item, status)
+        })
+    }
+
     fn items_len(&self) -> usize {
         self.plan.as_ref().map_or(0, |p| p.items.len())
     }
@@ -212,9 +247,10 @@ impl JobPart {
             id: self.spec.location_id.clone(),
             label: self.spec.label.clone(),
             state: match self.state {
-                PartState::Pending | PartState::Gathered | PartState::Applying => {
-                    PartStateView::Pending
-                }
+                PartState::Pending
+                | PartState::Gathered
+                | PartState::Applying
+                | PartState::Reviewed => PartStateView::Pending,
                 PartState::Paused => PartStateView::Paused,
                 PartState::Done => PartStateView::Done,
                 PartState::Skipped => PartStateView::Skipped,
@@ -257,6 +293,8 @@ struct JobData {
     /// chosen art).
     warnings: Vec<String>,
     error: Option<String>,
+    /// How many times it ran again for images reviewed after it ended.
+    rounds: u32,
 }
 
 impl JobData {
@@ -277,15 +315,15 @@ impl JobData {
     }
 
     /// Every part's outcomes in global order (parts not run yet as not
-    /// attempted); `None` before anything ran.
+    /// attempted, or as their plan said); `None` before anything ran.
     fn report(&self) -> Option<JobReport> {
         if self.parts.iter().all(|p| p.report.is_none()) {
             return None;
         }
         let mut out = JobReport::default();
         for p in &self.parts {
-            match (&p.report, &p.plan) {
-                (Some(r), _) => {
+            match &p.report {
+                Some(r) => {
                     out.items.extend(r.items.iter().cloned());
                     out.warnings.extend(r.warnings.iter().cloned());
                     if out.job_id.is_none() {
@@ -297,17 +335,15 @@ impl JobData {
                     }
                     out.cancelled |= r.cancelled;
                 }
-                (None, Some(plan)) => {
-                    out.items
-                        .extend(plan.items.iter().map(|i| coverly_core::jobs::ItemResult {
-                            folder: i.folder.clone(),
-                            rel_path: i.rel_path.clone(),
-                            media: i.media,
-                            target: i.target.clone(),
-                            status: ItemStatus::NotAttempted,
-                        }))
-                }
-                (None, None) => {}
+                None => out.items.extend(p.outcomes().map(|(i, status)| {
+                    coverly_core::jobs::ItemResult {
+                        folder: i.folder.clone(),
+                        rel_path: i.rel_path.clone(),
+                        media: i.media,
+                        target: i.target.clone(),
+                        status,
+                    }
+                })),
             }
         }
         out.recount();
@@ -331,11 +367,13 @@ impl Job {
             v.warnings.extend(d.warnings.iter().cloned());
             v
         });
-        let totals: Vec<JobTotalsView> = d
-            .parts
-            .iter()
-            .filter_map(|p| p.report.as_ref().map(JobTotalsView::of))
-            .collect();
+        let result = d.parts.iter().any(|p| p.report.is_some()).then(|| {
+            let mut totals = JobTotalsView::default();
+            for (item, status) in d.parts.iter().flat_map(JobPart::outcomes) {
+                totals.add(item, &status);
+            }
+            totals
+        });
         JobView {
             id: self.id,
             generation: self.generation,
@@ -350,10 +388,14 @@ impl Job {
                 .flat_map(|p| p.decisions.values())
                 .filter(|c| matches!(c, Decision::Skip))
                 .count(),
+            ready: d.parts.iter().map(|p| p.ready().len()).sum(),
             journals: d
                 .parts
                 .iter()
-                .filter_map(|p| p.report.as_ref().and_then(|r| r.job_id.clone()))
+                .flat_map(|p| {
+                    let now = p.report.as_ref().and_then(|r| r.job_id.as_ref());
+                    p.earlier.iter().chain(now).cloned()
+                })
                 .collect(),
             locations: d.parts.iter().map(JobPart::view).collect(),
             locations_written: d
@@ -362,7 +404,7 @@ impl Job {
                 .filter(|p| p.report.as_ref().is_some_and(|r| r.filled + r.replaced > 0))
                 .filter_map(|p| p.spec.location_id.clone())
                 .collect(),
-            result: (!totals.is_empty()).then(|| JobTotalsView::sum(&totals)),
+            result,
             error: d.error.clone(),
         }
     }
@@ -514,6 +556,20 @@ fn pause_view(phase: Phase, why: Option<&String>, kind: Option<PauseKind>) -> Op
     })
 }
 
+/// Images by ROM (absolute path).
+type Wanted = BTreeMap<PathBuf, BTreeSet<Media>>;
+
+/// Whether `item` has no image and one of `sources` gave no answer about it.
+fn waits_for(item: &PlanItem, sources: &[String]) -> bool {
+    match &item.action {
+        PlanAction::None {
+            reason:
+                NoneReason::NotSearched { sources: who, .. } | NoneReason::OnlyWithKey { sources: who },
+        } => who.iter().any(|s| sources.contains(s)),
+        _ => false,
+    }
+}
+
 /// Runs a job phase; a panic becomes an error, so the job ends `failed`
 /// instead of staying `gathering`/`applying` (and `busy`) forever.
 fn guarded<T>(f: impl FnOnce() -> Result<T, IpcError>) -> Result<T, IpcError> {
@@ -581,6 +637,7 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         p.plan = None;
                         p.decisions.clear();
                         p.report = None;
+                        p.earlier.clear();
                         p.entry_ids.clear();
                         p.state = PartState::Pending;
                         d.cursor = k;
@@ -697,7 +754,8 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
             let (k, place, todo, resumed, spec, lost, base, rest) = {
                 let mut d = lock(&job.data);
                 let k = d.cursor;
-                let Some(p) = d.parts.get(k) else {
+                let round = d.rounds;
+                let Some(p) = d.parts.get_mut(k) else {
                     break Applied::Done;
                 };
                 if matches!(p.state, PartState::Done | PartState::Skipped) {
@@ -710,16 +768,29 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                     d.cursor += 1;
                     continue;
                 };
-                let (todo, resumed) = match (&p.report, p.state) {
-                    (Some(r), PartState::Paused) => match r.job_id.clone() {
-                        Some(journal) => {
-                            let indices = r.resumable_items();
-                            (plan.subset(&indices), Some((indices, journal)))
-                        }
-                        None => (plan, None),
-                    },
+                let ready = p.ready();
+                if p.state == PartState::Reviewed {
+                    // Its journal is finished: these go into a new one.
+                    let done = p.report.as_mut().and_then(|r| r.job_id.take());
+                    p.earlier.extend(done);
+                }
+                let (todo, resumed) = match &p.report {
+                    Some(r) if matches!(p.state, PartState::Paused | PartState::Reviewed) => {
+                        let mut indices = r.resumable_items();
+                        indices.extend(ready);
+                        indices.sort_unstable();
+                        indices.dedup();
+                        (plan.subset(&indices), Some((indices, r.job_id.clone())))
+                    }
                     _ => (plan, None),
                 };
+                let mut spec = p.spec.clone();
+                if round > 0 {
+                    // Undone on its own, like any later job.
+                    let group = spec.tag.group.take();
+                    spec.tag.group = group.map(|g| format!("{g}-{round}"));
+                }
+                let p = &d.parts[k];
                 // One progress over every part (D53): the parts before it
                 // and this part's items already written count as done.
                 let live = |q: &&JobPart| q.state != PartState::Skipped;
@@ -736,7 +807,7 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                     p.place(),
                     todo,
                     resumed,
-                    p.spec.clone(),
+                    spec,
                     Arc::clone(&p.lost),
                     before + here.saturating_sub(left),
                     rest,
@@ -769,7 +840,7 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         // Only auto items and accepted/picked review items (D20).
                         include_review: false,
                         concurrency: cfg.net.concurrency.clamp(1, 6),
-                        resume_job: resumed.as_ref().map(|(_, journal)| journal.clone()),
+                        resume_job: resumed.as_ref().and_then(|(_, journal)| journal.clone()),
                         tag: spec.tag.clone(),
                         volume_lost: Some(Arc::clone(&lost)),
                         ..cfg.settings.apply_options(&root)
@@ -854,12 +925,11 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
         let view = job.view();
         if let Some(t) = &view.result {
             log::info!(
-                "fill job {} {:?}: {} filled, {} replaced, {} skipped, {} without art, {} failed",
+                "fill job {} {:?}: {} filled, {} replaced, {} without art, {} failed",
                 view.id,
                 view.state,
                 t.filled,
                 t.replaced,
-                t.skipped,
                 t.no_art,
                 t.failed
             );
@@ -1059,6 +1129,10 @@ impl JobManager {
         req: &FillRequest,
         events: Arc<dyn JobEvents>,
     ) -> Result<JobView, IpcError> {
+        let only = match &req.pending {
+            Some(p) => Some(self.pending(p)?),
+            None => None,
+        };
         let mut built = Vec::new();
         let mut warnings = Vec::new();
         let mut first_err = None;
@@ -1066,12 +1140,16 @@ impl JobManager {
             match settings_for(&spec.session, req, &cfg) {
                 Ok(settings) => built.push(JobPart {
                     spec,
-                    settings,
+                    settings: FillSettings {
+                        only: only.clone(),
+                        ..settings
+                    },
                     item_base: 0,
                     plan: None,
                     entry_ids: Vec::new(),
                     decisions: BTreeMap::new(),
                     report: None,
+                    earlier: Vec::new(),
                     state: PartState::Pending,
                     lost: Arc::new(AtomicBool::new(false)),
                 }),
@@ -1106,6 +1184,7 @@ impl JobManager {
                     offline,
                     warnings,
                     error: None,
+                    rounds: 0,
                 }),
             });
             *slot = Some(Arc::clone(&job));
@@ -1153,7 +1232,54 @@ impl JobManager {
         Ok(out)
     }
 
-    /// Records review decisions (only before the job runs).
+    /// The images fill `of.job` left behind, by ROM.
+    fn pending(&self, of: &PendingOf) -> Result<Wanted, IpcError> {
+        let job = self.job(of.job)?;
+        let d = lock(&job.data);
+        let mut out = Wanted::new();
+        for item in d.parts.iter().flat_map(|p| &p.plan).flat_map(|p| &p.items) {
+            if of.sources.is_empty() || waits_for(item, &of.sources) {
+                out.entry(item.system_dir.join(&item.rel_path))
+                    .or_default()
+                    .insert(item.media);
+            }
+        }
+        if out.is_empty() {
+            return Err(IpcError::BadRequest("nothing is pending".into()));
+        }
+        Ok(out)
+    }
+
+    /// Asks `source` now whether it can answer about what job `job` left
+    /// waiting for it. Nothing changes in the job.
+    pub fn source_answers(
+        &self,
+        cfg: &FillConfig,
+        job: u64,
+        source: &str,
+    ) -> Result<bool, IpcError> {
+        let job = self.job(job)?;
+        let (settings, units) = {
+            let d = lock(&job.data);
+            let mine = [source.to_string()];
+            let units: BTreeSet<(String, Media)> = d
+                .parts
+                .iter()
+                .flat_map(|p| &p.plan)
+                .flat_map(|p| &p.items)
+                .filter(|i| waits_for(i, &mine))
+                .map(|i| (i.system_id.clone(), i.media))
+                .collect();
+            (d.parts.first().map(|p| p.settings.clone()), units)
+        };
+        let settings = settings.ok_or(IpcError::NoJob)?;
+        with_env(cfg, |env| {
+            Ok(env.can_answer(&settings, source, &units, &SystemDb::builtin()))
+        })
+    }
+
+    /// Records review decisions: before the job runs, or once it is done
+    /// on the images it left for review.
     pub fn decide(&self, job: u64, decisions: &[DecisionIn]) -> Result<JobView, IpcError> {
         let job = self.job(job)?;
         {
@@ -1161,7 +1287,8 @@ impl JobManager {
             if self.manual_running() {
                 return Err(IpcError::JobRunning);
             }
-            if d.state != JobState::Planned {
+            let after = d.state == JobState::Done;
+            if d.state != JobState::Planned && !after {
                 return Err(IpcError::BadRequest(
                     "decisions are taken before the job runs".into(),
                 ));
@@ -1185,6 +1312,18 @@ impl JobManager {
                         x.index
                     )));
                 }
+                let open = |r: &JobReport| {
+                    matches!(
+                        r.items.get(n).map(|i| &i.status),
+                        Some(ItemStatus::SkippedReview | ItemStatus::Skipped)
+                    )
+                };
+                if after && !d.parts[k].report.as_ref().is_some_and(open) {
+                    return Err(IpcError::BadRequest(format!(
+                        "item {} is already done",
+                        x.index
+                    )));
+                }
                 if let Decision::Pick { candidate } = x.decision {
                     if candidate >= candidates {
                         return Err(IpcError::BadRequest(format!(
@@ -1196,7 +1335,25 @@ impl JobManager {
                 routed.push((k, n, x.decision));
             }
             for (k, n, decision) in routed {
-                d.parts[k].decisions.insert(n, decision);
+                let p = &mut d.parts[k];
+                p.decisions.insert(n, decision);
+                if !after {
+                    continue;
+                }
+                if let Some(r) = &mut p.report {
+                    r.items[n].status = match decision {
+                        Decision::Skip => ItemStatus::Skipped,
+                        _ => ItemStatus::SkippedReview,
+                    };
+                    r.recount();
+                }
+                p.state = match p.ready().is_empty() {
+                    true => PartState::Done,
+                    false => PartState::Reviewed,
+                };
+            }
+            if after {
+                d.cursor = 0;
             }
         }
         Ok(job.view())
@@ -1229,7 +1386,8 @@ impl JobManager {
 
     /// Applies the decided plan on a worker thread, with the settings
     /// snapshot the job started with. A plan that writes nothing does not
-    /// run: it would end as a finished job that did nothing.
+    /// run: it would end as a finished job that did nothing. A finished job
+    /// runs again for the images accepted in a later review.
     pub fn run(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
         let job = self.job(job)?;
         {
@@ -1237,15 +1395,21 @@ impl JobManager {
             if self.manual_running() {
                 return Err(IpcError::JobRunning);
             }
-            if d.state != JobState::Planned {
+            let again = d.state == JobState::Done;
+            if d.state != JobState::Planned && !again {
                 return Err(IpcError::BadRequest("the job is not ready to run".into()));
             }
             if d.parts.iter().all(|p| p.plan.is_none()) {
                 return Err(IpcError::NoJob);
             }
-            if d.parts.iter().map(apply_weight).sum::<usize>() == 0 {
+            let left = |p: &JobPart| match again {
+                true => p.ready().len(),
+                false => apply_weight(p),
+            };
+            if d.parts.iter().map(left).sum::<usize>() == 0 {
                 return Err(IpcError::NothingToWrite);
             }
+            d.rounds += u32::from(again);
             d.cursor = 0;
             d.state = JobState::Applying;
         }

@@ -119,7 +119,7 @@ const footer = (dialog: HTMLElement) =>
 function planned(
   outcome: SearchOutcome,
   over: Partial<SearchSummary> = {},
-  totals = { auto: 0, review: 0, none: 4 },
+  counts = { auto: 0, review: 0, none: 4 },
 ) {
   act(() =>
     useJobStore.setState(({ job }) => ({
@@ -127,7 +127,7 @@ function planned(
         ...job!,
         plan: {
           ...job!.plan!,
-          totals,
+          totals: { not_searched: 0, ...counts },
           troubles: [],
           search: {
             outcome,
@@ -419,23 +419,6 @@ describe('a fill with nothing to write', () => {
       within(dialog).queryByRole('list', { name: 'Fuentes en línea' }),
     ).toBeNull();
     expect(offered()).toBeNull();
-  });
-
-  it('Trabajos says «en parte» when only art from inside the games was written', async () => {
-    await setup({}, ['libretro']);
-    await search();
-    await userEvent.click(
-      await screen.findByRole('button', { name: /^Ejecutar/ }),
-    );
-    const dialog = await screen.findByRole('dialog', { name: 'Trabajos' });
-    await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
-    // The word of a finished job, before it is changed under it.
-    await within(dialog).findByText('Terminado');
-    planned('none');
-    const n = useJobStore.getState().job!.result!.filled;
-    expect(dialog).toHaveTextContent(
-      `Terminado en parte: ${n} imágenes rellenadas`,
-    );
   });
 
   it('a source this build lacks is said beside a plan with images', async () => {

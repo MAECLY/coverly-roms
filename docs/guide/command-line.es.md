@@ -97,7 +97,10 @@ coverly undo                                  # deshace el último trabajo
 `--profile ID|auto`, `--regions rom,world,usa,europe,japan`,
 `--match hash-then-name|hash-only|name-only`, `--scope missing|all` (`all`
 necesita `--overwrite backup`), `--concurrency 1-6`, `--refresh` (ignora los
-candidatos e índices en caché), `--report table|json`, `--output ARCHIVO`.
+candidatos e índices en caché), `--report table|json`, `--output ARCHIVO`. Lo que
+se quedó sin buscar, porque una fuente no respondía o le falta la clave, se
+cuenta aparte de lo que no tiene arte. Código de salida 5: no se pudo preguntar a
+ninguna fuente y no se rellenó nada.
 
 **`organize`:** `--layout PERFIL`, `--target CARPETA`, `--flat`,
 `--copy`/`--move`, `--names keep|catalogue`, `--assign ARCHIVO=SISTEMA`

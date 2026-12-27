@@ -4,14 +4,15 @@
 
 use coverly_core::fill::search::{SearchFacts, SearchSummary};
 use coverly_core::identify::names::Region;
-use coverly_core::jobs::{ItemErrorKind, ItemStatus, JobReport};
+use coverly_core::jobs::{ItemErrorKind, ItemStatus};
 use coverly_core::matching::{PickReason, StrategyKind};
 use coverly_core::plan::{
     confidence, Counts, Decision, NoneReason, Plan, PlanAction, PlanItem, PlanNote,
 };
 use coverly_core::profiles::Media;
 use coverly_core::progress::{PauseKind, Phase};
-use coverly_core::sources::{Candidate, MatchKind, SourceTrouble, Votes};
+use coverly_core::sources::screenscraper::AccountCheck;
+use coverly_core::sources::{Candidate, KeyCheck, MatchKind, SourceTrouble, TroubleKind, Votes};
 use coverly_core::write::{JobKind, JobSummary, OverwritePolicy, UndoReport};
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +33,43 @@ pub struct FillRequest {
     /// problem in the fill this one repeats.
     #[serde(default)]
     pub refresh_sources: Vec<String>,
+    /// Only what an earlier fill left behind.
+    #[serde(default)]
+    pub pending: Option<PendingOf>,
+}
+
+/// The images of fill `job` that one of `sources` could still have; with
+/// no sources, every image that fill looked for.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct PendingOf {
+    pub job: u64,
+    #[serde(default)]
+    pub sources: Vec<String>,
+}
+
+/// Whether a source answers, asked just now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SourceAnswerView {
+    pub source: String,
+    pub answers: bool,
+    /// Why not, when it is known: `exhausted`, its daily limit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<TroubleKind>,
+    /// Unix seconds.
+    pub asked_at: i64,
+}
+
+impl SourceAnswerView {
+    /// What the connection test of `source` means for a fill: a good key
+    /// whose daily limit is reached would bring nothing.
+    pub fn of_check(source: &str, check: &AccountCheck, asked_at: i64) -> SourceAnswerView {
+        SourceAnswerView {
+            source: source.to_string(),
+            answers: check.verdict == KeyCheck::Ok && !check.spent,
+            trouble: check.spent.then_some(TroubleKind::Exhausted),
+            asked_at,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -106,6 +144,8 @@ pub struct SystemCountsView {
     pub auto: usize,
     pub review: usize,
     pub none: usize,
+    /// Those of `none` whose sources gave no answer.
+    pub not_searched: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -134,6 +174,7 @@ impl PlanSummaryView {
                     auto: c.auto,
                     review: c.review,
                     none: c.none,
+                    not_searched: c.not_searched,
                 })
                 .collect(),
             warnings: plan.warnings.clone(),
@@ -168,12 +209,14 @@ impl PlanSummaryView {
             out.totals.auto += one.totals.auto;
             out.totals.review += one.totals.review;
             out.totals.none += one.totals.none;
+            out.totals.not_searched += one.totals.not_searched;
             for sys in one.per_system {
                 match out.per_system.iter_mut().find(|s| s.folder == sys.folder) {
                     Some(s) => {
                         s.auto += sys.auto;
                         s.review += sys.review;
                         s.none += sys.none;
+                        s.not_searched += sys.not_searched;
                     }
                     None => out.per_system.push(sys),
                 }
@@ -191,44 +234,98 @@ impl PlanSummaryView {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+/// Images with the same sources to blame.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GapView {
+    pub sources: Vec<String>,
+    pub count: usize,
+}
+
+/// The games that had no cover when a job started, and those with one now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct CoversView {
+    pub games: usize,
+    pub filled: usize,
+}
+
+/// How every image a job was asked for ended: the numbers add up to them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct JobTotalsView {
     pub filled: usize,
+    /// Where those came from.
+    pub from: Vec<String>,
     pub replaced: usize,
-    pub skipped: usize,
-    pub no_art: usize,
+    /// Nobody who offers them answered.
+    pub not_searched: Vec<GapView>,
+    /// Somebody answered without art, and these sources did not.
+    pub not_searched_in: Vec<GapView>,
+    pub review: usize,
     pub failed: usize,
+    pub no_art: usize,
+    /// Those of `no_art` that a source without a key could still have.
+    pub with_key: Vec<GapView>,
+    pub not_offered: usize,
+    pub skipped: usize,
+    pub existing: usize,
+    pub not_done: usize,
+    /// Only when the job looked for covers of games without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covers: Option<CoversView>,
+}
+
+fn blame(list: &mut Vec<GapView>, sources: &[String]) {
+    match list.iter_mut().find(|g| g.sources == sources) {
+        Some(g) => g.count += 1,
+        None => list.push(GapView {
+            sources: sources.to_vec(),
+            count: 1,
+        }),
+    }
 }
 
 impl JobTotalsView {
-    pub fn of(r: &JobReport) -> JobTotalsView {
-        JobTotalsView {
-            filled: r.filled,
-            replaced: r.replaced,
-            skipped: r.skipped,
-            no_art: r.no_art,
-            failed: r.failed,
+    /// Counts `item`, which ended as `status`.
+    pub fn add(&mut self, item: &PlanItem, status: &ItemStatus) {
+        // Another ROM of the job may have written the file both share.
+        let has_one = matches!(
+            status,
+            ItemStatus::Filled { .. } | ItemStatus::SkippedExists
+        );
+        if item.media == Media::Cover && !item.replaces_existing {
+            let covers = self.covers.get_or_insert_with(CoversView::default);
+            covers.games += 1;
+            covers.filled += usize::from(has_one);
         }
-    }
-
-    /// The parts' totals added up.
-    pub fn sum(parts: &[JobTotalsView]) -> JobTotalsView {
-        parts.iter().fold(
-            JobTotalsView {
-                filled: 0,
-                replaced: 0,
-                skipped: 0,
-                no_art: 0,
-                failed: 0,
-            },
-            |a, b| JobTotalsView {
-                filled: a.filled + b.filled,
-                replaced: a.replaced + b.replaced,
-                skipped: a.skipped + b.skipped,
-                no_art: a.no_art + b.no_art,
-                failed: a.failed + b.failed,
-            },
-        )
+        match status {
+            ItemStatus::Filled { source, .. } => {
+                self.filled += 1;
+                if !self.from.contains(source) {
+                    self.from.push(source.clone());
+                }
+            }
+            ItemStatus::Replaced { .. } => self.replaced += 1,
+            ItemStatus::NotSearched {
+                sources,
+                answered: false,
+            } => blame(&mut self.not_searched, sources),
+            ItemStatus::NotSearched { sources, .. } => blame(&mut self.not_searched_in, sources),
+            ItemStatus::SkippedReview => self.review += 1,
+            ItemStatus::NoArt { with_key } => {
+                self.no_art += 1;
+                if !with_key.is_empty() {
+                    blame(&mut self.with_key, with_key);
+                }
+            }
+            ItemStatus::Failed {
+                kind: ItemErrorKind::NoArt,
+                ..
+            } => self.no_art += 1,
+            ItemStatus::Failed { .. } => self.failed += 1,
+            ItemStatus::NotOffered => self.not_offered += 1,
+            ItemStatus::Skipped => self.skipped += 1,
+            ItemStatus::SkippedExists => self.existing += 1,
+            ItemStatus::NotAttempted => self.not_done += 1,
+        }
     }
 }
 
@@ -246,6 +343,8 @@ pub struct JobView {
     pub decided: usize,
     /// Review items decided as skip: decided, but not written.
     pub skipped: usize,
+    /// Images accepted in a review after the job ran, not written yet.
+    pub ready: usize,
     /// The journal of each part that wrote (one per location).
     pub journals: Vec<String>,
     /// The job's parts, one per location, in order.
@@ -309,6 +408,9 @@ pub enum NoneKind {
     NoCandidates,
     BelowThreshold,
     SourceError,
+    OnlyWithKey,
+    NotSearched,
+    NotOffered,
     NoTarget,
     Skipped,
 }
@@ -320,7 +422,10 @@ pub enum OutcomeKind {
     Replaced,
     SkippedExists,
     SkippedReview,
-    SkippedNoMatch,
+    Skipped,
+    NoArt,
+    NotSearched,
+    NotOffered,
     NotAttempted,
     Failed,
 }
@@ -344,7 +449,10 @@ impl ItemOutcomeView {
             ItemStatus::Replaced { .. } => simple(OutcomeKind::Replaced),
             ItemStatus::SkippedExists => simple(OutcomeKind::SkippedExists),
             ItemStatus::SkippedReview => simple(OutcomeKind::SkippedReview),
-            ItemStatus::SkippedNoMatch => simple(OutcomeKind::SkippedNoMatch),
+            ItemStatus::Skipped => simple(OutcomeKind::Skipped),
+            ItemStatus::NoArt { .. } => simple(OutcomeKind::NoArt),
+            ItemStatus::NotSearched { .. } => simple(OutcomeKind::NotSearched),
+            ItemStatus::NotOffered => simple(OutcomeKind::NotOffered),
             ItemStatus::NotAttempted => simple(OutcomeKind::NotAttempted),
             ItemStatus::Failed { kind, message } => ItemOutcomeView {
                 status: OutcomeKind::Failed,
@@ -443,6 +551,9 @@ impl JobItemView {
                     NoneReason::NoCandidates => NoneKind::NoCandidates,
                     NoneReason::BelowThreshold { .. } => NoneKind::BelowThreshold,
                     NoneReason::SourceError { .. } => NoneKind::SourceError,
+                    NoneReason::OnlyWithKey { .. } => NoneKind::OnlyWithKey,
+                    NoneReason::NotSearched { .. } => NoneKind::NotSearched,
+                    NoneReason::NotOffered => NoneKind::NotOffered,
                     NoneReason::NoTarget => NoneKind::NoTarget,
                     NoneReason::Skipped => NoneKind::Skipped,
                 }),

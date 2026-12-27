@@ -12,7 +12,8 @@
     "strategy": "priority",
     "regions": ["usa"],
     "overwrite": "backup",
-    "refresh_sources": ["libretro"]
+    "refresh_sources": ["libretro"],
+    "pending": { "job": 4, "sources": ["libretro"] }
   },
   "decisions": [
     {

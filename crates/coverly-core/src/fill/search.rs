@@ -33,6 +33,32 @@ pub struct SearchFacts {
     pub catalogue_on: bool,
     /// Those of them that have some of the wanted images.
     pub catalogues: Vec<String>,
+    /// The wanted (system, kind) an enabled source on this computer has:
+    /// the games themselves, or a list. Those always answer.
+    pub at_hand: BTreeSet<(String, Media)>,
+}
+
+/// Why an image has no candidate, once everybody was asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Gap {
+    /// No source that is on offers this kind of image.
+    NotOffered,
+    /// `sources` offer it and did not answer. `answered`: somebody else did
+    /// and has none; then only the ones a repeat could reach are named.
+    NotSearched {
+        sources: Vec<String>,
+        answered: bool,
+    },
+    /// Whoever answered has none; `with_key` need a key to be asked.
+    NoArt { with_key: Vec<String> },
+}
+
+/// Whether only the user (a key) or another build can make it answer.
+fn needs_more_than_time(kind: TroubleKind) -> bool {
+    match kind {
+        TroubleKind::MissingKey | TroubleKind::Auth | TroubleKind::NotInBuild => true,
+        TroubleKind::Exhausted | TroubleKind::NotResponding => false,
+    }
 }
 
 /// How the search went.
@@ -83,7 +109,8 @@ pub struct SearchSummary {
     /// The sources with a list on this computer that were looked at.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub catalogues: Vec<String>,
-    /// Images some source offers, and none of those answered.
+    /// Images some source offers, and none of those answered. One that a
+    /// source on this computer offers is in neither count.
     pub not_searched: usize,
     /// Images no source that is on offers.
     pub not_offered: usize,
@@ -111,6 +138,55 @@ impl SearchFacts {
             if !self.catalogues.contains(id) {
                 self.catalogues.push(id.clone());
             }
+        }
+        self.at_hand.extend(other.at_hand.iter().cloned());
+    }
+
+    /// Why one wanted image of `system` has no candidate, when the sources
+    /// in `silent` gave no answer about it.
+    pub fn gap(
+        &self,
+        system: &str,
+        media: Media,
+        silent: &BTreeSet<String>,
+        troubles: &[SourceTrouble],
+    ) -> Gap {
+        let offering: Vec<&String> = self
+            .online
+            .iter()
+            .filter(|id| {
+                self.units
+                    .contains(&((*id).clone(), system.to_string(), media))
+            })
+            .collect();
+        let at_hand = self.at_hand.contains(&(system.to_string(), media));
+        if offering.is_empty() && !at_hand {
+            return Gap::NotOffered;
+        }
+        let (quiet, spoke): (Vec<&String>, Vec<&String>) =
+            offering.into_iter().partition(|id| silent.contains(*id));
+        let own = |l: Vec<&String>| l.into_iter().cloned().collect::<Vec<_>>();
+        if spoke.is_empty() && !at_hand {
+            return Gap::NotSearched {
+                sources: own(quiet),
+                answered: false,
+            };
+        }
+        let trouble = |id: &str| troubles.iter().find(|t| t.source == id).map(|t| t.kind);
+        let (stuck, down): (Vec<&String>, Vec<&String>) = quiet
+            .into_iter()
+            .partition(|id| trouble(id).is_some_and(needs_more_than_time));
+        if !down.is_empty() {
+            return Gap::NotSearched {
+                sources: own(down),
+                answered: true,
+            };
+        }
+        Gap::NoArt {
+            with_key: own(stuck
+                .into_iter()
+                .filter(|id| trouble(id) != Some(TroubleKind::NotInBuild))
+                .collect()),
         }
     }
 
@@ -143,6 +219,9 @@ impl SearchFacts {
                 .iter()
                 .filter(|(_, s, m)| s == system && m == media)
                 .peekable();
+            if self.at_hand.contains(&(system.clone(), *media)) {
+                continue;
+            }
             if of.peek().is_none() {
                 not_offered += n;
             } else if !of.any(|u| self.searched.contains(u)) {

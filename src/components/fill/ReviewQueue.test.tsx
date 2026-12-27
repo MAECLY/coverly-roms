@@ -369,6 +369,30 @@ describe('Review queue', () => {
     expect(within(dialog).queryByText('Loading…')).toBeNull();
   });
 
+  it('decides nothing and shows no current art once the library changed', async () => {
+    const { backend, review } = await planned();
+    const spy = vi.spyOn(backend, 'decideFill');
+    const dialog = await openQueue();
+    await within(dialog).findByRole('heading', {
+      level: 3,
+      name: review[0]!.name,
+    });
+    act(() =>
+      useJobStore.setState(({ job }) => ({
+        job: { ...job!, generation: job!.generation + 1 },
+      })),
+    );
+    expect(dialog).toHaveTextContent(/start a new fill\./);
+    expect(
+      dialog.querySelector('.review-current .art-placeholder'),
+    ).not.toBeNull();
+    for (const name of ['Accept', 'Skip', 'Accept all remaining'])
+      expect(within(dialog).getByRole('button', { name })).toBeDisabled();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('a double Enter decides one item, not two', async () => {
     const { backend, review } = await planned();
     const spy = vi.spyOn(backend, 'decideFill');

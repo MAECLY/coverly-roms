@@ -525,7 +525,7 @@ fn an_outage_of_libretro_says_so_and_the_same_command_works_later() {
     fill(&f)
         .arg("--apply")
         .assert()
-        .success()
+        .code(5)
         .stderr(contains(
             "warning: libretro is not responding right now; try again later",
         ))
@@ -546,12 +546,12 @@ fn a_server_error_of_libretro_is_said_as_an_outage() {
     let index = "/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/";
     // The first run keeps the root, and its folder fails alone.
     f.server.mock(index, MockResponse::status(503));
-    fill(&f).assert().success();
+    fill(&f).assert().code(5);
     f.server.mock("/", MockResponse::status(503));
     fill(&f)
         .arg("--apply")
         .assert()
-        .success()
+        .code(5)
         .stderr(contains(
             "warning: libretro is not responding right now; try again later",
         ))
@@ -562,4 +562,61 @@ fn a_server_error_of_libretro_is_said_as_an_outage() {
         .assert()
         .success()
         .stdout(contains("filled 1"));
+}
+
+/// libretro's root without its folders, as in the outage of 2026-12.
+fn outage(server: &MockServer) {
+    server.serve_libretro_root(&[]);
+    for dir in ["Named_Boxarts", "Named_Snaps", "Named_Titles"] {
+        server.mock(
+            &format!("/Nintendo%20-%20Game%20Boy%20Advance/{dir}/"),
+            MockResponse::status(404),
+        );
+    }
+}
+
+#[test]
+fn nobody_to_ask_is_exit_5_and_says_who() {
+    let f = fixture();
+    outage(&f.server);
+    for apply in [false, true] {
+        let mut cmd = fill(&f);
+        cmd.args(["--sources", "libretro,steamgriddb"])
+            .env_remove("COVERLY_SGDB_KEY");
+        if apply {
+            cmd.arg("--apply");
+        }
+        cmd.assert()
+            .code(5)
+            .stdout(contains("NOT SEARCHED"))
+            .stdout(contains("not searched in libretro, steamgriddb"))
+            .stderr(contains(
+                "error: could not search: libretro is not responding, steamgriddb has no key; \
+                 nothing was written.",
+            ));
+    }
+}
+
+#[test]
+fn a_missing_key_alone_is_exit_5_when_only_that_source_was_asked() {
+    let f = fixture();
+    fill(&f)
+        .args(["--sources", "steamgriddb"])
+        .env_remove("COVERLY_SGDB_KEY")
+        .assert()
+        .code(5)
+        .stderr(contains("could not search: steamgriddb has no key"));
+}
+
+#[test]
+fn art_nobody_has_is_not_a_failed_search() {
+    let f = fixture();
+    f.server
+        .serve_libretro_index(GBA, "Named_Boxarts", &["Other Game (USA).png"]);
+    fill(&f)
+        .args(["--sources", "libretro", "--apply"])
+        .assert()
+        .success()
+        .stdout(contains("NOT SEARCHED").not())
+        .stdout(contains("Job -: filled 0, no art 1"));
 }

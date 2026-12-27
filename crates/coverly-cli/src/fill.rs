@@ -15,6 +15,7 @@ use coverly_core::art::misplaced::plan_covers;
 use coverly_core::art::resolve_art;
 use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::credentials::{DevCredentials, SGDB_KEY_ENV};
+use coverly_core::fill::search::SearchOutcome;
 use coverly_core::fill::{Endpoints, FillEnv, FillSettings};
 use coverly_core::gather::Scope;
 use coverly_core::identify::dat::DATABASE_BASE;
@@ -23,7 +24,7 @@ use coverly_core::jobs::{ApplyOptions, ItemErrorKind, ItemStatus, JobReport};
 use coverly_core::matching::{parse_region_order, StrategyKind};
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::paths::AppDirs;
-use coverly_core::plan::{NoneReason, Plan, PlanAction, PlanItem};
+use coverly_core::plan::{Counts, NoneReason, Plan, PlanAction, PlanItem};
 use coverly_core::profiles::{fit_to_root, Media};
 use coverly_core::progress::{Phase, ProgressEvent, ProgressSink};
 use coverly_core::scan::scan_library;
@@ -31,7 +32,7 @@ use coverly_core::settings::KNOWN_SOURCES;
 use coverly_core::sources::libretro::{LIBRETRO_BASE, LIBRETRO_RAW_BASE};
 use coverly_core::sources::screenscraper::SCREENSCRAPER_BASE;
 use coverly_core::sources::steamgriddb::STEAMGRIDDB_BASE;
-use coverly_core::sources::MatchKind;
+use coverly_core::sources::{MatchKind, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::OverwritePolicy;
 
@@ -412,7 +413,10 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
     if !apply {
         emit(args, &chosen, &plan, None)?;
         mention();
-        return Ok(());
+        return match plan.totals.auto + plan.totals.review {
+            0 => could_search(&plan),
+            _ => Ok(()),
+        };
     }
 
     let aopts = ApplyOptions {
@@ -436,7 +440,37 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
                 "{reason}; the job was paused. Run the same command later to continue, or `coverly undo`."
             ),
         }),
+        None if report.filled + report.replaced + report.review == 0 => could_search(&plan),
         None => Ok(()),
+    }
+}
+
+/// Exit 5 for a run that did nothing because nobody could be asked: the
+/// network or a missing key, not a library without art.
+fn could_search(plan: &Plan) -> Result<(), Failure> {
+    let search = plan.search.summary(&plan.troubles);
+    let why: Vec<String> = search
+        .sources
+        .iter()
+        .filter(|s| s.trouble != Some(TroubleKind::NotInBuild))
+        .map(|s| format!("{} {}", s.source, trouble_text(s.trouble)))
+        .collect();
+    if search.outcome != SearchOutcome::None || why.is_empty() {
+        return Ok(());
+    }
+    Err(Failure {
+        code: 5,
+        message: format!("could not search: {}; nothing was written.", why.join(", ")),
+    })
+}
+
+fn trouble_text(kind: Option<TroubleKind>) -> &'static str {
+    match kind {
+        Some(TroubleKind::MissingKey) => "has no key",
+        Some(TroubleKind::Auth) => "rejected the credentials",
+        Some(TroubleKind::Exhausted) => "has no quota left today",
+        Some(TroubleKind::NotInBuild) => "is not in this build",
+        Some(TroubleKind::NotResponding) | None => "is not responding",
     }
 }
 
@@ -575,6 +609,19 @@ fn kind_name(kind: MatchKind, score: u8) -> String {
 fn none_reason(reason: &NoneReason) -> String {
     match reason {
         NoneReason::NoCandidates => "no candidates".into(),
+        NoneReason::OnlyWithKey { sources } => {
+            format!("no candidates ({} needs a key)", sources.join(", "))
+        }
+        NoneReason::NotSearched {
+            sources, message, ..
+        } => {
+            let who = format!("not searched in {}", sources.join(", "));
+            match message {
+                Some(why) => format!("{who}: {why}"),
+                None => who,
+            }
+        }
+        NoneReason::NotOffered => "no active source has this kind of image".into(),
         NoneReason::BelowThreshold { best } => {
             format!("best match too weak ({:.0}%)", best * 100.0)
         }
@@ -639,27 +686,24 @@ fn render_table(chosen: &Chosen, plan: &Plan, job: Option<&JobReport>, all: bool
     }
     out.push('\n');
 
-    let mut rows = vec![vec![
-        "FOLDER".to_string(),
-        "AUTO".into(),
-        "REVIEW".into(),
-        "NONE".into(),
-    ]];
-    for (folder, c) in &plan.per_system {
-        rows.push(vec![
-            folder.clone(),
-            c.auto.to_string(),
-            c.review.to_string(),
-            c.none.to_string(),
-        ]);
+    // The column is there only when something was not searched.
+    let gaps = plan.totals.not_searched > 0;
+    let row = |name: &str, c: &Counts| {
+        let mut cells = vec![name.to_string(), c.auto.to_string(), c.review.to_string()];
+        if gaps {
+            cells.push(c.not_searched.to_string());
+        }
+        cells.push((c.none - c.not_searched).to_string());
+        cells
+    };
+    let mut head = vec!["FOLDER".to_string(), "AUTO".into(), "REVIEW".into()];
+    if gaps {
+        head.push("NOT SEARCHED".into());
     }
-    let t = &plan.totals;
-    rows.push(vec![
-        "TOTAL".into(),
-        t.auto.to_string(),
-        t.review.to_string(),
-        t.none.to_string(),
-    ]);
+    head.push("NONE".into());
+    let mut rows = vec![head];
+    rows.extend(plan.per_system.iter().map(|(folder, c)| row(folder, c)));
+    rows.push(row("TOTAL", &plan.totals));
     out.push_str(&table::render(&rows));
     let by_method: Vec<String> = identified(plan)
         .into_iter()
@@ -671,6 +715,7 @@ fn render_table(chosen: &Chosen, plan: &Plan, job: Option<&JobReport>, all: bool
 
     let mut review = Vec::new();
     let mut none = Vec::new();
+    let mut unsearched = Vec::new();
     for item in &plan.items {
         match &item.action {
             PlanAction::Review { chosen, .. } => review.push(format!(
@@ -685,7 +730,11 @@ fn render_table(chosen: &Chosen, plan: &Plan, job: Option<&JobReport>, all: bool
                 }
             )),
             PlanAction::None { reason } => {
-                none.push(format!("{}  {}", item_label(item), none_reason(reason)))
+                let list = match reason {
+                    NoneReason::NotSearched { .. } => &mut unsearched,
+                    _ => &mut none,
+                };
+                list.push(format!("{}  {}", item_label(item), none_reason(reason)))
             }
             PlanAction::Auto { .. } => {}
         }
@@ -696,19 +745,28 @@ fn render_table(chosen: &Chosen, plan: &Plan, job: Option<&JobReport>, all: bool
         &review,
         all,
     );
+    section(&mut out, "Not searched:", &unsearched, all);
     section(&mut out, "No art found:", &none, all);
 
     if let Some(job) = job {
-        let _ = writeln!(
-            out,
-            "\nJob {}: filled {}, replaced {}, skipped {}, no art {}, failed {}",
-            job.job_id.as_deref().unwrap_or("-"),
-            job.filled,
-            job.replaced,
-            job.skipped,
-            job.no_art,
-            job.failed
-        );
+        // What was asked for, all of it: a count at 0 is left out.
+        let counts = [
+            ("replaced", job.replaced),
+            ("not searched", job.not_searched),
+            ("to review", job.review),
+            ("failed", job.failed),
+            ("no art", job.no_art),
+            ("type not available", job.not_offered),
+            ("skipped", job.skipped),
+            ("already there", job.existing),
+            ("not done", job.not_done),
+        ];
+        let mut line = format!("filled {}", job.filled);
+        for (what, n) in counts.into_iter().filter(|(_, n)| *n > 0) {
+            let _ = write!(line, ", {what} {n}");
+        }
+        let id = job.job_id.as_deref().unwrap_or("-");
+        let _ = writeln!(out, "\nJob {id}: {line}");
         for r in &job.items {
             if let ItemStatus::Failed { kind, message } = &r.status {
                 let _ = writeln!(

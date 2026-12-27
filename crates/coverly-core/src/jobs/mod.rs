@@ -20,7 +20,7 @@ use crate::csv_util::{media_name, write_row};
 use crate::gamelist::{merge_into, rel_slash, GameArt, GAMELIST_FILE};
 use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec};
 use crate::library::art_origins::ArtOrigin;
-use crate::plan::{Plan, PlanAction, PlanItem};
+use crate::plan::{NoneReason, Plan, PlanAction, PlanItem};
 use crate::profiles::{ImageFormat, Media, Profile};
 use crate::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
 use crate::sources::{ArtSource, Candidate, FetchHint, SourceError};
@@ -219,13 +219,51 @@ pub enum ItemStatus {
         path: PathBuf,
     },
     SkippedExists,
+    /// Waiting for the user to choose an image.
     SkippedReview,
-    SkippedNoMatch,
+    /// The user said no to it in the review.
+    Skipped,
+    /// Whoever answered has none; `with_key` need a key to be asked.
+    NoArt {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        with_key: Vec<String>,
+    },
+    /// `sources` have this kind of image and gave no answer; `answered`:
+    /// another source did, and has none.
+    NotSearched {
+        sources: Vec<String>,
+        answered: bool,
+    },
+    /// No source that is on has this kind of image.
+    NotOffered,
     NotAttempted,
     Failed {
         kind: ItemErrorKind,
         message: String,
     },
+}
+
+impl From<&NoneReason> for ItemStatus {
+    fn from(reason: &NoneReason) -> Self {
+        match reason {
+            NoneReason::Skipped => ItemStatus::Skipped,
+            NoneReason::NotOffered | NoneReason::NoTarget => ItemStatus::NotOffered,
+            NoneReason::NotSearched {
+                sources, answered, ..
+            } => ItemStatus::NotSearched {
+                sources: sources.clone(),
+                answered: *answered,
+            },
+            NoneReason::OnlyWithKey { sources } => ItemStatus::NoArt {
+                with_key: sources.clone(),
+            },
+            NoneReason::NoCandidates
+            | NoneReason::BelowThreshold { .. }
+            | NoneReason::SourceError { .. } => ItemStatus::NoArt {
+                with_key: Vec::new(),
+            },
+        }
+    }
 }
 
 /// One plan item and its outcome.
@@ -254,10 +292,21 @@ pub struct JobReport {
     pub job_id: Option<String>,
     pub filled: usize,
     pub replaced: usize,
-    /// Skipped (exists, review, no match) and not attempted items.
-    pub skipped: usize,
-    pub no_art: usize,
+    /// Images a source has that gave no answer.
+    pub not_searched: usize,
+    /// Images waiting for a choice.
+    pub review: usize,
     pub failed: usize,
+    /// Searched, and nobody has them.
+    pub no_art: usize,
+    /// Images no source that is on offers.
+    pub not_offered: usize,
+    /// Images the user said no to.
+    pub skipped: usize,
+    /// Images that were there already when their turn came.
+    pub existing: usize,
+    /// Images whose turn never came: the job stopped first.
+    pub not_done: usize,
     pub items: Vec<ItemResult>,
     /// Where each image written by this run came from, for the library.
     #[serde(skip)]
@@ -274,7 +323,8 @@ pub struct JobReport {
 }
 
 /// Writes one row per item of `report`:
-/// `folder,rel_path,media,status,source,name,error,message`, quoted and
+/// `folder,rel_path,media,status,source,name,error,message` (for one that
+/// was not searched, `source` names who did not answer), quoted and
 /// formula-neutralised like the audit CSV (names are hostile).
 pub fn write_report_csv<W: Write>(report: &JobReport, mut w: W) -> io::Result<()> {
     let header = [
@@ -283,6 +333,7 @@ pub fn write_report_csv<W: Write>(report: &JobReport, mut w: W) -> io::Result<()
     .map(String::from);
     write_row(&mut w, &header)?;
     for item in &report.items {
+        let asked: String;
         let (status, source, name, error, message) = match &item.status {
             ItemStatus::Filled { source, name } => {
                 ("filled", source.as_str(), name.as_str(), "", "")
@@ -292,7 +343,13 @@ pub fn write_report_csv<W: Write>(report: &JobReport, mut w: W) -> io::Result<()
             }
             ItemStatus::SkippedExists => ("skipped-exists", "", "", "", ""),
             ItemStatus::SkippedReview => ("skipped-review", "", "", "", ""),
-            ItemStatus::SkippedNoMatch => ("skipped-no-match", "", "", "", ""),
+            ItemStatus::Skipped => ("skipped", "", "", "", ""),
+            ItemStatus::NoArt { .. } => ("no-art", "", "", "", ""),
+            ItemStatus::NotSearched { sources, .. } => {
+                asked = sources.join(" ");
+                ("not-searched", asked.as_str(), "", "", "")
+            }
+            ItemStatus::NotOffered => ("not-offered", "", "", "", ""),
             ItemStatus::NotAttempted => ("not-attempted", "", "", "", ""),
             ItemStatus::Failed { kind, message } => {
                 ("failed", "", "", kind.as_str(), message.as_str())
@@ -350,9 +407,9 @@ pub fn apply_plan(
     let mut results: Vec<Option<ItemStatus>> = plan
         .items
         .iter()
-        .map(|i| match i.action {
+        .map(|i| match &i.action {
             PlanAction::Review { .. } if !opts.include_review => Some(ItemStatus::SkippedReview),
-            PlanAction::None { .. } => Some(ItemStatus::SkippedNoMatch),
+            PlanAction::None { reason } => Some(reason.into()),
             _ => None,
         })
         .collect();
@@ -609,24 +666,38 @@ impl JobReport {
 
     /// Counts the items again (after items were added or replaced).
     pub fn recount(&mut self) {
-        let (mut filled, mut replaced, mut skipped, mut no_art, mut failed) = (0, 0, 0, 0, 0);
+        for n in [
+            &mut self.filled,
+            &mut self.replaced,
+            &mut self.not_searched,
+            &mut self.review,
+            &mut self.failed,
+            &mut self.no_art,
+            &mut self.not_offered,
+            &mut self.skipped,
+            &mut self.existing,
+            &mut self.not_done,
+        ] {
+            *n = 0;
+        }
         for item in &self.items {
-            match &item.status {
-                ItemStatus::Filled { .. } => filled += 1,
-                ItemStatus::Replaced { .. } => replaced += 1,
-                ItemStatus::Failed {
+            *match &item.status {
+                ItemStatus::Filled { .. } => &mut self.filled,
+                ItemStatus::Replaced { .. } => &mut self.replaced,
+                ItemStatus::NotSearched { .. } => &mut self.not_searched,
+                ItemStatus::SkippedReview => &mut self.review,
+                ItemStatus::NoArt { .. }
+                | ItemStatus::Failed {
                     kind: ItemErrorKind::NoArt,
                     ..
-                } => no_art += 1,
-                ItemStatus::Failed { .. } => failed += 1,
-                _ => skipped += 1,
-            }
+                } => &mut self.no_art,
+                ItemStatus::Failed { .. } => &mut self.failed,
+                ItemStatus::NotOffered => &mut self.not_offered,
+                ItemStatus::Skipped => &mut self.skipped,
+                ItemStatus::SkippedExists => &mut self.existing,
+                ItemStatus::NotAttempted => &mut self.not_done,
+            } += 1;
         }
-        self.filled = filled;
-        self.replaced = replaced;
-        self.skipped = skipped;
-        self.no_art = no_art;
-        self.failed = failed;
     }
 }
 
@@ -707,7 +778,7 @@ impl Ctx<'_, '_> {
                 alternatives,
                 ..
             } => (chosen, alternatives),
-            PlanAction::None { .. } => return ItemStatus::SkippedNoMatch,
+            PlanAction::None { reason } => return reason.into(),
         };
         let Some(slot) = self.profile.slot(item.media) else {
             return failed(

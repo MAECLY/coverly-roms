@@ -7,11 +7,12 @@ use common::fill::{fill_world, request, wait_for, FillWorld, Recorder, ADVENTURE
 use coverly_core::fill::Endpoints;
 use coverly_core::net::testing::{HangingServer, MockResponse};
 use coverly_core::net::NetConfig;
+use coverly_core::plan::Decision;
 use coverly_core::profiles::Media;
 use coverly_core::systems::SystemDb;
 use coverly_core::write::set_remove_fault;
 use coverly_roms_lib::error::IpcError;
-use coverly_roms_lib::jobs::view::{JobProgressEvent, JobState, JobView};
+use coverly_roms_lib::jobs::view::{DecisionIn, JobProgressEvent, JobState, JobView};
 use coverly_roms_lib::jobs::{FillConfig, JobEvents};
 use coverly_roms_lib::library::art::read_art_bytes;
 use coverly_roms_lib::library::view::ArtMark;
@@ -245,4 +246,35 @@ fn an_undo_in_two_goes_updates_every_game() {
     assert_eq!(undo.removed, 1);
     assert_eq!(undo.entries.len(), 2);
     assert!(undo.entries.iter().all(|e| e.art.cover == ArtMark::Missing));
+}
+
+/// The games of a finished job are the ones it was started on: once the
+/// library is read again, or another one is open, what it left to review
+/// is neither decided nor written.
+#[test]
+fn a_finished_job_of_another_reading_is_not_reviewed_or_written() {
+    let w = fill_world();
+    let (st, ev, generation) = opened(&w, (*w.cfg).clone());
+    let id = st
+        .start_fill(generation, &request(None), ev.clone())
+        .unwrap()
+        .id;
+    wait_for(&ev.rec, JobState::Planned);
+    st.run_fill(id, ev.clone()).unwrap();
+    wait_for(&ev.rec, JobState::Done);
+    let yes = [DecisionIn {
+        index: 3,
+        decision: Decision::Accept,
+    }];
+    assert_eq!(st.decide_fill(id, &yes).unwrap().ready, 1);
+
+    let other = common::anbernic_tree(&["GBA"], 2, 0);
+    for root in [w.lib.path(), other.path()] {
+        st.open(root, None, &SystemDb::builtin(), &mut |_| {})
+            .unwrap();
+        assert_eq!(st.decide_fill(id, &yes), Err(IpcError::StaleLibrary));
+        assert_eq!(st.run_fill(id, ev.clone()), Err(IpcError::StaleLibrary));
+    }
+    assert_eq!(st.jobs().current().unwrap().ready, 1);
+    assert!(!w.lib.path().join("ROMS/GBA/Imgs/004 Gldn Rsh.png").exists());
 }

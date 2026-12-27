@@ -717,6 +717,9 @@ export function FillWizard({
               <th scope="col">{t('fill.system')}</th>
               <th scope="col">{t('fill.auto')}</th>
               <th scope="col">{t('fill.review')}</th>
+              {totals.not_searched > 0 && (
+                <th scope="col">{t('fill.notSearched')}</th>
+              )}
               <th scope="col">{t('fill.none')}</th>
             </tr>
           </thead>
@@ -735,14 +738,18 @@ export function FillWizard({
                 </th>
                 <td>{n.format(s.auto)}</td>
                 <td>{n.format(s.review)}</td>
-                <td>{n.format(s.none)}</td>
+                {totals.not_searched > 0 && <td>{n.format(s.not_searched)}</td>}
+                <td>{n.format(s.none - s.not_searched)}</td>
               </tr>
             ))}
             <tr>
               <th scope="row">{t('fill.total')}</th>
               <td>{n.format(totals.auto)}</td>
               <td>{n.format(totals.review)}</td>
-              <td>{n.format(totals.none)}</td>
+              {totals.not_searched > 0 && (
+                <td>{n.format(totals.not_searched)}</td>
+              )}
+              <td>{n.format(totals.none - totals.not_searched)}</td>
             </tr>
           </tbody>
         </table>

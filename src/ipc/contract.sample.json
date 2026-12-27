@@ -357,14 +357,16 @@
       "totals": {
         "auto": 3,
         "review": 1,
-        "none": 1
+        "none": 1,
+        "not_searched": 1
       },
       "per_system": [
         {
           "folder": "SFC",
           "auto": 3,
           "review": 1,
-          "none": 1
+          "none": 1,
+          "not_searched": 1
         }
       ],
       "warnings": [],
@@ -427,12 +429,40 @@
     "locations_written": ["loc-main"],
     "result": {
       "filled": 2,
-      "replaced": 0,
-      "skipped": 2,
-      "no_art": 0,
-      "failed": 1
+      "replaced": 1,
+      "skipped": 1,
+      "no_art": 4,
+      "failed": 1,
+      "covers": {
+        "filled": 2,
+        "games": 9
+      },
+      "existing": 1,
+      "from": ["libretro", "steamgriddb"],
+      "not_done": 6,
+      "not_offered": 2,
+      "not_searched": [
+        {
+          "count": 5,
+          "sources": ["libretro", "steamgriddb"]
+        }
+      ],
+      "not_searched_in": [
+        {
+          "count": 2,
+          "sources": ["libretro"]
+        }
+      ],
+      "review": 1,
+      "with_key": [
+        {
+          "count": 3,
+          "sources": ["steamgriddb"]
+        }
+      ]
     },
-    "error": null
+    "error": null,
+    "ready": 1
   },
   "job_item": {
     "index": 0,
@@ -475,6 +505,12 @@
       "error": "write-denied",
       "message": "write denied"
     }
+  },
+  "source_answer": {
+    "answers": false,
+    "asked_at": 1792130640,
+    "source": "screenscraper",
+    "trouble": "exhausted"
   },
   "job_progress": {
     "job": 4,
