@@ -43,8 +43,10 @@ export interface ViewerZoom {
   fit(): void;
   /** 100 %, where it can be asked for. */
   actual?: (() => void) | undefined;
-  /** Moves what is enlarged. */
-  pan?: ((dx: number, dy: number) => void) | undefined;
+  /** Moves what is enlarged, in the directions where some of it is out of
+   * sight. Nothing: what is shown scrolls by itself. */
+  pan?:
+    { x: boolean; y: boolean; by(dx: number, dy: number): void } | undefined;
 }
 
 /** The keys the viewer owns: never the library's while it is open (D23). */
@@ -163,15 +165,18 @@ export function ViewerFrame({
     if (pan && !command && !media) {
       const sideways = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
       // An enlarged image moves with the arrows when the focus is on it,
-      // and from anywhere with Shift, or up and down.
+      // and from anywhere with Shift, or up and down; only where some of it
+      // is out of sight.
       const inside = stage?.dataset.pans !== undefined;
-      if (zoom?.pan && (inside || e.shiftKey || !sideways)) {
+      const moves = sideways ? zoom?.pan?.x : zoom?.pan?.y;
+      if (moves && (inside || e.shiftKey || !sideways)) {
         e.preventDefault();
-        zoom.pan(...pan);
+        zoom?.pan?.by(...pan);
         return;
       }
-      // A wide .nfo keeps ←/→ to scroll.
-      if (sideways && !e.shiftKey && !scrollsSideways(stage)) {
+      // A wide .nfo or page keeps ←/→ to scroll.
+      const scrolls = !zoom?.pan && scrollsSideways(stage);
+      if (sideways && !e.shiftKey && !scrolls) {
         e.preventDefault();
         const dir = e.key === 'ArrowLeft' ? -1 : 1;
         if (dir < 0 ? canGo.previous : canGo.next) onGo(dir);

@@ -13,6 +13,7 @@ import {
   MAX_ZOOM,
   canPan,
   fitZoom,
+  leastZoom,
   panBy,
   placed,
   stepZoom,
@@ -30,12 +31,16 @@ const CENTRE: Point = { x: 0, y: 0 };
 /** What the zoom bar shows. */
 export interface ImageZoom {
   zoom: number;
-  /** The whole image shows: it cannot be made smaller. */
+  /** At the size that shows the whole image. */
   fitted: boolean;
+  /** It cannot be made smaller. */
+  least: boolean;
   /** It cannot be made larger. */
   most: boolean;
-  /** Some of it is out of sight: it can be moved. */
-  pans: boolean;
+  /** Some of it is out of sight sideways, or up and down: it can be moved
+   * that way. */
+  pansX: boolean;
+  pansY: boolean;
 }
 
 /** The zoom bar's buttons and keys. */
@@ -84,7 +89,10 @@ export function ImageView({
   const [place, setPlace] = useState<ImagePlace>(FITTED);
   const pad = edge ? 0 : PAD;
   const at = image && placed(place, image, stage, pad);
-  const pans = image !== null && canPan(place, image, stage, pad);
+  const out = image && canPan(place, image, stage, pad);
+  const pansX = out?.x ?? false;
+  const pansY = out?.y ?? false;
+  const pans = pansX || pansY;
 
   // Several events can land between two renders (a wheel burst): each one
   // goes on from the last, not from what is on screen.
@@ -141,16 +149,20 @@ export function ImageView({
     report.current = onZoom;
   });
   const zoom = at?.zoom ?? null;
-  const fitted = image !== null && zoom === fitZoom(image, stage, pad);
+  const fit = image && fitZoom(image, stage, pad);
+  const fitted = zoom !== null && zoom === fit;
+  const least = zoom !== null && fit !== null && zoom <= leastZoom(fit) + 1e-4;
   useEffect(() => {
     if (zoom !== null)
       report.current({
         zoom,
         fitted,
+        least,
         most: zoom >= MAX_ZOOM - 1e-4,
-        pans,
+        pansX,
+        pansY,
       });
-  }, [zoom, fitted, pans]);
+  }, [zoom, fitted, least, pansX, pansY]);
 
   // Pointer, wheel and pinch. Native listeners: React's wheel ones are
   // passive, and `gesturechange` it does not know.
@@ -208,6 +220,11 @@ export function ImageView({
     const onMove = (e: PointerEvent) => {
       const was = down.get(e.pointerId);
       if (!was) return;
+      // Released where no `pointerup` came from (a menu, another window).
+      if ((e.buttons & 1) === 0) {
+        onUp(e);
+        return;
+      }
       const now = from(e);
       if (down.size === 2) {
         const before = gap();

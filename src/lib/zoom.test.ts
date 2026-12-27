@@ -43,6 +43,20 @@ describe('zoom of an image in its stage', () => {
     expect(placed(most, image, stage).zoom).toBe(MAX_ZOOM);
   });
 
+  it('an image that fits over 100 % can still be shown at 100 %', () => {
+    const small = { w: 200, h: 300 };
+    const box = { w: 800, h: 600 };
+    expect(fitZoom(small, box)).toBe(MAX_FIT);
+    const c = { x: 0, y: 0 };
+    const own = zoomAt(FITTED, 1, { x: 90, y: 0 }, small, box);
+    expect(placed(own, small, box)).toEqual({ zoom: 1, x: 0, y: 0 });
+    // No smaller than that, and back through the fitted size.
+    expect(placed(zoomAt(own, 0.2, c, small, box), small, box).zoom).toBe(1);
+    expect(zoomAt(own, MAX_FIT, c, small, box)).toBe(FITTED);
+    expect(stepZoom(MAX_FIT, -1, MAX_FIT)).toBeLessThan(MAX_FIT);
+    expect(stepZoom(1, -1, MAX_FIT)).toBe(1);
+  });
+
   it('an edge never leaves its side of the stage', () => {
     const v = zoomAt(FITTED, 1, { x: 0, y: 0 }, image, stage);
     // 1000 wide in 500: 250 each way; 500 high in 500: nowhere to go.
@@ -60,18 +74,20 @@ describe('zoom of an image in its stage', () => {
       stage,
     );
     expect(placed(v, image, { w: 900, h: 500 }).x).toBe(50);
-    // The stage grew until the image fits at that zoom or more.
-    expect(placed(v, image, { w: 1200, h: 900 })).toEqual({
-      zoom: 1.2,
-      x: 0,
-      y: 0,
-    });
+    // The stage grew until all of the image shows: 100 % stays 100 %, and
+    // anything under it is fitted.
+    const large = { w: 1200, h: 900 };
+    expect(placed(v, image, large)).toEqual({ zoom: 1, x: 0, y: 0 });
+    const less = zoomAt(FITTED, 0.8, { x: 0, y: 0 }, image, stage);
+    expect(placed(less, image, large)).toEqual({ zoom: 1.2, x: 0, y: 0 });
   });
 
   it('says when there is something to move', () => {
-    expect(canPan(FITTED, image, stage)).toBe(false);
+    expect(canPan(FITTED, image, stage)).toEqual({ x: false, y: false });
     const v = zoomAt(FITTED, 1, { x: 0, y: 0 }, image, stage);
-    expect(canPan(v, image, stage)).toBe(true);
+    expect(canPan(v, image, stage)).toEqual({ x: true, y: false });
+    const more = zoomAt(FITTED, 2, { x: 0, y: 0 }, image, stage);
+    expect(canPan(more, image, stage)).toEqual({ x: true, y: true });
   });
 
   it('steps by the stops, down to the fitted size', () => {
