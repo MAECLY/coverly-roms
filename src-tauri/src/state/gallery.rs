@@ -361,7 +361,7 @@ impl AppState {
         }
         let entry = session
             .entries
-            .get(id as usize)
+            .get(local as usize)
             .ok_or(IpcError::UnknownEntry(id))?;
         let cfg = self.fill_config();
         let missing = || IpcError::ArtMissing(media_name(media));

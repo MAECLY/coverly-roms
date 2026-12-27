@@ -186,6 +186,8 @@ pub struct AppState {
     drops: Mutex<crate::library::extras::DropTokens>,
     /// Add plans for the add dialog and the running adds (part D D13).
     adds: Arc<Mutex<crate::library::extras::AddPlans>>,
+    /// What «Imágenes» remembers: the sizes it read, the last removal.
+    pub(crate) images: Mutex<crate::library::images::ImagesState>,
     /// The library database folder: `<platform data dir>/library`, never
     /// the job data folder (library spec D1).
     library_dir: PathBuf,
@@ -564,6 +566,7 @@ impl AppState {
             extras: Arc::new(Mutex::new(Default::default())),
             drops: Mutex::new(Default::default()),
             adds: Arc::new(Mutex::new(Default::default())),
+            images: Mutex::default(),
             library_dir: base.data_dir.join(crate::library_db::LIBRARY_DIR),
             resolver: Arc::new(coverly_core::volumes::OsVolumeResolver),
             import_previews: Mutex::new(Default::default()),
@@ -1364,6 +1367,16 @@ impl AppState {
     /// libraries are never touched. Journals keep `absolute(session.root)`
     /// (the root of every app write).
     pub fn undo_last_job(&self, generation: u64) -> Result<UndoView, IpcError> {
+        self.undo_newest_job(generation, None)
+    }
+
+    /// [`Self::undo_last_job`], and only when the newest job is `expect`:
+    /// `nothing-to-undo` otherwise, so a newer one is never undone instead.
+    pub(crate) fn undo_newest_job(
+        &self,
+        generation: u64,
+        expect: Option<&str>,
+    ) -> Result<UndoView, IpcError> {
         let paused = self
             .jobs
             .current()
@@ -1409,6 +1422,7 @@ impl AppState {
                 let ours = matches!(j.kind, JobKind::Fill | JobKind::Covers);
                 !j.undone && ours && slot_of(j).is_some()
             })
+            .filter(|j| expect.is_none_or(|e| e == j.job))
             .ok_or(IpcError::NothingToUndo)?;
         // Every location of the group must be connected now, at the path
         // and on the drive its journal names (A.2 D31, R3): the newest
@@ -2083,6 +2097,16 @@ impl AppState {
         id: u32,
         media: Media,
     ) -> Result<Vec<EntryArtUpdate>, IpcError> {
+        Ok(self.remove_entry_art_job(generation, id, media)?.0)
+    }
+
+    /// [`Self::remove_entry_art`], and the job that set the file aside.
+    pub(crate) fn remove_entry_art_job(
+        &self,
+        generation: u64,
+        id: u32,
+        media: Media,
+    ) -> Result<(Vec<EntryArtUpdate>, Option<String>), IpcError> {
         let (_writing, session, local, cfg) = self.writable_entry(generation, id)?;
         let path = session.entries[local as usize]
             .art
@@ -2103,7 +2127,7 @@ impl AppState {
             stem: &entry.rom.stem,
         };
         let root = absolute_root(&session)?;
-        remove_art_and(
+        let (job, _) = remove_art_and(
             &root,
             &path,
             &rom.old_files(&root, &session.profile, media),
@@ -2112,7 +2136,8 @@ impl AppState {
         )?;
         self.forget_choice(&cfg, &session.entries[local as usize].rom.path, media);
         self.unkeep_pick(generation, id, media);
-        self.refresh_entries(generation, &[id], &SystemDb::builtin())
+        let entries = self.refresh_entries(generation, &[id], &SystemDb::builtin())?;
+        Ok((entries, job))
     }
 
     /// Writes the audit of what is open, read again from disk, to `dest`:

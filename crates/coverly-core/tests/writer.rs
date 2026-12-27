@@ -976,6 +976,43 @@ fn dedupe_jobs_survive_thirty_fill_jobs() {
 }
 
 #[test]
+fn removals_are_kept_by_age_and_take_no_place_of_a_fill() {
+    let tmp = TempDir::new().unwrap();
+    let data = tmp.path();
+    let line = |job: &str, op: &str| {
+        format!(
+            "{{\"type\":\"entry\",\"target\":\"/lib/{job}.png\",\"op\":{{\"kind\":\"{op}\",\"backup\":\"/b\"}}}}\n"
+        )
+    };
+    let job = |id: &str, ops: &[&str]| {
+        bare_journal(data, id, "fill");
+        let path = data.join("jobs").join(format!("{id}.jsonl"));
+        let mut text = fs::read_to_string(&path).unwrap();
+        for op in ops {
+            text.push_str(&line(id, op));
+        }
+        fs::write(path, text).unwrap();
+        id.to_string()
+    };
+    let old = job("20260101T000000Z-0000-0000", &["removed"]);
+    let fills = [
+        job("20261001T000000Z-0000-0000", &["created"]),
+        job("20261002T000000Z-0000-0000", &["removed", "replaced"]),
+    ];
+    let removed: Vec<String> = (10..30)
+        .map(|n| job(&format!("20261016T0000{n}Z-0000-0000"), &["removed"]))
+        .collect();
+    prune_jobs_at(data, 2, 90, oct_17()).unwrap();
+    let left = job_ids(data);
+    assert!(fills.iter().chain(&removed).all(|j| left.contains(j)));
+    assert!(!left.contains(&old), "not for ever");
+    // They are counted too, so some are left however old they are.
+    let later = oct_17() + std::time::Duration::from_secs(400 * 86_400);
+    prune_jobs_at(data, 2, 90, later).unwrap();
+    assert_eq!(job_ids(data).len(), 4);
+}
+
+#[test]
 fn dedupe_and_organise_are_counted_apart() {
     let tmp = TempDir::new().unwrap();
     let data = tmp.path();

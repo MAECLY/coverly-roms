@@ -30,6 +30,7 @@ use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
 mod beside;
 mod disks;
+mod filled;
 #[cfg(windows)]
 pub(crate) use disks::serial_number;
 mod in_use;
@@ -43,6 +44,7 @@ pub use disks::HeldDisks;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use disks::{set_volume_hook, VolumeHook};
+pub use filled::{filled_files, FilledFile};
 use noclobber::is_cross_device;
 pub(crate) use noclobber::{remove_dir, remove_file, rename_noclobber_indexed};
 pub use noclobber::{rename_dir_noclobber, rename_noclobber, same_volume};
@@ -3378,8 +3380,8 @@ pub fn undo_group_with(
 /// newest `keep`.
 pub const KEEP_ORGANIZE_DAYS: u32 = 90;
 
-/// Prunes journals (and their backups and plans), counting fill, organise,
-/// duplicates and Extras jobs separately: [`prune_jobs_at`] with
+/// Prunes journals (and their backups and plans), counting fill, removal,
+/// organise, duplicates and Extras jobs separately: [`prune_jobs_at`] with
 /// [`KEEP_ORGANIZE_DAYS`] and the current time.
 pub fn prune_jobs(data_dir: &Path, keep: usize) -> Result<(), WriteError> {
     prune_jobs_at(data_dir, keep, KEEP_ORGANIZE_DAYS, SystemTime::now())
@@ -3387,11 +3389,13 @@ pub fn prune_jobs(data_dir: &Path, keep: usize) -> Result<(), WriteError> {
 
 /// Keeps the newest `keep` fill journals, the newest `keep` organise
 /// journals, the newest `keep` duplicates journals and the newest `keep`
-/// Extras journals, plus every organise, duplicates or Extras journal
-/// younger than `keep_organize_days` at `now` (its id gives its age); deletes the rest with their `backups/<job>` and
+/// Extras journals, plus every organise, duplicates or Extras journal, and
+/// every one that only took images away («Quitar», one job each), younger
+/// than `keep_organize_days` at `now` (its id gives its age); deletes the rest with their `backups/<job>` and
 /// `jobs/<job>.plan.json`. A few fill runs must never destroy the only way
 /// to put hundreds of moved ROMs back, and a burst of tag edits in the
-/// game panel never pushes an organise journal out.
+/// game panel never pushes an organise journal out. What a pruned fill
+/// wrote is still known ([`filled_files`]).
 pub fn prune_jobs_at(
     data_dir: &Path,
     keep: usize,
@@ -3408,6 +3412,8 @@ pub fn prune_jobs_at(
     // first member decides for every later one.
     let (mut fills, mut organises, mut dedupes, mut extras, mut structures, mut covers) =
         (0usize, 0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut removals = 0usize;
+    let mut gone = Vec::new();
     let mut group_kept: HashMap<String, bool> = HashMap::new();
     for journal in journals(data_dir)? {
         let (kind, group) = header_kind_group(&journal.path);
@@ -3416,6 +3422,10 @@ pub fn prune_jobs_at(
             Some(kept) => kept,
             None => {
                 let kept = match kind {
+                    JobKind::Fill if filled::only_removes(&journal.path) => {
+                        removals += 1;
+                        removals <= keep || young(&journal.job)
+                    }
                     JobKind::Fill => {
                         fills += 1;
                         fills <= keep
@@ -3447,9 +3457,13 @@ pub fn prune_jobs_at(
                 kept
             }
         };
-        if kept || has_unresolved_trash(&journal.path) {
-            continue;
+        if !kept && !has_unresolved_trash(&journal.path) {
+            gone.push(journal);
         }
+    }
+    // Best effort: on a full disk pruning is what makes room.
+    let _ = filled::remember(data_dir, &gone.iter().collect::<Vec<_>>());
+    for journal in gone {
         fs::remove_file(&journal.path).map_err(|e| map_io(e, &journal.path))?;
         let plan = data_dir
             .join("jobs")

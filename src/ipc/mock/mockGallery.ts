@@ -41,7 +41,7 @@ export const MOCK_STYLES: Record<Media, readonly string[]> = {
 };
 
 /** The size the source reports for each type. */
-const SIZES: Record<Media, [number, number]> = {
+export const MEDIA_SIZES: Record<Media, [number, number]> = {
   cover: [600, 900],
   'cover-wide': [920, 430],
   'cover-square': [1024, 1024],
@@ -86,7 +86,7 @@ export function mockSgdbAssets(
   const styles = MOCK_STYLES[media];
   if (styles.length === 0) return [];
   const n = PER_PAGE[page] ?? 0;
-  const [w, h] = SIZES[media];
+  const [w, h] = MEDIA_SIZES[media];
   const out: CandidateView[] = [];
   for (let i = 0; i < n; i++) {
     const k = page * 20 + i;
@@ -136,7 +136,7 @@ export function mockShapeImage(
   hue: number,
   animated = false,
 ): ArtImage {
-  const [w0, h0] = SIZES[media];
+  const [w0, h0] = MEDIA_SIZES[media];
   const scale = 360 / Math.max(w0, h0);
   const [w, h] = [Math.round(w0 * scale), Math.round(h0 * scale)];
   const text = escapeXml(label.length > 32 ? `${label.slice(0, 31)}…` : label);

@@ -2695,6 +2695,30 @@
     "rate-limited",
     "unavailable"
   ],
+  "library_images": [
+    {
+      "added_at": 1766100200,
+      "bytes": 48213,
+      "entry": 0,
+      "format": "png",
+      "height": 430,
+      "mine": true,
+      "slot": "cover-wide",
+      "source": "steamgriddb",
+      "width": 920
+    },
+    {
+      "before": true,
+      "entry": 2,
+      "mine": false,
+      "slot": "cover"
+    }
+  ],
+  "removed_image": {
+    "entries": [],
+    "in_jobs": true,
+    "ticket": 3
+  },
   "pick_reasons": [
     {
       "why": "only"

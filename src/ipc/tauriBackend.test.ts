@@ -143,6 +143,21 @@ describe('Tauri backend', () => {
     ]);
   });
 
+  it('asks for its own window only, by a command of its own', async () => {
+    const calls: [string, unknown][] = [];
+    mockIPC((cmd, args) => {
+      calls.push([cmd, args]);
+      return cmd === 'window_fullscreen' ? true : undefined;
+    });
+    const b = createTauriBackend();
+    expect(await b.windowFullscreen()).toBe(true);
+    await b.setWindowFullscreen(false);
+    expect(calls).toEqual([
+      ['window_fullscreen', {}],
+      ['set_window_fullscreen', { on: false }],
+    ]);
+  });
+
   it('names the game panel commands by id, never by path (part C)', async () => {
     const calls: [string, unknown][] = [];
     mockIPC((cmd, args) => {

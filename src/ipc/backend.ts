@@ -2,6 +2,7 @@
  * The one door from the UI to a backend: the Tauri app, or — in a plain
  * browser (`pnpm dev`) — the deterministic mock.
  */
+import type { LibraryImage, RemovedImage } from './imageTypes';
 import { hasTauriIpc, type AppInfo } from './appInfo';
 import type { DropPoint } from './dropTarget';
 import type {
@@ -154,6 +155,10 @@ export interface Backend {
   readonly kind: 'tauri' | 'mock';
   /** Product name and the app and core versions. */
   appInfo(): Promise<AppInfo>;
+  /** Whether the app's window is full screen. */
+  windowFullscreen(): Promise<boolean>;
+  /** Makes the app's window full screen, or gives it back. */
+  setWindowFullscreen(on: boolean): Promise<void>;
   openLibrary(path: string, profileId?: string): Promise<LibraryView>;
   onScanProgress(cb: (p: ScanProgress) => void): Promise<() => void>;
   recentLibraries(): Promise<RecentLibrary[]>;
@@ -303,6 +308,33 @@ export interface Backend {
     media: Media,
   ): Promise<void>;
   /** The image the library keeps for a slot, connected or not. */
+  /** How many images Coverly wrote or was given («Imágenes»). */
+  countLibraryImages(generation: number): Promise<number>;
+  /** Every image of the connected locations, and what is known of each. */
+  libraryImages(generation: number): Promise<LibraryImage[]>;
+  /** One image, its digest checked: what the viewer says of it. */
+  libraryImage(
+    generation: number,
+    entryId: number,
+    media: Media,
+  ): Promise<LibraryImage>;
+  /** A small picture of an image, at most 640 × 480. */
+  libraryImageThumb(
+    generation: number,
+    entryId: number,
+    media: Media,
+  ): Promise<ArtImage>;
+  removeLibraryImage(
+    generation: number,
+    entryId: number,
+    media: Media,
+  ): Promise<RemovedImage>;
+  /** Brings back the last image removed; `nothing-to-undo` once something
+   * newer was written. */
+  undoRemoveLibraryImage(
+    generation: number,
+    ticket: number,
+  ): Promise<EntryArtUpdate[]>;
   readKeptArt(
     generation: number,
     entryId: number,

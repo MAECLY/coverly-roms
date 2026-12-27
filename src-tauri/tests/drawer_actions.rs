@@ -532,6 +532,36 @@ mod gallery {
         );
     }
 
+    /// «Imágenes» has it too, and «Quitar» there can be taken back.
+    #[test]
+    fn a_kept_logo_is_listed_removed_and_brought_back() {
+        let w = fill_world();
+        let (st, generation) = sgdb_opened(&w, true);
+        st.entry_candidates(generation, 0, Media::Logo, None)
+            .unwrap();
+        st.set_entry_art(generation, 0, Media::Logo, 0).unwrap();
+        let list = st.library_images(generation).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!((list[0].entry, list[0].slot), (0, Media::Logo));
+        assert!(list[0].mine && list[0].added_at.is_some());
+        assert_eq!(list[0].source.as_deref(), Some("steamgriddb"));
+        assert_eq!(
+            st.library_image(generation, 0, Media::Logo).unwrap(),
+            list[0]
+        );
+        let bytes = st.read_entry_art(generation, 0, Media::Logo).unwrap();
+        let gone = st.remove_library_image(generation, 0, Media::Logo).unwrap();
+        assert!(st.library_images(generation).unwrap().is_empty());
+        assert!(st.read_entry_art(generation, 0, Media::Logo).is_err());
+        st.undo_remove_library_image(generation, gone.ticket)
+            .unwrap();
+        assert_eq!(st.library_images(generation).unwrap(), list);
+        assert_eq!(
+            st.read_entry_art(generation, 0, Media::Logo).unwrap(),
+            bytes
+        );
+    }
+
     #[test]
     fn legacy_media_the_layout_lacks_is_still_refused() {
         let w = fill_world();

@@ -416,6 +416,35 @@ describe('Jobs panel', () => {
     expect(useDedupeStore.getState().counts).toEqual({ '/other': 2 });
   });
 
+  it('jobs_panel_undoes_the_last_job_of_any_location', async () => {
+    const { backend, view } = await running();
+    await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
+    const [real] = await backend.jobHistory();
+    useLibraryStore.setState({
+      view: {
+        ...view,
+        locations: [
+          view.locations[0]!,
+          { ...view.locations[0]!, index: 1, id: 'second', path: '/second' },
+        ],
+      },
+    });
+    vi.spyOn(backend, 'jobHistory').mockResolvedValue([
+      {
+        ...real!,
+        root: '/second',
+        location: { id: 'second', label: 'Second' },
+        undone: false,
+      },
+    ]);
+    const dialog = await openPanel();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: 'Undo last job' }),
+      ).toBeEnabled(),
+    );
+  });
+
   it('jobs_panel_lists_copies_the_trash_lost', async () => {
     const { backend, view } = await running();
     await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));

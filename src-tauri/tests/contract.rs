@@ -22,6 +22,7 @@ use coverly_roms_lib::jobs::view::{
     PlanSummaryView, SourceAnswerView, SystemCountsView, UndoView,
 };
 use coverly_roms_lib::library::identify::IdentityView;
+use coverly_roms_lib::library::images::{LibraryImage, RemovedImage};
 use coverly_roms_lib::library::misplaced::{
     ArtPlacesView, CoversProgressEvent, MisplacedView, MovedCoversView,
 };
@@ -365,6 +366,22 @@ fn rust_serialises_the_shared_sample() {
             asset_id: Some(7001),
         },
         "sgdb_game": coverly_roms_lib::state::SgdbGameView { id: 5248, name: "Golden Sun".into(), year: Some(2001), verified: true, current: true },
+        "library_images": [
+            LibraryImage {
+                entry: 0,
+                slot: Media::CoverWide,
+                mine: true,
+                before: false,
+                source: Some("steamgriddb".into()),
+                added_at: Some(1_766_100_200),
+                width: Some(920),
+                height: Some(430),
+                bytes: Some(48_213),
+                format: Some("png".into()),
+            },
+            LibraryImage { entry: 2, before: true, ..LibraryImage::default() },
+        ],
+        "removed_image": RemovedImage { entries: vec![], ticket: 3, in_jobs: true },
         "pick_reasons": [PickReason::Only, PickReason::Consensus { count: 3, next: 1 }, PickReason::SourceOrder { source: "libretro".into() }, PickReason::EmbeddedFirst, PickReason::Region { rom: true }, PickReason::User],
     });
     if std::env::var_os("COVERLY_PRINT_SAMPLE").is_some() {

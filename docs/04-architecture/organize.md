@@ -319,7 +319,7 @@ Builds older than the archive work read these ops as `Unknown` and refuse to und
 - An unknown op kind (a journal from a newer Coverly) makes that job **not undoable** in `list_jobs` (`undoable: false`) instead of breaking the listing.
 - Undo of a `moved` entry needs the source root present; otherwise it is refused (`write-denied` on that root) instead of reporting every file as failed.
 - **Later jobs**: `write::later_jobs(job)` lists newer, not-undone jobs whose root or source root overlaps the job's root (a fill that wrote `ROMS/GBA/Imgs/…`, a later organise of the organised tree). The app (`organize_undo`) and `coverly undo --job` refuse with those jobs unless asked to include them, then undo them newest first (`undo_jobs_in_order`).
-- **Pruning** (at the end of every fill run, `prune_jobs_at`): fill, organise and dedupe journals are counted separately, the newest `safety.undo_depth` of each kind kept; organise and dedupe journals are also kept while younger than `settings.organize.keep_organize_journals_days` (90).
+- **Pruning** (at the end of every fill run, `prune_jobs_at`): fill, organise and dedupe journals are counted separately, the newest `safety.undo_depth` of each kind kept; organise and dedupe journals, and the ones that only removed images, are also kept while younger than `settings.organize.keep_organize_journals_days` (90).
 - **Dedupe jobs** (`kind: "dedupe"`) use only these ops (`dir-created`, `moved`, `created`, `replaced`, and `archive-trash`/`archive-trashed`/`archive-kept` for a copy sent to the Trash) and undo through the same code: see [dedupe.md](./dedupe.md#journal-ops-dd-9). Pruning removes the journal with its `.plan.json` and backups.
 
 ## Cache schema v2

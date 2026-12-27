@@ -241,12 +241,13 @@ export function JobsPanel({
   // Rust refuses while paused and only undoes jobs on pictures of the
   // open library (an organise job is undone from its history row below, which
   // checks later jobs first).
+  const ours = (h: JobHistoryItem) =>
+    h.root === view.root ||
+    (h.location !== undefined &&
+      view.locations.some((l) => l.id === h.location?.id));
   /** The job «Undo last job» takes back: the newest one on pictures. */
   const last = history.find(
-    (h) =>
-      !h.undone &&
-      h.root === view.root &&
-      (h.kind === 'fill' || h.kind === 'covers'),
+    (h) => !h.undone && ours(h) && (h.kind === 'fill' || h.kind === 'covers'),
   );
   const canUndo = !running && job?.state !== 'paused' && last !== undefined;
 

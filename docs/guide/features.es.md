@@ -35,6 +35,13 @@ Si eliges sustituir imágenes (`--overwrite backup`), antes guarda una copia en
 la carpeta de datos de la app, no en la tarjeta. No escribe nada fuera de la
 carpeta que abriste.
 
+**Ver todas tus imágenes.** «Imágenes», en la barra lateral, enseña las que has
+añadido, o todas las de la biblioteca. En **Mural** están juntas, cada una con
+su forma real; en **Por juego** hay una fila por juego y una columna por tipo, y
+al pulsar un hueco se busca esa imagen. Un clic abre la imagen en grande, con su
+fuente, su fecha y su tamaño, y desde ahí se cambia o se quita. Se puede
+recuperar.
+
 **Organizar ROMs sueltas.** Elige una carpeta de descargas llena de zips y
 Coverly propone una carpeta por sistema, con el formato que elijas (de serie,
 Anbernic de fábrica: `ROMS/GBA/`, `ROMS/GB/`, `ROMS/SFC/`…). Cada archivo se

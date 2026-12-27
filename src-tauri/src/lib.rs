@@ -114,6 +114,8 @@ pub fn run() {
         .on_window_event(on_window_event)
         .invoke_handler(tauri::generate_handler![
             ipc::app_info,
+            ipc::window_fullscreen,
+            ipc::set_window_fullscreen,
             integrations::integrations_view,
             integrations::integrations_status,
             integrations::check_service,
@@ -253,6 +255,12 @@ pub fn run() {
             ipc::set_entry_art,
             ipc::set_entry_art_from_file,
             ipc::remove_entry_art,
+            ipc::library_images,
+            ipc::count_library_images,
+            ipc::library_image,
+            ipc::library_image_thumb,
+            ipc::remove_library_image,
+            ipc::undo_remove_library_image,
             ipc::export_audit,
             ipc::export_job_report,
             ipc::get_settings,
