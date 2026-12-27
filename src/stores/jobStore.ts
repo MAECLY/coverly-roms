@@ -5,6 +5,7 @@
  */
 import { create } from 'zustand';
 
+import { stageAfter, type FillStage } from '@/components/progress/seatQueue';
 import { getBackend, type Backend } from '@/ipc/backend';
 import { BackendError, toBackendError } from '@/ipc/errors';
 import type {
@@ -52,6 +53,8 @@ function toAskAgain(job: JobView | null): string[] {
 interface JobStore {
   job: JobView | null;
   progress: JobProgressEvent | null;
+  /** Where the scene of the last fill is; it stays once the fill ends. */
+  stage: FillStage | null;
   error: BackendError | null;
   history: JobHistoryItem[];
   lastUndo: UndoView | null;
@@ -100,6 +103,7 @@ interface JobStore {
 const initial = {
   job: null,
   progress: null,
+  stage: null,
   error: null,
   history: [],
   lastUndo: null,
@@ -182,7 +186,13 @@ export const useJobStore = create<JobStore>()((set, get) => {
   ): Promise<boolean> {
     const stamp = sourcesStamp();
     const before = get().askedAgain;
-    set({ progress: null, lastUndo: null, askedAgain, stillDown: null });
+    set({
+      progress: null,
+      stage: null,
+      lastUndo: null,
+      askedAgain,
+      stillDown: null,
+    });
     const ok = await act(async (b) => {
       const view = await b.startFill(generation, request);
       set({ last: { job: view.id, generation, request, stamp } });
@@ -205,7 +215,8 @@ export const useJobStore = create<JobStore>()((set, get) => {
           ready: Promise.all([
             b.onJobProgress((p) => {
               const cur = get().job;
-              if (!cur || p.job === cur.id) set({ progress: p });
+              if (!cur || p.job === cur.id)
+                set({ progress: p, stage: stageAfter(get().stage, p) });
             }),
             b.onJobChanged(onChanged),
             b.onEntriesUpdated((u) =>

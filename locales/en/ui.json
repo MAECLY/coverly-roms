@@ -1508,6 +1508,34 @@
     "muosSecondCard": "If this is the second card, muOS will use its artwork instead of the first card's.",
     "asking": "Asking {source}…",
     "askingHint": "Checking whether its server delivers images.",
+    "scene": {
+      "gather": "Looking for art, game by game",
+      "apply": "The images drop into their slots",
+      "thisWrite": "In this write: {counts}"
+    },
+    "tally": {
+      "found": "{n} with an image",
+      "foundOne": "1 with an image",
+      "not_searched": "{n} not searched",
+      "not_searchedOne": "1 not searched",
+      "filled": "{n} filled",
+      "filledOne": "1 filled",
+      "replaced": "{n} replaced",
+      "replacedOne": "1 replaced",
+      "no_art": "{n} unavailable",
+      "no_artOne": "1 unavailable",
+      "failed": "{n} failed",
+      "failedOne": "1 failed"
+    },
+    "trouble": {
+      "down": "{source}: not responding",
+      "offline": "{source}: no connection",
+      "limited": "{source}: asks to wait",
+      "closed": "{source}: closed for overload",
+      "exhausted": "{source}: limit for today used up",
+      "auth": "{source}: does not accept your key",
+      "rejected": "{source}: does not accept this version of Coverly"
+    },
     "sourceNotInBuild": "This version of Coverly cannot use {source}, so it was not searched.",
     "searchAgain": "Search again",
     "chooseSources": "Choose sources",

@@ -1080,6 +1080,28 @@ export interface JobItemView {
 
 export type ItemFilter = 'all' | 'auto' | 'review' | 'failed';
 
+/** What one game of a search, or one image of a write, came to. */
+export type Ending =
+  | 'found'
+  | 'found-partly'
+  | 'nothing'
+  | 'not-searched'
+  | 'filled'
+  | 'replaced'
+  | 'no-art'
+  | 'failed'
+  | 'kept';
+
+/** How many games or images came to each ending so far. */
+export interface Tally {
+  found: number;
+  not_searched: number;
+  filled: number;
+  replaced: number;
+  no_art: number;
+  failed: number;
+}
+
 export interface JobProgressEvent {
   job: number;
   phase: Phase;
@@ -1088,6 +1110,13 @@ export interface JobProgressEvent {
   label: string;
   /** See {@link JobProgress.asking}. */
   asking?: string;
+  /** What everything that is over came to, exact in every event. */
+  tally: Tally;
+  /** What each game or image that ended since the last event came to: at
+   * most the last 32. */
+  landed?: Ending[];
+  /** The sources in trouble so far. */
+  troubles?: SourceTrouble[];
 }
 
 export interface EntryArtUpdate {

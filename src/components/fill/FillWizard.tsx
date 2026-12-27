@@ -64,6 +64,7 @@ import { useViewStore } from '@/stores/viewStore';
 
 import { CandidateImage } from './CandidateImage';
 import { FillOutcome, OutcomeActions } from './FillOutcome';
+import { FillScene } from './FillScene';
 import { spokenSource, useCanRepeat, useSourcesChanged } from './fillSources';
 import { SourcesAhead } from './SourcesAhead';
 import { SourcesDown } from './SourcesDown';
@@ -173,6 +174,7 @@ export function FillWizard({
   const n = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const job = useJobStore((s) => s.job);
   const progress = useJobStore((s) => s.progress);
+  const stage = useJobStore((s) => s.stage);
   const error = useJobStore((s) => s.error);
   const pending = useJobStore((s) => s.pending);
   const start = useJobStore((s) => s.start);
@@ -591,6 +593,8 @@ export function FillWizard({
   /** The summary step (a plain render function: `Samples` must not remount on every progress event). */
   function renderSummary() {
     if (!job || job.generation !== view.generation) return null;
+    const scene =
+      stage?.job === job.id && stage.phase === 'gather' ? stage : null;
     if (job.state === 'gathering') {
       const p = progress?.job === job.id ? progress : null;
       if (asking !== undefined) {
@@ -609,46 +613,60 @@ export function FillWizard({
           </div>
         );
       }
-      return (
+      const numbers = (
         <div className="grid gap-2">
-          <p role="status" className="m-0">
+          <p className="m-0 tabular-nums">
             {t('fill.gathering', {
               done: n.format(p?.done ?? 0),
               total: n.format(p?.total ?? 0),
             })}
           </p>
           <Progress
+            slots={12}
             max={p?.total || 1}
             value={Math.min(p?.done ?? 0, p?.total || 1)}
-            aria-label={t('fill.summary')}
+            aria-label={t('jobs.progressLabel')}
           />
-          {p?.label ? (
-            <p className="hint mono truncate" title={p.label}>
-              {p.label}
-            </p>
-          ) : null}
         </div>
+      );
+      return (
+        <>
+          {/* Said once: the numbers below change too often to be spoken. */}
+          <p role="status" className="sr-only">
+            {t('jobs.state.gathering')}
+          </p>
+          {scene ? (
+            <FillScene stage={scene} stopped={false}>
+              {numbers}
+            </FillScene>
+          ) : (
+            numbers
+          )}
+        </>
       );
     }
     if (job.state === 'paused' && job.paused) {
       return (
-        <Alert
-          variant="warning"
-          role="alert"
-          action={
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={pending}
-              onClick={() => void resume()}
-            >
-              {t('jobs.resume')}
-            </Button>
-          }
-        >
-          <AlertTitle>{t(`jobs.pause.${job.paused.kind}`)}</AlertTitle>
-          <AlertDescription>{t('fill.pausedHint')}</AlertDescription>
-        </Alert>
+        <>
+          {scene && <FillScene stage={scene} stopped />}
+          <Alert
+            variant="warning"
+            role="alert"
+            action={
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={pending}
+                onClick={() => void resume()}
+              >
+                {t('jobs.resume')}
+              </Button>
+            }
+          >
+            <AlertTitle>{t(`jobs.pause.${job.paused.kind}`)}</AlertTitle>
+            <AlertDescription>{t('fill.pausedHint')}</AlertDescription>
+          </Alert>
+        </>
       );
     }
     if (job.state === 'failed') {

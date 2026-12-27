@@ -8,6 +8,18 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+
+- **Watch a fill as it happens.** While it searches, each game passes under a
+  line: a cover rises when an image is found, the slot stays empty when nobody
+  has it, and a «?» marks what could not be searched. While it writes, a cover
+  drops into its slot only once its image is on the card; one that failed
+  leaves the slot empty, with a mark.
+  - Beside it, how many games have an image, were not searched or failed, and
+    which source is not responding or asks to wait.
+  - It stays still when the fill is paused or the window is hidden. With
+    reduced motion, the picture changes without moving.
+
 ## [0.6.5] - 2026-12-27
 
 Coverly says when a service is down, keeps filling with the others, and tells

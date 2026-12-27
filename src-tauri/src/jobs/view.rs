@@ -10,7 +10,7 @@ use coverly_core::plan::{
     confidence, Counts, Decision, NoneReason, Plan, PlanAction, PlanItem, PlanNote,
 };
 use coverly_core::profiles::Media;
-use coverly_core::progress::{PauseKind, Phase};
+use coverly_core::progress::{Ending, PauseKind, Phase, Tally};
 use coverly_core::sources::screenscraper::AccountCheck;
 use coverly_core::sources::{Candidate, KeyCheck, MatchKind, SourceTrouble, TroubleKind, Votes};
 use coverly_core::write::{JobKind, JobSummary, OverwritePolicy, UndoReport};
@@ -606,6 +606,15 @@ pub struct JobProgressEvent {
     /// See [`JobProgressView::asking`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub asking: Option<String>,
+    /// What everything that is over came to, exact in every event.
+    pub tally: Tally,
+    /// What each game or image that ended since the last event came to: at
+    /// most the last 32.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub landed: Vec<Ending>,
+    /// The sources in trouble so far.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub troubles: Vec<SourceTrouble>,
 }
 
 /// Payload of `library-entries-updated`.

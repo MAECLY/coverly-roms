@@ -61,6 +61,7 @@ import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 
 import { FillOutcome, OutcomeActions } from './FillOutcome';
+import { FillScene } from './FillScene';
 import { spokenSource } from './fillSources';
 import { JobResult, ResultActions } from './JobResult';
 import { CataloguesDown, SourcesDown } from './SourcesDown';
@@ -90,6 +91,7 @@ export function JobsPanel({
   );
   const job = useJobStore((s) => s.job);
   const progress = useJobStore((s) => s.progress);
+  const stage = useJobStore((s) => s.stage);
   const history = useJobStore((s) => s.history);
   const lastUndo = useJobStore((s) => s.lastUndo);
   const error = useJobStore((s) => s.error);
@@ -160,6 +162,45 @@ export function JobsPanel({
     running && p !== null && p.done >= RATE_MIN_DONE && rate !== null;
   const left = timed && p ? etaSeconds(p.total - p.done, rate) : null;
   const eta = left === null ? null : etaKey(left);
+  /** Its picture. Once it ends, only that of what it wrote. */
+  const phase =
+    state === 'gathering'
+      ? 'gather'
+      : state === 'paused'
+        ? job?.paused?.phase
+        : 'apply';
+  const scene =
+    stage?.job === jobId && stage?.phase === phase && !unsearched
+      ? stage
+      : null;
+  const readout = running && (
+    <WorkReadout
+      bar={{
+        max: p?.total || 1,
+        value: Math.min(p?.done ?? 0, p?.total || 1),
+        slots: 12,
+      }}
+      label={t('jobs.progressLabel')}
+      {...(amount
+        ? {
+            amount: tr('jobs.progress', amount, ['done', 'total']),
+            amountText: t('jobs.progress', amount),
+          }
+        : {})}
+      {...(timed && p
+        ? {
+            rate: (
+              <span>
+                {tr('progress.perMinute', {
+                  n: n.format(Math.round(rate * 60)),
+                })}
+              </span>
+            ),
+            eta: eta ? <span>{t(eta.key, eta.vars)}</span> : null,
+          }
+        : {})}
+    />
+  );
   const finished =
     state === 'done' ||
     state === 'paused' ||
@@ -382,6 +423,9 @@ export function JobsPanel({
       <DialogContent
         size="lg"
         hideClose
+        // It is centred: with a job, its height is not that of its content,
+        // or everything in it would move as the job goes.
+        className={cn(job && 'h-[calc(100dvh-48px)] max-h-[640px]')}
         aria-describedby={undefined}
         ref={contentRef}
         // Focus the dialog itself, as before: the first button may be Cancel.
@@ -393,12 +437,26 @@ export function JobsPanel({
         <DialogHeader>
           <DialogTitle>{t('jobs.title')}</DialogTitle>
         </DialogHeader>
-        <DialogBody className="grid content-start gap-5">
+        <DialogBody className="grid content-start gap-5 [scrollbar-gutter:stable]">
           {job ? (
             <section aria-labelledby="jobs-current" className="grid gap-2.5">
-              <h3 id="jobs-current" className={sectionTitle}>
-                {t('jobs.current')}
-              </h3>
+              {/* Above everything that comes and goes while it runs, so
+                  that a click on Cancel never misses it. */}
+              <div className="flex min-h-7 items-center justify-between gap-4">
+                <h3 id="jobs-current" className={sectionTitle}>
+                  {t('jobs.current')}
+                </h3>
+                {(running || state === 'paused') && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={pending}
+                    onClick={() => void cancel()}
+                  >
+                    {t('jobs.cancel')}
+                  </Button>
+                )}
+              </div>
               {unsearched ? (
                 <FillOutcome
                   job={job}
@@ -409,6 +467,7 @@ export function JobsPanel({
                 />
               ) : (
                 <p
+                  role="status"
                   className={cn(
                     'm-0',
                     job.state === 'done' && 'font-semibold text-cr-text',
@@ -458,56 +517,23 @@ export function JobsPanel({
                   ))}
                 </dl>
               )}
+              {scene && (
+                <FillScene
+                  stage={scene}
+                  stopped={!running}
+                  over={!running && state !== 'paused'}
+                >
+                  {readout}
+                </FillScene>
+              )}
               {running && (
                 <div className="grid gap-2">
-                  <WorkReadout
-                    bar={{
-                      max: p?.total || 1,
-                      value: Math.min(p?.done ?? 0, p?.total || 1),
-                    }}
-                    label={t('jobs.progressLabel')}
-                    {...(amount
-                      ? {
-                          amount: tr('jobs.progress', amount, [
-                            'done',
-                            'total',
-                          ]),
-                          amountText: t('jobs.progress', amount),
-                        }
-                      : {})}
-                    {...(timed && p
-                      ? {
-                          rate: (
-                            <span>
-                              {tr('progress.perMinute', {
-                                n: n.format(Math.round(rate * 60)),
-                              })}
-                            </span>
-                          ),
-                          eta: eta ? <span>{t(eta.key, eta.vars)}</span> : null,
-                        }
-                      : {})}
-                  />
+                  {!scene && readout}
                   {p?.asking !== undefined && (
                     <p className="m-0 text-ui text-cr-text-secondary">
                       {t('fill.asking', { source: spokenSource(t, p.asking) })}
                     </p>
                   )}
-                  {p?.label ? (
-                    <p className="hint mono truncate" title={p.label}>
-                      {p.label}
-                    </p>
-                  ) : null}
-                  <div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={pending}
-                      onClick={() => void cancel()}
-                    >
-                      {t('jobs.cancel')}
-                    </Button>
-                  </div>
                 </div>
               )}
               {job.state === 'paused' && job.paused && (
@@ -516,14 +542,6 @@ export function JobsPanel({
                   role="alert"
                   action={
                     <>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={pending}
-                        onClick={() => void cancel()}
-                      >
-                        {t('jobs.cancel')}
-                      </Button>
                       {away && (
                         <Button
                           variant="outline"

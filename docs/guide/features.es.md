@@ -299,7 +299,8 @@ Cuatro pasos. Los dos primeros no escriben nada.
    (o pasas `--apply`), no se escribe nada. Antes de buscar ves qué fuentes se
    van a usar y a cuál le falta la clave. Si ninguna puede responder, Coverly
    dice cuál falla y por qué, y puedes buscar otra vez. Si solo falla una, se
-   sigue con las demás.
+   sigue con las demás. Mientras tanto ves cómo queda cada juego: con imagen,
+   sin ella o sin buscar.
 3. **Decide solo las dudosas.** Esperan en una cola que recorres con el
    teclado, y la elegida dice por qué.
 4. **Aplica, y deshaz si no te convence.** Las imágenes se escriben de una en

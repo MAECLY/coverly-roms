@@ -13,7 +13,7 @@ use coverly_core::identify::{Identifier, IdentifyOptions, MatchMethod};
 use coverly_core::net::testing::MockServer;
 use coverly_core::net::{NetConfig, NetError, PoliteHttp, UreqHttp};
 use coverly_core::profiles::Media;
-use coverly_core::progress::{NoProgress, PauseKind, ProgressEvent, ProgressSink};
+use coverly_core::progress::{Ending, NoProgress, PauseKind, ProgressEvent, ProgressSink};
 use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::sources::{
     ArtQuery, ArtSource, Candidate, MatchKind, SourceError, SourceTrouble, TroubleKind,
@@ -607,6 +607,40 @@ fn the_second_pass_counts_its_games() {
         "0/3", "1/3", "2/3", "ask busy", "asked", "0/3", "1/3", "2/3",
     ];
     assert_eq!(*told.0.lock().unwrap(), want);
+}
+
+/// What each game came to, and what it had come to before.
+#[derive(Default)]
+struct Came(std::sync::Mutex<Vec<(Ending, Option<Ending>)>>);
+
+impl ProgressSink for Came {
+    fn event(&self, e: ProgressEvent) {
+        if let ProgressEvent::Ended { ending, before, .. } = e {
+            self.0.lock().unwrap().push((ending, before));
+        }
+    }
+}
+
+#[test]
+fn a_source_asked_again_corrects_what_was_said_of_each_game() {
+    let busy = || Busy {
+        until: 1,
+        wait: 0,
+        calls: AtomicUsize::new(0),
+    };
+    let (came, go) = (Came::default(), AtomicBool::new(false));
+    run_saying(&[&Fake::ok("a", vec![]), &busy()], &came, &go);
+    let first = (Ending::NotSearched, None);
+    let then = (Ending::Found, Some(Ending::NotSearched));
+    let told = came.0.into_inner().unwrap();
+    assert_eq!(told, [first, first, first, then, then, then]);
+
+    // Nobody else is on, so the run pauses at the first game: one left
+    // halfway has not come to anything.
+    let came = Came::default();
+    let g = run_saying(&[&busy()], &came, &go);
+    assert!(g.paused.is_some());
+    assert!(came.0.into_inner().unwrap().is_empty());
 }
 
 /// Cancels as soon as it hears that a source is waited for.
