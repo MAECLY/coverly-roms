@@ -8,6 +8,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+mod baked;
 /// The OS credential store, shared by the app and the CLI.
 #[cfg(feature = "keychain")]
 pub mod keychain;
@@ -210,7 +211,8 @@ impl std::fmt::Debug for Secret {
 }
 
 /// ScreenScraper developer credentials, baked in at build time from
-/// `COVERLY_SS_DEVID` / `COVERLY_SS_DEVPASSWORD` (never in git).
+/// `COVERLY_SS_DEVID` / `COVERLY_SS_DEVPASSWORD` (never in git). They are
+/// the app's, not the user's, and are masked in the binary (see `baked`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DevCredentials {
     pub id: Secret,
@@ -221,8 +223,8 @@ impl DevCredentials {
     /// `None` = ScreenScraper is not available in this build.
     pub fn from_build() -> Option<DevCredentials> {
         DevCredentials::from_values(
-            option_env!("COVERLY_SS_DEVID"),
-            option_env!("COVERLY_SS_DEVPASSWORD"),
+            baked::baked!("COVERLY_SS_DEVID").as_deref(),
+            baked::baked!("COVERLY_SS_DEVPASSWORD").as_deref(),
         )
     }
 

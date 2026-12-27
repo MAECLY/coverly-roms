@@ -8,6 +8,7 @@ mod devices_fx;
 use std::path::PathBuf;
 
 use assert_cmd::Command;
+use coverly_core::addons::testing::{bps, ips};
 use devices_fx::{noise, put, tree, T};
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
@@ -758,16 +759,17 @@ fn rules_show_where_each_answer_comes_from() {
     let id = c.choice();
     (c.device(&["rules", &id]).assert().success())
         .stdout(contains("Only the games that are chosen go").and(contains("Coverly")));
-    (c.device(&["rules", &id, "--skip", "dlc", "--take", "mods"])
+    (c.device(&["rules", &id, "--skip", "dlc", "--take", "cheats"])
         .assert()
         .success())
     .stdout(contains("the device").and(contains("does not count or copy them yet")));
+    (c.device(&["rules", &id, "--take", "mods"]).assert().code(2)).stderr(contains("one by one"));
     let aurora = c.game(&id, "Aurora");
     let v = c.json(&["rules", &id, "--game", &aurora, "--take", "dlc"]);
     let parts = v["parts"].as_array().unwrap();
     let from = |name: &str| parts.iter().find(|p| p["part"] == name).unwrap()["from"].clone();
     assert_eq!(
-        (from("dlc"), from("mods")),
+        (from("dlc"), from("cheats")),
         ("game".into(), "device".into())
     );
     let v = c.json(&["rules", &id, "--games", "all"]);
@@ -784,6 +786,76 @@ fn rules_show_where_each_answer_comes_from() {
     assert_eq!(c.will(&id, "Bravo"), "refused nothing");
     c.json(&["rules", &id, "--games", "chosen"]);
     assert_eq!(c.will(&id, "Aurora"), "no nothing");
+}
+
+#[test]
+fn a_mod_goes_when_it_is_said_by_its_name() {
+    let c = Cards::new();
+    c.put("Library", "snes/Quest/Quest.sfc", 4096);
+    let lib = c.path("Library");
+    put(&lib, "snes/Quest/Mods/Spanish.ips", &ips(), T);
+    put(&lib, "snes/Quest/Mods/Other.bps", &bps(9999, 7), T);
+    let id = c.choice();
+    let quest = c.game(&id, "Quest");
+    (c.device(&["rules", &id, "--game", &quest])
+        .assert()
+        .success())
+    .stdout(
+        contains("Mods/Spanish.ips: no")
+            .and(contains(
+                "Mods/Other.bps: stays in the library, as it is for another version",
+            ))
+            .and(contains("the original no longer starts there")),
+    );
+    let pick = |item: &str| c.device(&["pick", &id, "--game", &quest, "--item", item]);
+    (pick("Mods/Other.bps=yes").assert().code(2)).stderr(contains("another version"));
+    (pick("Mods/None.ips=yes").assert().code(2)).stderr(contains("Mods/Spanish.ips"));
+    pick("Mods/Spanish.ips=yes").assert().success();
+    let v = c.json(&["rules", &id, "--game", &quest]);
+    let taken: Vec<_> = (v["mods"].as_array().unwrap().iter())
+        .map(|m| (m["rel"].as_str().unwrap(), m["take"].as_bool().unwrap()))
+        .collect();
+    let want = [("Mods/Other.bps", false), ("Mods/Spanish.ips", true)];
+    assert_eq!(taken, want);
+    (c.device(&["sync", &id, "--yes-this-card", "--apply"])
+        .assert())
+    .success();
+    assert_eq!(
+        std::fs::read(c.path("Uno").join("roms/snes/Quest.ips")).unwrap(),
+        ips()
+    );
+    (c.device(&["rules", &id, "--game", &quest])
+        .assert()
+        .success())
+    .stdout(contains("Mods/Spanish.ips: on the device"));
+}
+
+/// As in its sheet: the game stays as it is, and gets only the mod.
+#[test]
+fn a_mod_does_not_choose_a_game_that_is_there() {
+    let c = Cards::new();
+    for (name, size) in [("Quest", 4096), ("Changed", 5000)] {
+        c.put("Library", &format!("snes/{name}/{name}.sfc"), size);
+        let lib = c.path("Library");
+        put(&lib, &format!("snes/{name}/Mods/Spanish.ips"), &ips(), T);
+        c.put("Uno", &format!("roms/snes/{name}.sfc"), size);
+    }
+    let id = c.choice();
+    // It was the same, and is not any more.
+    c.put("Uno", "roms/snes/Changed.sfc", 6000);
+    c.json(&["compare", &id]);
+    let pick = |game: &str, item: &str| {
+        c.device(&["pick", &id, "--game", &c.game(&id, game), "--item", item])
+    };
+    assert_eq!(c.will(&id, "Quest"), "as-is nothing");
+    (pick("Quest", "Mods/Spanish.ips=yes").assert().success())
+        .stdout(contains("1 mod answered for"));
+    assert_eq!(c.will(&id, "Quest"), "as-is complete");
+    pick("Quest", "Mods/Spanish.ips=no").assert().success();
+    assert_eq!(c.will(&id, "Quest"), "as-is nothing");
+    (pick("Changed", "Mods/Spanish.ips=yes").assert().code(2))
+        .stderr(contains("the game there is not the same as yours"));
+    assert_eq!(c.will(&id, "Changed"), "as-is nothing");
 }
 
 #[test]
@@ -1000,6 +1072,8 @@ fn json_has_a_pinned_shape() {
         "game",
         "goes",
         "items",
+        "mods",
+        "mods_away",
         "parts",
         "system",
         "systems",

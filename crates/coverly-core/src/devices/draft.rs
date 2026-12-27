@@ -12,9 +12,10 @@ use super::choice::{
     ChoicePart, GameAnswer, Goes, Of, Picked, Resolved, Rules, Take,
 };
 use super::held::held_rows;
+use super::mods::{is_mod, Mods};
 use super::parts::{game_parts, Fit, Item};
 use super::space::{going, Space, Wanted};
-use super::view::{matching, whole, DeviceRow, RowsQuery, Shown, Will};
+use super::view::{left_there, matching, whole, DeviceRow, RowsQuery, Shown, Status, Will};
 use super::{ArtPlace, Device, DeviceError};
 use crate::library::snapshot::GameKind;
 use crate::library::LibraryDb;
@@ -129,11 +130,13 @@ pub struct GameOn {
     pub alone: bool,
     /// Of [`ASKED`].
     pub parts: Vec<(ChoicePart, Resolved)>,
-    /// All its updates and DLC, also the ones that are there or stay in
+    /// All its updates, DLC and mods, also the ones that are there or stay in
     /// the library.
     pub items: Vec<ChoiceItem>,
     /// Answered by themselves, and no longer in the library.
     pub gone: Vec<String>,
+    /// It has mods, in a location that is not connected: `items` has none.
+    pub mods_away: bool,
     pub art_place: Option<ArtPlace>,
 }
 
@@ -160,17 +163,40 @@ pub fn on_device(
     let rules = load_rules(db, device_id)?.with_members(base.followed.clone());
     let there = row.as_ref().is_some_and(|r| r.device.is_some());
     let may_go = rules.may_go(&system, game, GameKind::parse(&kind), there);
-    let parts = game_parts(db, &device, Some(&[game.to_string()]))?.remove(game);
+    let mut parts = game_parts(db, &device, Some(&[game.to_string()]))?;
+    let connected = |id: &str| {
+        base.versions
+            .root(id)
+            .filter(|_| !offline.contains(id))
+            .cloned()
+    };
+    let mods = Mods::of(db, &device, [game], connected)?;
+    let mods_away = mods.away.contains(game);
+    mods.join(&mut parts);
+    let parts = parts.remove(game);
     let alone = parts.as_ref().is_some_and(|p| p.alone);
+    let as_is = row.as_ref().filter(|r| r.goes == Goes::AsIs);
+    // One that stays as it was gets a mod only if it is the same game.
+    let not_same = match as_is.map(|r| r.status) {
+        None | Some(Status::Same) => false,
+        Some(Status::OtherFormat) => !left_there(db.conn(), device_id)?.contains(game),
+        Some(_) => true,
+    };
     let items: Vec<ChoiceItem> = (parts.into_iter().flat_map(|p| p.items))
-        .map(|item| ChoiceItem {
-            take: item_goes(&rules, &system, game, &item.part, &item.rel, item.newest),
-            item,
+        .map(|mut item| {
+            let goes = item.fit == Fit::Goes && item.on_device != Some(true);
+            if not_same && goes && item.part == ChoicePart::Mods {
+                item.fit = Fit::NotSame;
+            }
+            ChoiceItem {
+                take: item_goes(&rules, &system, game, &item.part, &item.rel, item.newest),
+                item,
+            }
         })
         .collect();
     let here: HashSet<String> = items.iter().map(|i| item_key(&i.item.rel)).collect();
     let mut gone: Vec<String> = (rules.items_of(game))
-        .filter(|(rel, _)| !here.contains(&item_key(rel)))
+        .filter(|(rel, _)| !here.contains(&item_key(rel)) && !(mods_away && is_mod(rel)))
         .map(|(rel, _)| rel.to_string())
         .collect();
     gone.sort();
@@ -191,6 +217,7 @@ pub fn on_device(
             .into(),
         items,
         gone,
+        mods_away,
         system_id: system,
         art_place: device.storages.first().and_then(|s| s.art_place),
     })

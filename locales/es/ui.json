@@ -453,7 +453,7 @@
   },
   "about": {
     "license": "Licencia: AGPL-3.0-only. Coverly ROMs es software libre; su nombre y su logotipo son marcas (ver Marcas).",
-    "noTelemetry": "Sin telemetría: Coverly ROMs solo contacta con las fuentes de arte y de datos que actives (incluido el catálogo de Switch y su respaldo en línea) y, salvo que lo desactives, con el servidor de actualizaciones.",
+    "noTelemetry": "Sin telemetría: Coverly ROMs solo contacta con las fuentes de arte y de datos que estén activadas (incluido el catálogo de Switch y su respaldo en línea) y, salvo que lo desactives, con el servidor de actualizaciones.",
     "updates": "Canal de actualizaciones: {channel}.",
     "link": {
       "repo": "Código fuente",
@@ -771,7 +771,7 @@
     "bad-variant": "Esa variante no existe",
     "library-not-empty": "Tu biblioteca ya tiene juegos. Exporta una copia antes; solo se importa en una biblioteca nueva o vacía.",
     "no-ra-account": "Falta la cuenta de RetroAchievements",
-    "bad-key": "El servicio no acepta ese usuario o esa clave.",
+    "bad-key": "RetroAchievements no acepta ese usuario o esa clave. La clave es la «Web API Key» de su web (Settings → Keys), no tu contraseña.",
     "offline": "No se ha podido conectar con el servicio. Revisa la conexión e inténtalo de nuevo.",
     "rate-limited": "El servicio pide ir más despacio. Inténtalo en unos minutos.",
     "busy": "Ya hay una comprobación en curso.",
@@ -2598,7 +2598,7 @@
       "connectedAs": "Conectado como {name}",
       "showBadges": "Mostrar los iconos de los logros",
       "enable": "Activar logros",
-      "keyLabel": "Clave web",
+      "keyLabel": "Web API Key (no es tu contraseña)",
       "saveAndTest": "Guardar y probar",
       "testKey": "Probar clave"
     },
@@ -4337,7 +4337,9 @@
         "updates": "{n} actualizaciones",
         "updatesOne": "1 actualización",
         "dlc": "{n} DLC",
-        "dlcOne": "1 DLC"
+        "dlcOne": "1 DLC",
+        "mods": "{n} mods",
+        "modsOne": "1 mod"
       },
       "will": {
         "title": "Qué pasará",
@@ -4416,6 +4418,11 @@
         "extract-first": "Antes hay que extraerlo.",
         "not-supported": "El emulador de esta consola no lo usa.",
         "no-emulator": "No sabemos qué emulador usa esta consola.",
+        "in-archive": "Un parche solo se lleva junto a un juego que no esté comprimido.",
+        "not-on-discs": "RetroArch no aplica parches a los juegos de disco.",
+        "other-rom": "Es para otra versión del juego.",
+        "other-there": "Allí ya hay otro parche junto al juego: bórralo de la consola para poner este.",
+        "not-same": "El juego de allí no es el mismo que el de tu biblioteca, o no se sabe.",
         "not-known": "No sabemos dónde lo busca el emulador de esta consola."
       },
       "allUpdates": "De {n} juegos van todas las actualizaciones: no se sabe cuál es la última.",
@@ -4507,7 +4514,8 @@
         "updateFile": "Actualización: {name}",
         "dlc": "DLC: {name}",
         "art": "Carátula",
-        "of": "{item}, de {title}"
+        "of": "{item}, de {title}",
+        "mod": "Mod: {name}"
       },
       "own": "{n} juegos con su propia elección",
       "ownOne": "1 juego con su propia elección",
@@ -4573,7 +4581,7 @@
       "extras": "Extras",
       "saves": "Partidas",
       "savesLater": "Llegará con las partidas.",
-      "notYet": "Coverly guarda lo que digas aquí, pero todavía no copia ni cuenta los mods, los trucos ni los extras.",
+      "notYet": "Coverly guarda lo que digas aquí, pero todavía no copia ni cuenta los trucos ni los extras. Los mods se eligen uno a uno en la ficha de cada juego.",
       "emulators": "Qué emulador usas",
       "emulatorOf": "Emulador de {system}",
       "emulatorNone": "No lo he dicho",
@@ -4934,12 +4942,15 @@
       "maybeHas": "{item}: no se sabe si ya está en {name}",
       "stays": "{item}: se queda en la biblioteca. {why}",
       "gone": "Dijiste algo de «{item}», que ya no está en la biblioteca.",
-      "adds": "Con lo elegido se añadirán {size} de actualizaciones y DLC.",
+      "adds": "Con lo elegido se añadirán {size} de actualizaciones, DLC y mods.",
       "takeIt": "Llevarlo",
       "heldOther": "Quitaste {title} de {name}, así que esta otra versión tampoco se copia sola. Si la quieres, elígela en la tabla de {name}.",
       "takeTo": "Llevar a {name}",
       "takeToWhich": "Llevar a",
-      "see": "Ver {name}"
+      "see": "Ver {name}",
+      "mods": "Mods",
+      "modsNote": "Solo se copian los que marques. Un parche junto al juego se aplica solo: en {name} ya no arrancará el original. De los parches de un juego solo va uno.",
+      "modsAway": "Tiene mods, pero están en una ubicación que no está conectada."
     },
     "backLibrary": "Biblioteca"
   }
