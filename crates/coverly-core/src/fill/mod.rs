@@ -7,6 +7,7 @@
 
 pub mod search;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -523,10 +524,17 @@ fn any_can_answer(
         if units.is_empty() {
             continue;
         }
-        progress.event(ProgressEvent::Asking {
-            source: source.id().to_string(),
-        });
-        able |= source.prepare(&units).is_ok();
+        let said = Cell::new(false);
+        let asking = || {
+            said.set(true);
+            progress.event(ProgressEvent::Asking {
+                source: Some(source.id().to_string()),
+            });
+        };
+        able |= source.prepare(&units, &asking).is_ok();
+        if said.get() {
+            progress.event(ProgressEvent::Asking { source: None });
+        }
     }
     able
 }

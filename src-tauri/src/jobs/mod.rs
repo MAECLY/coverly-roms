@@ -409,7 +409,7 @@ impl ProgressSink for Bridge<'_> {
                 (phase, 0, total, String::new())
             }
             ProgressEvent::Asking { source } => {
-                asking = Some(source);
+                asking = source;
                 (Phase::Gather, 0, 0, String::new())
             }
             ProgressEvent::Item {

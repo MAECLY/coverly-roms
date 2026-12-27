@@ -435,8 +435,9 @@ pub trait ArtSource: Send + Sync {
     }
     /// Before a run that wants `units`: an error when it cannot answer any
     /// of them now, so the run need not go game by game to find out. Asks
-    /// nothing when what it kept is enough.
-    fn prepare(&self, _units: &[(&System, Media)]) -> Result<(), SourceError> {
+    /// nothing when what it kept is enough; calls `asking` before its first
+    /// request.
+    fn prepare(&self, _units: &[(&System, Media)], _asking: &dyn Fn()) -> Result<(), SourceError> {
         Ok(())
     }
 }
