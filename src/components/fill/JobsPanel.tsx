@@ -203,11 +203,12 @@ export function JobsPanel({
   // open library (an organise job is undone from its history row below, which
   // checks later jobs first).
   /** The job «Undo last job» takes back: the newest one on pictures. */
+  const ours = (h: JobHistoryItem) =>
+    h.root === view.root ||
+    (h.location !== undefined &&
+      view.locations.some((l) => l.id === h.location?.id));
   const last = history.find(
-    (h) =>
-      !h.undone &&
-      h.root === view.root &&
-      (h.kind === 'fill' || h.kind === 'covers'),
+    (h) => !h.undone && ours(h) && (h.kind === 'fill' || h.kind === 'covers'),
   );
   const canUndo = !running && job?.state !== 'paused' && last !== undefined;
 
