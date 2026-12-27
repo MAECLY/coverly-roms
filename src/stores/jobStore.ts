@@ -14,7 +14,7 @@ import type {
   JobHistoryItem,
   JobProgressEvent,
   JobView,
-  SourceId,
+  AskedId,
   UndoView,
 } from '@/ipc/types';
 
@@ -64,9 +64,9 @@ interface JobStore {
    * started. */
   stillDown: {
     job: number;
-    sources: SourceId[];
+    sources: AskedId[];
     /** Those of them that reached their daily limit. */
-    limited: SourceId[];
+    limited: AskedId[];
     at: number;
   } | null;
   /** A job without anything to write that the user already closed: the
@@ -81,7 +81,7 @@ interface JobStore {
    * those. The sources are asked first: `false`, and no job, when none of
    * them answers. Nor while something is left to review or to write: the
    * new job would take the place of this one, and lose it. */
-  repeatPending(sources: readonly SourceId[]): Promise<boolean>;
+  repeatPending(sources: readonly AskedId[]): Promise<boolean>;
   dismiss(job: number): void;
   decide(decisions: DecisionIn[]): Promise<boolean>;
   run(): Promise<boolean>;
@@ -263,7 +263,7 @@ export const useJobStore = create<JobStore>()((set, get) => {
       const { last, job } = get();
       if (!last || job?.id !== last.job || leftToSettle(job) > 0) return false;
       set({ pending: true, error: null, stillDown: null });
-      let up: SourceId[];
+      let up: AskedId[];
       try {
         const b = await getBackend();
         const answers = await b.checkFillSources(job.id, [...sources]);

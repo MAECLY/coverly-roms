@@ -374,9 +374,15 @@ impl AppState {
                 continue;
             };
             match t.kind {
-                // Neither an outage nor what this build lacks says anything
+                // Neither an outage, a wait nor this build says anything
                 // about the key or the account.
-                TroubleKind::MissingKey | TroubleKind::NotResponding | TroubleKind::NotInBuild => {}
+                TroubleKind::MissingKey
+                | TroubleKind::NotResponding
+                | TroubleKind::NotInBuild
+                | TroubleKind::Limited
+                | TroubleKind::Offline
+                | TroubleKind::Closed
+                | TroubleKind::AppRejected => {}
                 TroubleKind::Auth => {
                     book.health.insert(
                         e.id.clone(),

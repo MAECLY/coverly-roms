@@ -430,6 +430,7 @@ impl<'a> WikidataSource<'a> {
         SourceError::Net(NetError::RateLimited {
             host: host_of(&self.cfg.api),
             status: 429,
+            retry_after: None,
         })
     }
 

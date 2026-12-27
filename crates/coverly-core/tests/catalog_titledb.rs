@@ -1044,6 +1044,7 @@ fn nlib_rate_limit_pauses_and_caches_nothing() {
         Err(NetError::RateLimited {
             host: "api.nlib.cc".into(),
             status: 429,
+            retry_after: None,
         })
     });
     let out = ask(

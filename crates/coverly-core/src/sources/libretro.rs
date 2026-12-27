@@ -258,14 +258,9 @@ fn unlisted(system: &str) -> SourceError {
     }
 }
 
-/// `result`, or what was `kept` from before when it failed. A rate limit
-/// always surfaces, because it must pause the job.
+/// `result`, or what was `kept` from before when it failed.
 fn or_kept<T>(result: Result<T, SourceError>, kept: Option<T>) -> Result<T, SourceError> {
-    match result {
-        Err(e @ SourceError::Net(NetError::RateLimited { .. })) => Err(e),
-        Err(e) => kept.ok_or(e),
-        ok => ok,
-    }
+    result.or_else(|e| kept.ok_or(e))
 }
 
 /// What is kept of one listing a run needs.
@@ -291,8 +286,8 @@ pub struct LibretroSource<'a> {
     live_root: Mutex<Option<Remembered<Vec<String>>>>,
     /// A folder and the root both failed: nothing else is asked in this run.
     server_down: AtomicBool,
-    /// The first look at the server ([`ArtSource::prepare`]) was refused or
-    /// did not get through: the same answer for the rest of the run.
+    /// A request was refused or did not get through, after its retries: the
+    /// same answer for the rest of the run ([`ArtSource::wake`] ends it).
     unreachable: Mutex<Option<NetError>>,
     /// Server folders with a listing with names read in this run.
     named: Mutex<HashSet<String>>,
@@ -353,7 +348,11 @@ impl<'a> LibretroSource<'a> {
         let req = HttpRequest::get(url)
             .max_bytes(MAX_INDEX_BYTES)
             .if_none_match(kept.and_then(|s| s.etag.clone()));
-        let resp = self.http.get(&req)?;
+        let resp = self.http.get(&req).inspect_err(|e| {
+            if e.pauses() {
+                *lock(&self.unreachable) = Some(e.clone());
+            }
+        })?;
         match (resp.status, kept) {
             (304, Some(kept)) => {
                 self.cache.touch_json(ns, key)?;
@@ -759,6 +758,23 @@ impl ArtSource for LibretroSource<'_> {
         system.libretro.is_some() && named_dir(media).is_some()
     }
 
+    /// The kept lists still answer for their systems.
+    fn rest(&self) -> bool {
+        if !self.is_down() {
+            self.server_down.store(true, Ordering::Relaxed);
+        }
+        true
+    }
+
+    /// Only after a wait: an outage lasts for the run.
+    fn wake(&self) {
+        *lock(&self.unreachable) = None;
+    }
+
+    fn is_down(&self) -> bool {
+        self.server_down.load(Ordering::Relaxed) || lock(&self.unreachable).is_some()
+    }
+
     /// Reads the root first, unless every listing needed is here and
     /// fresh: an outage is known before any game. A bad root alone is not
     /// one: with a kept root, one folder that is needed is asked too.
@@ -782,6 +798,7 @@ impl ArtSource for LibretroSource<'_> {
             return Ok(());
         }
         if !matches!(e, SourceError::Net(NetError::RateLimited { .. })) {
+            let refused = lock(&self.unreachable).take();
             // The folder likeliest to exist, so that a 404 means something.
             let probe = listings
                 .iter()
@@ -794,13 +811,12 @@ impl ArtSource for LibretroSource<'_> {
                     return Ok(());
                 }
             }
-        }
-        match &e {
-            SourceError::NotResponding { .. } => self.server_down.store(true, Ordering::Relaxed),
-            SourceError::Net(n) if n.pauses() => {
-                *lock(&self.unreachable) = Some(n.clone());
+            if refused.is_some() {
+                *lock(&self.unreachable) = refused;
             }
-            _ => {}
+        }
+        if matches!(e, SourceError::NotResponding { .. }) {
+            self.server_down.store(true, Ordering::Relaxed);
         }
         // Old lists still answer for their systems.
         if listings.iter().any(|l| l.here) {

@@ -379,6 +379,7 @@ impl SwitchCatalog {
                     out.paused = Some(NetError::RateLimited {
                         host: crate::net::host_of(&req.url),
                         status: 429,
+                        retry_after: resp.retry_after,
                     });
                     break;
                 }

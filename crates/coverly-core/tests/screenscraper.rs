@@ -15,7 +15,7 @@ use coverly_core::sources::screenscraper::{
     SsConfig, QUERY_VALUE, SOFTNAME,
 };
 use coverly_core::sources::{
-    ArtQuery, ArtSource, ExtId, ExtIdKind, FetchHint, KeyCheck, MatchKind, SourceError,
+    ArtQuery, ArtSource, ExtId, ExtIdKind, FetchHint, KeyCheck, MatchKind, SourceError, TroubleKind,
 };
 use coverly_core::systems::SystemDb;
 use percent_encoding::utf8_percent_encode;
@@ -350,17 +350,37 @@ fn a_reached_quota_skips_screenscraper_for_the_run() {
 }
 
 #[test]
-fn closed_servers_pause_and_refused_credentials_do_not() {
-    for (status, pauses) in [(401u16, true), (423, true), (403, false), (426, false)] {
+fn a_closed_server_can_wait_and_a_refused_version_cannot() {
+    for (status, closed) in [(401u16, true), (423, true), (403, false), (426, false)] {
         let w = w();
         w.server
             .mock(&jeu_infos_path(), MockResponse::status(status));
         let e = run(&w, Media::Cover, Some(&hashes())).unwrap_err();
-        let paused = matches!(&e, SourceError::Net(n) if n.pauses());
-        assert_eq!(paused, pauses, "{status}: {e}");
-        if !pauses {
-            assert!(e.is_source_wide());
-        }
+        assert_eq!(e.pause_kind().is_some(), closed, "{status}: {e}");
+        assert_eq!(e.is_source_wide(), !closed);
+        let kind = match closed {
+            true => TroubleKind::Closed,
+            false => TroubleKind::AppRejected,
+        };
+        assert_eq!(e.trouble(), Some(kind));
+        assert!(!e.to_string().contains("check the key"), "{e}");
+    }
+}
+
+#[test]
+fn a_server_fault_says_which_question_failed_and_never_who_asked() {
+    let w = w();
+    w.server.mock(&jeu_infos_path(), MockResponse::status(500));
+    let e = run(&w, Media::Cover, Some(&hashes())).unwrap_err();
+    let SourceError::Net(NetError::Status { status: 500, url }) = &e else {
+        panic!("{e}");
+    };
+    assert!(
+        url.contains("jeuInfos.php?") && url.contains("systemeid="),
+        "{url}"
+    );
+    for private in ["devid", "devpassword", "ssid", "sspassword"] {
+        assert!(!url.contains(private), "{url}");
     }
 }
 
@@ -445,10 +465,17 @@ fn the_user_account_is_sent_only_when_complete_and_checked_cheaply() {
         check_account(&w.http, &w.cfg, &dev(), None).verdict,
         KeyCheck::Missing
     );
+    // Its answer to a wrong user or password, the program being right.
     w.server.mock(&path, MockResponse::status(403));
     assert_eq!(
         check_account(&w.http, &w.cfg, &dev(), Some(&user())).verdict,
         KeyCheck::Invalid
+    );
+    w.server.mock(&path, MockResponse::status(426));
+    assert_eq!(
+        check_account(&w.http, &w.cfg, &dev(), Some(&user())).verdict,
+        KeyCheck::Unavailable,
+        "the program was refused, not the account"
     );
     assert_eq!(DevCredentials::from_values(Some(" "), Some("x")), None);
     assert_eq!(DevCredentials::from_values(Some("a"), None), None);

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { JobView, SearchOutcome, SearchSource } from '@/ipc/types';
-import { fixableBy } from '@/lib/fillOutcome';
+import { CATALOGUES, fixableBy } from '@/lib/fillOutcome';
 import {
   integration,
   integrationDomId,
@@ -21,6 +21,7 @@ import {
   useClock,
   useSourcesChanged,
 } from './fillSources';
+import { CataloguesDown } from './SourcesDown';
 import { SourceList, SourceRow, type SourceTone } from './SourceRow';
 
 interface Said {
@@ -35,6 +36,10 @@ function describe(s: SearchSource): Said {
     state: `fill.outcome.state.${key}`,
     cause: `fill.outcome.cause.${cause}`,
   });
+  if (s.source === CATALOGUES) {
+    const key = s.trouble ?? 'not-responding';
+    return plain('warn', key, 'catalogues');
+  }
   switch (s.trouble) {
     case 'missing-key':
       if (integrationForSource(s.source)?.kind === 'account')
@@ -49,7 +54,12 @@ function describe(s: SearchSource): Said {
     case 'exhausted':
       return plain('warn', 'exhausted');
     case 'not-in-build':
-      return plain('off', 'not-in-build');
+    case 'app-rejected':
+      return plain('off', s.trouble);
+    case 'limited':
+    case 'closed':
+    case 'offline':
+      return plain('warn', s.trouble);
     case 'not-responding':
       if (s.answered !== 'nothing') return plain('warn', 'some');
       return plain(
@@ -100,7 +110,9 @@ export function FillOutcome({
   // A repeat that failed again must not read like the first time.
   const still = missing
     ? sources.find(
-        (s) => s.trouble === 'not-responding' && askedAgain.includes(s.source),
+        (s) =>
+          (s.trouble === 'not-responding' || s.trouble === 'offline') &&
+          askedAgain.includes(s.source),
       )
     : undefined;
   let text: string;
@@ -165,7 +177,11 @@ export function FillOutcome({
                 <SourceRow
                   key={s.source}
                   tone={d.tone}
-                  name={spokenSource(t, s.source)}
+                  name={
+                    s.source === CATALOGUES
+                      ? t('fill.catalogues')
+                      : spokenSource(t, s.source)
+                  }
                   state={
                     s.asked_at === undefined
                       ? state
@@ -195,6 +211,10 @@ export function FillOutcome({
             </details>
           )}
         </>
+      )}
+      {/* Said of a search that somebody answered. */}
+      {(outcome === 'partial' || outcome === 'full') && (
+        <CataloguesDown plan={job.plan} />
       )}
     </div>
   );

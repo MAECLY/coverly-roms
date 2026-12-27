@@ -6,12 +6,14 @@ import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
-import type { ItemErrorKind, JobView, SourceId } from '@/ipc/types';
+import type { AskedId, ItemErrorKind, JobView } from '@/ipc/types';
 import {
+  CATALOGUES,
   keySources,
   leftToSettle,
   pendingWork,
   resultLines,
+  asksToWait,
   troubleOf,
   type ResultLine,
 } from '@/lib/fillOutcome';
@@ -47,6 +49,10 @@ function useReadySources(job: JobView): readonly string[] {
 }
 const NONE: readonly string[] = [];
 
+/** Only a name was missing: every source answered. */
+const isUnnamed = (l: ResultLine) =>
+  l.kind === 'not_searched_in' && l.sources.every((id) => id === CATALOGUES);
+
 /** What a finished fill did with every image it was asked for (spec
  * 2026-12-26 §1.4): the games first, then the counts and why. */
 export function JobResult({
@@ -68,23 +74,24 @@ export function JobResult({
   const n = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const list = (type: 'conjunction' | 'disjunction', of: readonly string[]) =>
     new Intl.ListFormat(locale, { type }).format(of);
-  const names = (ids: readonly SourceId[]) =>
+  const names = (ids: readonly AskedId[]) =>
     list(
       'conjunction',
       ids.map((id) => spokenSource(t, id)),
     );
-  const one = (key: string, ids: readonly SourceId[]) =>
+  const one = (key: string, ids: readonly AskedId[]) =>
     t(`jobs.why.${key}${ids.length > 1 ? 'Many' : ''}`, {
       source: names(ids),
     });
 
-  function stuckWhy(ids: readonly SourceId[]): string {
+  function stuckWhy(ids: readonly AskedId[]): string {
     const [id] = ids;
     if (id === undefined || ids.length > 1) return one('stuck', ids);
     switch (troubleOf(job, id)) {
       case 'auth':
         return one('stuckRejected', ids);
       case 'not-in-build':
+      case 'app-rejected':
         return one('stuckBuild', ids);
       default:
         return one(
@@ -95,10 +102,15 @@ export function JobResult({
         );
     }
   }
-  const limited = (ids: readonly SourceId[]) =>
-    ids.every((id) => troubleOf(job, id) === 'exhausted');
+  /** One reason for several sources: the one they share, or the plainest. */
+  function reason<T>(ids: readonly AskedId[], quota: T, wait: T, down: T): T {
+    const all = ids.map((id) => troubleOf(job, id));
+    if (all.every((k) => k === 'exhausted')) return quota;
+    return all.every(asksToWait) ? wait : down;
+  }
 
   function label(l: ResultLine): string {
+    if (isUnnamed(l)) return t('jobs.totals.not_named');
     return l.kind === 'not_searched_in'
       ? t('jobs.totals.not_searched_in', { source: names(l.sources) })
       : t(`jobs.totals.${l.kind}`);
@@ -114,12 +126,16 @@ export function JobResult({
       case 'not_searched':
         return list('disjunction', [
           ...(l.down.length > 0
-            ? [one(limited(l.down) ? 'limited' : 'down', l.down)]
+            ? [one(reason(l.down, 'limited', 'waiting', 'down'), l.down)]
             : []),
           ...(l.stuck.length > 0 ? [stuckWhy(l.stuck)] : []),
         ]);
       case 'not_searched_in':
-        return one(limited(l.sources) ? 'itsQuota' : 'itsServer', l.sources);
+        if (isUnnamed(l)) return t('jobs.why.not_named');
+        return one(
+          reason(l.sources, 'itsQuota', 'itsWait', 'itsServer'),
+          l.sources,
+        );
       case 'failed':
         return firstError ? t(`jobs.error.${firstError}`) : '';
       default:
@@ -128,8 +144,8 @@ export function JobResult({
   }
 
   /** Why the check of a repeat started nothing, source by source. */
-  function stillWhy(ids: readonly SourceId[], limited: readonly SourceId[]) {
-    const say = (key: string, of: readonly SourceId[]) =>
+  function stillWhy(ids: readonly AskedId[], limited: readonly AskedId[]) {
+    const say = (key: string, of: readonly AskedId[]) =>
       of.length > 0
         ? [
             t(`jobs.still.${key}${of.length > 1 ? 'Many' : ''}`, {
@@ -226,7 +242,7 @@ export function ResultActions({
   generation: number;
   onClose(): void;
   onReview(): void;
-  onSearch(sources: readonly SourceId[]): void;
+  onSearch(sources: readonly AskedId[]): void;
   onWrite(): void;
 }) {
   const t = useT();
