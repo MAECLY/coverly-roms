@@ -464,6 +464,9 @@ pub struct ManualOptions {
     /// The library location the write lands in (library A.2): undo finds
     /// the journal by it even after the drive's path changed.
     pub tag: crate::write::JournalTag,
+    /// The folder of the library that is told where the image came from;
+    /// `None` when there is none.
+    pub library_dir: Option<PathBuf>,
 }
 
 impl Default for ManualOptions {
@@ -475,6 +478,7 @@ impl Default for ManualOptions {
             keep_jobs: KEEP_JOBS,
             keep_organize_days: KEEP_ORGANIZE_DAYS,
             tag: Default::default(),
+            library_dir: None,
         }
     }
 }
@@ -1132,7 +1136,10 @@ impl FillEnv<'_> {
                 alternatives: Vec::new(),
             },
         };
-        let plan = Plan::single(root, profile, item);
+        let plan = Plan {
+            library_dir: history.library_dir.clone(),
+            ..Plan::single(root, profile, item)
+        };
         let opts = ApplyOptions {
             overwrite: OverwritePolicy::Backup,
             include_review: false,
