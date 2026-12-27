@@ -127,7 +127,7 @@ export function JobsPanel({
   const [structureUndone, setStructureUndone] = useState<
     Record<string, StructureUndo>
   >({});
-  const rows = useMemo(() => foldHistory(history), [history]);
+  const folded = useMemo(() => foldHistory(history), [history]);
   /** A drive-left pause of a library location (A.2 D57): «Reanudar»
    * waits until the refreshed view shows that location connected. */
   const away = job?.paused?.kind === 'volume' ? job.paused.location : undefined;
@@ -139,6 +139,16 @@ export function JobsPanel({
   const running = isRunning(job);
   const jobId = job?.id ?? null;
   const state = job?.state ?? null;
+  // What is being written now is the current job above: its journal is not
+  // closed yet, which in the history would read as a job that stopped.
+  const newest = folded[0];
+  const open =
+    running &&
+    state !== 'gathering' &&
+    newest?.kind === 'fill' &&
+    !newest.complete &&
+    !newest.undone;
+  const rows = open ? folded.slice(1) : folded;
   const tr = useRichT();
   const p = progress && job && progress.job === job.id ? progress : null;
   const rate = useRate(running ? jobId : null, p?.done ?? null, {
