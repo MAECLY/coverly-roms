@@ -8,6 +8,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-27
+
+Coverly says when a service is down, keeps filling with the others, and tells
+you what it found and what it could not.
+
 ### Added
 
 - **See how your services are doing.** «Integrations», in the status bar, on the
