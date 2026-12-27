@@ -35,6 +35,7 @@ pub mod parts;
 pub mod pictures;
 pub mod places;
 pub mod plan;
+pub mod put_back;
 pub mod read;
 pub mod removal;
 pub mod remove;

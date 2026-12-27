@@ -587,6 +587,45 @@ pub(crate) fn game_xml(existing: &str, rom: &str) -> Option<String> {
     existing.get(game.start..game.end).map(str::to_string)
 }
 
+/// Puts whole `<game>`s at the end of a list, each with the path it is of.
+/// One that the list names again stays as it is there. `None`: no change.
+pub(crate) fn put_back_games(
+    existing: &str,
+    games: &[(String, String)],
+) -> Result<Option<String>, MergeError> {
+    let doc = scan_bounded(existing)?;
+    let index = PathIndex::new(existing, &doc);
+    let nl = newline_of(existing);
+    let mut seen = HashSet::new();
+    let mut text = String::new();
+    for (rom, xml) in games {
+        let key = norm(rom);
+        if index.find(&key, &[]).is_none() && seen.insert(key) {
+            text.push_str(&format!("{nl}\t{xml}"));
+        }
+    }
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let r = &doc.root;
+    let out_of_place = || MergeError::Malformed("offsets out of place".into());
+    let (from, to, text) = if r.empty {
+        (r.start, r.end, format!("<gameList>{text}{nl}</gameList>"))
+    } else {
+        let inner = existing
+            .get(r.inner_start..r.inner_end)
+            .ok_or_else(out_of_place)?;
+        let at = r.inner_start + inner.trim_end().len();
+        let ends = inner[inner.trim_end().len()..].contains('\n');
+        (at, at, if ends { text } else { text + nl })
+    };
+    let before = existing.get(..from).ok_or_else(out_of_place)?;
+    let after = existing.get(to..).ok_or_else(out_of_place)?;
+    let out = format!("{before}{text}{after}");
+    scan(&out).map_err(|e| MergeError::Malformed(format!("the list would be broken: {e}")))?;
+    Ok(Some(out))
+}
+
 /// Where `game` is in `xml`, with its line if nothing else is on it.
 fn with_its_line(xml: &str, game: &Elem) -> (usize, usize) {
     let indent = indent_before(xml, game.start);

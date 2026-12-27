@@ -552,7 +552,7 @@ impl Card<'_> {
     }
 
     /// Makes a folder. One that is there by now is as good.
-    fn make_dir(&self, rel: &str) -> Result<(), Stop> {
+    pub fn make_dir(&self, rel: &str) -> Result<(), Stop> {
         self.there()?;
         let path = self.path(rel).map_err(|e| self.no_way(e))?;
         let double = Double::of(&path);

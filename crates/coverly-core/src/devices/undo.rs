@@ -90,6 +90,9 @@ pub fn undo_copy(
 ) -> Result<DeviceUndo, DeviceError> {
     let _lease = StorageLease::take(env.library_dir, leave.storage())?;
     let read = device_job(env.data_dir, job)?;
+    if read.is_removal() {
+        return Err(DeviceError::BadChoice);
+    }
     is_its_card(db, &leave, &read, only_what_matches)?;
     may_begin(&leave, env)?;
     let said = env.write.answers.holding(leave.path());

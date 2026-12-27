@@ -130,6 +130,15 @@ pub fn nothing_is_lost(c: &Copying, had: &HashSet<Vec<u8>>, when: &str) {
     if c.p.root().is_dir() {
         has.extend(contents(&c.p.root()));
     }
-    let lost = had.iter().filter(|b| !has.contains(*b)).count();
-    assert_eq!(lost, 0, "{when}: {lost} files are nowhere");
+    // The list of before is there, and only a list: a game is never.
+    let is_list = |b: &Vec<u8>| b.starts_with(b"<gameList>");
+    let backups = contents(&c.data().join("backups"));
+    has.extend(backups.into_iter().filter(is_list));
+    let lost: Vec<String> = (had.iter().filter(|b| !has.contains(*b)))
+        .map(|b| {
+            let start = String::from_utf8_lossy(&b[..b.len().min(40)]).into_owned();
+            format!("{} bytes: {start:?}", b.len())
+        })
+        .collect();
+    assert!(lost.is_empty(), "{when}: nowhere: {lost:#?}");
 }

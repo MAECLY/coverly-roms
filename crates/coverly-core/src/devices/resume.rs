@@ -10,7 +10,8 @@ use super::copy::{
     CopyWhy, Run, Stop, Todo,
 };
 use super::journal::{
-    device_job, DeviceJob, DeviceJournal, DeviceTag, GameState, JobGame, OpenFile, ReadyFile,
+    device_job, DeviceJob, DeviceJournal, DeviceTag, GameState, JobGame, OpenFile, OutState,
+    ReadyFile,
 };
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
@@ -62,6 +63,22 @@ pub fn looks_as_left(card: &Path, job: &DeviceJob) -> Left {
             let named = is_there(&f.to, f.size);
             let there = named || (g.state == GameState::Ready && is_there(&f.temp, f.size));
             left.there += usize::from(there);
+        }
+    }
+    // What a removal left is that they are not there. A card that never had
+    // them looks the same: it is told from this one by what proves which it is.
+    for o in &job.outs {
+        let files = o.open.iter().flat_map(|open| &open.files);
+        for f in files {
+            let (named, aside) = (is_there(&f.rel, f.size), is_there(&f.aside, f.size));
+            let as_left = match o.state {
+                OutState::Open => named || aside,
+                OutState::Going | OutState::Done => o.stayed.contains(&f.rel) || !named,
+                OutState::Undone => named,
+                OutState::Dropped(_) | OutState::Undoing => continue,
+            };
+            left.of += 1;
+            left.there += usize::from(as_left);
         }
     }
     left
@@ -141,6 +158,9 @@ pub fn resume_copy(
 ) -> Result<CopyReport, DeviceError> {
     let _lease = StorageLease::take(env.library_dir, leave.storage())?;
     let read = device_job(env.data_dir, job)?;
+    if read.is_removal() {
+        return Err(DeviceError::BadChoice);
+    }
     if read.is_list_lost() {
         return Err(DeviceError::ListLost);
     }

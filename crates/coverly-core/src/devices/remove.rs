@@ -20,10 +20,10 @@ use super::copy::{
 };
 use super::identity::Held;
 use super::journal::{
-    paused_job, DeviceJournal, DeviceTag, OutStep, OutgoingFile, OutgoingGame, OutgoingPicture,
-    PickBefore, SafeIn,
+    paused_job, DeviceJournal, DeviceTag, LeftBy, OutStep, OutgoingFile, OutgoingGame,
+    OutgoingPicture, PickBefore, SafeIn,
 };
-use super::keep::{KeepFail, Keeper, NewKept};
+use super::keep::{KeepFail, Keeper, KeptLine, NewKept};
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
 use super::listing::join;
@@ -352,11 +352,10 @@ impl Remover<'_, '_> {
         }
         self.journal.out(item, OutStep::Going).map_err(full)?;
         self.card.at(Step::Going, &self.card.root)?;
-        let known: Vec<Known> = ready.iter().map(|r| r.known).collect();
+        let known: Vec<Option<Known>> = ready.iter().map(|r| Some(r.known)).collect();
         let stayed = self.delete(&open, &known)?;
         self.close(item, &open, &stayed)?;
-        let is_kept = |f: &OutgoingFile| matches!(f.safe, SafeIn::Kept { .. });
-        Ok((stayed, open.files.iter().any(is_kept)))
+        Ok((stayed, open.is_kept()))
     }
 
     /// Reads a file of the card whole, and finds its bytes in the library or
@@ -429,7 +428,13 @@ impl Remover<'_, '_> {
             system: game.system.clone(),
             game: game.game.clone(),
             item,
-            list_entry: (game.in_list.as_ref()).and_then(|of| line_of(&self.card, of)),
+            list_entry: game.in_list.as_ref().and_then(|of| {
+                Some(KeptLine {
+                    dir: of.dir.clone(),
+                    rom: of.rom.clone(),
+                    text: line_of(&self.card, of)?,
+                })
+            }),
             elsewhere,
         };
         let began = SystemTime::now();
@@ -486,6 +491,7 @@ impl Remover<'_, '_> {
             crc32: own.crc32,
             sha1: own.sha1,
             safe,
+            left_by: self.left_by(&f.rel),
         };
         Ok(Ready { file, known })
     }
@@ -542,6 +548,7 @@ impl Remover<'_, '_> {
                 crc32: own.crc32,
                 sha1: own.sha1,
                 backup,
+                left_by: self.left_by(&f.rel),
             });
         }
         Ok(out)
@@ -600,16 +607,29 @@ impl Remover<'_, '_> {
     }
 
     /// Deletes what is aside. The ones that a program wrote in, or has open,
-    /// have their names again, and are returned.
-    pub fn delete(&self, open: &OutgoingGame, known: &[Known]) -> Result<Vec<String>, Halt> {
+    /// have their names again, and are returned. `known`: what is aside, or
+    /// `None` if it is not what was read.
+    pub fn delete(
+        &self,
+        open: &OutgoingGame,
+        known: &[Option<Known>],
+    ) -> Result<Vec<String>, Halt> {
         let mut stayed = Vec::new();
         for (f, known) in open.files.iter().zip(known).rev() {
             if !self.card.is_taken(&f.aside)? {
+                // A run that was cut may have given it back.
+                if self.card.is_taken(&f.rel)? {
+                    stayed.push(f.rel.clone());
+                }
                 continue;
             }
             let path = self.card.path(&f.aside).map_err(|e| self.card.no_way(e))?;
-            let is_gone =
-                self.is_safe(f) && self.card.take_out(&path, known, self.journal.job())?;
+            let is_gone = match known {
+                Some(known) if self.is_safe(f) => {
+                    self.card.take_out(&path, known, self.journal.job())?
+                }
+                _ => false,
+            };
             if !is_gone {
                 if !self.card.give(&f.aside, &f.rel, false)? {
                     return Err(Halt::Stop(Stop::Pause(Paused::CardFailed)));
@@ -673,6 +693,20 @@ impl Remover<'_, '_> {
             }
         }
         Ok(())
+    }
+
+    fn left_by(&self, rel: &str) -> Option<LeftBy> {
+        let row = self.db.conn().query_row(
+            "SELECT part, job FROM device_left WHERE storage_id = ?1 AND rel_path = ?2",
+            [&*self.storage, rel],
+            |r| {
+                Ok(LeftBy {
+                    part: r.get(0)?,
+                    job: r.get(1)?,
+                })
+            },
+        );
+        row.ok()
     }
 
     fn pick_before(&self, game: &PlannedOut) -> Option<PickBefore> {

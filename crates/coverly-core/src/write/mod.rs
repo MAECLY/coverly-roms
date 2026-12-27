@@ -2292,6 +2292,25 @@ fn journals(data_dir: &Path) -> Result<Vec<Journal>, WriteError> {
     Ok(out)
 }
 
+/// Where the jobs that are not undone left files, and what they were. It says
+/// where to look, and nothing about what is there now.
+pub(crate) fn places_moved_to(data_dir: &Path) -> Vec<(PathBuf, Fingerprint)> {
+    let mut out = Vec::new();
+    for j in journals(data_dir).unwrap_or_default() {
+        if j.undone {
+            continue;
+        }
+        let Ok((_, entries, _)) = parse(&j.path) else {
+            continue;
+        };
+        out.extend(entries.into_iter().filter_map(|line| match line {
+            Line::Entry { target, fp, .. } => Some((target, fp?)),
+            _ => None,
+        }));
+    }
+    out
+}
+
 pub(crate) fn valid_job_id(job: &str) -> bool {
     !job.is_empty()
         && job

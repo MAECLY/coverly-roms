@@ -129,6 +129,13 @@ pub enum SafeIn {
     Kept { name: String, why: KeepWhy },
 }
 
+/// What Coverly knew of a file that it had left on the card.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftBy {
+    pub part: String,
+    pub job: String,
+}
+
 /// A file that leaves the card, with what was read of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutgoingFile {
@@ -140,6 +147,8 @@ pub struct OutgoingFile {
     pub crc32: String,
     pub sha1: String,
     pub safe: SafeIn,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_by: Option<LeftBy>,
 }
 
 /// A picture that Coverly left, and goes with its game.
@@ -152,6 +161,8 @@ pub struct OutgoingPicture {
     pub sha1: String,
     /// Its name in the backups of the job.
     pub backup: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_by: Option<LeftBy>,
 }
 
 /// What the user had said of a game on the device.
@@ -355,7 +366,10 @@ impl DeviceJob {
     /// An undo of it began, and did not get to its end.
     pub fn is_undoing(&self) -> bool {
         use GameState::{Undoing, Undone};
-        !self.complete && (self.games.iter()).any(|g| matches!(g.state, Undoing | Undone))
+        let outs =
+            (self.outs.iter()).any(|o| matches!(o.state, OutState::Undoing | OutState::Undone));
+        let games = (self.games.iter()).any(|g| matches!(g.state, Undoing | Undone));
+        !self.complete && (outs || games)
     }
 
     /// Of the games that it left whole on the card, how many were undone, and

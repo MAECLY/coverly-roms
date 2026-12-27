@@ -138,11 +138,14 @@ fn read_again(
 }
 
 fn paths_of(job: &DeviceJob) -> Vec<&str> {
+    let outs = job.outs.iter().filter_map(|o| o.open.as_ref());
+    let outs = outs.flat_map(|o| &o.files).map(|f| f.rel.as_str());
     (job.games.iter())
         .filter(|g| g.of.is_game())
         .filter_map(|g| g.open.as_ref())
         .flat_map(|o| &o.files)
         .map(|f| f.to.as_str())
+        .chain(outs)
         .collect()
 }
 

@@ -548,7 +548,9 @@ fn the_manifest_has_the_line_of_the_list() {
     let plan = plan_as(&c, &only(&c, "Mine"), false).unwrap();
     try_remove(&mut c, &plan).unwrap();
     let kept = kept(&c);
-    let entry = kept[0].list_entry.as_deref().unwrap();
+    let line = kept[0].list_entry.as_ref().unwrap();
+    assert_eq!((&*line.dir, &*line.rom), ("roms/gba", "./Mine.gba"));
+    let entry = &line.text;
     assert!(entry.starts_with("<game>") && entry.ends_with("</game>"));
     assert!(entry.contains("./Mine.gba") && entry.contains("<favorite>true</favorite>"));
 }

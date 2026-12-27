@@ -43,6 +43,17 @@ impl Elsewhere {
     }
 }
 
+/// What the console said of a game in its list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptLine {
+    /// The folder of its system on the card.
+    pub dir: String,
+    /// Its path as the list has it: `./A.gba`.
+    pub rom: String,
+    /// Its whole `<game>`.
+    pub text: String,
+}
+
 /// A file that is about to be kept.
 #[derive(Clone, Debug)]
 pub struct NewKept {
@@ -54,8 +65,7 @@ pub struct NewKept {
     pub game: Option<String>,
     /// The place of its game in the job.
     pub item: usize,
-    /// What the console said of the game.
-    pub list_entry: Option<String>,
+    pub list_entry: Option<KeptLine>,
     pub elsewhere: Option<Elsewhere>,
 }
 
@@ -74,7 +84,7 @@ pub struct KeptFile {
     pub game: Option<String>,
     pub item: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub list_entry: Option<String>,
+    pub list_entry: Option<KeptLine>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub elsewhere: Option<Elsewhere>,
     /// No other copy of it is known now.
@@ -425,6 +435,21 @@ pub fn list_kept(
         }
     }
     Ok(out)
+}
+
+/// The files that any job keeps with that size and that SHA-1, as their
+/// manifests say.
+pub(super) fn kept_like(data_dir: &Path, size: u64, sha1: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for (.., dir) in folders(data_dir).unwrap_or_default() {
+        let files = read_manifest(&dir).ok().flatten().map(|m| m.files);
+        for f in files.into_iter().flatten() {
+            if (f.size, &*f.sha1) == (size, sha1) {
+                out.extend(inside_job(&dir, &f.name));
+            }
+        }
+    }
+    out
 }
 
 /// What `job` keeps, if it is something.
