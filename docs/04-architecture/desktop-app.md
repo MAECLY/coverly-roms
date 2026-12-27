@@ -34,11 +34,12 @@ JS argument names are camelCase; payload fields are Rust snake_case. The shapes 
 | `identify_entry` | `generation`, `entryId` | `IdentityView` (`offline` when DATs were unreachable and uncached) | `no-library`, `stale-library`, `unknown-entry`, `io` |
 | `reveal_entry` | `generation`, `entryId` | `null` | `no-library`, `stale-library`, `unknown-entry`, `outside-library`, `io` |
 | `app_info` | — | `AppInfo` (`name`, `version`, `core_version`, `platform`: `std::env::consts::OS`, which picks the per-OS keychain copy) | — |
-| `start_fill` | `generation`, `request` (`FillRequest`: `entry_ids` or null, `media`, `strategy`, `regions`, `overwrite`) | `JobView` (`gathering`) | `no-library`, `stale-library`, `job-running`, `bad-request` |
+| `start_fill` | `generation`, `request` (`FillRequest`: `entry_ids` or null, `media`, `strategy`, `regions`, `overwrite`, `refresh_sources?`, `pending?`: `{ job, sources }`, only what that job left waiting for those sources) | `JobView` (`gathering`) | `no-library`, `stale-library`, `job-running`, `bad-request` |
+| `check_fill_sources` | `job`, `sources` | `SourceAnswer[]` (`{ source, answers, asked_at }`): whether each can answer now about what `job` left waiting for it; starts nothing | `no-job`, `stale-job` |
 | `fill_job` | — | `JobView` or `null` | — |
 | `fill_job_items` | `job`, `filter` (`all`/`auto`/`review`/`failed`) | `JobItemView[]` | `no-job`, `stale-job` |
-| `decide_fill` | `job`, `decisions` (`DecisionIn[]`: `{ index, choice: accept/pick/skip, candidate? }`) | `JobView` | `no-job`, `stale-job`, `bad-request` (not planned, unknown item, not a review item, bad candidate) |
-| `run_fill` | `job` | `JobView` (`applying`) | `no-job`, `stale-job`, `bad-request` (not planned), `job-running` |
+| `decide_fill` | `job`, `decisions` (`DecisionIn[]`: `{ index, choice: accept/pick/skip, candidate? }`) | `JobView` | `no-job`, `stale-job`, `bad-request` (neither planned nor done, unknown item, not a review item, already written, bad candidate) |
+| `run_fill` | `job` | `JobView` (`applying`) | `no-job`, `stale-job`, `bad-request` (neither planned nor done), `nothing-to-write`, `job-running` |
 | `resume_fill` | `job` | `JobView` (`gathering`/`applying`) | `no-job`, `stale-job`, `bad-request` (not paused), `job-running` |
 | `cancel_fill` | `job` | `JobView` | `no-job`, `stale-job` |
 | `candidate_art` | `job`, `index`, `candidate` | raw bytes (decoded, re-encoded preview) | `no-job`, `stale-job`, `bad-request`, `network`, `bad-image` |
@@ -117,7 +118,8 @@ paused    → gathering | applying (resume) | cancelled
 
 - **One job at a time.** A new `start_fill` is refused (`job-running`) while a job gathers or applies; otherwise it replaces the job (its journal stays for Undo) and older ids become `stale-job`. Drawer writes take the same writer slot, so a drawer write and a job never write at once.
 - **Events.** Progress is throttled (~20/s, first and last always). After each write batch the job emits `written` (the touched entries are re-scanned and pushed as `library-entries-updated`) **before** `changed`, so the grid is up to date when the panel shows the new totals.
-- **Decisions** are recorded on a `planned` job before Run (`decide_fill`). The app writes the `auto` items plus the review items the user accepted or re-picked; undecided review items are skipped as `skipped-review` (D20). The CLI keeps D14.
+- **Counts.** `JobView.result` puts every image in one count, and the counts add up to what was asked for. An image without candidates is, in this order: `not_offered` (no source that is on offers the type), `not_searched` (none that offers it answered), `not_searched_in` (another one that offers it was down or limited) or `no_art`; `with_key` says which of the last a missing key may still find. The rule is `SearchFacts::gap` in the core, shared with the CLI.
+- **Decisions** are recorded on a `planned` job before Run (`decide_fill`). The app writes the `auto` items plus the review items the user accepted or re-picked; undecided review items are skipped as `skipped-review` (D20). A `done` job still takes decisions on those: `JobView.ready` counts the accepted ones, and `run_fill` writes them in a journal of their own, so Undo takes back the last round alone. The CLI keeps D14.
 - **Pause and resume.** A rate limit, going offline or a full/read-only/vanished volume pauses the job with a reason (`paused.kind`: `rate-limit`, `offline`, `volume`). Resume after an apply pause finishes the not-attempted items into the **same journal** (`Writer::resume`), so one Undo reverts both runs (D21); resume after a gather pause re-runs the dry run (cached candidates) and clears decisions.
 - **Undo** = the newest not-undone journal **of the open library** (`list_jobs` + `undo_job`), refused with `job-running` while a job gathers, applies or is paused. Files the user changed after the job are kept and counted as `kept`.
 - **Crash safety.** Worker phases are guarded: a panicking worker ends the job `failed` instead of leaving it busy forever.

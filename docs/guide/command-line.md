@@ -110,7 +110,9 @@ coverly undo                                  # undo the last job
 `--profile ID|auto`, `--regions rom,world,usa,europe,japan`,
 `--match hash-then-name|hash-only|name-only`, `--scope missing|all` (`all`
 needs `--overwrite backup`), `--concurrency 1-6`, `--refresh` (ignore cached
-candidates and indexes), `--report table|json`, `--output FILE`.
+candidates and indexes), `--report table|json`, `--output FILE`. What was not
+searched, because a source was down or lacks its key, is counted apart from what
+has no art. Exit code 5: no source could be asked and nothing was filled.
 
 **`organize`:** `--layout PROFILE_ID`, `--target DIR`, `--flat`,
 `--copy`/`--move`, `--names keep|catalogue`, `--assign FILE=SYSTEM_ID`

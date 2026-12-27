@@ -1229,7 +1229,6 @@ export function createMockJobs(
     },
     async checkFillSources(id, sources) {
       current(id);
-      notRunning();
       await host.tick();
       return sources.map((source) => ({
         source: source as SourceId,
