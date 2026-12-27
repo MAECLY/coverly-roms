@@ -47,7 +47,7 @@
 </p>
 
 > [!NOTE]
-> **Primeros pasos, dicho claro.** La v0.6.5 es la versión actual. Coverly ROMs
+> **Primeros pasos, dicho claro.** La v0.6.6 es la versión actual. Coverly ROMs
 > aún no se ha probado en consolas reales. Las versiones todavía no están
 > firmadas con un certificado de Apple ni de Microsoft, así que la primera vez
 > aparece un aviso (ver [Descargar](#descargar)). Si lo pruebas en una consola,

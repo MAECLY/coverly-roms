@@ -8,6 +8,11 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-27
+
+All your images in one screen, a viewer with zoom and full screen, and a fill
+you can watch.
+
 ### Added
 
 - **Watch a fill as it happens.** While it searches, each game passes under a
