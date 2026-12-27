@@ -4005,7 +4005,8 @@
         "since": 1793577600,
         "at": 1793577660,
         "fresh_until": 1793578560,
-        "closed": true
+        "closed": true,
+        "answered_at": 1793570000
       }
     },
     {

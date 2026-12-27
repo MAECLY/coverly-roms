@@ -2454,6 +2454,7 @@ fn integration_views_match_the_shared_sample() {
         fresh_until: None,
         missing: None,
         closed: false,
+        answered_at: None,
     };
 
     let field = |key, set| FieldView { key, set };
@@ -2510,6 +2511,7 @@ fn integration_views_match_the_shared_sample() {
                     at: Some(1_793_577_660),
                     fresh_until: Some(1_793_578_560),
                     closed: true,
+                    answered_at: Some(1_793_570_000),
                     ..status(ServiceState::Down)
                 },
                 ..view("screenscraper", true, ss(true), State::Connected)
