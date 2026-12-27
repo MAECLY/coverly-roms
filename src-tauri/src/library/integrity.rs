@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::achievements::require_game;
 use crate::error::IpcError;
+use crate::integrations::board::Asking;
 use crate::state::AppState;
 
 /// The progress event's name.
@@ -295,6 +296,7 @@ impl AppState {
                 let cache =
                     Cache::open(&cfg.cache_dir.join(coverly_core::cache::CACHE_FILE)).ok()?;
                 let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
+                let http = Asking::new(&http, &cfg);
                 let dats = DatStore::new(&http, &cache, cfg.endpoints.database.clone());
                 let summary = run_check(
                     &mut db,

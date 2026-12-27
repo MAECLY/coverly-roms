@@ -99,12 +99,14 @@ impl AppState {
     /// language setting is automatic).
     pub fn catalog_status(&self, locale: Option<&str>) -> CatalogStatus {
         self.remember_locale(locale);
-        let cfg = self.fill_config();
-        let sw = &cfg.settings.catalogs.switch;
+        // Not `fill_config`: the status bar asks this, and that one reads
+        // the keychain.
+        let settings = self.settings();
+        let sw = &settings.catalogs.switch;
         if !sw.enabled {
             return CatalogStatus::Off;
         }
-        match self.switch_catalog(&cfg.data_dir) {
+        match self.switch_catalog(&settings.data_dir(&self.base.data_dir)) {
             Ok(catalog) => catalog.status(sw),
             Err(_) => CatalogStatus::FailedNone,
         }

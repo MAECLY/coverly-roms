@@ -56,6 +56,7 @@ fn list_json_has_the_documented_shape() {
     assert_eq!(
         ids,
         [
+            "libretro",
             "steamgriddb",
             "screenscraper",
             "switch-catalog",

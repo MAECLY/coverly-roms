@@ -40,6 +40,10 @@ pub struct SearchFacts {
     /// Some image was not found and its game could not be named: the name
     /// catalogues did not answer ([`CATALOGUES_ID`]).
     pub unnamed: bool,
+    /// The sources that are up but said nothing about this many systems.
+    pub partial: BTreeMap<String, u32>,
+    /// Until when each limited source asked to wait (Unix seconds).
+    pub waits: BTreeMap<String, i64>,
 }
 
 /// Why an image has no candidate, once everybody was asked.

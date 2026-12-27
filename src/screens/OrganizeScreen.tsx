@@ -18,6 +18,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { ServiceStatusButton } from '@/components/integrations/ServiceStatusButton';
 import { DupGroup } from '@/components/dedupe/DupGroup';
 import { ApplyProgress } from '@/components/organize/ApplyProgress';
 import { HugeItemDialog } from '@/components/organize/HugeItemDialog';
@@ -404,7 +405,14 @@ export function OrganizeScreen() {
             ? t('organize.import.title', { library: importing.libraryName })
             : t('organize.title')}
         </h1>
+        <ServiceStatusButton
+          side="bottom"
+          className="ml-auto"
+          disabled={applying}
+          onOpenSettings={stampSettings}
+        />
         <SettingsLink
+          className=""
           section="organize"
           label={t('organize.settingsLink')}
           disabled={applying}
