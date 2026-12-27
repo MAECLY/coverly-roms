@@ -21,6 +21,7 @@ import {
 describe('integrations registry', () => {
   it('lists the working cards in page order', () => {
     expect(WORKING.map((e) => e.id)).toEqual([
+      'libretro',
       'steamgriddb',
       'screenscraper',
       'switch-catalog',
@@ -64,7 +65,8 @@ describe('integrations registry', () => {
   it('finds the integration behind an art source', () => {
     expect(integrationForSource('steamgriddb')?.id).toBe('steamgriddb');
     expect(integrationForSource('screenscraper')?.id).toBe('screenscraper');
-    expect(integrationForSource('libretro')).toBeUndefined();
+    expect(integrationForSource('libretro')?.id).toBe('libretro');
+    expect(integrationForSource('embedded')).toBeUndefined();
   });
 
   it('finds entries by id and builds their DOM id', () => {

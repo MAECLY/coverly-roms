@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_SETTINGS } from '@/lib/settingsRules';
 import { MemoryStorage } from '@/test/storage';
@@ -130,9 +130,8 @@ describe('mock settings', () => {
     await m.clearCredential('steamgriddb-api-key');
     expect(await m.testSourceKey('steamgriddb')).toBe('missing');
     expect(await m.testSourceKey('screenscraper')).toBe('unavailable');
-    await expect(m.testSourceKey('libretro')).rejects.toMatchObject({
-      code: 'bad-request',
-    });
+    // No key, but a server that answers.
+    expect(await m.testSourceKey('libretro')).toBe('ok');
     await expect(m.testSourceKey('nope' as never)).rejects.toBeInstanceOf(
       BackendError,
     );
@@ -612,6 +611,7 @@ describe('mock integrations', () => {
     const m = backend();
     let v = await m.integrationsView();
     expect(v.map((x) => x.id)).toEqual([
+      'libretro',
       'steamgriddb',
       'screenscraper',
       'switch-catalog',
@@ -629,6 +629,7 @@ describe('mock integrations', () => {
       built: true,
       fields: [{ key: 'steamgriddb-api-key', set: false }],
       state: 'off',
+      status: { state: 'off' },
     });
     // No developer credentials, like every official build.
     expect(card(v, 'screenscraper')).toMatchObject({
@@ -657,6 +658,7 @@ describe('mock integrations', () => {
       built: true,
       fields: [{ key: 'steamgriddb-api-key', set: true }],
       state: 'saved',
+      status: { state: 'unchecked' },
     });
     expect(await m.testIntegration('steamgriddb')).toEqual({ verdict: 'ok' });
     expect(card(await m.integrationsView(), 'steamgriddb')).toMatchObject({
@@ -786,6 +788,12 @@ describe('mock integrations', () => {
         max_threads: 1,
       },
       quota_at: FIXTURE_NOW,
+      status: {
+        state: 'limited-daily',
+        since: FIXTURE_NOW,
+        at: FIXTURE_NOW,
+        fresh_until: FIXTURE_NOW + 86_400,
+      },
     });
   });
 
@@ -939,5 +947,31 @@ describe('mock integrations', () => {
     expect(JSON.stringify(window.localStorage)).not.toContain('sk-SECRET');
     expect(JSON.stringify(await m.integrationsView())).not.toContain('SECRET');
     window.localStorage.clear();
+  });
+
+  it('?mockServices=down: the second check finds libretro back, and it rests', async () => {
+    const m = createMockBackend({
+      delayMs: 0,
+      storage: null,
+      now: FIXTURE_NOW,
+      services: 'down',
+    });
+    const state = async () =>
+      card(await m.integrationsStatus(), 'libretro').status.state;
+    const told = vi.fn();
+    await m.onIntegrationsChanged(told);
+    expect(await state()).toBe('down');
+    expect(await m.checkService('libretro')).toEqual({ asked: true });
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(await m.checkService('libretro')).toEqual({
+      asked: false,
+      wait: 60,
+    });
+    expect(await state()).toBe('down');
+    await m.testIntegration('libretro');
+    expect(await state()).toBe('ok');
+    await expect(m.checkService('wikidata')).rejects.toMatchObject({
+      code: 'bad-request',
+    });
   });
 });

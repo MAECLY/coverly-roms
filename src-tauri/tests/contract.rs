@@ -2397,14 +2397,65 @@ fn every_integration_state_is_listed(s: coverly_core::integrations::State) {
     }
 }
 
+/// Every `ServiceState`; fails to compile when one is added.
+#[allow(dead_code)]
+fn every_service_state_is_listed(s: coverly_core::integrations::status::ServiceState) {
+    use coverly_core::integrations::status::ServiceState as S;
+    match s {
+        S::AppRejected
+        | S::NotInBuild
+        | S::Off
+        | S::Keychain
+        | S::NotSetUp
+        | S::LimitedDaily
+        | S::Limited
+        | S::Refused
+        | S::Down
+        | S::Offline
+        | S::Partial
+        | S::Ok
+        | S::Unchecked => {}
+    }
+}
+
+const SERVICE_STATES: [coverly_core::integrations::status::ServiceState; 13] = {
+    use coverly_core::integrations::status::ServiceState as S;
+    [
+        S::AppRejected,
+        S::NotInBuild,
+        S::Off,
+        S::Keychain,
+        S::NotSetUp,
+        S::LimitedDaily,
+        S::Limited,
+        S::Refused,
+        S::Down,
+        S::Offline,
+        S::Partial,
+        S::Ok,
+        S::Unchecked,
+    ]
+};
+
 #[test]
 fn integration_views_match_the_shared_sample() {
     use coverly_core::gather::CATALOGUES_ID;
+    use coverly_core::integrations::status::{ServiceState, ServiceStatus};
     use coverly_core::integrations::{
         Input, KeychainKind, Notice, Problem, Reason, SsQuota, State,
     };
     use coverly_core::sources::{SourceTrouble, TroubleKind};
-    use coverly_roms_lib::integrations::{FieldView, IntegrationView, TestResult};
+    use coverly_roms_lib::integrations::{FieldView, IntegrationView, ServiceCheck, TestResult};
+
+    let status = |state| ServiceStatus {
+        state,
+        since: None,
+        at: None,
+        fresh_until: None,
+        missing: None,
+        closed: false,
+        answered_at: None,
+    };
 
     let field = |key, set| FieldView { key, set };
     let view = |id: &str, enabled, fields, state| IntegrationView {
@@ -2417,6 +2468,7 @@ fn integration_views_match_the_shared_sample() {
         checked_at: None,
         quota: None,
         quota_at: None,
+        status: status(ServiceState::Unchecked),
     };
     let used_up = SsQuota {
         requests_today: 20_000,
@@ -2453,6 +2505,32 @@ fn integration_views_match_the_shared_sample() {
                 ..view("screenscraper", true, ss(false), State::Error)
             },
             view("updates", true, vec![], State::Saved),
+            IntegrationView {
+                status: ServiceStatus {
+                    since: Some(1_793_577_600),
+                    at: Some(1_793_577_660),
+                    fresh_until: Some(1_793_578_560),
+                    closed: true,
+                    answered_at: Some(1_793_570_000),
+                    ..status(ServiceState::Down)
+                },
+                ..view("screenscraper", true, ss(true), State::Connected)
+            },
+            IntegrationView {
+                status: ServiceStatus {
+                    since: Some(1_793_577_600),
+                    at: Some(1_793_577_600),
+                    fresh_until: Some(1_793_578_500),
+                    missing: Some(2),
+                    ..status(ServiceState::Partial)
+                },
+                ..view("libretro", true, vec![], State::Connected)
+            },
+        ],
+        "service_states": SERVICE_STATES,
+        "service_checks": [
+            ServiceCheck { asked: true, wait: None },
+            ServiceCheck { asked: false, wait: Some(42) },
         ],
         "integration_states": [
             State::Off,
@@ -2498,6 +2576,9 @@ fn integration_views_match_the_shared_sample() {
             Notice { integration: "switch-catalog".into(), problem: Problem::Off },
         ],
     });
+    if std::env::var_os("COVERLY_PRINT_SAMPLE").is_some() {
+        println!("{}", serde_json::to_string_pretty(&actual).unwrap());
+    }
     let expected: Value =
         serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
     for (key, value) in actual.as_object().unwrap() {

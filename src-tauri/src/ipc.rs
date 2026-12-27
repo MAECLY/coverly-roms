@@ -11,10 +11,9 @@ use coverly_core::credits::CreditLink;
 use coverly_core::organize::LargeConfirm;
 use coverly_core::profiles::custom::{PreviewExample, ProfileFile};
 use coverly_core::profiles::Media;
-use coverly_core::sources::{KeyCheck, SourceTrouble};
+use coverly_core::sources::KeyCheck;
 use coverly_core::systems::SystemDb;
 use serde::Serialize;
-use std::collections::BTreeSet;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -103,6 +102,23 @@ pub struct AppInfo {
     /// `std::env::consts::OS` (`macos`, `windows`, `linux`, …): picks the
     /// per-OS keychain copy; other values get the generic one.
     pub platform: &'static str,
+}
+
+/// Whether the app's window is full screen (the image viewer).
+#[tauri::command]
+pub fn window_fullscreen(window: tauri::WebviewWindow) -> Result<bool, IpcError> {
+    window
+        .is_fullscreen()
+        .map_err(|e| IpcError::Io(e.to_string()))
+}
+
+/// Makes the app's window full screen, or gives it back. A command of ours,
+/// so the webview needs no permission over windows.
+#[tauri::command]
+pub fn set_window_fullscreen(window: tauri::WebviewWindow, on: bool) -> Result<(), IpcError> {
+    window
+        .set_fullscreen(on)
+        .map_err(|e| IpcError::Io(e.to_string()))
 }
 
 /// Who we are and which versions are running.
@@ -1603,9 +1619,6 @@ impl JobEvents for TauriEvents {
     }
     fn changed(&self, view: JobView) {
         let _ = self.0.emit(JOB_CHANGED_EVENT, view);
-    }
-    fn gathered(&self, troubles: &[SourceTrouble], answered: &BTreeSet<String>) {
-        self.0.state::<AppState>().note_troubles(troubles, answered);
     }
     fn written(&self, generation: u64, ids: Vec<u32>) {
         let state = self.0.state::<AppState>();
@@ -3155,6 +3168,9 @@ pub fn cancel_library_check(state: State<'_, AppState>, task: u64) {
 
 /// The webview event after a scan's background pass over achievements.
 pub const ACHIEVEMENTS_EVENT: &str = "library-achievements-changed";
+
+/// Something was seen of a service (no payload: ask for its status).
+pub const INTEGRATIONS_EVENT: &str = "integrations-changed";
 
 /// The image of one badge the sheet shows (only RetroAchievements' own
 /// badge URLs, only while badges are on).

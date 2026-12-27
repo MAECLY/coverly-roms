@@ -21,8 +21,8 @@ use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::catalog::latest::{LatestVersions, NoTitleList};
 use coverly_core::catalog::TitleNames;
 use coverly_core::credentials::{
-    store_secret, CredentialKey, CredentialStatus, CredentialStore, MemoryStore, Presence,
-    SourceKeys,
+    store_secret, CredentialError, CredentialKey, CredentialStatus, CredentialStore, MemoryStore,
+    Presence, SourceKeys,
 };
 use coverly_core::fill::{
     read_children_art, remove_art_and, write_child_image, write_local_image, ArtError,
@@ -33,6 +33,7 @@ use coverly_core::identify::dat::DatStore;
 use coverly_core::identify::overrides::{
     forget_manual, remember_manual, Overrides, OVERRIDES_FILE,
 };
+use coverly_core::integrations::status::{Origin, Seen};
 use coverly_core::jobs::{write_report_csv, ApplyOptions, ItemErrorKind, ItemStatus};
 use coverly_core::library::job_disks::{
     check_kept_disks, dedupe_disks, job_disks, still_the_disks,
@@ -66,6 +67,7 @@ use coverly_core::write::{
 };
 
 use crate::error::IpcError;
+use crate::integrations::board::{Asking, Observer};
 use crate::jobs::view::{
     candidate_view, candidate_views, candidates_of, CandidateView, DecisionIn, ExportFormat,
     FillRequest, JobHistoryView, JobState, JobView, MovedHistoryView, SourceAnswerView, UndoView,
@@ -146,7 +148,7 @@ pub struct AppState {
     keys: Mutex<KeyCache>,
     /// What the last connection test or job said about each integration
     /// and the last ScreenScraper quota seen (memory only, spec §12.4).
-    integrations: Mutex<crate::integrations::HealthBook>,
+    integrations: Arc<crate::integrations::board::Board>,
     /// Organise plans by id and the survey in progress.
     organize: OrganizeManager,
     /// Moves between locations as planned (storage spec).
@@ -219,6 +221,8 @@ struct KeyCache {
     keys: Option<SourceKeys>,
     /// Which keys hold a usable value, from the same read as `keys`.
     presence: Vec<(CredentialKey, bool)>,
+    /// Why the last read failed, with what could be used all the same.
+    failed: Option<(SourceKeys, CredentialError)>,
 }
 
 /// The settings in use and what loading them had to do.
@@ -547,7 +551,7 @@ impl AppState {
             searches: Mutex::new(None),
             credentials: Arc::new(MemoryStore::default()),
             keys: Mutex::new(KeyCache::default()),
-            integrations: Mutex::new(crate::integrations::HealthBook::default()),
+            integrations: Arc::default(),
             organize: OrganizeManager::default(),
             dedupe: DedupeManager::default(),
             trash: Arc::new(OsTrash),
@@ -707,22 +711,64 @@ impl AppState {
             if let Some(k) = &cache.keys {
                 return (k.clone(), Ok(cache.presence.clone()));
             }
+            // Asking again would show the system's prompt again.
+            if let Some((k, e @ CredentialError::Denied)) = &cache.failed {
+                return (k.clone(), Err(e.clone()));
+            }
             cache.generation
         };
         let (keys, presence) = SourceKeys::read_with_presence(self.credentials.as_ref());
         let mut cache = lock(&self.keys);
-        if let (Ok(p), true) = (&presence, cache.generation == generation) {
-            cache.keys = Some(keys.clone());
-            cache.presence = p.clone();
+        if cache.generation == generation {
+            match &presence {
+                Ok(p) => {
+                    cache.keys = Some(keys.clone());
+                    cache.presence = p.clone();
+                    cache.failed = None;
+                }
+                Err(e) => cache.failed = Some((keys.clone(), e.clone())),
+            }
+            drop(cache);
+            // The status bar shows what was read, and does not read it.
+            self.integrations.changed();
         }
         (keys, presence)
+    }
+
+    /// What the last read of the keychain said, without reading it.
+    pub(crate) fn known_presence(&self) -> Option<Presence> {
+        let cache = lock(&self.keys);
+        match (&cache.keys, &cache.failed) {
+            (Some(_), _) => Some(Ok(cache.presence.clone())),
+            (None, Some((_, e))) => Some(Err(e.clone())),
+            (None, None) => None,
+        }
+    }
+
+    /// The person wants to try again after refusing the keychain.
+    pub(crate) fn retry_keychain(&self) {
+        lock(&self.keys).failed = None;
+    }
+
+    pub(crate) fn observer_since(&self, generation: u64) -> Observer {
+        Observer::new(Arc::clone(&self.integrations), generation)
+    }
+
+    pub(crate) fn integrations_changed(&self) {
+        self.integrations.changed();
+    }
+
+    /// What to call when the status of a service changed (the app sends an
+    /// event; once, at start).
+    pub fn on_integrations_changed(&self, notify: Arc<dyn Fn() + Send + Sync>) {
+        self.integrations.on_change(notify);
     }
 
     /// The in-memory integration health (connection tests, job troubles).
     pub(crate) fn integration_book(
         &self,
     ) -> std::sync::MutexGuard<'_, crate::integrations::HealthBook> {
-        lock(&self.integrations)
+        self.integrations.book()
     }
 
     /// Bumped whenever a credential is saved or removed.
@@ -734,6 +780,8 @@ impl AppState {
         let mut cache = lock(&self.keys);
         cache.generation += 1;
         cache.keys = None;
+        cache.failed = None;
+        self.integrations.set_generation(cache.generation);
     }
 
     /// Where source credentials are kept.
@@ -850,7 +898,10 @@ impl AppState {
     /// the snapshot it started with.
     pub fn fill_config(&self) -> Arc<FillConfig> {
         let s = self.settings();
+        // Before the keys: one saved in between is newer than the run.
+        let observer = self.observer();
         Arc::new(FillConfig {
+            observer: Some(observer),
             cache_dir: self.base.cache_dir.clone(),
             data_dir: s.data_dir(&self.base.data_dir),
             endpoints: self.base.endpoints.clone(),
@@ -1064,12 +1115,25 @@ impl AppState {
                 let keyed = coverly_core::integrations::for_source(source)
                     .is_some_and(|e| !e.fields.is_empty());
                 if keyed {
+                    let started = self.key_generation();
                     let check = self.check_source(source)?;
+                    self.record_check(source, started, check.verdict, check.quota);
                     return Ok(SourceAnswerView::of_check(source, &check, now_unix()));
+                }
+                let answers = self.jobs.source_answers(&cfg, job, source)?;
+                let seen = match answers {
+                    Ok(()) => Some(Seen::Answered),
+                    Err(Some(why)) => Seen::of_trouble(why),
+                    // Their client has told what it saw (`Asking`).
+                    Err(None) if source == CATALOGUES_ID => None,
+                    Err(None) => Some(Seen::Down { closed: false }),
+                };
+                if let Some(seen) = seen {
+                    self.observer().observe(&[(source, seen)], Origin::Check);
                 }
                 Ok(SourceAnswerView {
                     source: source.clone(),
-                    answers: self.jobs.source_answers(&cfg, job, source)?,
+                    answers: answers.is_ok(),
                     trouble: None,
                     asked_at: now_unix(),
                 })
@@ -1713,6 +1777,7 @@ impl AppState {
                 &AtomicBool::new(false),
             ))
         })?;
+        cfg.saw(&plan);
         if let Some(why) = &plan.paused {
             return Err(IpcError::Network(why.clone()));
         }
@@ -2803,6 +2868,7 @@ impl AppState {
         let cache = self.cache()?;
         let cfg = self.fill_config();
         let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
+        let http = Asking::new(&http, &cfg);
         let overrides = Overrides::read(&cfg.overrides_dir.join(OVERRIDES_FILE));
         crate::library::identify::identify_entry(
             &session,
@@ -3288,6 +3354,7 @@ impl AppState {
         let cache = Cache::open(&cfg.cache_dir.join(CACHE_FILE))
             .map_err(|e| IpcError::Io(e.to_string()))?;
         let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
+        let http = Asking::new(&http, &cfg);
         let store = DatStore::new(&http, &cache, cfg.endpoints.database.clone());
         let screenscraper = online_wanted(&cfg.settings, &cfg.keys, opts.offline)
             .then(|| {
@@ -3860,6 +3927,7 @@ impl AppState {
         let root = places[0].0.clone();
         let cache = self.cache()?;
         let http = PoliteHttp::new(UreqHttp::new(&cfg.net), &cfg.net);
+        let http = Asking::new(&http, &cfg);
         let store = DatStore::new(&http, &cache, cfg.endpoints.database.clone());
         // External tools as organise uses them (one setting), never found
         // inside the library (it holds the quarantine) or a custom

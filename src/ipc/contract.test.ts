@@ -280,6 +280,9 @@ import {
   type IntegrationProblem,
   type IntegrationTestResult,
   type IntegrationView,
+  type ServiceCheck,
+  type ServiceState,
+  type ServiceStatus,
   type KeychainKind,
   type PlanSummary,
   type SearchSource,
@@ -3230,6 +3233,31 @@ const INTEGRATION_VIEW_KEYS = [
   'checked_at',
   'quota',
   'quota_at',
+  'status',
+] as const;
+const SERVICE_STATES = [
+  'app-rejected',
+  'not-in-build',
+  'off',
+  'keychain',
+  'not-set-up',
+  'limited-daily',
+  'limited',
+  'refused',
+  'down',
+  'offline',
+  'partial',
+  'ok',
+  'unchecked',
+] as const;
+const SERVICE_STATUS_KEYS = [
+  'state',
+  'since',
+  'at',
+  'fresh_until',
+  'missing',
+  'closed',
+  'answered_at',
 ] as const;
 
 describe('integrations contract', () => {
@@ -3262,9 +3290,28 @@ describe('integrations contract', () => {
       'missing',
       'keychain',
       null,
+      null,
+      null,
     ]);
     for (const v of views)
       for (const f of v.fields) expect(CREDENTIAL_KEYS).toContain(f.key);
+  });
+
+  it('the status of a service uses the Rust spellings', () => {
+    expect(sample.service_states).toEqual([
+      ...(SERVICE_STATES satisfies AllMembers<
+        ServiceState,
+        typeof SERVICE_STATES
+      >),
+    ]);
+    const keys = SERVICE_STATUS_KEYS satisfies AllKeys<
+      ServiceStatus,
+      typeof SERVICE_STATUS_KEYS
+    >;
+    const seen = new Set(views.flatMap((v) => Object.keys(v.status)));
+    expect([...seen].sort()).toEqual([...keys].sort());
+    const checks = sample.service_checks as ServiceCheck[];
+    expect(checks).toEqual([{ asked: true }, { asked: false, wait: 42 }]);
   });
 
   it('test results and source troubles use the Rust keys', () => {
@@ -3329,6 +3376,7 @@ describe('integrations contract', () => {
     const m = createMockBackend({ delayMs: 0, storage: null });
     const mine = await m.integrationsView();
     expect(mine.map((v) => v.id)).toEqual([
+      'libretro',
       'steamgriddb',
       'screenscraper',
       'switch-catalog',

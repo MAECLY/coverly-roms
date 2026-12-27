@@ -90,6 +90,10 @@ pub fn run() {
             state.on_achievements_changed(std::sync::Arc::new(move || {
                 let _ = changed.emit(ipc::ACHIEVEMENTS_EVENT, ());
             }));
+            let changed = app.handle().clone();
+            state.on_integrations_changed(std::sync::Arc::new(move || {
+                let _ = changed.emit(ipc::INTEGRATIONS_EVENT, ());
+            }));
             app.manage(state);
             let emitter = app.handle().clone();
             let monitor = locations::LocationMonitor::start_with_devices(
@@ -116,7 +120,11 @@ pub fn run() {
         .on_window_event(on_window_event)
         .invoke_handler(tauri::generate_handler![
             ipc::app_info,
+            ipc::window_fullscreen,
+            ipc::set_window_fullscreen,
             integrations::integrations_view,
+            integrations::integrations_status,
+            integrations::check_service,
             integrations::test_integration,
             integrations::forget_integration,
             integrations::open_integration_help,

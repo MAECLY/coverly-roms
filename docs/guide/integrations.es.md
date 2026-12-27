@@ -9,6 +9,7 @@ las opcionales y activas o desactivas los servicios en línea:
 
 | Servicio                      | Qué añade                                                        | Qué necesita                                                                                                         |
 | ----------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| libretro                      | Portadas, capturas, pantallas de título y logos                  | Nada; viene activado                                                                                                 |
 | SteamGridDB                   | Portadas de la comunidad al rellenar, y los votos de Popularidad | Tu propia clave de API, de la [página de API de SteamGridDB](https://www.steamgriddb.com/profile/preferences/api)    |
 | ScreenScraper                 | Identificar archivos por hash al organizar                       | Una cuenta gratuita, de la [página de registro de ScreenScraper](https://www.screenscraper.fr/membreinscription.php) |
 | RetroAchievements | Los logros de cada juego y los que ya has conseguido | Tu usuario y tu clave web, de [tu página de ajustes](https://retroachievements.org/settings) |
@@ -30,6 +31,18 @@ usuario y contraseña. Después pulsa **Probar conexión**: la tarjeta dice si
 funciona, si la clave es incorrecta, si no hay conexión o el servicio está
 caído y, en ScreenScraper (en las versiones que lo incluyen), cuánto de la
 cuota diaria se ha usado.
+
+**Cómo están.** «Integraciones» está en la barra de estado de la biblioteca, al
+pie de la pantalla de inicio y arriba en Organizar. Muestra un icono y cuántos
+servicios necesitan tu atención; pasa el puntero para leer la frase. Ábrelo para
+ver cuál no responde, desde cuándo, qué te falta mientras tanto y qué puedes
+hacer. Todo es lo que Coverly vio mientras trabajaba, con su hora: abrirlo no
+pregunta a nadie, y nada se comprueba al iniciar ni cada cierto tiempo. Una
+clave que falta sale cuando Coverly lee el llavero por primera vez, como al abrir
+Rellenar.
+**Comprobar ahora** hace una petición pequeña a cada servicio activado,
+configurado y que se puede comprobar (ScreenScraper tiene su propia prueba, en su
+tarjeta), y no vuelve a preguntar al mismo durante un minuto.
 
 **Qué se envía.** Cada tarjeta lo dice. A SteamGridDB, el nombre del juego que
 buscas y tu clave; a ScreenScraper, el nombre del archivo, su tamaño, sus
@@ -62,6 +75,7 @@ coverly integrations set screenscraper --field password
 coverly integrations set retroachievements-api-key  # primero la clave web
 coverly integrations set retroachievements-user     # después tu usuario
 coverly integrations test steamgriddb              # una petición con la clave guardada
+coverly integrations test libretro                 # una petición, sin clave
 coverly integrations forget steamgriddb            # pregunta antes; --yes sin terminal
 ```
 
@@ -86,8 +100,9 @@ variable con `--from-env`. Las opciones y los códigos de salida están en
   de ScreenScraper solo a ScreenScraper. Nada vuelve a mostrar una clave
   guardada, y los registros solo dicen si hay una o no. La configuración, su
   exportación y su importación nunca llevan una clave ni una contraseña, y
-  `coverly integrations` nunca imprime una. Abrir Configuración no envía nada;
-  «Probar conexión» hace una petición cuando la pulsas.
+  `coverly integrations` nunca imprime una. Abrir Configuración o la lista de
+  servicios no envía nada; «Probar conexión» hace una petición cuando la pulsas, y
+  «Comprobar ahora», una a cada servicio.
 - **La auditoría solo lee.** Rellenar, organizar y apartar duplicados no
   escriben nada hasta que aplicas, nunca fuera de la raíz de la biblioteca, y
   cada trabajo se puede deshacer. Los duplicados se apartan o van a la

@@ -840,7 +840,8 @@ Miguel, 2026-12-26: no hay ninguna vista que enseñe todas las imágenes que has
 - [ ] **Mural:** todas juntas, cada una con su proporción real; control de tamaño; se agrupa por día, juego o tipo. Tiene que ir fluido con miles de imágenes (solo se dibuja lo que se ve).
 - [ ] **Por juego:** una fila por juego y una columna por tipo, con el hueco de puntos en lo que falta. Pulsar un hueco busca esa imagen para ese juego.
 - [ ] **Visor en ventana:** un clic abre la imagen en grande, con anterior y siguiente, su fuente, fecha y tamaño, y las acciones Cambiar, Ver el juego y Quitar (se puede deshacer).
-- [ ] **Zoom y pantalla completa en el visor:** ampliar, reducir y ajustar, con botones, teclado, rueda y gesto del trackpad; arrastrar para moverse por la imagen ampliada. Escape sale primero de la pantalla completa y después cierra. Partir de `src/components/media/MediaViewer.tsx`, que ya amplía, reduce y ajusta, y darle también la pantalla completa a los Extras.
+- [x] **Zoom y pantalla completa en el visor:** ampliar, reducir y ajustar, con botones, teclado, rueda y gesto del trackpad; arrastrar para moverse por la imagen ampliada. Escape sale primero de la pantalla completa y después cierra. Partir de `src/components/media/MediaViewer.tsx`, que ya amplía, reduce y ajusta, y darle también la pantalla completa a los Extras.
+- [ ] Visor, tres detalles pequeños: el botón verde cuando la ventana ya estaba en pantalla completa; el estado de pantalla completa se lee una sola vez, 400 ms después del último cambio de tamaño; al arrastrar más allá del borde de la ventana, WebKit selecciona texto.
 - [ ] Comprobar qué se sabe de las imágenes añadidas antes de que se guardara su origen (tabla `art_origins`): salen igual, sin inventar la fecha ni la fuente.
 
 ## 4. Sincronizar con dispositivos
@@ -1358,6 +1359,13 @@ Petición de Miguel (2026-11-02): mejorar la parte de «Cuentas» de Fuentes y c
 - [ ] En un relleno de varias ubicaciones, cada una vuelve a preguntar a una fuente que pidió esperar, también tras un `Retry-After` largo. Recordarlo entre ubicaciones.
 - [ ] Si las ubicaciones difieren, la vista conjunta guarda solo el primer problema de cada fuente (`src-tauri/src/jobs/view.rs`).
 - [ ] «Pedía esperar a las {time}» se puede leer mal (¿a esa hora lo pidió, o hasta esa hora?): buscar otra frase.
+- [ ] Prueba frágil de Duplicados: `a_big_card_written_within_the_same_tick_is_not_lost` fija su hora al empezar, y con la Mac muy cargada pasan más de 4 s antes de la lectura. Sola, pasa. Quitarle la dependencia del reloj.
+
+### Pendientes de «Integraciones en la barra de estado» (#121)
+
+- [ ] IGDB: un 400 del servidor de tokens es una clave rechazada, y `watch.rs` no lo anota.
+- [ ] `watch.rs` toma dos direcciones del mismo juego por una caída; `is_fault` pide dos juegos distintos. Usar la misma regla.
+- [ ] Tras negar el llavero, «Probar conexión» no lo vuelve a pedir.
 
 > **Nota (macOS):** la CLI pide permiso al llavero después de cada actualización, porque las builds se firman ad hoc y el sistema las trata como una app distinta. Seguirá así hasta firmar con un certificado de Apple.
 

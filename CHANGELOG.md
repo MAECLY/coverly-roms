@@ -130,14 +130,42 @@ device kept` shows what this computer keeps.
 
 ### Fixed
 
-- A game's sheet says where an image came from also when it was picked from a
-  title search. Images picked that way before stay without it.
 - Checking the library no longer compares a compressed disc, like a `.cso`, in a
   `.zip` with the catalogue, which never has its sum: it is known by its name.
 - Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
   for the systems where they do not list it, like Neo Geo CD.
 - Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
   already happened with loose discs.
+
+## [0.6.5] - 2026-12-27
+
+Coverly says when a service is down, keeps filling with the others, and tells
+you what it found and what it could not.
+
+### Added
+
+- **See how your services are doing.** «Integrations», in the status bar, on the
+  start screen and in Organize, shows an icon and how many need your attention.
+  - It says which one does not answer, since when, what you miss meanwhile and
+    where that art comes from instead. A missing key shows there too.
+  - Opening it asks nobody: it shows what Coverly saw while it worked, with the
+    time. An old answer is said as old, never as if it were from now.
+  - «Check now» makes one small request to each service that can be checked. The
+    same service is not asked again for a minute.
+- **libretro has its card in Integrations.** You can test it there and with
+  `coverly integrations test libretro`.
+
+### Changed
+
+- **The viewer zooms where you point and fills the screen.** The wheel, a
+  trackpad pinch and a double click zoom an image at the pointer, and you drag
+  it to move it. «Full screen» (F) works for the images, PDFs, videos and texts
+  of Extras. Escape leaves full screen first, then closes the viewer.
+- The status bar stays on one line. In a narrow window it leaves out the scan
+  time and shortens what your games have inside.
+
+### Fixed
+
 - **Filling art says why it found nothing.** With libretro down and no
   SteamGridDB key, the wizard ended in «Run (0)» and the job in «Finished»,
   without a word about either.
@@ -172,6 +200,8 @@ device kept` shows what this computer keeps.
   - ScreenScraper says when it is closed for now or does not accept this
     version of Coverly, instead of blaming your account. «Test connection»
     does say when the user or the password is wrong.
+- A game's sheet says where an image came from also when it was picked from a
+  title search. Images picked that way before stay without it.
 
 ## [0.6.4] - 2026-12-26
 

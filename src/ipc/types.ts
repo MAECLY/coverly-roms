@@ -1513,6 +1513,45 @@ export interface SsQuota {
   max_errors_per_day?: number;
 }
 
+/** How a service stands (Rust `ServiceState`), the first that applies. */
+export type ServiceState =
+  | 'app-rejected'
+  | 'not-in-build'
+  | 'off'
+  | 'keychain'
+  | 'not-set-up'
+  | 'limited-daily'
+  | 'limited'
+  | 'refused'
+  | 'down'
+  | 'offline'
+  | 'partial'
+  | 'ok'
+  | 'unchecked';
+
+/** A state with its times, in Unix seconds (Rust `ServiceStatus`). */
+export interface ServiceStatus {
+  state: ServiceState;
+  /** The first and the last time it was seen like this. */
+  since?: number;
+  at?: number;
+  /** From then on it is told in the past; it is never hidden for that. */
+  fresh_until?: number;
+  /** Systems without an answer (`partial`). */
+  missing?: number;
+  /** It said that it is too busy (`down`). */
+  closed?: boolean;
+  /** The last time it did answer, whatever came after. */
+  answered_at?: number;
+}
+
+/** What `check_service` did: asked, or left the service to rest. */
+export interface ServiceCheck {
+  asked: boolean;
+  /** Seconds until it may be asked again. */
+  wait?: number;
+}
+
 /** One card of the «Integraciones» tab (Rust `IntegrationView`). Values
  * never come back: each field says only whether it is stored. Optional
  * keys are left out by Rust when absent. */
@@ -1530,6 +1569,8 @@ export interface IntegrationView {
   /** When `quota` was read or, without numbers, when the quota was seen
    * used up (unix seconds). */
   quota_at?: number;
+  /** How the service stands, from what Coverly saw of it. */
+  status: ServiceStatus;
 }
 
 /** What «Probar conexión» found. */

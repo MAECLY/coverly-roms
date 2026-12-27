@@ -10,6 +10,9 @@
 //! every endpoint that needs credentials is covered by a working entry and
 //! every help link is an official HTTPS page of the service.
 
+pub mod status;
+pub mod watch;
+
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
@@ -70,6 +73,15 @@ pub enum TestKind {
     Screenscraper,
     Igdb,
     Retroachievements,
+    /// Whether its server is up: there is no key to test.
+    Libretro,
+}
+
+impl TestKind {
+    /// Whether it tests an account, so the entry has one to type.
+    fn needs_fields(self) -> bool {
+        self != TestKind::Libretro
+    }
 }
 
 /// One credential field of a working integration (a keychain entry).
@@ -227,7 +239,7 @@ pub fn problems(
                 if !e.needs.is_empty() {
                     out.push(format!("{id}: working entries take fields, not needs"));
                 }
-                if e.test.is_some() && e.fields.is_empty() {
+                if e.test.is_some_and(TestKind::needs_fields) && e.fields.is_empty() {
                     out.push(format!("{id}: a test needs fields"));
                 }
             }
@@ -479,12 +491,18 @@ mod tests {
     use crate::credits::{self, Credit};
     use crate::net::hosts::{Endpoint, ENDPOINTS};
 
+    /// Where these two are in the registry.
+    const SGDB: usize = 1;
+    const SS: usize = 2;
+
     fn shipped() -> (Vec<Integration>, Vec<Credit>) {
         (all().to_vec(), credits::all().to_vec())
     }
 
     #[test]
     fn the_shipped_registry_has_no_problems() {
+        assert_eq!(all()[SGDB].id, "steamgriddb");
+        assert_eq!(all()[SS].id, "screenscraper");
         let (i, c) = shipped();
         assert_eq!(problems(&i, &c, ENDPOINTS), Vec::<String>::new());
     }
@@ -492,14 +510,14 @@ mod tests {
     #[test]
     fn a_working_entry_without_a_known_credit_fails() {
         let (mut i, c) = shipped();
-        i[0].credits = vec!["no-such-credit".into()];
+        i[SGDB].credits = vec!["no-such-credit".into()];
         let p = problems(&i, &c, ENDPOINTS);
         assert!(
             p.iter()
                 .any(|m| m.starts_with("steamgriddb:") && m.contains("no-such-credit")),
             "{p:?}"
         );
-        i[0].credits.clear();
+        i[SGDB].credits.clear();
         assert!(problems(&i, &c, ENDPOINTS)
             .iter()
             .any(|m| m.contains("steamgriddb: needs a credit")));
@@ -539,8 +557,8 @@ mod tests {
             .iter()
             .any(|m| m.contains("screenscraper-password") && m.contains("no working entry")));
         let (mut i, c) = shipped();
-        let sg = i[0].fields[0].clone();
-        i[1].fields.push(sg);
+        let sg = i[SGDB].fields[0].clone();
+        i[SS].fields.push(sg);
         assert!(problems(&i, &c, ENDPOINTS)
             .iter()
             .any(|m| m.contains("steamgriddb-api-key") && m.contains("twice")));
@@ -568,7 +586,7 @@ mod tests {
             ("https://steamgriddb.example.com/api", "host"),
         ] {
             let (mut i, c) = shipped();
-            i[0].help_url = Some(url.into());
+            i[SGDB].help_url = Some(url.into());
             let p = problems(&i, &c, ENDPOINTS);
             assert!(
                 p.iter()
@@ -581,12 +599,12 @@ mod tests {
     #[test]
     fn ids_are_unique_kebab_case() {
         let (mut i, c) = shipped();
-        i[1].id = "SteamGridDB".into();
+        i[SS].id = "SteamGridDB".into();
         assert!(problems(&i, &c, ENDPOINTS)
             .iter()
             .any(|m| m.contains("kebab-case")));
         let (mut i, c) = shipped();
-        i[1].id = "steamgriddb".into();
+        i[SS].id = "steamgriddb".into();
         assert!(problems(&i, &c, ENDPOINTS)
             .iter()
             .any(|m| m.contains("used twice")));
@@ -632,7 +650,7 @@ mod tests {
     #[test]
     fn an_entry_with_fields_needs_a_help_url() {
         let (mut i, c) = shipped();
-        i[0].help_url = None;
+        i[SGDB].help_url = None;
         let p = problems(&i, &c, ENDPOINTS);
         assert!(
             p.iter()
@@ -661,7 +679,7 @@ mod tests {
         let (mut i, c) = shipped();
         let rawg = i.iter().position(|e| e.id == "rawg").unwrap();
         i[rawg].roadmap = None;
-        i[0].needs = vec![Input::ApiKey];
+        i[SGDB].needs = vec![Input::ApiKey];
         let p = problems(&i, &c, ENDPOINTS);
         assert!(
             p.iter()
@@ -672,6 +690,17 @@ mod tests {
             p.iter()
                 .any(|m| m.starts_with("steamgriddb:") && m.contains("not needs")),
             "{p:?}"
+        );
+    }
+
+    #[test]
+    fn a_server_without_an_account_can_be_checked() {
+        let libretro = get("libretro").expect("it is a card");
+        assert_eq!(libretro.test, Some(TestKind::Libretro));
+        assert!(libretro.fields.is_empty());
+        assert_eq!(
+            for_source("libretro").map(|e| e.id.as_str()),
+            Some("libretro")
         );
     }
 
@@ -688,7 +717,7 @@ mod tests {
     #[test]
     fn powers_are_known_feature_ids() {
         let (mut i, c) = shipped();
-        i[0].powers.push("fil".into());
+        i[SGDB].powers.push("fil".into());
         let p = problems(&i, &c, ENDPOINTS);
         assert!(
             p.iter()
@@ -742,7 +771,7 @@ mod tests {
             for_source("screenscraper").map(|e| e.id.as_str()),
             Some("screenscraper")
         );
-        assert!(for_source("libretro").is_none());
+        assert!(for_source("embedded").is_none());
         for e in working() {
             if let Some(s) = &e.source {
                 assert!(

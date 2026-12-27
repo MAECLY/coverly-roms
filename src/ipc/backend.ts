@@ -87,6 +87,7 @@ import type {
   IdentityView,
   IntegrationTestResult,
   IntegrationView,
+  ServiceCheck,
   ItemFilter,
   ArtPlaces,
   CoversProgress,
@@ -185,6 +186,10 @@ export interface Backend {
   readonly kind: 'tauri' | 'mock';
   /** Product name and the app and core versions. */
   appInfo(): Promise<AppInfo>;
+  /** Whether the app's window is full screen. */
+  windowFullscreen(): Promise<boolean>;
+  /** Makes the app's window full screen, or gives it back. */
+  setWindowFullscreen(on: boolean): Promise<void>;
   openLibrary(path: string, profileId?: string): Promise<LibraryView>;
   onScanProgress(cb: (p: ScanProgress) => void): Promise<() => void>;
   recentLibraries(): Promise<RecentLibrary[]>;
@@ -1024,6 +1029,14 @@ export interface Backend {
    * of the registry, with presence flags and a state, never a value.
    * Opening the tab sends nothing over the network (D9). */
   integrationsView(): Promise<IntegrationView[]>;
+  /** The same views plus the services without a card, for the status
+   * item. It never sends anything nor reads the keychain. */
+  integrationsStatus(): Promise<IntegrationView[]>;
+  /** «Comprobar»: like `testIntegration`, but a service rests for a
+   * minute, or for as long as it asked. */
+  checkService(id: string): Promise<ServiceCheck>;
+  /** Something the status item shows changed. */
+  onIntegrationsChanged(cb: () => void): Promise<() => void>;
   /** «Probar conexión»: one cheap request with the stored keys; the
    * verdict and any quota become the card's state for the session. */
   testIntegration(id: string): Promise<IntegrationTestResult>;

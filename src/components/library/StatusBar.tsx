@@ -1,5 +1,6 @@
 import { Fragment, useContext, useMemo, type ReactNode } from 'react';
 
+import { ServiceStatusButton } from '@/components/integrations/ServiceStatusButton';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useRichT } from '@/i18n/rich';
@@ -69,11 +70,14 @@ export function StatusBar({
         })
       : counted('status.games', total.games);
 
-  const inner: ReactNode[] = [];
-  if (shown.updates > 0) inner.push(counted('status.updates', shown.updates));
-  if (shown.dlc > 0) inner.push(counted('status.dlc', shown.dlc));
-  if (shown.moreRevisions > 0)
-    inner.push(counted('status.revisions', shown.moreRevisions));
+  const parts = (
+    [
+      ['status.updates', shown.updates],
+      ['status.dlc', shown.dlc],
+      ['status.revisions', shown.moreRevisions],
+    ] as const
+  ).filter(([, count]) => count > 0);
+  const inner = parts.map(([key, count]) => counted(key, count));
 
   // The list's words («y», «and» and commas) come from the locale; each
   // element keeps its mono number.
@@ -88,6 +92,16 @@ export function StatusBar({
       ),
     );
   const [before = '', after = ''] = t('status.inside').split('{list}');
+  // A narrow window cuts this clause to keep one line: here it is whole.
+  const whole = t('status.inside', {
+    list: lists.format(
+      parts.map(([key, count]) =>
+        count === 1 && key !== 'status.dlc'
+          ? t(`${key}One`)
+          : t(key, { n: n.format(count) }),
+      ),
+    ),
+  });
 
   return (
     <footer className="status-bar" aria-live="polite">
@@ -102,14 +116,14 @@ export function StatusBar({
           )}
         </span>
         {inner.length > 0 && (
-          <>
+          <span className="status-bar__inside" title={whole}>
             <span aria-hidden="true"> · </span>
             <span className="text-cr-text-secondary">
               {before}
               {list}
               {after}
             </span>
-          </>
+          </span>
         )}
         {total.orphans > 0 && (
           <>
@@ -127,10 +141,13 @@ export function StatusBar({
         )}
       </span>
       <span>{t('status.missingCover', { n: n.format(missing) })}</span>
-      <span className="text-cr-text-secondary">
+      <span className="status-bar__scan">
         {t('status.scan', { ms: n.format(scanMs) })}
       </span>
-      {library && <CheckStatus />}
+      <span className="status-bar__end">
+        <ServiceStatusButton />
+        {library && <CheckStatus />}
+      </span>
     </footer>
   );
 }
