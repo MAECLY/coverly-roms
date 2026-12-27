@@ -705,3 +705,16 @@ fn names_with_accents_are_listed_as_the_card_has_them() {
         set_decomposes_override(None);
     }
 }
+
+/// Also when it is only an attribute.
+#[test]
+fn an_attribute_the_console_wrote_stays() {
+    let old = "<gameList>\n\t<game id=\"7\">\n\t\t<path>./A.gba</path>\n\t</game>\n</gameList>\n";
+    let mut c = console(&["A"], Some(old));
+    c.copy();
+    let new = list(&c).replace("id=\"7\"", "id=\"8\"");
+    fs::write(c.card().join(LIST), &new).unwrap();
+    let u = undo(&mut c);
+    assert_eq!(u.lists_kept, [("gba".to_string(), CopyWhy::Changed)]);
+    assert_eq!(list(&c), new);
+}
