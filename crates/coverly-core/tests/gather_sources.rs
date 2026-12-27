@@ -612,7 +612,15 @@ fn a_question_not_asked_is_said_once_and_never_kept_as_no_art() {
     assert_eq!(held.calls.load(Ordering::SeqCst), 3, "asked for every game");
     assert_eq!(g.warnings.len(), 1, "{:?}", g.warnings);
     assert!(g.warnings[0].contains("3 games"), "{:?}", g.warnings);
-    assert!(g.troubles.is_empty() && g.answered.is_empty());
+    // Whoever reads the result is told of the limit, not of an outage.
+    assert_eq!(
+        g.troubles,
+        [SourceTrouble {
+            source: "screenscraper".into(),
+            kind: TroubleKind::Exhausted,
+        }]
+    );
+    assert!(g.answered.is_empty());
     // The next day it answers, and the same games are asked for.
     let back = Fake::ok(
         "screenscraper",

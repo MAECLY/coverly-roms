@@ -33,7 +33,12 @@ fn planned(
     let v = jobs
         .start(7, w.cfg.clone(), session(w), &request(ids), rec.clone())
         .unwrap();
-    assert_eq!(v.state, JobState::Gathering);
+    // The job runs on its own thread, so a quick one may already be planned.
+    assert!(
+        matches!(v.state, JobState::Gathering | JobState::Planned),
+        "{:?}",
+        v.state
+    );
     wait_for(rec, JobState::Planned).id
 }
 
@@ -225,6 +230,21 @@ fn an_image_reviewed_after_the_job_is_written_then() {
     // Undo takes back the review alone.
     assert_eq!(undo_last(&w.cfg.data_dir).unwrap().removed.len(), 1);
     assert!(cover(&w, "001 Golden Sun").exists());
+}
+
+/// Two ROMs of one game share the cover file: the second finds it there,
+/// and has a cover like the first.
+#[test]
+fn a_cover_that_another_rom_just_wrote_counts_as_one() {
+    let w = fill_world();
+    common::write(w.lib.path(), "ROMS/GBA/001 Golden Sun.zip", b"zip");
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let id = planned(&w, &jobs, &rec, None);
+    jobs.run(id, rec.clone()).unwrap();
+    let totals = wait_for(&rec, JobState::Done).result.unwrap();
+    assert_eq!((totals.filled, totals.existing), (2, 1));
+    let covers = totals.covers.unwrap();
+    assert_eq!((covers.games, covers.filled), (5, 3));
 }
 
 /// A second run paused half way resumes into its own journal.

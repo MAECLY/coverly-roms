@@ -247,7 +247,7 @@ fn rust_serialises_the_shared_sample() {
                 message: Some("write denied".into()),
             }),
         },
-        "source_answer": SourceAnswerView { source: "libretro".into(), answers: false, asked_at: 1_792_130_640 },
+        "source_answer": SourceAnswerView { source: "screenscraper".into(), answers: false, trouble: Some(TroubleKind::Exhausted), asked_at: 1_792_130_640 },
         "job_progress": JobProgressEvent { job: 4, phase: Phase::Gather, done: 1, total: 5, label: "Zelda (USA)".into(), asking: Some("libretro".into()) },
         "entries_updated": EntriesUpdatedEvent {
             generation: 3,

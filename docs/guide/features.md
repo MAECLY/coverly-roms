@@ -295,8 +295,8 @@ Four steps. The first two write nothing.
    a time, never left half-written. Undo puts the card back the way it was.
    **Jobs** then says how many games got their cover and what became of every
    other image: not searched, because its source was down or lacks its key, or
-   searched and nobody has it. From there you review what is left, or search
-   only what is pending once the source answers.
+   searched and nobody has it. From there you review what is left, and then
+   search only what is pending once the source answers.
 
 <table>
   <tr>

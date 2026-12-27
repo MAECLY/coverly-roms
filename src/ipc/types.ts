@@ -915,6 +915,8 @@ export interface JobTotals {
 export interface SourceAnswer {
   source: SourceId;
   answers: boolean;
+  /** Why not, when it is known: `exhausted`, its daily limit. */
+  trouble?: SearchSource['trouble'];
   /** Unix seconds. */
   asked_at: number;
 }

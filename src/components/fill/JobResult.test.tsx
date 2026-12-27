@@ -201,7 +201,7 @@ describe('the result of a fill', () => {
       'Type not available 7 no active source offers that kind of image',
       'Skipped 8 you skipped them',
       'Already there 9 left as they were',
-      'Not done 10 the job stopped first',
+      'Not done 10 the job did not get to them',
     ]);
   });
 
@@ -263,6 +263,7 @@ describe('the result of a fill', () => {
 
   it('a source still down starts no job and says when it was asked', async () => {
     const dialog = await finished({ opts: { sources: 'down' } });
+    result({ review: 0 });
     const before = useJobStore.getState().job!.id;
     await userEvent.click(
       within(dialog).getByRole('button', { name: /^Buscar las \d+ pend/ }),
@@ -278,12 +279,95 @@ describe('the result of a fill', () => {
       within(dialog).getByRole('button', { name: /^Buscar las \d+ pend/ }),
     ).toHaveFocus();
     expect(useJobStore.getState().job!.id).toBe(before);
-    // What works now is still the main thing to do.
-    expect(footer(dialog).at(-1)).toMatch(/^Revisar \(\d+\)$/);
+  });
+
+  it.each([
+    ['es', 'ScreenScraper ha llegado a su límite de hoy'],
+    ['en', 'ScreenScraper has reached its limit for today'],
+  ] as const)('a daily limit is not an outage (%s)', async (language, why) => {
+    const dialog = await finished({ language });
+    result({
+      review: 0,
+      not_searched: [{ sources: ['screenscraper', 'libretro'], count: 3 }],
+    });
+    vi.spyOn(backend, 'checkFillSources').mockImplementation((_, sources) =>
+      Promise.resolve(
+        sources.map((source) => ({
+          source: source as SourceId,
+          answers: false,
+          ...(source === 'screenscraper' && { trouble: 'exhausted' as const }),
+          asked_at: FIXTURE_NOW,
+        })),
+      ),
+    );
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: /3 (pendientes|pending)$/ }),
+    );
+    const said = await within(dialog).findByText(new RegExp(why));
+    expect(said).toHaveTextContent(
+      language === 'es'
+        ? 'libretro sigue sin responder y ScreenScraper'
+        : 'libretro is still not responding and ScreenScraper',
+    );
+    expect(asked).toHaveLength(1);
+  });
+
+  it('what is ready or to review is settled before a search', async () => {
+    const dialog = await finished({ opts: { sources: 'down-once' } });
+    const { review } = totals();
+    expect(review).toBeGreaterThan(0);
+    const { sources } =
+      totals().not_searched_in[0] ?? totals().not_searched[0]!;
+    expect(footer(dialog)).toEqual(['Cerrar', `Revisar (${review})`]);
+    act(() =>
+      useJobStore.setState(({ job }) => ({ job: { ...job!, ready: review } })),
+    );
+    expect(footer(dialog)).toEqual(['Cerrar', `Rellenar (${review})`]);
+    // Not from anywhere else either.
+    const { job, repeatPending } = useJobStore.getState();
+    expect(await repeatPending(sources)).toBe(false);
+    expect(useJobStore.getState().job!.id).toBe(job!.id);
+    expect(asked).toHaveLength(1);
+    // Nothing left to lose: the search is back.
+    act(() => useJobStore.setState({ job: { ...job!, ready: 0 } }));
+    result({ review: 0 });
+    expect(footer(dialog).join()).toMatch(/Buscar las \d+ pendientes/);
+  });
+
+  it('a job of another reading is not reviewed or written', async () => {
+    const dialog = await finished();
+    const note = /Este trabajo es de otra biblioteca o de una lectura anterior/;
+    expect(dialog).not.toHaveTextContent(note);
+    act(() =>
+      useJobStore.setState(({ job }) => ({
+        job: { ...job!, generation: job!.generation + 1, ready: 1 },
+      })),
+    );
+    expect(footer(dialog)).toEqual(['Cerrar']);
+    expect(dialog).toHaveTextContent(note);
+    result({ review: 0, not_searched: [], not_searched_in: [], with_key: [] });
+    expect(dialog).not.toHaveTextContent(note);
+  });
+
+  it('says nothing of the result while the job runs again', async () => {
+    const dialog = await finished({ media: ['cover'] });
+    result({ not_done: 50 });
+    expect(lines(dialog).at(-1)).toBe(
+      'Sin hacer 50 el trabajo no llegó a ellas',
+    );
+    act(() =>
+      useJobStore.setState(({ job }) => ({
+        job: { ...job!, state: 'applying' },
+      })),
+    );
+    expect(within(dialog).queryByLabelText('Resultado')).toBeNull();
+    expect(dialog).not.toHaveTextContent('Sin hacer');
+    expect(within(dialog).queryByRole('button', { name: /CSV/ })).toBeNull();
   });
 
   it('a source that is back searches what was left and shows it first', async () => {
     const dialog = await finished({ opts: { sources: 'down-once' } });
+    result({ review: 0 });
     const t = totals();
     const n = [...t.not_searched, ...t.not_searched_in].reduce(
       (sum, g) => sum + g.count,

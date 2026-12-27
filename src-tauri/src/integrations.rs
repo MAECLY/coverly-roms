@@ -15,6 +15,7 @@ use coverly_core::integrations::{
     StateInput,
 };
 use coverly_core::settings::Settings;
+use coverly_core::sources::screenscraper::AccountCheck;
 use coverly_core::sources::{KeyCheck, SourceTrouble, TroubleKind};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
@@ -272,7 +273,7 @@ impl AppState {
             }
         };
         let started = self.key_generation();
-        let (verdict, quota) = self.check_source(source)?;
+        let AccountCheck { verdict, quota, .. } = self.check_source(source)?;
         self.record_check(id, started, verdict, quota);
         log::info!("{}", checked_line(id, verdict));
         Ok(TestResult { verdict, quota })

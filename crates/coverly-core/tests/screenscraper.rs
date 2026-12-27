@@ -496,6 +496,7 @@ fn the_account_check_reads_the_quota_from_ssuser() {
                 max_threads: 1,
                 ..SsQuota::default()
             }),
+            spent: false,
         }
     );
 }
@@ -517,6 +518,7 @@ fn an_account_answer_without_a_full_quota_is_still_ok() {
             AccountCheck {
                 verdict: KeyCheck::Ok,
                 quota: None,
+                spent: false,
             },
             "{body}"
         );
@@ -534,6 +536,7 @@ fn a_closed_api_is_rate_limited_without_a_quota() {
             AccountCheck {
                 verdict: KeyCheck::RateLimited,
                 quota: None,
+                spent: false,
             },
             "{status}"
         );
@@ -548,6 +551,7 @@ fn no_account_is_missing_without_a_request() {
         AccountCheck {
             verdict: KeyCheck::Missing,
             quota: None,
+            spent: false,
         }
     );
     assert_eq!(w.server.requests().len(), 0);
@@ -992,6 +996,32 @@ fn error_quota_used_up_stops_the_run() {
     src.identify_by_hash(12, "x.gba", &HashOutcome::Content(other))
         .unwrap();
     assert!(src.is_exhausted());
+}
+
+/// The account answers, and that is not enough to go on with a fill: a
+/// daily limit that is reached, or so near that nothing would be asked.
+#[test]
+fn an_account_check_says_when_a_daily_limit_is_reached() {
+    let user_of = |today: u64, errors: u64| {
+        MockResponse::ok(format!(
+            r#"{{"response":{{"ssuser":{{"requeststoday":"{today}","maxrequestsperday":"20000",
+            "maxthreads":"1","requestskotoday":"{errors}","maxrequestskoperday":"2000"}}}}}}"#
+        ))
+    };
+    for (answer, verdict, spent) in [
+        (user_of(1_234, 10), KeyCheck::Ok, false),
+        (user_of(20_000, 10), KeyCheck::Ok, true),
+        (user_of(1_234, 2_000), KeyCheck::Ok, true),
+        (user_of(1_234, 1_996), KeyCheck::Ok, true),
+        (MockResponse::status(430), KeyCheck::RateLimited, true),
+        (MockResponse::status(431), KeyCheck::RateLimited, true),
+        (MockResponse::status(423), KeyCheck::RateLimited, false),
+    ] {
+        let w = w();
+        w.server.mock(&user_infos_path(), answer);
+        let c = check_account(&w.http, &w.cfg, &dev(), Some(&user()));
+        assert_eq!((c.verdict, c.spent), (verdict, spent), "{c:?}");
+    }
 }
 
 /// A server whose answers say `used` questions had no answer today.

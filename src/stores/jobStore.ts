@@ -18,6 +18,8 @@ import type {
   UndoView,
 } from '@/ipc/types';
 
+import { leftToSettle } from '@/lib/fillOutcome';
+
 import { sourcesStamp } from './credentialsStore';
 import { useLibraryStore } from './libraryStore';
 
@@ -60,7 +62,13 @@ interface JobStore {
   askedAgain: readonly string[];
   /** The check of a repeat that found its sources still down: no job was
    * started. */
-  stillDown: { job: number; sources: SourceId[]; at: number } | null;
+  stillDown: {
+    job: number;
+    sources: SourceId[];
+    /** Those of them that reached their daily limit. */
+    limited: SourceId[];
+    at: number;
+  } | null;
   /** A job without anything to write that the user already closed: the
    * wizard starts afresh instead of showing it again. */
   dismissed: number | null;
@@ -71,7 +79,8 @@ interface JobStore {
   repeat(): Promise<boolean>;
   /** The images the finished job left waiting for these sources, and only
    * those. The sources are asked first: `false`, and no job, when none of
-   * them answers. */
+   * them answers. Nor while something is left to review or to write: the
+   * new job would take the place of this one, and lose it. */
   repeatPending(sources: readonly SourceId[]): Promise<boolean>;
   dismiss(job: number): void;
   decide(decisions: DecisionIn[]): Promise<boolean>;
@@ -252,7 +261,7 @@ export const useJobStore = create<JobStore>()((set, get) => {
     },
     async repeatPending(sources) {
       const { last, job } = get();
-      if (!last || job?.id !== last.job) return false;
+      if (!last || job?.id !== last.job || leftToSettle(job) > 0) return false;
       set({ pending: true, error: null, stillDown: null });
       let up: SourceId[];
       try {
@@ -261,7 +270,12 @@ export const useJobStore = create<JobStore>()((set, get) => {
         up = answers.filter((a) => a.answers).map((a) => a.source);
         if (up.length === 0) {
           const at = Math.max(0, ...answers.map((a) => a.asked_at));
-          set({ stillDown: { job: job.id, sources: [...sources], at } });
+          const limited = answers
+            .filter((a) => a.trouble === 'exhausted')
+            .map((a) => a.source);
+          set({
+            stillDown: { job: job.id, sources: [...sources], limited, at },
+          });
           return false;
         }
       } catch (e) {

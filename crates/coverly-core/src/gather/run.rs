@@ -160,7 +160,7 @@ impl<'a> Run<'a> {
         if let Some(kind) = outage {
             identifier.rest_catalogues();
             let why = format!("the name catalogues are not responding ({e}); file names are used");
-            self.note(CATALOGUES_ID, kind, why);
+            self.note(CATALOGUES_ID, kind, why, false);
             return ask().unwrap_or_else(|_| by_name());
         }
         if self.warned.insert(t.system_id.clone()) {
@@ -308,7 +308,9 @@ impl<'a> Run<'a> {
         };
         let kind = e.trouble().or(down.then_some(TroubleKind::NotResponding));
         if let Some(kind) = kind {
-            self.note(id, kind, why.clone());
+            // Questions held back are counted, and said once at the end.
+            let held_back = matches!(e, SourceError::NotAsked { .. });
+            self.note(id, kind, why.clone(), held_back);
         }
         let pause = e.pause_kind();
         if (down || pause.is_some() || e.is_source_wide()) && !self.aside.contains_key(id) {
@@ -331,13 +333,15 @@ impl<'a> Run<'a> {
 
     /// Records a trouble, and says it once: an outage comes back with every
     /// game. A source has one trouble, the last that was seen.
-    fn note(&mut self, id: &str, kind: TroubleKind, why: String) {
+    fn note(&mut self, id: &str, kind: TroubleKind, why: String, held_back: bool) {
         match self.out.troubles.iter_mut().find(|t| t.source == id) {
             // Somebody else has answered since.
             Some(t) if t.kind == TroubleKind::NotResponding && kind == TroubleKind::Offline => {}
             Some(t) => t.kind = kind,
             None => {
-                self.warn(why);
+                if !held_back {
+                    self.warn(why);
+                }
                 self.out.asked_at.insert(id.to_string(), now_unix());
                 self.out.troubles.push(SourceTrouble {
                     source: id.to_string(),

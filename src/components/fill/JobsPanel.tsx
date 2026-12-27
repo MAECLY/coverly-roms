@@ -144,6 +144,8 @@ export function JobsPanel({
   const rate = useRate(running ? jobId : null, p?.done ?? null, {
     minSpanMs: RATE_MIN_SPAN_MS,
   });
+  /** What it did so far says nothing about how it ends. */
+  const result = running ? null : (job?.result ?? null);
   /** Nobody online could answer, and nothing was written. */
   const unsearched = job !== null && couldNotSearch(job);
   const amount =
@@ -590,15 +592,16 @@ export function JobsPanel({
                 </Alert>
               )}
               {/* The counts of a result say it by themselves. */}
-              {!job.result && !unsearched && (
+              {!result && !unsearched && (
                 <SourcesDown troubles={job.plan?.troubles} />
               )}
-              {job.result && !unsearched && (
+              {result && !unsearched && (
                 <CataloguesDown troubles={job.plan?.troubles} />
               )}
-              {job.result && !unsearched && (
+              {result && !unsearched && (
                 <JobResult
                   job={job}
+                  generation={view.generation}
                   firstError={
                     errors.find((i) => i.outcome?.error !== 'no-art')?.outcome
                       ?.error ?? null
@@ -625,7 +628,7 @@ export function JobsPanel({
                   ))}
                 </ul>
               )}
-              {job.result && (
+              {result && (
                 <div className="flex flex-wrap gap-2">
                   <Button
                     variant="outline"

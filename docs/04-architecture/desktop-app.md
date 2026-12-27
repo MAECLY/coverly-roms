@@ -35,11 +35,11 @@ JS argument names are camelCase; payload fields are Rust snake_case. The shapes 
 | `reveal_entry` | `generation`, `entryId` | `null` | `no-library`, `stale-library`, `unknown-entry`, `outside-library`, `io` |
 | `app_info` | — | `AppInfo` (`name`, `version`, `core_version`, `platform`: `std::env::consts::OS`, which picks the per-OS keychain copy) | — |
 | `start_fill` | `generation`, `request` (`FillRequest`: `entry_ids` or null, `media`, `strategy`, `regions`, `overwrite`, `refresh_sources?`, `pending?`: `{ job, sources }`, only what that job left waiting for those sources) | `JobView` (`gathering`) | `no-library`, `stale-library`, `job-running`, `bad-request` |
-| `check_fill_sources` | `job`, `sources` | `SourceAnswer[]` (`{ source, answers, asked_at }`): whether each can answer now about what `job` left waiting for it; starts nothing | `no-job`, `stale-job` |
+| `check_fill_sources` | `job`, `sources` | `SourceAnswer[]` (`{ source, answers, trouble?, asked_at }`): whether each can answer now about what `job` left waiting for it (a daily limit that is reached is `exhausted`, also with a good key); starts nothing | `no-job`, `stale-job` |
 | `fill_job` | — | `JobView` or `null` | — |
 | `fill_job_items` | `job`, `filter` (`all`/`auto`/`review`/`failed`) | `JobItemView[]` | `no-job`, `stale-job` |
-| `decide_fill` | `job`, `decisions` (`DecisionIn[]`: `{ index, choice: accept/pick/skip, candidate? }`) | `JobView` | `no-job`, `stale-job`, `bad-request` (neither planned nor done, unknown item, not a review item, already written, bad candidate) |
-| `run_fill` | `job` | `JobView` (`applying`) | `no-job`, `stale-job`, `bad-request` (neither planned nor done), `nothing-to-write`, `job-running` |
+| `decide_fill` | `job`, `decisions` (`DecisionIn[]`: `{ index, choice: accept/pick/skip, candidate? }`) | `JobView` | `no-job`, `stale-job`, `bad-request` (neither planned nor done, unknown item, not a review item, already written, bad candidate), `stale-library` |
+| `run_fill` | `job` | `JobView` (`applying`) | `no-job`, `stale-job`, `bad-request` (neither planned nor done), `nothing-to-write`, `job-running`, `stale-library` (a finished job of another reading) |
 | `resume_fill` | `job` | `JobView` (`gathering`/`applying`) | `no-job`, `stale-job`, `bad-request` (not paused), `job-running` |
 | `cancel_fill` | `job` | `JobView` | `no-job`, `stale-job` |
 | `candidate_art` | `job`, `index`, `candidate` | raw bytes (decoded, re-encoded preview) | `no-job`, `stale-job`, `bad-request`, `network`, `bad-image` |

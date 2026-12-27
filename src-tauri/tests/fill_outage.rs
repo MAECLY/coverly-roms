@@ -9,8 +9,12 @@ use std::sync::Arc;
 use common::fill::{fill_world, request, wait_for, FillWorld, Recorder, BOX, GBA};
 use common::open;
 use coverly_core::net::testing::{apache_listing, MockResponse};
+use coverly_core::sources::screenscraper::AccountCheck;
+use coverly_core::sources::KeyCheck;
 use coverly_roms_lib::error::IpcError;
-use coverly_roms_lib::jobs::view::{FillRequest, ItemFilter, JobState, PendingOf};
+use coverly_roms_lib::jobs::view::{
+    FillRequest, ItemFilter, JobState, PendingOf, SourceAnswerView,
+};
 use coverly_roms_lib::jobs::JobManager;
 use serde_json::{json, Value};
 
@@ -215,5 +219,32 @@ fn art_a_key_could_find_is_counted_apart() {
     assert_eq!(
         t["with_key"],
         json!([{ "sources": ["steamgriddb"], "count": 1 }])
+    );
+}
+
+/// ScreenScraper accepts the account and says in the same answer that the
+/// limit of today is reached: a repeat would bring nothing.
+#[test]
+fn a_good_key_with_its_limit_reached_does_not_answer() {
+    let check = |verdict, spent| {
+        let c = AccountCheck {
+            verdict,
+            quota: None,
+            spent,
+        };
+        serde_json::to_value(SourceAnswerView::of_check("screenscraper", &c, 7)).unwrap()
+    };
+    assert_eq!(
+        check(KeyCheck::Ok, false),
+        json!({ "source": "screenscraper", "answers": true, "asked_at": 7 })
+    );
+    let limit = json!({
+        "source": "screenscraper", "answers": false, "trouble": "exhausted", "asked_at": 7
+    });
+    assert_eq!(check(KeyCheck::Ok, true), limit);
+    assert_eq!(check(KeyCheck::RateLimited, true), limit);
+    assert_eq!(
+        check(KeyCheck::Offline, false),
+        json!({ "source": "screenscraper", "answers": false, "asked_at": 7 })
     );
 }

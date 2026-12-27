@@ -54,7 +54,9 @@ export function ReviewQueue({
   const jobId = job?.id ?? null;
   /** A finished job still takes the images it left for review. */
   const done = job?.state === 'done';
-  const editable = done || job?.state === 'planned';
+  /** Read again, or another library: its games have other numbers here. */
+  const stale = job !== null && job.generation !== view.generation;
+  const editable = !stale && (done || job?.state === 'planned');
   /** A decision is in flight: a second key press must not decide (or move) again. */
   const busy = useRef(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -179,7 +181,7 @@ export function ReviewQueue({
   });
 
   const entry =
-    item?.entry_id !== null && item?.entry_id !== undefined
+    !stale && item?.entry_id !== null && item?.entry_id !== undefined
       ? (view.entries[item.entry_id] ?? null)
       : null;
   const status = (d: Decision | undefined) =>
@@ -225,6 +227,7 @@ export function ReviewQueue({
           {items !== null && items.length === 0 && (
             <p className="m-0">{t('review.empty')}</p>
           )}
+          {stale && <Alert variant="warning">{t('jobs.otherReading')}</Alert>}
           {item && items && (
             <>
               <div className="grid gap-0.5">

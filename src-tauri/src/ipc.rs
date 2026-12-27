@@ -1673,7 +1673,7 @@ pub fn decide_fill(
     job: u64,
     decisions: Vec<DecisionIn>,
 ) -> Result<JobView, IpcError> {
-    state.jobs().decide(job, &decisions)
+    state.decide_fill(job, &decisions)
 }
 
 /// Applies a planned job (progress and the result arrive as events).

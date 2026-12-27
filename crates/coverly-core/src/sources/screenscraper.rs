@@ -1389,6 +1389,9 @@ fn quota_of(user: &Value) -> Option<SsQuota> {
 pub struct AccountCheck {
     pub verdict: KeyCheck,
     pub quota: Option<SsQuota>,
+    /// A daily limit is reached, or so near that a fill would hold its
+    /// questions back. The account may answer all the same.
+    pub spent: bool,
 }
 
 impl AccountCheck {
@@ -1396,6 +1399,7 @@ impl AccountCheck {
         AccountCheck {
             verdict,
             quota: None,
+            spent: false,
         }
     }
 }
@@ -1417,14 +1421,20 @@ pub fn check_account(
     };
     let src = ScreenScraperSource::new(http, &cache, dev.clone(), Some(user.clone()), cfg.clone());
     match src.send(&src.api_url("ssuserInfos.php", &[]), MAX_JSON_BYTES) {
-        Ok(r) if (200..300).contains(&r.status) => AccountCheck {
-            verdict: KeyCheck::Ok,
-            quota: serde_json::from_slice::<Value>(&r.body)
-                .ok()
-                .and_then(|v| quota_of(&v["response"]["ssuser"])),
-        },
+        Ok(r) if (200..300).contains(&r.status) => {
+            // Notes the limits it reports; one it cannot read has none.
+            let _ = src.read_json(&r);
+            AccountCheck {
+                verdict: KeyCheck::Ok,
+                quota: src.last_quota(),
+                spent: src.is_exhausted() || src.careful(),
+            }
+        }
         Ok(_) => AccountCheck::only(KeyCheck::Unavailable),
-        Err(e) => AccountCheck::only(KeyCheck::of_error(&e)),
+        Err(e) => AccountCheck {
+            spent: src.is_exhausted(),
+            ..AccountCheck::only(KeyCheck::of_error(&e))
+        },
     }
 }
 

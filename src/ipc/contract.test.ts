@@ -622,7 +622,12 @@ const JOB_TOTALS_KEYS = [
   'covers',
 ] as const;
 const JOB_GAP_KEYS = ['sources', 'count'] as const;
-const SOURCE_ANSWER_KEYS = ['source', 'answers', 'asked_at'] as const;
+const SOURCE_ANSWER_KEYS = [
+  'source',
+  'answers',
+  'trouble',
+  'asked_at',
+] as const;
 
 const PROBE_KEYS = [
   'rom_like',

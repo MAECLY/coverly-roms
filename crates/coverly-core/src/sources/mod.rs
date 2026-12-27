@@ -341,7 +341,8 @@ pub enum TroubleKind {
     MissingKey,
     /// The key or account was refused.
     Auth,
-    /// The daily quota is used up.
+    /// The daily quota is used up, or so little is left of it that a
+    /// question was not asked.
     Exhausted,
     /// The source is down for now; a later run asks it again.
     NotResponding,
@@ -368,14 +369,18 @@ pub struct SourceTrouble {
 impl SourceError {
     /// The trouble an error about the source itself means; `None` for every
     /// other error. All those [`SourceError::is_source_wide`] and
-    /// [`SourceError::pause_kind`] accept have one, and so has an outage. A
-    /// server error alone has none: one broken page is not an outage, two
-    /// in a row are (the gather counts them).
+    /// [`SourceError::pause_kind`] accept have one, and so have two that do
+    /// not stop the source: an outage, and a question held back (the ones
+    /// sure to find their game are still asked). A server error alone has
+    /// none: one broken page is not an outage, two in a row are (the gather
+    /// counts them).
     pub fn trouble(&self) -> Option<TroubleKind> {
         match self {
             SourceError::MissingKey { .. } => Some(TroubleKind::MissingKey),
             SourceError::Auth { .. } => Some(TroubleKind::Auth),
-            SourceError::Exhausted { .. } => Some(TroubleKind::Exhausted),
+            SourceError::Exhausted { .. } | SourceError::NotAsked { .. } => {
+                Some(TroubleKind::Exhausted)
+            }
             SourceError::NotResponding { .. } | SourceError::Net(NetError::Timeout) => {
                 Some(TroubleKind::NotResponding)
             }
