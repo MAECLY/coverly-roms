@@ -121,6 +121,7 @@ struct Mark {
 pub struct Observed {
     account: Option<Mark>,
     server: Option<Mark>,
+    last_answer: Option<i64>,
 }
 
 /// What a card shows of its service now.
@@ -162,6 +163,9 @@ pub struct ServiceStatus {
     /// It said that it is too busy (`down`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub closed: bool,
+    /// The last time it did answer, whatever came after.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<i64>,
 }
 
 /// Everything [`service_status`] looks at.
@@ -195,6 +199,9 @@ impl Observed {
                 at,
             })
         };
+        if seen.is_answer() {
+            self.last_answer = Some(at);
+        }
         match seen {
             // Whoever refuses an account is up.
             Seen::Refused | Seen::UsedUp => {
@@ -244,6 +251,7 @@ pub fn service_status(i: &StatusInput) -> ServiceStatus {
         fresh_until: None,
         missing: None,
         closed: false,
+        answered_at: i.observed.last_answer,
     };
     let told = |state, m: Mark, fresh_until| ServiceStatus {
         since: Some(m.since),
@@ -251,7 +259,9 @@ pub fn service_status(i: &StatusInput) -> ServiceStatus {
         fresh_until,
         ..bare(state)
     };
-    let Observed { account, server } = i.observed;
+    let Observed {
+        account, server, ..
+    } = i.observed;
     if let Some(m) = server.filter(|m| m.seen == Seen::AppRejected) {
         return told(S::AppRejected, m, None);
     }
@@ -480,6 +490,20 @@ mod tests {
             None,
             "the last news is that it did not"
         );
+    }
+
+    /// «Last known»: without a connection, when each one answered last.
+    #[test]
+    fn an_outage_keeps_when_the_service_last_answered() {
+        let s = service_status(&input(of(&[
+            (Seen::Answered, T),
+            (Seen::Offline, T + 9),
+            (Seen::Offline, T + 20),
+        ])));
+        assert_eq!((s.state, s.answered_at), (ServiceState::Offline, Some(T)));
+        assert_eq!(s.since, Some(T + 9));
+        let never = service_status(&input(of(&[(Seen::Offline, T)])));
+        assert_eq!(never.answered_at, None);
     }
 
     #[test]
