@@ -371,10 +371,10 @@ pub struct MetadataSourcesSettings {
     /// needs ScreenScraper's own switch and account).
     pub screenscraper_text: bool,
     /// GameTDB's own lists (names, dates, people): one download per
-    /// console every 30 days. Off until turned on, like the two below
-    /// (block 3.1, tanda 2, N5).
+    /// console every 30 days. Off until turned on (block 3.1, tanda 2, N5).
     pub gametdb: bool,
-    /// Wikidata: the ids of the person's games are sent to it.
+    /// Wikidata: the ids of the person's games are sent to it. On until
+    /// turned off, like x360db (Miguel, 2026-12-26).
     pub wikidata: bool,
     /// x360db: facts of Xbox 360 games. Text only.
     pub x360db: bool,
@@ -386,8 +386,8 @@ impl Default for MetadataSourcesSettings {
             igdb: false,
             screenscraper_text: true,
             gametdb: false,
-            wikidata: false,
-            x360db: false,
+            wikidata: true,
+            x360db: true,
         }
     }
 }

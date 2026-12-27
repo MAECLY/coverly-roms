@@ -300,8 +300,14 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           # 'true' only when step netfx found or installed .NET 3.5 (WiX).
           NETFX_OK: ${{ steps.netfx.outputs.ok }}
+          # ScreenScraper's credential of the app: only this step sees it.
+          COVERLY_SS_DEVID: ${{ secrets.COVERLY_SS_DEVID }}
+          COVERLY_SS_DEVPASSWORD: ${{ secrets.COVERLY_SS_DEVPASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "$COVERLY_SS_DEVID" ] || [ -z "$COVERLY_SS_DEVPASSWORD" ]; then
+            echo "::error::the ScreenScraper credential of the app is missing"; exit 1
+          fi
           bundles=""
           arm_msi=false
           # WiX (the .msi) accepts only a numeric prerelease, so a prerelease
@@ -459,8 +465,14 @@ jobs:
           TARGET: ${{ matrix.target }}
           OS: ${{ matrix.os }}
           ARCH: ${{ matrix.arch }}
+          # ScreenScraper's credential of the app: only this step sees it.
+          COVERLY_SS_DEVID: ${{ secrets.COVERLY_SS_DEVID }}
+          COVERLY_SS_DEVPASSWORD: ${{ secrets.COVERLY_SS_DEVPASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "$COVERLY_SS_DEVID" ] || [ -z "$COVERLY_SS_DEVPASSWORD" ]; then
+            echo "::error::the ScreenScraper credential of the app is missing"; exit 1
+          fi
           cargo build --release --locked -p coverly-cli --target "$TARGET"
           version="${GITHUB_REF_NAME#v}"
           ext=""; [ "$OS" = windows ] && ext=".exe"
