@@ -23,6 +23,7 @@ export const ERROR_CODES = [
   'settings',
   'job-running',
   'no-job',
+  'nothing-to-write',
   'stale-job',
   'bad-request',
   'nothing-to-undo',

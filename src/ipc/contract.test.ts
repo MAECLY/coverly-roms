@@ -276,6 +276,9 @@ import {
   type IntegrationTestResult,
   type IntegrationView,
   type KeychainKind,
+  type PlanSummary,
+  type SearchSource,
+  type SearchSummary,
   type SourceTrouble,
   type LinkId,
   GameSheetView,
@@ -534,7 +537,35 @@ const ART_MARK_ALL_KEYS = [
   'bezel',
 ] as const;
 const SGDB_GAME_KEYS = ['id', 'name', 'year', 'verified', 'current'] as const;
-const JOB_PROGRESS_KEYS = ['job', 'phase', 'done', 'total', 'label'] as const;
+const JOB_PROGRESS_KEYS = [
+  'job',
+  'phase',
+  'done',
+  'total',
+  'label',
+  'asking',
+] as const;
+const PLAN_SUMMARY_KEYS = [
+  'totals',
+  'per_system',
+  'warnings',
+  'troubles',
+  'offline',
+  'search',
+] as const;
+const SEARCH_KEYS = [
+  'outcome',
+  'sources',
+  'catalogues',
+  'not_searched',
+  'not_offered',
+] as const;
+const SEARCH_SOURCE_KEYS = [
+  'source',
+  'answered',
+  'trouble',
+  'asked_at',
+] as const;
 const UPDATED_KEYS = ['generation', 'entries'] as const;
 const UNDO_KEYS = ['job', 'removed', 'restored', 'kept', 'entries'] as const;
 const HISTORY_KEYS = [
@@ -563,6 +594,7 @@ const REQUEST_KEYS = [
   'strategy',
   'regions',
   'overwrite',
+  'refresh_sources',
 ] as const;
 
 const PROBE_KEYS = [
@@ -1053,6 +1085,24 @@ const checks: [string, readonly string[], object][] = [
     sample.job_view,
   ],
   [
+    'PlanSummary',
+    PLAN_SUMMARY_KEYS satisfies AllKeys<PlanSummary, typeof PLAN_SUMMARY_KEYS>,
+    sample.job_view.plan,
+  ],
+  [
+    'SearchSummary',
+    SEARCH_KEYS satisfies AllKeys<SearchSummary, typeof SEARCH_KEYS>,
+    sample.job_view.plan.search,
+  ],
+  [
+    'SearchSource',
+    SEARCH_SOURCE_KEYS satisfies AllKeys<
+      SearchSource,
+      typeof SEARCH_SOURCE_KEYS
+    >,
+    sample.job_view.plan.search.sources[0]!,
+  ],
+  [
     'JobItemView',
     ITEM_KEYS satisfies AllKeys<JobItemView, typeof ITEM_KEYS>,
     sample.job_item,
@@ -1404,7 +1454,7 @@ const checks: [string, readonly string[], object][] = [
   [
     'FillRequest',
     REQUEST_KEYS satisfies AllKeys<FillRequest, typeof REQUEST_KEYS>,
-    requests.fill_request,
+    requests.fill_request_all,
   ],
 ];
 
@@ -3165,7 +3215,24 @@ describe('integrations contract', () => {
       'auth',
       'exhausted',
       'not-responding',
+      'not-in-build',
     ] satisfies SourceTrouble['kind'][]);
+  });
+
+  it('a plan says which sources failed and how the search went', () => {
+    const plan = sample.job_view.plan as PlanSummary;
+    expect(plan.troubles?.map((t) => t.kind)).toEqual([
+      'missing-key',
+      'not-in-build',
+      'not-responding',
+    ]);
+    expect(plan.search.outcome).toBe('partial');
+    expect(plan.search.sources.map((s) => s.answered)).toEqual([
+      'some',
+      'nothing',
+    ]);
+    // Rust leaves out what it does not know.
+    expect(plan.search.sources[1]).not.toHaveProperty('asked_at');
   });
 
   it('integration notices use the Rust keys and problems', () => {

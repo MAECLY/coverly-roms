@@ -52,6 +52,7 @@ import {
   type FillScope,
   scopeIds,
 } from '@/lib/fill';
+import { emptyOutcome, toWrite } from '@/lib/fillOutcome';
 import type { Game } from '@/lib/games';
 import { noticesFromTroubles } from '@/lib/integrations';
 import { systemByFolder } from '@/lib/systemLookup';
@@ -62,6 +63,14 @@ import { useSettingsStore } from '@/stores/settingsStore';
 import { useViewStore } from '@/stores/viewStore';
 
 import { CandidateImage } from './CandidateImage';
+import {
+  FillOutcome,
+  OutcomeActions,
+  spokenSource,
+  useCanRepeat,
+  useSourcesChanged,
+} from './FillOutcome';
+import { SourcesAhead } from './SourcesAhead';
 import { SourcesDown } from './SourcesDown';
 
 type Step = 'scope' | 'media' | 'strategy' | 'overwrite' | 'summary';
@@ -96,11 +105,13 @@ function takeDraft(generation: number): Draft | null {
   return d !== null && d.generation === generation ? d : null;
 }
 
-/** A job the summary step can show: a dry run of this library still in play. */
+/** A job the summary step can show: a dry run of this library still in
+ * play. One with nothing to write that was already closed is not. */
 function inPlay(job: JobView | null, generation: number): boolean {
   return (
     job !== null &&
     job.generation === generation &&
+    job.id !== useJobStore.getState().dismissed &&
     (job.state === 'gathering' ||
       job.state === 'planned' ||
       (job.state === 'paused' && job.paused?.phase === 'gather'))
@@ -170,6 +181,7 @@ export function FillWizard({
   const error = useJobStore((s) => s.error);
   const pending = useJobStore((s) => s.pending);
   const start = useJobStore((s) => s.start);
+  const repeat = useJobStore((s) => s.repeat);
   const run = useJobStore((s) => s.run);
   const cancel = useJobStore((s) => s.cancel);
   const resume = useJobStore((s) => s.resume);
@@ -245,9 +257,11 @@ export function FillWizard({
   const contentRef = useRef<HTMLDivElement>(null);
   /** The last reorder, said by a live region (the buttons move under focus). */
   const [moved, setMoved] = useState('');
-  // Asked once, when Popularity is first chosen: are SteamGridDB votes usable?
+  // Asked once, when Popularity is first chosen (are SteamGridDB votes
+  // usable?) or before the search (what is missing?).
   const [sources, setSources] = useState<SourceInfo[] | null>(null);
-  const wantSources = strategy === 'popularity' && sources === null;
+  const wantSources =
+    (strategy === 'popularity' || step === 'overwrite') && sources === null;
   useEffect(() => {
     if (!wantSources) return;
     let alive = true;
@@ -266,8 +280,12 @@ export function FillWizard({
   // known again, so focus returns to it then (App's Back focus runs before
   // it exists); with the key now saved there is no link, and the chosen
   // strategy takes focus instead.
+  // Same for the links of the step before the search.
   const backFrom = useRef(
-    restored !== null && restored.strategy === 'popularity',
+    restored !== null &&
+      (step === 'strategy'
+        ? restored.strategy === 'popularity'
+        : step === 'overwrite'),
   );
   useEffect(() => {
     if (!backFrom.current || sources === null) return;
@@ -275,7 +293,7 @@ export function FillWizard({
     const root = contentRef.current;
     (
       root?.querySelector<HTMLElement>(
-        '[role="note"] [data-settings-opener]',
+        '[role="note"] [data-settings-opener], li [data-settings-opener]',
       ) ??
       root?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
     )?.focus();
@@ -312,6 +330,12 @@ export function FillWizard({
     );
   }
 
+  async function searchAgain() {
+    startedHere.current = true;
+    autoRan.current = false;
+    await repeat();
+  }
+
   async function runJob() {
     if (await run()) setOverlay('jobs');
   }
@@ -330,6 +354,32 @@ export function FillWizard({
     // `runJob` only reads stores; re-running on its identity is not wanted.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownJob, settings]);
+
+  /** Why the plan writes nothing, when it does not. */
+  const outcome = step === 'summary' ? emptyOutcome(ownJob) : null;
+  const asking =
+    step === 'summary' &&
+    ownJob?.state === 'gathering' &&
+    progress?.job === ownJob.id
+      ? progress.asking
+      : undefined;
+  const changed = useSourcesChanged(ownJob);
+  const repeatable = useCanRepeat(ownJob, view.generation);
+  // The button that searched is gone: the title says how it ended, and
+  // each repeat says so again.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const ownId = ownJob?.id ?? null;
+  const said = outcome !== null || asking !== undefined;
+  useEffect(() => {
+    if (said) titleRef.current?.focus();
+  }, [said, outcome, asking, ownId]);
+
+  /** Closing a plan that writes nothing is done with it. */
+  function close() {
+    if (outcome !== null && ownId !== null)
+      useJobStore.getState().dismiss(ownId);
+    onClose();
+  }
 
   async function discard() {
     await cancel();
@@ -536,6 +586,7 @@ export function FillWizard({
         <p className="m-0 text-caption text-cr-text-secondary">
           {t('fill.overwrite.backupHint')}
         </p>
+        <SourcesAhead infos={sources} media={media} />
       </div>
     );
   } else {
@@ -547,6 +598,22 @@ export function FillWizard({
     if (!job || job.generation !== view.generation) return null;
     if (job.state === 'gathering') {
       const p = progress?.job === job.id ? progress : null;
+      if (asking !== undefined) {
+        return (
+          <div className="grid gap-1.5">
+            <h3
+              ref={titleRef}
+              tabIndex={-1}
+              className="m-0 text-body font-semibold text-cr-text outline-none"
+            >
+              {t('fill.asking', { source: spokenSource(t, asking) })}
+            </h3>
+            <p className="m-0 max-w-prose text-cr-text-secondary">
+              {t('fill.askingHint')}
+            </p>
+          </div>
+        );
+      }
       return (
         <div className="grid gap-2">
           <p role="status" className="m-0">
@@ -625,18 +692,19 @@ export function FillWizard({
         notice={notice}
       />
     ));
-    if (totals.auto + totals.review + totals.none === 0) {
+    if (outcome !== null) {
       return (
         <>
-          {notices}
-          <SourcesDown troubles={job.plan.troubles} />
+          <FillOutcome job={job} outcome={outcome} titleRef={titleRef} />
           {offline}
-          <p>{t('fill.nothingToDo')}</p>
         </>
       );
     }
     return (
       <>
+        {changed && repeatable && (
+          <Alert variant="info">{t('fill.changed')}</Alert>
+        )}
         {notices}
         <SourcesDown troubles={job.plan.troubles} />
         {locations}
@@ -687,8 +755,11 @@ export function FillWizard({
     job !== null &&
     job.generation === view.generation &&
     job.state === 'planned';
+  const writes = planned ? toWrite(job) : 0;
+  /** The plan was made with other sources or keys (back from Settings). */
+  const stale = planned && outcome === null && changed && repeatable;
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         size="lg"
         hideClose
@@ -697,7 +768,7 @@ export function FillWizard({
         // choice the user has not read yet.
         onOpenAutoFocus={(ev) => {
           ev.preventDefault();
-          contentRef.current?.focus();
+          (titleRef.current ?? contentRef.current)?.focus();
         }}
         // A stray click on the scrim must not throw away the choices made.
         onPointerDownOutside={(ev) => ev.preventDefault()}
@@ -744,7 +815,7 @@ export function FillWizard({
               {t('fill.back')}
             </Button>
           )}
-          {step === 'summary' && planned && (
+          {step === 'summary' && planned && outcome === null && (
             <Button
               variant="outline"
               className="mr-auto"
@@ -753,9 +824,19 @@ export function FillWizard({
               {t('fill.discard')}
             </Button>
           )}
-          <Button variant="ghost" onClick={onClose}>
-            {t('fill.close')}
-          </Button>
+          {ownJob && outcome !== null ? (
+            <OutcomeActions
+              job={ownJob}
+              outcome={outcome}
+              generation={view.generation}
+              onClose={close}
+              onRepeat={() => void searchAgain()}
+            />
+          ) : (
+            <Button variant="ghost" onClick={close}>
+              {t('fill.close')}
+            </Button>
+          )}
           {index < STEPS.indexOf('overwrite') && (
             <Button
               variant="primary"
@@ -775,19 +856,30 @@ export function FillWizard({
             </Button>
           )}
           {planned && job.plan && job.plan.totals.review > 0 && (
-            <Button variant="outline" onClick={() => setOverlay('review')}>
+            <Button
+              variant={writes === 0 && !stale ? 'primary' : 'outline'}
+              onClick={() => setOverlay('review')}
+            >
               {t('review.open', { n: n.format(job.plan.totals.review) })}
             </Button>
           )}
-          {planned && job.plan && (
+          {/* Never «Run (0)»: the summary says why there is nothing. */}
+          {writes > 0 && (
             <Button
-              variant="primary"
+              variant={stale ? 'outline' : 'primary'}
               disabled={pending}
               onClick={() => void runJob()}
             >
-              {t('fill.run', {
-                n: n.format(job.plan.totals.auto + job.decided - job.skipped),
-              })}
+              {t('fill.run', { n: n.format(writes) })}
+            </Button>
+          )}
+          {stale && (
+            <Button
+              variant="primary"
+              disabled={pending}
+              onClick={() => void searchAgain()}
+            >
+              {t('fill.searchAgain')}
             </Button>
           )}
         </DialogFooter>

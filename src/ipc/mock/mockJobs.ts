@@ -50,6 +50,7 @@ import {
   type Phase,
   type PickReason,
   type PlanSummary,
+  type SearchSummary,
   type SourceId,
   type SourceTrouble,
   type Region,
@@ -73,6 +74,39 @@ const FAIL_KINDS: readonly ItemErrorKind[] = [
   'decode',
   'name-invalid',
 ];
+
+/** How the fake art server behaves (`?mockSources=`): `down` = libretro
+ * does not respond; `down-once` = only for the first search; `empty` = it
+ * answers and has none of the art. */
+export const MOCK_SOURCES_SCENARIOS = ['down', 'down-once', 'empty'] as const;
+export type MockSourcesScenario = (typeof MOCK_SOURCES_SCENARIOS)[number];
+
+/** What each online source has (Rust's `ArtSource::offers`, without the
+ * systems: every mock system is known to all of them). */
+const OFFERS: Partial<Record<SourceId, readonly Media[]>> = {
+  libretro: ['cover', 'screenshot', 'title', 'logo'],
+  steamgriddb: [
+    'cover',
+    'cover-wide',
+    'cover-square',
+    'background',
+    'logo',
+    'icon',
+  ],
+  screenscraper: [
+    'cover',
+    'screenshot',
+    'title',
+    'logo',
+    'background',
+    'cover-wide',
+    'box-back',
+    'box-spine',
+    'box-3d',
+    'physical',
+    'bezel',
+  ],
+};
 
 /** A stable number per media: the legacy three keep the seeds they had
  * before the art slots, so every mock outcome stays the same. */
@@ -188,9 +222,11 @@ function candidatesFor(
   media: Media,
   strategy: StrategyKind,
   sgdb: boolean,
+  libretro = true,
 ) {
   const t = mockTitle(e.name);
-  const action = mockClass(e.id, media);
+  const found = libretro || (sgdb && media === 'cover');
+  const action = found ? mockClass(e.id, media) : 'none';
   const variant = (e.id + mediaSeed(media)) % 10 === 8;
   const candidates: CandidateView[] =
     action === 'auto'
@@ -210,10 +246,10 @@ function candidatesFor(
               cand(1, `${t} (Japan)`, ['japan'], 'fuzzy', 78),
               cand(2, `${t} (USA) (Beta)`, ['usa'], 'title-exact', 95),
             ];
-  let ranked = candidates;
+  let ranked = libretro ? candidates : [];
   // SteamGridDB has covers only (D35).
   if (sgdb && media === 'cover' && action !== 'none') {
-    ranked = [...candidates, ...grids(e)];
+    ranked = [...ranked, ...grids(e)];
     if (strategy === 'popularity') {
       // Stable: equal candidates keep the libretro order.
       ranked = ranked
@@ -288,6 +324,9 @@ export interface MockJobsHost {
     troubles: readonly SourceTrouble[],
     answered: readonly SourceId[],
   ): void;
+  /** The sources that are on, in the user's order (absent: libretro, and
+   * SteamGridDB when one of the three above says so). */
+  sourcesOn?(): readonly SourceId[];
   /** An organise apply runs: fills refuse to start (Rust's manual guard). */
   organizing?(): boolean;
   /** «Incluir imágenes animadas» is on (Fuentes › SteamGridDB). */
@@ -308,6 +347,7 @@ export interface MockJobsHost {
 export interface MockJobsOptions {
   pauseAfter: number | null;
   pick: 'image' | 'cancel' | 'not-image';
+  sources?: MockSourcesScenario | null;
 }
 
 type JobsApi = Pick<
@@ -408,6 +448,10 @@ interface Job {
   troubles: SourceTrouble[];
   /** The keyed sources that answered this run. */
   answered: SourceId[];
+  /** The online sources that are on, and those among them that gave an
+   * answer to this search. */
+  online: readonly SourceId[];
+  searched: readonly SourceId[];
 }
 
 export function createMockJobs(
@@ -482,9 +526,11 @@ export function createMockJobs(
     done: number,
     total: number,
     label: string,
+    asking?: SourceId,
   ) => {
-    j.view.progress = { phase, done, total, label };
-    progress.forEach((cb) => cb({ job: j.view.id, phase, done, total, label }));
+    const now = { phase, done, total, label, ...(asking && { asking }) };
+    j.view.progress = now;
+    progress.forEach((cb) => cb({ job: j.view.id, ...now }));
   };
 
   function library(generation: number): LibraryView {
@@ -574,11 +620,51 @@ export function createMockJobs(
     for (const u of updates) if (u) byId.set(u.id, u);
     return [...byId.values()];
   }
-  function summary(
-    items: JobItemView[],
-    warnings: string[],
-    troubles: SourceTrouble[],
-  ): PlanSummary {
+  /** Rust's `SearchFacts::summary`. */
+  function search(j: Job): SearchSummary {
+    const wanted = new Map<Media, number>();
+    for (const i of j.items)
+      wanted.set(i.media, (wanted.get(i.media) ?? 0) + 1);
+    const offers = (id: SourceId) =>
+      [...wanted.keys()].some((m) => OFFERS[id]?.includes(m));
+    const offering = j.online.filter(offers);
+    let not_searched = 0;
+    let not_offered = 0;
+    for (const [m, n] of wanted) {
+      const who = offering.filter((id) => OFFERS[id]?.includes(m));
+      if (who.length === 0) not_offered += n;
+      else if (!who.some((id) => j.searched.includes(id))) not_searched += n;
+    }
+    const done = offering.filter((id) => j.searched.includes(id)).length;
+    return {
+      outcome:
+        j.items.length === 0
+          ? 'nothing'
+          : j.online.length === 0
+            ? 'no-source'
+            : offering.length === 0
+              ? 'no-offer'
+              : done === 0
+                ? 'none'
+                : done < offering.length
+                  ? 'partial'
+                  : 'full',
+      sources: offering.map((id) => {
+        const trouble = j.troubles.find((t) => t.source === id)?.kind;
+        const asked = trouble !== 'missing-key' && trouble !== 'not-in-build';
+        return {
+          source: id,
+          answered: j.searched.includes(id) ? 'all' : 'nothing',
+          ...(trouble && { trouble }),
+          ...(asked && { asked_at: host.now }),
+        };
+      }),
+      not_searched,
+      not_offered,
+    };
+  }
+  function summary(j: Job): PlanSummary {
+    const { items, warnings, troubles } = j;
     const totals = { auto: 0, review: 0, none: 0 };
     const bySystem = new Map<
       string,
@@ -600,6 +686,7 @@ export function createMockJobs(
       offline: [],
       // Rust leaves the field out when no source refused.
       ...(troubles.length > 0 && { troubles: troubles.map((t) => ({ ...t })) }),
+      search: search(j),
     };
   }
   function totals(items: JobItemView[]): JobTotals {
@@ -621,6 +708,10 @@ export function createMockJobs(
   async function gather(j: Job) {
     const total = j.items.length;
     const step = Math.max(25, Math.ceil(total / 40));
+    if (j.online.includes('libretro') && total > 0) {
+      emitProgress(j, 'gather', 0, 0, '', 'libretro');
+      await host.tick();
+    }
     emitProgress(j, 'gather', 0, total, '');
     for (let n = 0; n < total && !j.cancel; n += step) {
       emitProgress(j, 'gather', n, total, j.items[n]?.name ?? '');
@@ -629,7 +720,7 @@ export function createMockJobs(
     await host.tick();
     j.view.progress = null;
     j.view.plan = {
-      ...summary(j.items, j.warnings, j.troubles),
+      ...summary(j),
       offline: j.offline.map((o) => ({ ...o })),
     };
     j.view.state = j.cancel ? 'cancelled' : 'planned';
@@ -908,6 +999,22 @@ export function createMockJobs(
         : host.sgdbMissing?.()
           ? [{ source: 'steamgriddb', kind: 'missing-key' }]
           : [];
+      const online: readonly SourceId[] = (
+        host.sourcesOn?.() ??
+        (sgdb || troubles.length > 0
+          ? ['libretro', 'steamgriddb']
+          : ['libretro'])
+      ).filter((id) => OFFERS[id] !== undefined);
+      const down =
+        online.includes('libretro') &&
+        (opts.sources === 'down' ||
+          (opts.sources === 'down-once' && seq === 0));
+      if (down) troubles.push({ source: 'libretro', kind: 'not-responding' });
+      const libretro =
+        online.includes('libretro') && !down && opts.sources !== 'empty';
+      const searched = online.filter((id) =>
+        id === 'libretro' ? !down : id === 'steamgriddb' && sgdb,
+      );
       for (const id of ids) {
         const e = view.entries[id];
         if (!e) continue;
@@ -918,7 +1025,7 @@ export function createMockJobs(
           const mark = e.art[m];
           const replace = request.overwrite === 'backup' && mark === 'present';
           if (mark !== 'missing' && !replace) continue;
-          const c = candidatesFor(e, m, request.strategy, sgdb);
+          const c = candidatesFor(e, m, request.strategy, sgdb, libretro);
           partOf.push(part);
           items.push({
             index: items.length,
@@ -966,6 +1073,8 @@ export function createMockJobs(
         warnings,
         troubles,
         answered: sgdb ? ['steamgriddb'] : [],
+        online,
+        searched,
       };
       job = j;
       void gather(j);
@@ -1021,6 +1130,7 @@ export function createMockJobs(
       if (j.view.state !== 'planned') {
         throw new BackendError('bad-request', 'the job is not ready to run');
       }
+      if (!j.items.some(wanted)) throw new BackendError('nothing-to-write');
       j.view.state = 'applying';
       void apply(j);
       return snapshot(j);
