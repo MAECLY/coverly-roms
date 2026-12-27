@@ -476,7 +476,9 @@ export function IntegrationCard({
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={!view.built || !anySet}
+                    disabled={
+                      !view.built || (entry.fields.length > 0 && !anySet)
+                    }
                     loading={testing}
                     aria-describedby={view.built ? undefined : unavailableId}
                     onClick={() => void test()}

@@ -7,7 +7,7 @@ use coverly_core::integrations;
 use coverly_core::net::{key_check_net, PoliteHttp, UreqHttp};
 use coverly_core::settings::KNOWN_SOURCES;
 use coverly_core::sources::screenscraper::{check_account, AccountCheck, SsConfig};
-use coverly_core::sources::{steamgriddb, KeyCheck};
+use coverly_core::sources::{libretro, steamgriddb, KeyCheck};
 use serde::Serialize;
 
 use crate::error::IpcError;
@@ -86,6 +86,7 @@ impl AppState {
             spent: false,
         };
         let check = match source {
+            "libretro" => only(libretro::check_server(&http, &cfg.endpoints.libretro)),
             "steamgriddb" => only(steamgriddb::check_key(
                 &http,
                 &cfg.endpoints.steamgriddb,

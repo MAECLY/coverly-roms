@@ -93,6 +93,7 @@ describe('integrations tab', () => {
         .getAllByRole('heading', { level: 3 })
         .map((h) => h.textContent?.replace(/,.*$/, '')),
     ).toEqual([
+      'libretro',
       'SteamGridDB',
       'ScreenScraper',
       'GameTDB',
@@ -103,6 +104,15 @@ describe('integrations tab', () => {
       'Switch catalogue',
       'Coverly updates',
     ]);
+  });
+
+  it('libretro has no key and still can be tested', async () => {
+    const panel = await open();
+    const card = within(panel).getByRole('article', { name: /^libretro/ });
+    const test = within(card).getByRole('button', { name: 'Test connection' });
+    expect(test).toBeEnabled();
+    await userEvent.click(test);
+    expect(await within(card).findByText('It works.')).toBeVisible();
   });
 
   it('a view that failed to load gives way to the next one', async () => {

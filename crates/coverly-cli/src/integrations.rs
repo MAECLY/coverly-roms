@@ -23,6 +23,7 @@ use coverly_core::credentials::{
 use coverly_core::integrations::{self, Field, Input, Integration, SsQuota, Status, TestKind};
 use coverly_core::net::{key_check_net, PoliteHttp, UreqHttp};
 use coverly_core::settings::Settings;
+use coverly_core::sources::libretro::{self, LIBRETRO_BASE};
 use coverly_core::sources::screenscraper::{check_account, SsConfig, SCREENSCRAPER_BASE};
 use coverly_core::sources::steamgriddb::{self, STEAMGRIDDB_BASE};
 use coverly_core::sources::KeyCheck;
@@ -789,8 +790,8 @@ fn run_test(
             igdb: true,
             default_endpoints: true,
         },
-        // Its own account, read apart from the art keys.
-        TestKind::Retroachievements => KeyPlan {
+        // Its own account, read apart from the art keys; libretro has none.
+        TestKind::Retroachievements | TestKind::Libretro => KeyPlan {
             steamgriddb: false,
             screenscraper: false,
             igdb: false,
@@ -839,6 +840,7 @@ fn run_test(
             (None, _) => (KeyCheck::Missing, None),
             (_, Err(_)) => (KeyCheck::Unavailable, None),
         },
+        TestKind::Libretro => (libretro::check_server(&http, LIBRETRO_BASE), None),
         // The profile of the account (a name in the environment is asked
         // as is).
         TestKind::Retroachievements => {
@@ -1228,14 +1230,18 @@ mod tests {
         let store = saved();
         let v = list_json(Some(&store), &settings_with_secrets());
         assert_eq!(v["keychain"], "available");
-        let sgdb = &v["integrations"][0];
+        assert_eq!(
+            v["integrations"][0],
+            json!({ "id": "libretro", "enabled": true, "fields": [] })
+        );
+        let sgdb = &v["integrations"][1];
         assert_eq!(sgdb["id"], "steamgriddb");
         assert_eq!(sgdb["enabled"], true);
         assert_eq!(
             sgdb["fields"],
             json!([{ "key": "steamgriddb-api-key", "set": true }])
         );
-        let ss = &v["integrations"][1];
+        let ss = &v["integrations"][2];
         assert_eq!(ss["enabled"], false);
         assert_eq!(
             ss["fields"][1],
@@ -1256,7 +1262,7 @@ mod tests {
         }
         let off = list_json(None, &Settings::default());
         assert_eq!(off["keychain"], "off");
-        assert_eq!(off["integrations"][0]["fields"][0]["set"], Value::Null);
+        assert_eq!(off["integrations"][1]["fields"][0]["set"], Value::Null);
     }
 
     #[test]

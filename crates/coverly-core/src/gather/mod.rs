@@ -227,6 +227,13 @@ pub struct Gathered {
     /// (absolute path); images everybody answered about are not here.
     #[serde(skip)]
     pub unanswered: BTreeMap<(PathBuf, Media), BTreeSet<String>>,
+    /// The sources that are up but gave nothing about this many systems.
+    #[serde(skip)]
+    pub partial: BTreeMap<String, u32>,
+    /// Until when each limited source asked to wait (Unix seconds), if it
+    /// said so.
+    #[serde(skip)]
+    pub waits: BTreeMap<String, i64>,
 }
 
 /// Identifies each target and gathers its candidates from `sources`,

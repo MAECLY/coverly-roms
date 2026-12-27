@@ -72,10 +72,12 @@ import {
   readMockIntegrations,
   readMockKeychain,
   readMockPlatform,
+  readMockServices,
   readMockSources,
   type MockIntegrationsScenario,
   type MockKeychainScenario,
 } from './mockSettings';
+import type { MockServicesScenario } from './mockServices';
 import {
   createMockUpdates,
   readMockUpdateScenario,
@@ -151,7 +153,10 @@ export interface MockOptions {
   integrations?: MockIntegrationsScenario | null;
   /** How the fake libretro behaves (default: `?mockSources=`, else well). */
   sources?: MockSourcesScenario | null;
-  /** A refusing keychain (default: `?mockKeychain=`, else none). */
+  /** What was seen of the services (default: `?mockServices=`, else
+   * nothing yet). */
+  services?: MockServicesScenario | null;
+  /** A refusing keychain (default: `?mockKeychain=, else none). */
   keychain?: MockKeychainScenario | null;
   /** What `appInfo().platform` says (default: `?mockPlatform=`, else
    * `macos`). */
@@ -928,6 +933,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
         ? readMockIntegrations()
         : opts.integrations,
     keychain: opts.keychain === undefined ? readMockKeychain() : opts.keychain,
+    services: opts.services === undefined ? readMockServices() : opts.services,
+    libretroDown:
+      (opts.sources === undefined ? readMockSources() : opts.sources) ===
+      'down',
     // The live clock in the browser, so «hace 2 min» moves; tests pin it.
     ...(opts.now !== undefined && { now: opts.now }),
   });

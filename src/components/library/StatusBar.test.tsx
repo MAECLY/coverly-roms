@@ -126,6 +126,15 @@ describe('StatusBar', () => {
     );
   });
 
+  it('keeps the whole clause as a tooltip, for when the bar cuts it', () => {
+    bar({});
+    expect(
+      screen.getByTitle(
+        'dentro de ellos: 5 actualizaciones, 5 DLC y 1 revisión más (no cuentan como juegos)',
+      ),
+    ).toHaveTextContent('5 DLC');
+  });
+
   it('formats numbers with the locale and sets them in mono', () => {
     bar({
       total: counts({
@@ -157,7 +166,9 @@ describe('StatusBar', () => {
     ).toBeInTheDocument();
     unmount();
     bar({});
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(
+      screen.getAllByRole('button').map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Integraciones: sin comprobar']);
   });
 
   it('counts «sin portada» by each game’s default file', () => {

@@ -160,7 +160,7 @@ While a check runs: «Comprobando…» / "Checking…", with the existing slot s
 - **`copy` wins over `down`** when the server is down and the GitHub copy works: two facts are kept (`server`, `copy_ok`) and shown as one.
 - **`app-rejected`:** ScreenScraper's 403 means bad developer credentials and 426 a blacklisted or obsolete program (`docs/02-research/screenscraper-api.md:55`), yet both map to `Auth` today (`sources/screenscraper.rs:852`). The user can fix neither. Text: «ScreenScraper no acepta esta versión de Coverly. Tu cuenta no tiene la culpa.» / "ScreenScraper does not accept this version of Coverly. Your account is not to blame.", action «Buscar actualización». 401 and 423 mean closed or saturated and today pause everything as a rate limit; they become `down` with «Cerrado por ahora por saturación» / "Closed for now, too busy". `refused` stays only for an answer proven to be about the user's account. How the API reports a wrong user password needs one real check.
 - **A missing key is not a fault.** SteamGridDB is on by default, so a new user would otherwise see a permanent alarm. It uses the neutral tone.
-- **Offline is one fact, not N.** If the last observation of every online service is `offline`, show one line about the connection. If one host failed and another answered later, that one is `down`.
+- **Offline is one fact, not N.** If the last observation of every online service is `offline`, show one line about the connection. If one host failed and another answered later, that one is `down`. So is one that failed within a minute after another answered, if nobody else was lost since. When others were lost with it, closer in time than the first answer after, it was the connection: the service goes back to its last answer until somebody asks it. «Comprobar» on that line asks a second service before saying that there is still no connection.
 - **The Switch catalogue and the updater** keep their own words («Listo, datos del {date}», «Al día, visto al abrir»), because their existing states are already good.
 - **Do not use `publicCardState`** here: it shows «Activado» with a tick for a service nobody has contacted (`src/lib/integrations.ts`, `publicCardState`).
 
@@ -262,7 +262,7 @@ The bar never needs to measure itself for this item.
 The existing `Popover` (`src/components/ui/popover.tsx`), `side="top"`, `align="end"`, 408 px wide, scrolling inside. Not a menu: it holds text and links. Opening it sends nothing.
 
 1. **Needs attention**, first and without a heading. Each block: icon, name, state, since when, what it affects, one button.
-2. **Las demás activas** / The others that are on. One row each: name, what it is for, state with its time. The row opens its card in Settings.
+2. **Las demás activas** / The others that are on; with nothing above, just **Activas** / On. One row each: name, what it is for, state with its time. The row opens its card in Settings.
 3. **Desactivadas o no disponibles ({n})** / Off or not available ({n}). Folded.
 4. **Footer.** «Una petición a libretro, SteamGridDB y RetroAchievements.» / "One request to libretro, SteamGridDB and RetroAchievements.", naming exactly those it will ask,, **Comprobar ahora** / **Check now**, «Ver todas» / "See all".
 

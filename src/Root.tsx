@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { ServiceEvents } from './components/integrations/ServiceEvents';
 import { LibraryCheckEvents } from './components/library/LibraryCheckEvents';
 import { PlayerHost } from './components/media/PlayerHost';
 import { Toaster } from './components/ui/toaster';
@@ -40,6 +41,8 @@ export function Root() {
       <Toaster />
       {/* The library check goes on, and says how it ended, on any screen. */}
       <LibraryCheckEvents />
+      {/* How the services stand, on any screen. */}
+      <ServiceEvents />
       {/* The extras mini player's one <audio>, outside the game panel
           that unmounts, so music goes on across games (D19). */}
       <PlayerHost />

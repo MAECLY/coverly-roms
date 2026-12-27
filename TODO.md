@@ -1096,6 +1096,13 @@ Petición de Miguel (2026-11-02): mejorar la parte de «Cuentas» de Fuentes y c
 - [ ] En un relleno de varias ubicaciones, cada una vuelve a preguntar a una fuente que pidió esperar, también tras un `Retry-After` largo. Recordarlo entre ubicaciones.
 - [ ] Si las ubicaciones difieren, la vista conjunta guarda solo el primer problema de cada fuente (`src-tauri/src/jobs/view.rs`).
 - [ ] «Pedía esperar a las {time}» se puede leer mal (¿a esa hora lo pidió, o hasta esa hora?): buscar otra frase.
+- [ ] Prueba frágil de Duplicados: `a_big_card_written_within_the_same_tick_is_not_lost` fija su hora al empezar, y con la Mac muy cargada pasan más de 4 s antes de la lectura. Sola, pasa. Quitarle la dependencia del reloj.
+
+### Pendientes de «Integraciones en la barra de estado» (#121)
+
+- [ ] IGDB: un 400 del servidor de tokens es una clave rechazada, y `watch.rs` no lo anota.
+- [ ] `watch.rs` toma dos direcciones del mismo juego por una caída; `is_fault` pide dos juegos distintos. Usar la misma regla.
+- [ ] Tras negar el llavero, «Probar conexión» no lo vuelve a pedir.
 
 > **Nota (macOS):** la CLI pide permiso al llavero después de cada actualización, porque las builds se firman ad hoc y el sistema las trata como una app distinta. Seguirá así hasta firmar con un certificado de Apple.
 

@@ -79,7 +79,11 @@ fn test_source_key_never_returns_the_key() {
         st.test_source_key("steamgriddb").unwrap(),
         KeyCheck::Invalid
     );
-    assert!(st.test_source_key("libretro").is_err());
+    // No key, but a server: this one has no libretro folders.
+    assert_eq!(
+        st.test_source_key("libretro").unwrap(),
+        KeyCheck::Unavailable
+    );
     assert!(st.test_source_key("nope").is_err());
 }
 
