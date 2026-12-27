@@ -4,12 +4,14 @@ import { sourceName } from '@/components/library/sourceName';
 import { LocaleContext } from '@/i18n/core';
 import type { TFunction } from '@/i18n/useT';
 import type { JobView } from '@/ipc/types';
+import { CATALOGUES } from '@/lib/fillOutcome';
 import { stampOf, useCredentialsStore } from '@/stores/credentialsStore';
 import { useJobStore } from '@/stores/jobStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 /** A source as a sentence names it: «libretro», not its catalogue name. */
 export function spokenSource(t: TFunction, id: string): string {
+  if (id === CATALOGUES) return t('fill.catalogueServer');
   return id === 'libretro' ? id : sourceName(t, id);
 }
 

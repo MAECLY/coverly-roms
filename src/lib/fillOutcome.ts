@@ -1,12 +1,21 @@
 import type {
+  AskedId,
   JobGap,
   JobView,
   SearchOutcome,
   SearchSource,
-  SourceId,
 } from '@/ipc/types';
 
 import { integrationForSource } from './integrations';
+
+/** The server of the name catalogues: it gives names, not images. */
+export const CATALOGUES = 'libretro-database';
+
+/** The name catalogues were out of reach, and some games without art could
+ * not be named: nobody can say that there is none. */
+export function namesMissed(plan: JobView['plan'] | undefined): boolean {
+  return plan?.search.sources.some((s) => s.source === CATALOGUES) ?? false;
+}
 
 /** How many images a planned job would write. */
 export function toWrite(job: JobView): number {
@@ -106,18 +115,18 @@ export type ResultLine =
       kind: 'not_searched';
       n: number;
       /** The sources that were down or limited. */
-      down: SourceId[];
+      down: AskedId[];
       /** The only sources that have some of them, and cannot be asked. */
-      stuck: SourceId[];
+      stuck: AskedId[];
     }
-  | { kind: 'not_searched_in'; n: number; sources: SourceId[] };
+  | { kind: 'not_searched_in'; n: number; sources: AskedId[] };
 
 /** The counts of a finished job, in order: they add up to what it was
  * asked for. A line at 0 is left out, except the first. */
 export function resultLines(job: JobView): ResultLine[] {
   const t = job.result;
   if (!t) return [];
-  const down = (id: SourceId) => passes(troubleOf(job, id));
+  const down = (id: AskedId) => passes(troubleOf(job, id));
   const lines: ResultLine[] = [
     { kind: 'filled', n: t.filled },
     { kind: 'replaced', n: t.replaced },
@@ -165,10 +174,10 @@ export function resultLines(job: JobView): ResultLine[] {
 }
 
 /** The sources whose key or account could bring more art. */
-export function keySources(job: JobView): SourceId[] {
+export function keySources(job: JobView): AskedId[] {
   const t = job.result;
   if (!t) return [];
-  const all: SourceId[] = [...t.not_searched, ...t.with_key].flatMap(
+  const all: AskedId[] = [...t.not_searched, ...t.with_key].flatMap(
     (g) => g.sources,
   );
   return [...new Set(all)].filter((id) => {
@@ -182,14 +191,13 @@ export function keySources(job: JobView): SourceId[] {
 export function pendingWork(
   job: JobView,
   ready: readonly string[],
-): { sources: SourceId[]; n: number; keySaved: boolean } {
+): { sources: AskedId[]; n: number; keySaved: boolean } {
   const t = job.result;
   const gaps = t
     ? [...t.not_searched, ...t.not_searched_in, ...t.with_key]
     : [];
   const keyed = keySources(job).filter((id) => ready.includes(id));
-  const can = (id: SourceId) =>
-    passes(troubleOf(job, id)) || keyed.includes(id);
+  const can = (id: AskedId) => passes(troubleOf(job, id)) || keyed.includes(id);
   const waiting = gaps.filter((g) => g.sources.some(can));
   return {
     sources: [...new Set(waiting.flatMap((g) => g.sources.filter(can)))],

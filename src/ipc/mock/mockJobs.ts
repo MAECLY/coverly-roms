@@ -52,6 +52,7 @@ import {
   type PickReason,
   type PlanSummary,
   type SearchSummary,
+  type AskedId,
   type SourceId,
   type SourceTrouble,
   type Region,
@@ -1271,9 +1272,9 @@ export function createMockJobs(
       current(id);
       await host.tick();
       return sources.map((source) => ({
-        source: source as SourceId,
+        source: source as AskedId,
         answers:
-          source === 'libretro'
+          source === 'libretro' || source === 'libretro-database'
             ? opts.sources !== 'down'
             : source === 'steamgriddb' && host.sgdbReady(),
         asked_at: host.now,

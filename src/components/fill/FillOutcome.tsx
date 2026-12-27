@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { JobView, SearchOutcome, SearchSource } from '@/ipc/types';
-import { fixableBy } from '@/lib/fillOutcome';
+import { CATALOGUES, fixableBy } from '@/lib/fillOutcome';
 import {
   integration,
   integrationDomId,
@@ -36,6 +36,10 @@ function describe(s: SearchSource): Said {
     state: `fill.outcome.state.${key}`,
     cause: `fill.outcome.cause.${cause}`,
   });
+  if (s.source === CATALOGUES) {
+    const key = s.trouble ?? 'not-responding';
+    return plain('warn', key, 'catalogues');
+  }
   switch (s.trouble) {
     case 'missing-key':
       if (integrationForSource(s.source)?.kind === 'account')
@@ -173,7 +177,11 @@ export function FillOutcome({
                 <SourceRow
                   key={s.source}
                   tone={d.tone}
-                  name={spokenSource(t, s.source)}
+                  name={
+                    s.source === CATALOGUES
+                      ? t('fill.catalogues')
+                      : spokenSource(t, s.source)
+                  }
                   state={
                     s.asked_at === undefined
                       ? state
@@ -206,7 +214,7 @@ export function FillOutcome({
       )}
       {/* Said of a search that somebody answered. */}
       {(outcome === 'partial' || outcome === 'full') && (
-        <CataloguesDown troubles={job.plan?.troubles} />
+        <CataloguesDown plan={job.plan} />
       )}
     </div>
   );

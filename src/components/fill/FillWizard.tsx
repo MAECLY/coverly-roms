@@ -706,7 +706,7 @@ export function FillWizard({
           <Alert variant="info">{t('fill.changed')}</Alert>
         )}
         {notices}
-        <SourcesDown troubles={job.plan.troubles} />
+        <SourcesDown plan={job.plan} />
         {locations}
         {offline}
         <p className="hint">{t('fill.summaryHint')}</p>

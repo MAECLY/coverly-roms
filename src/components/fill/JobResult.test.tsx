@@ -211,8 +211,52 @@ describe('the result of a fill', () => {
       /Sin buscar en libretro \d+ su servidor pedía esperar/,
     );
     expect(dialog).toHaveTextContent(
-      'Los catálogos de nombres no responden; se ha buscado por el nombre del archivo.',
+      'Los catálogos de nombres no responden; se ha seguido sin ellos.',
     );
+  });
+
+  it('games the catalogues could not name say so, and can be repeated', async () => {
+    const dialog = await finished({ opts: { sources: 'limited' } });
+    result({
+      not_searched: [],
+      not_searched_in: [{ sources: ['libretro-database'], count: 3 }],
+      with_key: [],
+      review: 0,
+    });
+    act(() =>
+      useJobStore.setState(({ job }) => ({
+        job: job && {
+          ...job,
+          plan: {
+            ...job.plan!,
+            search: {
+              ...job.plan!.search,
+              sources: [{ source: 'libretro-database', answered: 'nothing' }],
+            },
+          },
+        },
+      })),
+    );
+    expect(lines(dialog)).toContain(
+      'Sin identificar 3 los catálogos de nombres no respondían',
+    );
+    // The count says it: no second notice about the same thing.
+    expect(within(dialog).queryByText(/se ha seguido sin ellos/)).toBeNull();
+    expect(footer(dialog).join()).toMatch(/Buscar/);
+    act(() =>
+      useJobStore.setState(({ job }) => ({
+        stillDown: {
+          job: job!.id,
+          sources: ['libretro-database'],
+          limited: [],
+          at: FIXTURE_NOW,
+        },
+      })),
+    );
+    expect(dialog).toHaveTextContent(
+      'el servidor de catálogos sigue sin responder',
+    );
+    expect(dialog).not.toHaveTextContent('libretro-database');
   });
 
   it('a source that refuses this version offers no repeat', async () => {

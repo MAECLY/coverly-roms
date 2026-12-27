@@ -82,6 +82,24 @@ describe('Jobs panel', () => {
       expect(useJobStore.getState().job?.state).toBe('paused'),
     );
     const dialog = await openPanel();
+    // What the search met is said when it goes on: here it would read
+    // against the pause.
+    act(() =>
+      useJobStore.setState(({ job }) => ({
+        job: job && {
+          ...job,
+          plan: {
+            ...job.plan!,
+            troubles: [
+              { source: 'libretro', kind: 'limited' },
+              { source: 'libretro-database', kind: 'not-responding' },
+            ],
+          },
+        },
+      })),
+    );
+    expect(within(dialog).queryByText(/The search went on/)).toBeNull();
+    expect(within(dialog).queryByText(/name catalogues/)).toBeNull();
     const banner = within(dialog).getByRole('alert');
     expect(banner).toHaveTextContent(
       'Paused: the art server is limiting requests.',
