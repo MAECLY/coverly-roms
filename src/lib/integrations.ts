@@ -200,10 +200,10 @@ export function integrationForSource(
   return WORKING.find((e) => e.source === source);
 }
 
-/** An outage (`not-responding`) is nobody's key: `SourcesDown` says it. */
-const TROUBLE_PROBLEM: Record<
-  Exclude<SourceTrouble['kind'], 'not-responding'>,
-  IntegrationProblem
+/** An outage, or a source this build lacks, is nobody's key:
+ * `SourcesDown` says it. */
+const TROUBLE_PROBLEM: Partial<
+  Record<SourceTrouble['kind'], IntegrationProblem>
 > = {
   'missing-key': 'missing',
   auth: 'rejected',
@@ -218,10 +218,10 @@ export function noticesFromTroubles(
 ): IntegrationNotice[] {
   const out: IntegrationNotice[] = [];
   for (const t of troubles ?? []) {
-    if (t.kind === 'not-responding') continue;
+    const problem = TROUBLE_PROBLEM[t.kind];
+    if (!problem) continue;
     const entry = integrationForSource(t.source);
     if (!entry) continue;
-    const problem = TROUBLE_PROBLEM[t.kind];
     if (out.some((n) => n.integration === entry.id && n.problem === problem))
       continue;
     out.push({ integration: entry.id, problem });
