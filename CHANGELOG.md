@@ -147,9 +147,12 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - The search goes on with the others and says which one was left out and why.
     It pauses only when no online source is left.
   - A source that asked for a short wait is asked once more at the end.
-  - Without the name catalogues, games are searched by their file name.
+  - Without the name catalogues the search goes on. A game that needs them to
+    be recognised, such as an arcade set, and gets no image, is counted as not
+    identified and can be searched again, instead of reading as «no art».
   - ScreenScraper says when it is closed for now or does not accept this
-    version of Coverly, instead of blaming your account.
+    version of Coverly, instead of blaming your account. «Test connection»
+    does say when the user or the password is wrong.
 
 ## [0.6.4] - 2026-12-26
 
