@@ -111,6 +111,7 @@ export function canPan(
   stage: Size2,
   pad = 0,
 ): boolean {
+  if (stage.w <= 0 || stage.h <= 0) return false;
   const { zoom } = placed(at, image, stage, pad);
   return image.w * zoom > stage.w + 0.5 || image.h * zoom > stage.h + 0.5;
 }

@@ -3026,6 +3026,8 @@
   },
   "viewer": {
     "of": "{i} de {n}",
+    "fullscreen": "Pantalla completa",
+    "exitFullscreen": "Salir de pantalla completa",
     "page": "Página {i} de {n}",
     "zoomIn": "Ampliar",
     "zoomOut": "Reducir",

@@ -5734,8 +5734,30 @@ time {
   outline-offset: calc(-1 * var(--cr-border-width-focus));
 }
 
-/* Grows past the stage when zoomed, so the stage scrolls from the left
- * and top edges instead of clipping a centred overflow. */
+/* An image is placed by its zoom and its offset from the centre
+ * (`lib/zoom.ts`), never scrolled. */
+.media-viewer__stage--image {
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+}
+
+.media-viewer__stage--image[data-pans] {
+  cursor: grab;
+}
+
+.media-viewer__stage--image[data-pans][data-dragging] {
+  cursor: grabbing;
+}
+
+.media-viewer__image {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  pointer-events: none;
+}
+
 .media-viewer__canvas {
   display: flex;
   box-sizing: border-box;
@@ -5746,16 +5768,9 @@ time {
   padding: 1.5rem;
 }
 
-.media-viewer__image,
 .media-viewer__video {
   display: block;
   margin: auto;
-}
-
-.media-viewer__stage:not([data-zoomed]) .media-viewer__image {
-  max-width: 100%;
-  max-height: calc(90vh - 10rem);
-  object-fit: contain;
 }
 
 /* Transparency is information: a quiet checkerboard, behind the image only. */
@@ -5892,6 +5907,81 @@ time {
   color: var(--cr-text-secondary);
   font-size: 0.75rem;
   text-align: center;
+}
+
+/* A button that cannot go further keeps the focus, so the keys go on. */
+.media-viewer button[aria-disabled='true'] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--cr-text-disabled);
+}
+
+/* ---- Full screen: the image and its controls. Dark in both themes, so
+ * nothing around the picture competes with it: the roles take their dark
+ * values here (design/tokens.json). The title stays for screen readers. */
+.media-viewer[data-full] {
+  --cr-surface-rgb: 26 30 29;
+  --cr-surface-sunken-rgb: 13 15 15;
+  --cr-hover-rgb: 38 44 42;
+  --cr-active-rgb: 45 51 49;
+  --cr-border-rgb: 45 51 49;
+  --cr-border-strong-rgb: 121 129 126;
+  --cr-text-rgb: 236 238 234;
+  --cr-text-secondary-rgb: 168 175 171;
+  --cr-text-disabled-rgb: 121 129 126;
+  --cr-ring-rgb: 93 182 196;
+  --cr-surface: rgb(var(--cr-surface-rgb));
+  --cr-surface-sunken: rgb(var(--cr-surface-sunken-rgb));
+  --cr-hover: rgb(var(--cr-hover-rgb));
+  --cr-active: rgb(var(--cr-active-rgb));
+  --cr-border: rgb(var(--cr-border-rgb));
+  --cr-border-strong: rgb(var(--cr-border-strong-rgb));
+  --cr-text: rgb(var(--cr-text-rgb));
+  --cr-text-secondary: rgb(var(--cr-text-secondary-rgb));
+  --cr-text-disabled: rgb(var(--cr-text-disabled-rgb));
+  --cr-ring: rgb(var(--cr-ring-rgb));
+  --cr-warning: var(--cr-manila-dark-9);
+  --cr-warning-bg: var(--cr-greyboard-dark-4);
+
+  position: fixed;
+  inset: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: auto;
+  height: auto;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color-scheme: dark;
+}
+
+.media-viewer[data-full]:focus-visible {
+  outline: none;
+}
+
+.media-viewer[data-full] .media-viewer__head {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 1;
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cr-radius-md);
+}
+
+.media-viewer[data-full] .media-viewer__title,
+.media-viewer[data-full] .media-viewer__meta {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.media-viewer[data-full] .media-viewer__close {
+  border: 1px solid var(--cr-border);
+  background: var(--cr-surface);
 }
 
 .media-viewer__page {
