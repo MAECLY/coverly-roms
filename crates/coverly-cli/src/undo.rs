@@ -2,7 +2,8 @@
 //! replaced, or put back the files an organise job moved (and remove its
 //! copies and the folders it created), or put back the copies a
 //! duplicates job set aside or sent to the Trash, or remove from a card the
-//! games that a job copied to it.
+//! games that a job copied to it, or put back there the ones that it took
+//! off.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use coverly_core::devices::identity::Answers;
+use coverly_core::library::LibraryDb;
 use coverly_core::paths::AppDirs;
 use coverly_core::write::trash::process_trash;
 use coverly_core::write::{
@@ -77,6 +79,9 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
                 return Err(fail(WriteError::NothingToUndo));
             }
             return undo_copy_to_device(args, &dirs.data, job);
+        }
+        if !jobs.iter().any(|j| &j.job == job) && undo_kept(args, &dirs.data, job)? {
+            return Ok(());
         }
         if args.same_as.is_some() {
             return Err(Failure::usage(format!(
@@ -156,8 +161,32 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
     stopped.map_or(Ok(()), |e| Err(fail(e)))
 }
 
-/// A copy to a device is undone on its card, looking at both sides.
+/// A job on a device is undone on its card, looking at both sides.
 fn undo_copy_to_device(args: &UndoArgs, data: &Path, job: &str) -> Result<(), Failure> {
+    on_device(args, data, |db, writing| {
+        let same_as = args.same_as.as_deref();
+        crate::device_copy::undo(db, job, args.only_what_matches, same_as, writing)
+    })
+}
+
+/// A job whose journal is lost: what this computer keeps of it goes back to
+/// its card. `false`: it keeps nothing.
+fn undo_kept(args: &UndoArgs, data: &Path, job: &str) -> Result<bool, Failure> {
+    if !data.join("devices-kept").is_dir() {
+        return Ok(false);
+    }
+    on_device(args, data, |db, writing| {
+        let same_as = args.same_as.as_deref();
+        let done = crate::device_remove::undo_kept(db, job, same_as, writing)?;
+        Ok(done.is_some())
+    })
+}
+
+fn on_device<T>(
+    args: &UndoArgs,
+    data: &Path,
+    f: impl FnOnce(&mut LibraryDb, Writing) -> Result<T, Failure>,
+) -> Result<T, Failure> {
     let dir = crate::library::library_dir(args.library_dir.as_deref())?;
     let mut db = crate::library::open_db(&dir)?;
     let writing = Writing {
@@ -168,8 +197,7 @@ fn undo_copy_to_device(args: &UndoArgs, data: &Path, job: &str) -> Result<(), Fa
         yes: args.yes_this_card,
         json: false,
     };
-    let same_as = args.same_as.as_deref();
-    crate::device_copy::undo(&mut db, job, args.only_what_matches, same_as, writing)
+    f(&mut db, writing)
 }
 
 fn kind_name(kind: JobKind) -> &'static str {

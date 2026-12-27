@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use clap::Args;
 use coverly_core::cache::Cache;
 use coverly_core::devices::choice::{
-    is_in_library, load_rules, pick_games, resolve, set_item, set_rule, set_system_goes,
+    is_in_library, load_rules, pick_games, prefer_ra, resolve, set_item, set_rule, set_system_goes,
     set_system_rule, take_all, ChoicePart, From, GameAnswer, Goes, Picked, Take,
 };
 use coverly_core::devices::draft::{on_device, ChoiceItem};
@@ -118,6 +118,12 @@ pub struct RulesArgs {
     /// Of this game of the library only, by its id.
     #[arg(long, value_name = "GAME")]
     game: Option<String>,
+    /// Of a game with several versions, the one that is known to be compatible
+    /// with RetroAchievements goes, unless you chose another by hand. It uses
+    /// only what the library knows already.
+    #[arg(long, value_name = "yes|no", value_parser = ["yes", "no"],
+          conflicts_with_all = ["game", "system"])]
+    prefer_ra: Option<String>,
     /// It goes (repeatable). One of updates, updates=all, dlc, demo, cheats,
     /// art, extras:manuals…; `updates` is only the latest.
     #[arg(long, value_name = "PART")]
@@ -894,6 +900,9 @@ pub fn rules(db: &mut LibraryDb, cache: &Cache, args: &RulesArgs) -> Result<(), 
         (Some(games), None) => take_all(db, &target.id, games == "all").map_err(failure)?,
         _ => {}
     }
+    if let Some(on) = &args.prefer_ra {
+        prefer_ra(db, &target.id, on == "yes").map_err(failure)?;
+    }
     let game = args.game.as_deref();
     for (part, take) in &changes {
         match &said_system {
@@ -906,7 +915,7 @@ pub fn rules(db: &mut LibraryDb, cache: &Cache, args: &RulesArgs) -> Result<(), 
             forget_items(db, &target.id, game, part)?;
         }
     }
-    let changed = args.games.is_some() || !changes.is_empty();
+    let changed = args.games.is_some() || args.prefer_ra.is_some() || !changes.is_empty();
     show_rules(
         db,
         cache,
@@ -1013,6 +1022,7 @@ fn show_rules(
             },
             "systems": rules.systems(),
             "all_games": rules.take_all,
+            "prefer_ra": rules.prefer_ra,
             "collections": followed,
             "parts": parts,
             "items": items,
@@ -1063,6 +1073,12 @@ fn show_rules(
                 "{which}. {} with an answer of their own.",
                 games_text(rules.exceptions().len())
             );
+            if rules.prefer_ra {
+                out.push_str(
+                    "Of several versions of a game, the one compatible with RetroAchievements \
+                     goes.\n",
+                );
+            }
             let own: Vec<&str> = rules.systems().into_iter().collect();
             if !own.is_empty() {
                 let of = match own.len() {

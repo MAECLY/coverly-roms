@@ -156,6 +156,7 @@ pub fn sync(db: &mut LibraryDb, dir: &Path, cache: &Cache, args: &SyncArgs) -> R
             "bad_lists": plan.bad_lists,
             "unsaved_lists": plan.unsaved_lists,
             "console_unseen": plan.console_unseen,
+            "by_ra": plan.by_ra,
             "left": plan.left,
             "never": plan.never,
             "space": plan.space,
@@ -289,6 +290,21 @@ fn pictures(plan: &DevicePlan) -> String {
 /// The chosen games that stay out, and what never travels.
 fn left_out(plan: &DevicePlan) -> String {
     let mut out = String::new();
+    if !plan.by_ra.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nIn the version compatible with RetroAchievements, as you prefer:"
+        );
+        for g in &plan.by_ra {
+            let _ = writeln!(
+                out,
+                "  {} ({}), instead of {}",
+                one_line(&g.title),
+                g.system,
+                one_line(&g.instead_of)
+            );
+        }
+    }
     if !plan.left.is_empty() {
         let _ = writeln!(out, "\nChosen, and not to be copied:");
         for l in &plan.left {
@@ -374,7 +390,7 @@ fn space(plan: &DevicePlan) -> String {
 }
 
 /// Why a game stays out, and what can be done.
-fn why(why: &LeftOut) -> String {
+pub(crate) fn why(why: &LeftOut) -> String {
     match why {
         LeftOut::Hidden { ext } => {
             format!("the device does not show .{} files", one_line(ext))
