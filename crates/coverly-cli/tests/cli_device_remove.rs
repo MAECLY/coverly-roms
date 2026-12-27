@@ -275,3 +275,92 @@ fn the_retroachievements_rule_is_said() {
         .stdout(contains("compatible with RetroAchievements"));
     assert_eq!(rules(&["--prefer-ra", "no"])["prefer_ra"], false);
 }
+
+/// The program is killed while it copies a game to the computer.
+#[test]
+fn a_removal_that_was_cut_goes_on_or_back() {
+    for back in [false, true] {
+        let c = Cards::new();
+        c.put("Uno", "roms/gba/Long.gba", 48 << 20);
+        c.json(&["compare", &c.id]);
+        let before = c.names();
+        let games = [c.game("Game 00.gba"), c.game("Long.gba")];
+        let mut child = common::coverly_child()
+            .env("COVERLY_TEST_VOLUMES", c.base.join("volumes"))
+            .args(["device", "remove", &c.id, "--apply", YES])
+            .args(["--game", &games[0], "--game", &games[1]])
+            .arg("--library-dir")
+            .arg(c.base.join("app/library"))
+            .arg("--cache-dir")
+            .arg(c.base.join("app/cache"))
+            .arg("--data-dir")
+            .arg(c.base.join("app/data"))
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let since = std::time::Instant::now();
+        while !tree_sizes(&c.base.join("app/data/devices-kept")).any(|size| size > 1 << 20) {
+            assert!(child.try_wait().unwrap().is_none(), "it ended before");
+            assert!(since.elapsed().as_secs() < 60, "it never got there");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let jobs = std::fs::read_dir(c.base.join("app/data/jobs")).unwrap();
+        let names = jobs.map(|e| e.unwrap().file_name().into_string().unwrap());
+        let mut jobs = names.filter_map(|n| Some(n.strip_suffix(".jsonl")?.to_string()));
+        let job = jobs.next().unwrap();
+        // The game that was being copied is still there, and nothing else starts.
+        assert!(c.card().join("roms/gba/Long.gba").exists());
+        let a = c.game("/A.gba");
+        let other = ["device", "remove", &c.id, "--game", &a, "--apply", YES];
+        (c.writes(&other).assert().code(1)).stderr(contains(format!("--resume {job}")));
+        if back {
+            c.undo(&job).assert().success();
+            assert_eq!(c.names(), before);
+            continue;
+        }
+        let on = ["device", "sync", &c.id, "--apply", "--resume", &job, YES];
+        let done = c.written(&on);
+        assert_eq!(done["job"], job.as_str());
+        assert_eq!(done["removed"].as_array().unwrap().len(), 2, "{done:#}");
+        assert!(!c.card().join("roms/gba/Long.gba").exists());
+        (c.undo(&job).assert().success()).stdout(contains("2 games back on Uno"));
+        assert_eq!(c.names(), before);
+    }
+}
+
+/// The sizes of the files under `dir`.
+fn tree_sizes(dir: &std::path::Path) -> impl Iterator<Item = u64> {
+    let mut sizes = Vec::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            match entry.metadata() {
+                Ok(m) if m.is_dir() => dirs.push(entry.path()),
+                Ok(m) => sizes.push(m.len()),
+                Err(_) => {}
+            }
+        }
+    }
+    sizes.into_iter()
+}
+
+#[test]
+fn sync_names_the_versions_that_go_for_retroachievements() {
+    let c = Cards::new();
+    c.put("Library", "gba/Star (USA).gba", 1200);
+    c.put("Library", "gba/Star (USA) (Rev 1).gba", 1300);
+    c.run(&["library", "scan"]).assert().success();
+    c.json(&["compare", &c.id]);
+    c.json(&["rules", &c.id, "--games", "all", "--prefer-ra", "yes"]);
+    let db = coverly_core::library::LibraryDb::open(&c.base.join("app/library")).unwrap();
+    let known = "INSERT INTO game_achievements (game_id, state, resolved_at)
+                 SELECT id, 'has-achievements', 1 FROM games WHERE title = 'Star (USA)'";
+    assert_eq!(db.conn().execute(known, []).unwrap(), 1);
+    drop(db);
+    let plan = c.json(&["sync", &c.id]);
+    assert_eq!(plan["by_ra"][0]["title"], "Star (USA)", "{plan:#}");
+    (c.run(&["device", "sync", &c.id]).assert().success())
+        .stdout(contains("Star (USA) (gba), instead of Star (USA) (Rev 1)"));
+}
