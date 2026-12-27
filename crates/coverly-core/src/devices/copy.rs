@@ -195,6 +195,12 @@ pub enum Step {
     Kept,
     /// And the manifest names it.
     Manifest,
+    /// All the files of a game that goes have a name that nobody looks for.
+    SetAside,
+    /// Their bytes were looked for once more, where they are now.
+    LookedAgain,
+    /// It is noted that they are about to be deleted.
+    Going,
 }
 
 /// What a test makes of a step.

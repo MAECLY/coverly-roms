@@ -154,6 +154,8 @@ pub enum NotOut {
     Nothing,
     /// A link, or a folder that cannot be read.
     Unreadable,
+    /// A file of it has another name somewhere, that may be the library's.
+    MayBeLibrary,
     /// The computer cannot keep what the library does not have.
     NoRoomToKeep { bytes: u64 },
 }
@@ -285,6 +287,14 @@ pub(super) fn is_apart(resolver: &dyn VolumeResolver, card: &Path, root: &Path) 
         (resolver.is_local(path) == Some(true)).then_some(id.id)
     };
     matches!((own(card), own(root)), (Some(a), Some(b)) if a != b)
+}
+
+/// The file has another name somewhere, that may be the one of the library.
+pub(super) fn has_links(_meta: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    return std::os::unix::fs::MetadataExt::nlink(_meta) > 1;
+    #[cfg(not(unix))]
+    false
 }
 
 /// Where the library may have the bytes of a file of the card.
@@ -430,6 +440,7 @@ impl Planner<'_> {
     /// A file of the card as it is now. `None`: there is none.
     fn now(&self, rel: &str) -> Result<Option<OutFile>, NotOut> {
         match real_file(self.card, rel) {
+            Ok((_, meta)) if has_links(&meta) => Err(NotOut::MayBeLibrary),
             Ok((_, meta)) => Ok(Some(OutFile {
                 rel: rel.to_string(),
                 size: meta.len(),
@@ -494,6 +505,7 @@ impl Planner<'_> {
                 }
                 let file = match kind.is_file().then(|| self.now(&rel)) {
                     Some(Ok(Some(file))) => file,
+                    Some(Err(why)) => return Ok(Err(why)),
                     // A link, or something that left just now.
                     _ => return Ok(Err(NotOut::Unreadable)),
                 };

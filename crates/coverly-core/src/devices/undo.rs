@@ -7,7 +7,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rusqlite::params;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
@@ -23,7 +23,7 @@ use super::lease::StorageLease;
 use super::leave::WriteLeave;
 use super::lists::{take_out_of_list, InList, Taken};
 use super::resume::is_its_card;
-use super::{inside, DeviceError};
+use super::{inside, DeviceError, SampleFile};
 use crate::archive::{file_entries, open_archive, ArchiveError, Budget, Limits};
 use crate::library::LibraryDb;
 use crate::organize::inspect::is_metadata_entry;
@@ -529,41 +529,7 @@ impl Undoing<'_, '_> {
             .map(|f| f.to.as_str())
             .filter(|rel| !self.is_of_another_job(db, rel))
             .collect();
-        // macOS lists an accent in another way than it was written.
-        let forms = |path: &str| [path.nfc().collect::<String>(), path.nfd().collect()];
-        let all: Vec<String> = of_job.iter().flat_map(|path| forms(path)).collect();
-        let all = serde_json::to_string(&all).map_err(io::Error::from)?;
-        for path in &of_job {
-            let [nfc, nfd] = forms(path);
-            db.conn().execute(
-                "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2 AND job = ?3",
-                params![self.storage, path, self.job],
-            )?;
-            db.conn().execute(
-                "DELETE FROM device_games WHERE storage_id = ?1
-                   AND id IN (SELECT device_game_id FROM device_files WHERE rel_path IN (?2, ?4))
-                   AND NOT EXISTS (SELECT 1 FROM device_files f WHERE f.device_game_id = device_games.id
-                                     AND f.rel_path NOT IN (SELECT value FROM json_each(?3)))",
-                params![self.storage, nfc, all, nfd],
-            )?;
-        }
-        // Nor is the card known by them any more.
-        let mut sample = match db.device_storage(self.storage) {
-            Ok(s) => s.sample,
-            Err(DeviceError::NotFound) => return Ok(()),
-            Err(e) => return Err(e),
-        };
-        let before = sample.len();
-        let of_job: HashSet<String> = of_job.iter().map(|path| name_key(path)).collect();
-        sample.retain(|f| !of_job.contains(&name_key(&f.rel_path)));
-        if sample.len() < before {
-            let json = serde_json::to_string(&sample).map_err(io::Error::from)?;
-            db.conn().execute(
-                "UPDATE device_storages SET sample_json = ?2 WHERE id = ?1",
-                params![self.storage, json],
-            )?;
-        }
-        Ok(())
+        forget_places(db.conn(), self.storage, &of_job, Some(self.job))
     }
 
     /// Whether the library has the bytes of the file at `there`, wherever
@@ -689,6 +655,58 @@ impl Undoing<'_, '_> {
             Err(_) => Ok(None),
         }
     }
+}
+
+/// The rows of files that are not on the card any more, and of the games that
+/// have no other. `job`: only what that one left.
+pub(super) fn forget_places(
+    conn: &Connection,
+    storage: &str,
+    of_job: &BTreeSet<&str>,
+    job: Option<&str>,
+) -> Result<(), DeviceError> {
+    // macOS lists an accent in another way than it was written.
+    let forms = |path: &str| [path.nfc().collect::<String>(), path.nfd().collect()];
+    let all: Vec<String> = of_job.iter().flat_map(|path| forms(path)).collect();
+    let all = serde_json::to_string(&all).map_err(io::Error::from)?;
+    for path in of_job {
+        let [nfc, nfd] = forms(path);
+        conn.execute(
+            "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2
+               AND (?3 IS NULL OR job = ?3)",
+            params![storage, path, job],
+        )?;
+        conn.execute(
+                "DELETE FROM device_games WHERE storage_id = ?1
+                   AND id IN (SELECT device_game_id FROM device_files WHERE rel_path IN (?2, ?4))
+                   AND NOT EXISTS (SELECT 1 FROM device_files f WHERE f.device_game_id = device_games.id
+                                     AND f.rel_path NOT IN (SELECT value FROM json_each(?3)))",
+                params![storage, nfc, all, nfd],
+            )?;
+    }
+    // Nor is the card known by them any more.
+    let json: Option<Option<String>> = conn
+        .query_row(
+            "SELECT sample_json FROM device_storages WHERE id = ?1",
+            [storage],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(json) = json.flatten() else {
+        return Ok(());
+    };
+    let mut sample: Vec<SampleFile> = serde_json::from_str(&json).unwrap_or_default();
+    let before = sample.len();
+    let of_job: HashSet<String> = of_job.iter().map(|path| name_key(path)).collect();
+    sample.retain(|f| !of_job.contains(&name_key(&f.rel_path)));
+    if sample.len() < before {
+        let json = serde_json::to_string(&sample).map_err(io::Error::from)?;
+        conn.execute(
+            "UPDATE device_storages SET sample_json = ?2 WHERE id = ?1",
+            params![storage, json],
+        )?;
+    }
+    Ok(())
 }
 
 fn is_archive(path: &Path) -> bool {

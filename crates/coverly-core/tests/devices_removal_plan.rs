@@ -9,53 +9,17 @@ mod devices_fx;
 mod library_fx;
 #[path = "devices_fx/pair.rs"]
 mod pair;
+#[path = "devices_fx/removing.rs"]
+mod removing;
 
 use copying::{each_kind, folder_game, Copying, File, CUE};
 use coverly_core::dedupe::source::NoDats;
-use coverly_core::devices::gather::Again;
 use coverly_core::devices::removal::{
-    games_there, plan_removal, KeepWhy, NotOut, PlannedOut, RemovalPlan, RemovalQuery, StaysWhy,
-    Sure,
+    games_there, KeepWhy, NotOut, PlannedOut, RemovalPlan, StaysWhy, Sure,
 };
 use coverly_core::devices::DeviceError;
-use devices_fx::{noise, put, set_date, tree, T};
-
-/// Reads the card again, as when it is connected.
-fn look(c: &mut Copying) {
-    c.d = c.p.f.db.device(&c.d.id).unwrap();
-    let d = c.d.clone();
-    c.p.read(&d);
-    c.p.gather(&d, Again::Changed);
-}
-
-fn ids(c: &Copying) -> Vec<String> {
-    let mut query = (c.p.f.db.conn())
-        .prepare("SELECT id FROM device_games WHERE missing_since IS NULL ORDER BY rel_path")
-        .unwrap();
-    let ids = query.query_map([], |r| r.get(0)).unwrap();
-    ids.map(Result::unwrap).collect()
-}
-
-fn plan_as(c: &Copying, ids: &[String], only_known: bool) -> Result<RemovalPlan, DeviceError> {
-    let q = RemovalQuery {
-        systems: &c.p.systems,
-        resolver: &c.p.f.fake,
-        roots: &c.roots(),
-        data_dir: &c.data(),
-        only_known,
-        cancel: &c.p.cancel,
-    };
-    let device = c.p.f.db.device(&c.d.id).unwrap();
-    plan_removal(&c.p.f.db, &device, &c.card(), ids, &q)
-}
-
-/// The plan of all that is there. It writes nothing anywhere.
-fn plan(c: &Copying) -> RemovalPlan {
-    let before = (tree(&c.card()), tree(&c.data()));
-    let plan = plan_as(c, &ids(c), false).unwrap();
-    assert_eq!((tree(&c.card()), tree(&c.data())), before);
-    plan
-}
+use devices_fx::{noise, put, set_date, T};
+use removing::{ids, look, plan, plan_as, with};
 
 fn the_one(plan: &RemovalPlan) -> &PlannedOut {
     assert_eq!((plan.games.len(), plan.left.len()), (1, 0), "{plan:#?}");
@@ -64,13 +28,6 @@ fn the_one(plan: &RemovalPlan) -> &PlannedOut {
 
 fn rels(g: &PlannedOut) -> Vec<&str> {
     g.files.iter().map(|f| &*f.rel).collect()
-}
-
-/// A card with `there`, beside a library with `own`.
-fn with(own: &[File], there: &[File]) -> Copying {
-    let mut c = Copying::new(own, there);
-    look(&mut c);
-    c
 }
 
 /// Why the file `rel` stays.
@@ -348,4 +305,19 @@ fn a_library_game_that_is_cut_is_no_copy() {
         assert_eq!(the_one(&plan).sure, Sure::Keep { why });
         assert!(the_one(&plan).library_cut);
     }
+}
+
+/// It has another name somewhere: that may be the library's.
+#[cfg(unix)]
+#[test]
+fn a_file_with_another_name_is_not_removed() {
+    let c = with(
+        &[("snes/A.sfc", noise(900))],
+        &[("roms/snes/A.sfc", noise(900))],
+    );
+    let other = c.p.path("another name");
+    std::fs::hard_link(c.card().join("roms/snes/A.sfc"), other).unwrap();
+    let plan = plan(&c);
+    assert!(plan.games.is_empty());
+    assert_eq!(plan.left[0].why, NotOut::MayBeLibrary);
 }

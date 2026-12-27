@@ -191,6 +191,14 @@ impl Keeper {
         Ok(Keeper { dir, manifest })
     }
 
+    /// Where the kept file `name` is, if it is there with its size.
+    pub(super) fn has(&self, name: &str, size: u64) -> Option<PathBuf> {
+        let is_named = self.manifest.files.iter().any(|f| f.name == name);
+        let path = is_named.then(|| inside_job(&self.dir, name))??;
+        let meta = fs::metadata(&path).ok()?;
+        (meta.len() == size).then_some(path)
+    }
+
     /// Keeps the file `from` of the card. When it returns, its bytes were
     /// read back from the disk of the computer, and the manifest names it.
     pub fn add(

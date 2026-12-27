@@ -578,6 +578,15 @@ pub fn remove_games(existing: &str, roms: &[String]) -> Result<Option<String>, M
     replaced(existing, cuts).map(Some)
 }
 
+/// The `<game>` of `rom` in a list, as it is written, matched as
+/// [`remove_games`] does.
+pub(crate) fn game_xml(existing: &str, rom: &str) -> Option<String> {
+    let doc = scan_bounded(existing).ok()?;
+    let i = PathIndex::new(existing, &doc).find(&norm(rom), &[])?;
+    let game = &doc.games.get(i)?.elem;
+    existing.get(game.start..game.end).map(str::to_string)
+}
+
 /// Where `game` is in `xml`, with its line if nothing else is on it.
 fn with_its_line(xml: &str, game: &Elem) -> (usize, usize) {
     let indent = indent_before(xml, game.start);

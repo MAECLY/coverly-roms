@@ -20,7 +20,8 @@ use super::pictures::ItemOf;
 use super::plan::PlannedGame;
 use super::{real_dir, NoWay};
 use crate::gamelist::{
-    add, gamelist_path, path_key, remove_added, with_image, GameArt, MAX_GAMELIST_BYTES,
+    add, game_xml, gamelist_path, path_key, remove_added, remove_games, with_image, GameArt,
+    MAX_GAMELIST_BYTES,
 };
 use crate::organize::target::file_system_decomposes;
 use crate::write::mtime_ns;
@@ -283,7 +284,7 @@ fn backups(data_dir: &Path, job: &str) -> PathBuf {
 }
 
 /// Keeps `bytes` on the computer, on its disk.
-fn keep(data_dir: &Path, job: &str, name: &str, bytes: &[u8]) -> Result<(), Stop> {
+pub(super) fn keep(data_dir: &Path, job: &str, name: &str, bytes: &[u8]) -> Result<(), Stop> {
     let dir = backups(data_dir, job);
     let write = || {
         fs::create_dir_all(&dir)?;
@@ -568,6 +569,112 @@ pub(super) fn take_out_of_list(
         }
     }
     Ok(Taken::Kept(CopyWhy::Changed))
+}
+
+/// What the console says of a game in its list, as it is written. `None`:
+/// nothing, or the list cannot be read.
+pub(super) fn line_of(card: &Card, of: &InList) -> Option<String> {
+    let path = gamelist_path(&real_dir(&card.root, &of.dir).ok()?);
+    let list = card
+        .list(&join(&of.dir, path.file_name()?.to_str()?))
+        .ok()??;
+    game_xml(std::str::from_utf8(&list).ok()?, &of.rom)
+}
+
+/// Games to take out of the list at a folder of the card.
+pub(super) struct Unlisted<'a> {
+    /// Its place in the job.
+    pub item: usize,
+    pub system: &'a str,
+    pub dir: &'a str,
+    /// As the list has them: `./A.gba`.
+    pub roms: &'a [String],
+}
+
+/// Takes games that left the card out of a list of the user's, whole. The
+/// list of before is in the backups of the job. `false`: it named none.
+pub(super) fn remove_from_list(
+    card: &Card,
+    journal: &mut DeviceJournal,
+    data_dir: &Path,
+    of: &Unlisted,
+    temps: &mut u32,
+    cancel: &AtomicBool,
+) -> Result<bool, Stop> {
+    for _ in 0..TRIES {
+        card.there()?;
+        let real = real_dir(&card.root, of.dir).map_err(|e| card.no_way(e))?;
+        let name = gamelist_path(&real);
+        let name = (name.file_name().and_then(|n| n.to_str())).ok_or_else(bad_list)?;
+        let to = join(of.dir, name);
+        let Some(before) = card.list(&to)? else {
+            return Ok(false);
+        };
+        let new = remove_games(text(&before)?, of.roms).map_err(|_| bad_list())?;
+        let Some(new) = new.map(String::into_bytes) else {
+            return Ok(false);
+        };
+        card.is_saved(&to)?;
+        let n = *temps;
+        *temps += 2;
+        let own = |n: u32| join(of.dir, &format!(".coverly-{}-{n}.tmp", journal.job()));
+        let (temp, aside) = (own(n), own(n + 1));
+        let named = |what: &str| format!("{}-{n}-{what}.xml", of.item);
+        let (job, item) = (journal.job().to_string(), of.item);
+        keep(data_dir, &job, &named("before"), &before)?;
+        keep(data_dir, &job, &named("written"), &new)?;
+        let open = OpenGame {
+            of: ItemOf::List,
+            game: String::new(),
+            title: String::new(),
+            system: of.system.to_string(),
+            files: vec![OpenFile {
+                root_id: String::new(),
+                from: String::new(),
+                to: to.clone(),
+                temp: temp.clone(),
+                size: new.len() as u64,
+                mtime_ns: 0,
+                entry: None,
+            }],
+            folder: None,
+            dirs: Vec::new(),
+            in_list: None,
+        };
+        journal.open(item, open.clone()).map_err(journal_full)?;
+        card.at(Step::Opened, &card.root)?;
+        let names = Names {
+            to: &to,
+            temp: &temp,
+            aside: Some(&aside),
+        };
+        let file = card.write_list(&temp, &new, cancel);
+        let done = file.and_then(|file| {
+            let step = ListStep {
+                aside: aside.clone(),
+                before: Some(named("before")),
+                written: named("written"),
+                file,
+            };
+            journal.listed(item, step).map_err(journal_full)?;
+            card.at(Step::Ready, &card.root)?;
+            card.swap_list(&names, Some(&before))
+        });
+        match done {
+            Ok(true) => {
+                journal.done(item).map_err(journal_full)?;
+                card.at(Step::Done, &card.root)?;
+                return Ok(true);
+            }
+            Err(Stop::Kill) => return Err(Stop::Kill),
+            done => {
+                card.delete_temps(&open)?;
+                card.save_gone(open.names())?;
+                done?;
+            }
+        }
+    }
+    Err(Stop::Drop(CopyWhy::Changed))
 }
 
 /// What the list of a system says when a copy is planned: the games that name

@@ -37,6 +37,7 @@ pub mod places;
 pub mod plan;
 pub mod read;
 pub mod removal;
+pub mod remove;
 pub mod resume;
 pub mod shows;
 pub mod space;
