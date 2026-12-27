@@ -402,10 +402,15 @@ impl<'a> Bridge<'a> {
 
 impl ProgressSink for Bridge<'_> {
     fn event(&self, e: ProgressEvent) {
+        let mut asking = None;
         let (phase, done, total, label) = match e {
             ProgressEvent::Started { phase, total } => {
                 self.seen.store(total as u64, Ordering::SeqCst);
                 (phase, 0, total, String::new())
+            }
+            ProgressEvent::Asking { source } => {
+                asking = Some(source);
+                (Phase::Gather, 0, 0, String::new())
             }
             ProgressEvent::Item {
                 phase,
@@ -422,6 +427,7 @@ impl ProgressSink for Bridge<'_> {
             done,
             total,
             label: label.clone(),
+            asking: asking.clone(),
         });
         let mut last = lock(&self.last);
         let due = edge || last.is_none_or(|t| t.elapsed() >= Duration::from_millis(50));
@@ -434,6 +440,7 @@ impl ProgressSink for Bridge<'_> {
                 done,
                 total,
                 label,
+                asking,
             });
         }
     }
@@ -493,6 +500,7 @@ fn settings_for(
         regions,
         overrides_dir: Some(cfg.overrides_dir.clone()),
         library_dir: cfg.library_dir.clone(),
+        refresh_sources: req.refresh_sources.clone(),
         ..base
     })
 }
@@ -1220,7 +1228,8 @@ impl JobManager {
     }
 
     /// Applies the decided plan on a worker thread, with the settings
-    /// snapshot the job started with.
+    /// snapshot the job started with. A plan that writes nothing does not
+    /// run: it would end as a finished job that did nothing.
     pub fn run(&self, job: u64, events: Arc<dyn JobEvents>) -> Result<JobView, IpcError> {
         let job = self.job(job)?;
         {
@@ -1233,6 +1242,9 @@ impl JobManager {
             }
             if d.parts.iter().all(|p| p.plan.is_none()) {
                 return Err(IpcError::NoJob);
+            }
+            if d.parts.iter().map(apply_weight).sum::<usize>() == 0 {
+                return Err(IpcError::NothingToWrite);
             }
             d.cursor = 0;
             d.state = JobState::Applying;
