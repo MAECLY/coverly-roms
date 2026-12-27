@@ -139,7 +139,7 @@ fn read_again(
 
 fn paths_of(job: &DeviceJob) -> Vec<&str> {
     (job.games.iter())
-        .filter(|g| !g.is_picture())
+        .filter(|g| g.of.is_game())
         .filter_map(|g| g.open.as_ref())
         .flat_map(|o| &o.files)
         .map(|f| f.to.as_str())
@@ -238,7 +238,8 @@ fn look_at_pieces(
     env: &FinishEnv,
 ) -> Result<SecondLook, DeviceError> {
     let files: Vec<(&OpenFile, &ReadyFile)> = (job.games.iter())
-        .filter(|g| g.state == GameState::Done)
+        // The console may have written in its list by now.
+        .filter(|g| g.state == GameState::Done && !g.is_list())
         // A picture is compared with what was written, and not with the
         // library's: that one is another file.
         .flat_map(|g| {

@@ -14,6 +14,7 @@ use super::journal::{
 };
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
+use super::pictures::ItemOf;
 use super::{real_file, Device, DeviceError};
 use crate::library::LibraryDb;
 
@@ -164,15 +165,16 @@ pub fn resume_copy(
         ..CopyReport::default()
     };
     let mut todo: Vec<Todo> = Vec::new();
+    let mut on_card: HashSet<usize> = HashSet::new();
     let card = Card {
         root: leave.path().to_path_buf(),
         watch: leave.watch(&env.write),
     };
-    let last = (read.games.iter()).rposition(|g| g.state == GameState::Done);
+    let last = (read.games.iter()).rposition(|g| g.state == GameState::Done && !g.is_list());
     let last = last.map(|n| read.games[n].item);
     // And the last game, when only its pictures came after it.
     let last_game = (read.games.iter().rev())
-        .find(|g| g.state == GameState::Done && !g.is_picture())
+        .find(|g| g.state == GameState::Done && g.of.is_game())
         .map(|g| g.item);
     let begun_at: HashMap<usize, &JobGame> = read.games.iter().map(|g| (g.item, g)).collect();
     for (item, planned) in read.planned.iter().enumerate() {
@@ -191,9 +193,16 @@ pub fn resume_copy(
                 let why = CopyWhy::parse(why).unwrap_or(CopyWhy::Unreadable);
                 let of = (planned.game.clone(), why);
                 match planned.of.is_game() {
+                    _ if planned.of == ItemOf::List => {
+                        report.lists_failed.push((planned.system.clone(), why));
+                    }
                     true => report.failed.push(of),
                     false => report.pictures_failed.push(of),
                 }
+            }
+            // The console writes in it from the first game that is played.
+            Some((GameState::Done, g)) if g.is_list() => {
+                report.lists.push(planned.system.clone());
             }
             Some((GameState::Done, g)) => {
                 // The last one may be only what the card promised to keep.
@@ -208,6 +217,9 @@ pub fn resume_copy(
                     Err(_) => Now::Changed,
                 };
                 let is_game = planned.of.is_game();
+                if now == Now::Same {
+                    on_card.insert(item);
+                }
                 match now {
                     Now::Same if !is_game => report.pictures.push(planned.game.clone()),
                     Now::Gone if !is_game => {}
@@ -229,8 +241,8 @@ pub fn resume_copy(
     let Some(journal) = journal else {
         return Ok(report);
     };
-    let mut run = Run::new(db, env, &leave, journal, read.next_temp());
-    run.report = report;
+    let mut run = Run::new(db, env, &leave, journal, &read.planned, read.next_temp());
+    (run.report, run.on_card) = (report, on_card);
     run.go(&todo)
 }
 
@@ -243,7 +255,7 @@ pub fn left_of(job: &DeviceJob) -> (usize, usize) {
         .collect();
     let left = |games: bool| {
         (job.planned.iter().enumerate())
-            .filter(|(n, g)| g.of.is_game() == games && !ended.contains(n))
+            .filter(|(n, g)| g.of != ItemOf::List && g.of.is_game() == games && !ended.contains(n))
             .count()
     };
     (left(true), left(false))

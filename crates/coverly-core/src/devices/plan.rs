@@ -11,6 +11,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::choice::{load_rules, resolve, ChoicePart, Goes, Take};
+use super::copy::CopyWhy;
 use super::facts::stamp;
 use super::listing::join;
 use super::mods;
@@ -27,6 +28,7 @@ use super::{
 use crate::archive::{file_entries, open_archive, ContainerKind, Limits};
 use crate::consoles::never_travels;
 use crate::dedupe::saves::is_save_name;
+use crate::gamelist::{path_key, GAMELIST_FILE};
 use crate::library::snapshot::FileRole;
 use crate::library::LibraryDb;
 use crate::organize::apply::cluster_size;
@@ -40,6 +42,8 @@ use crate::translate::Destination;
 use crate::volumes::VolumeResolver;
 use crate::write::{is_junk_name, mtime_ns, name_key, safe_file_name};
 
+pub use super::lists::InList;
+use super::lists::{images_of, sees_console, with_lists};
 pub use super::pictures::{ArtQuery, ItemOf, NoPictures, PictureSpec, PictureTally};
 
 /// FAT32 keeps no file of this size or larger.
@@ -102,6 +106,33 @@ pub struct PlannedGame {
     /// The name it gets there, as its own has characters a card cannot keep.
     pub renamed: Option<String>,
     pub warn: Vec<Warn>,
+    /// Of a picture that its console finds by its list of games alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_list: Option<InList>,
+}
+
+impl PlannedGame {
+    /// The list of the system folder `dir`.
+    pub(super) fn list(system: &str, dir: &str) -> PlannedGame {
+        PlannedGame {
+            of: ItemOf::List,
+            game: String::new(),
+            title: String::new(),
+            system: system.to_string(),
+            files: vec![PlannedFile {
+                root_id: String::new(),
+                from: String::new(),
+                to: join(dir, GAMELIST_FILE),
+                size: 0,
+                mtime_ns: 0,
+                entry: None,
+            }],
+            new_folder: None,
+            renamed: None,
+            warn: Vec::new(),
+            in_list: None,
+        }
+    }
 }
 
 /// Why a game that the user wants there is not copied.
@@ -207,6 +238,18 @@ pub struct DevicePlan {
     #[serde(skip)]
     pub pictures: Vec<PlannedGame>,
     pub art: PictureTally,
+    /// The systems whose list of games on the console gets lines, for their
+    /// pictures to be seen.
+    pub lists: Vec<String>,
+    /// The systems whose list of games cannot be read: they get no pictures,
+    /// that nobody would see, and their list stays as it is.
+    pub bad_lists: Vec<String>,
+    /// The same, of a console that was turned off without saving: it would
+    /// lose what it has not written in that list yet.
+    pub unsaved_lists: Vec<String>,
+    /// Some list gets lines, and what the console has not saved cannot be
+    /// seen: its own folder is not on this card.
+    pub console_unseen: bool,
     pub left: Vec<LeftGame>,
     pub never: NeverTally,
     /// Of what is copied; of the pictures, about.
@@ -220,7 +263,8 @@ impl DevicePlan {
         self.games.is_empty() && self.pictures.is_empty()
     }
 
-    /// All that is copied, in its order: each game, and then its pictures.
+    /// All that is copied, in its order: each game, then its pictures, and
+    /// the list of a system when all of its own are there.
     pub fn items(&self) -> Vec<PlannedGame> {
         let mut of: HashMap<&str, Vec<&PlannedGame>> = HashMap::new();
         for p in &self.pictures {
@@ -233,7 +277,7 @@ impl DevicePlan {
         }
         let alone = self.pictures.iter().filter(|p| of.contains_key(&*p.game));
         out.extend(alone.cloned());
-        out
+        with_lists(out)
     }
 }
 
@@ -344,7 +388,12 @@ pub fn plan_sync(
         }
     }
 
-    let (pictures, art, art_bytes) = planner.pictures(db, device, &found.rows, &wanted, &games)?;
+    let mut bad_lists = Vec::new();
+    let (pictures, art, art_bytes) =
+        planner.pictures(db, device, &found.rows, &wanted, &games, &mut bad_lists)?;
+    let console_unseen = (pictures.iter())
+        .filter_map(|p| p.in_list.as_ref())
+        .any(|of| !sees_console(card, &of.dir));
 
     let mut now = device.clone();
     if let Some(s) = now.storages.first_mut() {
@@ -375,18 +424,32 @@ pub fn plan_sync(
     });
     let of_left = left.iter().map(|l| format!("{}|{:?}", l.game, l.why));
     let of_card = format!(
-        "{}|{:?}|{}|{art:?}",
+        "{}|{:?}|{}|{art:?}|{bad_lists:?}|{console_unseen}",
         storage.id, storage.last_read_at, planner.fat32
     );
     let all: Vec<String> = of_games
         .chain(of_left)
         .chain([of_card, found.stamp])
         .collect();
+    let mut lists: Vec<String> = (pictures.iter())
+        .filter(|p| p.in_list.is_some())
+        .map(|p| p.system.clone())
+        .collect();
+    lists.sort();
+    lists.dedup();
+    let of_why = |why: CopyWhy| {
+        let with = bad_lists.iter().filter(|(_, w)| *w == why);
+        with.map(|(system, _)| system.clone()).collect()
+    };
     Ok(DevicePlan {
         storage: storage.id.clone(),
         games,
         pictures,
         art,
+        lists,
+        bad_lists: of_why(CopyWhy::BadList),
+        unsaved_lists: of_why(CopyWhy::UnsavedList),
+        console_unseen,
         left,
         never: planner.never,
         space,
@@ -704,6 +767,7 @@ impl Planner<'_> {
         Ok(Some((
             PlannedGame {
                 of: ItemOf::Game,
+                in_list: None,
                 game: library.id.clone(),
                 title: library.title.clone(),
                 system: row.system_id.clone(),
@@ -776,6 +840,7 @@ impl Planner<'_> {
         rows: &[DeviceRow],
         wanted: &[Wanted],
         games: &[PlannedGame],
+        bad_lists: &mut Vec<(String, CopyWhy)>,
     ) -> Result<(Vec<PlannedGame>, PictureTally, u64), DeviceError> {
         let (mut out, mut tally, mut bytes) = (Vec::new(), PictureTally::default(), 0u64);
         let Some(q) = self.q.art else {
@@ -791,6 +856,10 @@ impl Planner<'_> {
             .filter_map(|w| Some((&*w.row.library.as_ref()?.id, &*w.rel_path)))
             .collect();
         let copied: HashMap<&str, &PlannedGame> = games.iter().map(|g| (&*g.game, g)).collect();
+
+        // What the lists of the console say, by the folders of the systems.
+        let has_lists = self.folders.profile.gamelist;
+        let mut lists: HashMap<String, Result<HashMap<String, String>, CopyWhy>> = HashMap::new();
 
         // What each game lacks on the card.
         let mut lacks: Vec<(Shown, Vec<(PictureSpec, String)>)> = Vec::new();
@@ -844,6 +913,30 @@ impl Planner<'_> {
             });
             if covers == 0 {
                 continue;
+            }
+            if has_lists && !lacking.is_empty() {
+                let dir = shown.system_dir();
+                let list = (lists.entry(dir.to_string()))
+                    .or_insert_with(|| images_of(self.names.card, dir));
+                let images = match list {
+                    Ok(images) => images,
+                    Err(why) => {
+                        let bad = (shown.system.clone(), *why);
+                        if !bad_lists.contains(&bad) {
+                            bad_lists.push(bad);
+                        }
+                        continue;
+                    }
+                };
+                // One that the user chose, wherever it is.
+                let ours = |(_, to): &(PictureSpec, String)| {
+                    (to.strip_prefix(dir)).map(|p| path_key(p.trim_start_matches('/')))
+                };
+                let image = images.get(&path_key(&shown.in_list().rom));
+                if image.is_some_and(|i| !lacking.iter().filter_map(ours).any(|o| o == *i)) {
+                    tally.taken += usize::from(shown.new);
+                    continue;
+                }
             }
             if has_cover {
                 tally.taken += usize::from(shown.new);
@@ -907,6 +1000,7 @@ impl Planner<'_> {
                 bytes += about(from, spec).div_ceil(cluster) * cluster + dirs as u64 * cluster;
                 out.push(PlannedGame {
                     of: ItemOf::Picture(*spec),
+                    in_list: has_lists.then(|| shown.in_list()),
                     game: shown.game.clone(),
                     title: shown.title.clone(),
                     system: shown.system.clone(),

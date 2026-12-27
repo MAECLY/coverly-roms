@@ -934,7 +934,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
 - [x] **C1a: resolver los juegos «Por decidir».** Hecho en C1a-1. Si en el dispositivo hay otra versión u otro formato de un juego elegido, el juego espera una decisión y no se añade nada. C1a solo añade: deja quedarse con el que hay allí y, si caben los dos con sus nombres, tener los dos. Cambiarlo llega con C2, porque quita un archivo de la tarjeta.
 - [x] **C1b: las carátulas van con los juegos** (V18). Hecho en C1b-1, donde la consola las busca por su nombre.
-- [ ] **C1b-3: Batocera y Knulli.** Solo enseñan la carátula que diga su lista de juegos, que es un archivo del usuario. Falta que Miguel diga si Coverly puede añadir líneas en él.
+- [x] **C1b-3: Batocera y Knulli.** Hecho: Coverly añade líneas a su lista de juegos (`gamelist.xml`), con una copia antes en el ordenador. Miguel dijo que sí el 2026-12-26.
 - [x] **C1b-2: extraer al copiar los archivos comprimidos que la consola no abre.** Hecho, con un solo juego dentro, como en Organizar.
 - [x] **La biblioteca enseña los juegos comprimidos (`.zip`, `.7z`) de PS1, PSP, PS2, Dreamcast, Saturn y Sega CD.** Lo aprobó Miguel el 2026-12-26. Solo si dentro hay un juego; los límites están abajo.
 - [ ] Llevar a un dispositivo un disco con sus pistas (`.cue` y `.bin`, `.gdi`) que está en un comprimido. Hoy se queda, con «no es un solo juego»: solo se extrae el que tiene un único archivo dentro.
@@ -1033,6 +1033,19 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - El historial con las copias está en la ventana de trabajos de la biblioteca. La pantalla del dispositivo solo enseña la copia que se paró.
 - En la línea de comandos, la tarjeta se enseña en una orden y se confirma en la siguiente: si se cambia entre las dos por otra con el mismo identificador y casi los mismos juegos, no se nota.
 - Al continuar en la línea de comandos no se puede parar con orden: Ctrl+C corta el programa, y la copia queda en pausa.
+
+### Límites conocidos de la tanda C1b-3
+
+- Nada se ha probado en una Batocera ni en una Knulli, ni que un favorito siga ahí después de una copia.
+- Solo se apuntan los juegos que reciben una imagen en esa copia. Un juego cuya línea ya dice una imagen propia se queda como está y no recibe carátula.
+- Si la lista de un sistema no se puede leer, sus carátulas no van. Los juegos sí.
+- Lo que la consola no guardó (`system/configs/emulationstation/recovery/`) se conoce por su código fuente, el de Batocera y el de Knulli, y no por una consola. Se busca la carpeta con el nombre de la del sistema: si la consola llama al sistema de otra forma, no se ve. Con una tarjeta que solo tiene los juegos tampoco se ve, y solo se avisa.
+- Los nombres con acentos se apuntan compuestos en las tarjetas FAT y exFAT desde macOS, que los lista descompuestos. No está probado en una tarjeta de verdad. Un archivo que ya tuviera el nombre descompuesto en la tarjeta quedaría mal apuntado: la consola no enseñaría su carátula.
+- [ ] Apuntar en la lista una imagen que ya está en la tarjeta, cuando su juego no tiene línea o la tiene sin imagen. Hoy dice que ya tiene carátula, y no se ve. Pasa si la lista no se pudo cambiar en la copia que la llevó: hay que deshacer esa copia y repetirla. Hace falta un trabajo que solo cambie la lista.
+- Si Coverly se cierra a la fuerza justo entre los dos cambios de nombre de la lista, la tarjeta la tiene con un nombre `.coverly-…tmp` hasta que se sigue o se deshace la copia. Si se da por terminada sin eso, queda así; la copia está en `backups/`, en el ordenador.
+- Una copia que se da por terminada antes de apuntar la lista deja imágenes que ninguna copia posterior apunta.
+- Si la consola escribe en una línea que Coverly añadió o completó, deshacer la deja entera, con lo nuestro, y lo dice.
+- Con una copia parada a la que solo le falta la lista, el aviso dice que todos los juegos están copiados y no nombra la lista.
 
 ### Límites conocidos de la tanda C1b-2
 

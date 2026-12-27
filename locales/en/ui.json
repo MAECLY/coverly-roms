@@ -4882,6 +4882,7 @@
       "sumNone": "There is nothing to copy.",
       "sumOnly": "There are no games to copy, only {what}.",
       "left": "{size} will be left free.",
+      "safeLists": "Nothing that is there will be removed. The only thing that changes is the console's list of games, which gets new lines.",
       "safe": "Nothing that is there will be removed or changed.",
       "covers": {
         "title": "Covers",
@@ -4896,9 +4897,12 @@
         "offeredOne": "1 game that was already on the card has no cover.",
         "none": {
           "memory": "Covers are not copied: this console keeps them in its own memory, not on the card.",
-          "unknown": "Covers are not copied: we do not know yet where this console looks for them.",
-          "list": "Covers for this console will come in another version."
+          "unknown": "Covers are not copied: we do not know yet where this console looks for them."
         },
+        "list": "This console only shows the ones in its list of games, so Coverly adds them there. Your favourites and your play time do not change, and a copy of the list is kept on this computer first.",
+        "consoleUnseen": "Only the games are on this card, so we cannot see whether the console has unsaved changes. Shut it down from its menu before you copy: if not, it may lose recent favourites and play time.",
+        "badList": "The list of games of {systems} on the card cannot be read. It stays as it is, and its covers are not copied because nobody would see them.",
+        "unsavedList": "The console was turned off without saving its changes to the list of games of {systems}. So that they are not lost, the list stays as it is and those games go without their covers. To copy the covers too, start the console and shut it down from its menu before you copy.",
         "copied": "Covers copied: {n}.",
         "copiedImages": "Pictures copied: {n}.",
         "removed": "Covers removed: {n}.",
@@ -5067,6 +5071,8 @@
       "undone": "Undone. {n} games are no longer on {name}.",
       "undoneOne": "Undone. 1 game is no longer on {name}.",
       "undonePartly": "Undone in {done} of {of} games.",
+      "undoneList": "Undone in the list of games too.",
+      "undoneNoList": "The list of games is still the same.",
       "undoneGone": "{n} were no longer on the card.",
       "undoneGoneOne": "1 was no longer on the card.",
       "undoneChanged": "{n} stay: they have changed since they were copied.",
@@ -5106,7 +5112,20 @@
         "bad-name": "The card cannot hold its name",
         "too-big": "A file is too big for the card",
         "folder-full": "No more files fit in that folder",
-        "read-back": "The card did not keep what was written"
+        "read-back": "The card did not keep what was written",
+        "bad-list": "The console's list of games cannot be read",
+        "unsaved-list": "The console was turned off without saving its changes",
+        "no-backup": "The copy kept on this computer is not there any more"
+      },
+      "lists": {
+        "failed": "Lists of games that did not change: those covers will not be seen",
+        "bad-list": "It cannot be read. It stays as it is",
+        "changed": "Something else is writing in it. It stays as it is",
+        "unsaved-list": "The console was turned off without saving. Start it, shut it down from its menu, undo this copy and do it again",
+        "kept": "Lists with lines of what was removed",
+        "keptWritten": "The console wrote in those lines. They stay",
+        "keptUnsaved": "The console was turned off without saving. Start it, shut it down from its menu and undo again",
+        "keptNoBackup": "The copy kept on this computer is not there any more. It stays as it is"
       },
       "inUse": "{by} is using the card. Close it and eject the card again.",
       "broke": "The copy to {name} could not go on.",

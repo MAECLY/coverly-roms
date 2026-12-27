@@ -5443,6 +5443,7 @@ fn device_copy_samples() -> Value {
         plan: DevicePlan {
             storage: "s1".into(),
             games: vec![PlannedGame {
+                in_list: None,
                 of: Default::default(),
                 game: "g1".into(),
                 title: "Copper Fields".into(),
@@ -5469,6 +5470,10 @@ fn device_copy_samples() -> Value {
                 ],
             }],
             pictures: Vec::new(),
+            lists: vec!["snes".into()],
+            bad_lists: vec!["gba".into()],
+            unsaved_lists: vec!["nes".into()],
+            console_unseen: true,
             art: PictureTally {
                 covers: 1,
                 others: 2,
@@ -5553,6 +5558,14 @@ fn device_copy_samples() -> Value {
                     }],
                     pictures_left: 2,
                     pictures_kept: vec!["Ember Harbor".into()],
+                    lists_failed: vec![NotCopied {
+                        title: "gba".into(),
+                        why: CopyWhy::BadList,
+                    }],
+                    lists_kept: vec![NotCopied {
+                        title: "snes".into(),
+                        why: CopyWhy::UnsavedList,
+                    }],
                     ..CopyEnd::default()
                 }),
                 ..view.clone()
@@ -5569,7 +5582,8 @@ fn device_copy_samples() -> Value {
         ],
         "whys": [
             CopyWhy::Missing, CopyWhy::Changed, CopyWhy::Unreadable, CopyWhy::NameTaken,
-            CopyWhy::BadName, CopyWhy::TooBig, CopyWhy::FolderFull, CopyWhy::ReadBack,
+            CopyWhy::BadName, CopyWhy::TooBig, CopyWhy::FolderFull, CopyWhy::ReadBack, CopyWhy::BadList,
+            CopyWhy::UnsavedList, CopyWhy::NoBackup,
         ],
     })
 }

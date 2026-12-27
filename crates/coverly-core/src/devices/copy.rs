@@ -3,7 +3,7 @@
 //! or deleted. Every step is noted on the computer before the next one, and
 //! the card is asked for before anything is written on it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Cursor, ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ use super::leave::WriteLeave;
 use super::listing::join;
 use super::mods::is_mod_file;
 use super::packed::one_game;
-use super::plan::{DevicePlan, PictureSpec, PlannedGame};
+use super::plan::{DevicePlan, ItemOf, PictureSpec, PlannedGame};
 use super::watch::StorageWatch;
 use super::whole::extension;
 use super::{inside, real_dir, DeviceError, NoWay};
@@ -102,10 +102,17 @@ pub enum CopyWhy {
     FolderFull,
     /// What the card has is not what was written.
     ReadBack,
+    /// The list of games of the console cannot be read, so it is left.
+    BadList,
+    /// The console was turned off without saving what it knows of its games,
+    /// and it would lose it if its list changed.
+    UnsavedList,
+    /// The copy of the list that was kept on the computer is not there.
+    NoBackup,
 }
 
 impl CopyWhy {
-    const ALL: [CopyWhy; 8] = [
+    const ALL: [CopyWhy; 11] = [
         CopyWhy::Missing,
         CopyWhy::Changed,
         CopyWhy::Unreadable,
@@ -114,6 +121,9 @@ impl CopyWhy {
         CopyWhy::TooBig,
         CopyWhy::FolderFull,
         CopyWhy::ReadBack,
+        CopyWhy::BadList,
+        CopyWhy::UnsavedList,
+        CopyWhy::NoBackup,
     ];
 
     pub fn parse(key: &str) -> Option<CopyWhy> {
@@ -130,6 +140,9 @@ impl CopyWhy {
             CopyWhy::TooBig => "too-big",
             CopyWhy::FolderFull => "folder-full",
             CopyWhy::ReadBack => "read-back",
+            CopyWhy::BadList => "bad-list",
+            CopyWhy::UnsavedList => "unsaved-list",
+            CopyWhy::NoBackup => "no-backup",
         }
     }
 }
@@ -151,6 +164,10 @@ pub struct CopyReport {
     pub pictures: Vec<String>,
     pub pictures_failed: Vec<(String, CopyWhy)>,
     pub pictures_left: usize,
+    /// The systems whose list of games on the console names the pictures now.
+    pub lists: Vec<String>,
+    /// Their lists stay as they were, and nobody sees their pictures.
+    pub lists_failed: Vec<(String, CopyWhy)>,
 }
 
 /// A moment of the copy of a game, after it happened.
@@ -488,7 +505,7 @@ impl Card<'_> {
     }
 
     /// The same for what was given its final name.
-    fn save_renamed(&self, rels: &[&str]) -> Result<(), Stop> {
+    pub fn save_renamed(&self, rels: &[&str]) -> Result<(), Stop> {
         for rel in rels {
             let path = self.path(rel).map_err(|e| self.no_way(e))?;
             sync_renamed(&path).map_err(|e| self.broke(e))?;
@@ -615,15 +632,15 @@ fn pause_of(e: &CardFileError) -> Stop {
 
 /// The `._` file that macOS makes beside a new one on a card. One that was
 /// there before is not ours.
-struct Double(Option<PathBuf>);
+pub(super) struct Double(Option<PathBuf>);
 
 impl Double {
-    fn of(path: &Path) -> Double {
+    pub fn of(path: &Path) -> Double {
         let there = |p: &PathBuf| fs::symlink_metadata(p).is_ok();
         Double(apple_double(path).filter(|p| !there(p)))
     }
 
-    fn clean(self) {
+    pub fn clean(self) {
         if let Some(path) = self.0 {
             let _ = fs::remove_file(path);
         }
@@ -772,13 +789,16 @@ pub(super) struct Run<'a, 'e> {
     pub card: Card<'e>,
     pub journal: DeviceJournal,
     pub report: CopyReport,
+    /// All that the job copies, and which of it is there.
+    pub planned: &'a [PlannedGame],
+    pub on_card: HashSet<usize>,
     library: Library<'a>,
     /// The bytes of the picture that is about to be written.
     picture: Vec<u8>,
     /// What the user said of the card.
     said: Held,
     /// Of the next temporary name.
-    temps: u32,
+    pub temps: u32,
     cluster: u64,
     /// The rows of some game could not be stored.
     rows_lack: bool,
@@ -792,6 +812,7 @@ impl<'a, 'e> Run<'a, 'e> {
         env: &'a CopyEnv<'e>,
         leave: &WriteLeave,
         journal: DeviceJournal,
+        planned: &'a [PlannedGame],
         temps: u32,
     ) -> Run<'a, 'e> {
         Run {
@@ -807,6 +828,8 @@ impl<'a, 'e> Run<'a, 'e> {
                 ..CopyReport::default()
             },
             journal,
+            planned,
+            on_card: HashSet::new(),
             library: Library::of(env.roots, env.library_dir),
             picture: Vec::new(),
             said: env.write.answers.holding(leave.path()),
@@ -827,7 +850,9 @@ impl<'a, 'e> Run<'a, 'e> {
         };
         self.total = todo.iter().map(|t| weighs(t.game)).sum();
         // A game and its pictures are one step for the user.
-        let is_next = |n: usize| n == 0 || todo[n - 1].game.game != todo[n].game.game;
+        let is_list = |n: usize| todo[n].game.of == ItemOf::List;
+        let is_next =
+            |n: usize| !is_list(n) && (n == 0 || todo[n - 1].game.game != todo[n].game.game);
         let games = (0..todo.len()).filter(|n| is_next(*n)).count();
         let mut at = 0;
         // One that does not come back as it was written may be the file. Two
@@ -836,12 +861,12 @@ impl<'a, 'e> Run<'a, 'e> {
         let mut through = 0;
         for (n, Todo { item, game, begun }) in todo.iter().enumerate() {
             at += usize::from(is_next(n));
-            let is_game = game.of.is_game();
+            let (is_game, is_list) = (game.of.is_game(), is_list(n));
             // Without its game it is of no use to anybody.
             let is_of = |id: &String| *id == game.game;
             let lost = self.report.failed.iter().any(|(id, _)| is_of(id))
                 || self.report.gone.iter().any(is_of);
-            if !is_game && begun.is_none() && lost {
+            if game.of.picture().is_some() && begun.is_none() && lost {
                 continue;
             }
             let progress = |bytes, total| {
@@ -854,12 +879,23 @@ impl<'a, 'e> Run<'a, 'e> {
                 });
             };
             self.bytes = through;
-            progress(self.bytes, self.total);
+            if !is_list {
+                progress(self.bytes, self.total);
+            }
             let mut out = false;
-            let stop = match self.one(*item, game, *begun, &progress) {
-                Ok(()) => {
+            let done = match is_list {
+                true => self.list(*item, game, *begun),
+                false => self.one(*item, game, *begun, &progress).map(|()| true),
+            };
+            let stop = match done {
+                Ok(done) => {
                     wrong = 0;
+                    self.on_card.insert(*item);
                     match is_game {
+                        _ if is_list => {
+                            let system = done.then(|| game.system.clone());
+                            self.report.lists.extend(system);
+                        }
                         true => self.report.done.push(game.game.clone()),
                         false => self.report.pictures.push(game.game.clone()),
                     }
@@ -877,6 +913,10 @@ impl<'a, 'e> Run<'a, 'e> {
                             out = true;
                             let of = (game.game.clone(), why);
                             match is_game {
+                                _ if is_list => {
+                                    let of = (game.system.clone(), why);
+                                    self.report.lists_failed.push(of);
+                                }
                                 true => self.report.failed.push(of),
                                 false => self.report.pictures_failed.push(of),
                             }
@@ -892,7 +932,8 @@ impl<'a, 'e> Run<'a, 'e> {
                 Some(Stop::Pause(why)) => {
                     let rest = &todo[n + usize::from(out)..];
                     self.report.left = rest.iter().filter(|t| t.game.of.is_game()).count();
-                    self.report.pictures_left = rest.len() - self.report.left;
+                    let pictures = rest.iter().filter(|t| t.game.of.picture().is_some());
+                    self.report.pictures_left = pictures.count();
                     self.report.paused = Some(why);
                     break;
                 }
@@ -980,14 +1021,17 @@ impl<'a, 'e> Run<'a, 'e> {
         self.name(item, &open, &ready, &[])
     }
 
+    /// A temporary name in the folder `dir` of the card, that nothing had.
+    pub fn temp(&mut self, dir: &str) -> String {
+        let name = format!(".coverly-{}-{}.tmp", self.journal.job(), self.temps);
+        self.temps += 1;
+        join(dir, &name)
+    }
+
     /// The paths of a game on the card, its temporary names, and the folders
     /// that are to be made. Nothing has any of its names.
     fn prepare(&mut self, game: &PlannedGame) -> Result<OpenGame, Stop> {
-        let mut temp = |dir: &str| {
-            let name = format!(".coverly-{}-{}.tmp", self.journal.job(), self.temps);
-            self.temps += 1;
-            join(dir, &name)
-        };
+        let mut temp = |dir: &str| self.temp(dir);
         let dir_of = |rel: &str| rel.rsplit_once('/').map_or("", |(dir, _)| dir).to_string();
         let folder = (game.new_folder.as_ref()).map(|to| OpenFolder {
             to: to.clone(),
@@ -1041,10 +1085,11 @@ impl<'a, 'e> Run<'a, 'e> {
             files,
             folder,
             dirs,
+            in_list: game.in_list.clone(),
         })
     }
 
-    fn has_room(&self, open: &OpenGame) -> Result<(), Stop> {
+    pub fn has_room(&self, open: &OpenGame) -> Result<(), Stop> {
         let blocks = |bytes: u64| bytes.div_ceil(self.cluster) * self.cluster;
         let files: u64 = open.files.iter().map(|f| blocks(f.size)).sum();
         let inner = open.inner_dirs().len();
@@ -1327,7 +1372,7 @@ pub(super) fn store_again(
     use super::journal::{device_job, GameState};
     let read = device_job(data_dir, job)?;
     let games: Vec<(&OpenGame, &[ReadyFile])> = (read.games.iter())
-        .filter(|g| g.state == GameState::Done)
+        .filter(|g| g.state == GameState::Done && !g.is_list())
         .filter_map(|g| Some((g.open.as_ref()?, g.ready.as_deref()?)))
         .collect();
     store_rows(db, &read.tag.storage, job, &games)
@@ -1365,7 +1410,7 @@ pub fn copy_games(
     let paths = items.iter().flat_map(|g| &g.files).map(|f| &*f.to);
     out_of_the_index(db, leave.storage(), paths, env);
     let journal = DeviceJournal::begin(leave.path(), env.data_dir, tag, None, &items)?;
-    let run = Run::new(db, env, &leave, journal, 0);
+    let run = Run::new(db, env, &leave, journal, &items, 0);
     let todo: Vec<Todo> = (items.iter().enumerate())
         .map(|(item, game)| Todo {
             item,

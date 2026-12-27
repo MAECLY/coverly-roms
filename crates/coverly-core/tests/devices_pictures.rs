@@ -97,6 +97,8 @@ fn each_frontend_has_its_place() {
             "thumbnails/x",
             "thumbnails/Nintendo - Game Boy Advance/Named_Boxarts/A.png",
         ),
+        ("batocera", "roms", "", "roms/gba/images/A-image.png"),
+        ("knulli", "roms", "", "roms/gba/images/A-image.png"),
     ];
     for (profile, roms, mark, want) in table {
         let covers = [cover("gba", "A")];
@@ -263,8 +265,6 @@ fn some_consoles_get_none_and_it_is_said() {
     let table = [
         ("esde", "ROMs", NoPictures::Memory),
         ("retroarch", "roms", NoPictures::Memory),
-        ("batocera", "roms", NoPictures::List),
-        ("knulli", "roms", NoPictures::List),
     ];
     for (profile, roms, why) in table {
         let covers = [cover("gba", "A")];
