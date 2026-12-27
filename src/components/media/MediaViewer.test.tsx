@@ -352,7 +352,7 @@ describe('MediaViewer (extras D17, D23, §8.1)', () => {
       // 32 px of room: 768 by 576 would do; the height decides.
       expect(at()).toEqual({ w: 757, x: 0, y: 0 });
       // Fitted: nothing to move, so the stage is not a tab stop.
-      expect(stage).not.toHaveAttribute('tabindex');
+      expect(stage).toHaveAttribute('tabindex', '-1');
       fireEvent.keyDown(dialog(), { key: '1' });
       expect(at()).toEqual({ w: 1600, x: 0, y: 0 });
       expect(stage).toHaveAttribute('tabindex', '0');
@@ -363,6 +363,12 @@ describe('MediaViewer (extras D17, D23, §8.1)', () => {
       expect(useViewerStore.getState().open?.path).toBe(
         'Artwork/Box Front.png',
       );
+      // Fitted again it keeps the focus, so the keys go on.
+      fireEvent.keyDown(stage, { key: '0' });
+      expect(stage).toHaveAttribute('tabindex', '-1');
+      expect(stage).toHaveFocus();
+      fireEvent.keyDown(stage, { key: '1' });
+      fireEvent.keyDown(stage, { key: 'ArrowRight' });
       // From the dialog itself: up, down and Shift move it, ←/→ step.
       fireEvent.keyDown(dialog(), { key: 'ArrowDown' });
       fireEvent.keyDown(dialog(), { key: 'ArrowLeft', shiftKey: true });

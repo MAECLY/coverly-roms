@@ -71,9 +71,12 @@ export function useFullscreen(): {
       }, SETTLE_MS);
     };
     window.addEventListener('resize', onResize);
+    // A browser (the mock) may leave without a new size.
+    document.addEventListener('fullscreenchange', onResize);
     return () => {
       clearTimeout(timer);
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('fullscreenchange', onResize);
     };
   }, [full]);
 

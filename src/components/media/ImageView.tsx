@@ -244,13 +244,14 @@ export function ImageView({
 
   return (
     // With something out of sight it is a tab stop: the arrows move it.
+    // Fitted again it can still hold the focus, or the keys would be lost.
     <div
       ref={stageRef}
       className="media-viewer__stage media-viewer__stage--image"
       data-pans={pans || undefined}
       role={pans ? 'group' : undefined}
       aria-label={pans ? name : undefined}
-      tabIndex={pans ? 0 : undefined}
+      tabIndex={pans ? 0 : -1}
     >
       <img
         src={url}

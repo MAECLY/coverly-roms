@@ -5742,6 +5742,11 @@ time {
   user-select: none;
 }
 
+/* Fitted there is nothing to move, so there is nothing to mark. */
+.media-viewer__stage--image:not([data-pans]):focus-visible {
+  outline: none;
+}
+
 .media-viewer__stage--image[data-pans] {
   cursor: grab;
 }
