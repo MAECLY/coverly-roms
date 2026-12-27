@@ -102,12 +102,15 @@ function describe(s: SearchSource): Said {
 export function FillOutcome({
   job,
   outcome,
+  generation,
   title,
   where = 'wizard',
   titleRef,
 }: {
   job: JobView;
   outcome: SearchOutcome;
+  /** The open library's: a fill of another view cannot be repeated. */
+  generation: number;
   /** In place of the outcome's own title. */
   title?: string;
   where?: 'wizard' | 'jobs';
@@ -117,6 +120,7 @@ export function FillOutcome({
   const locale = useContext(LocaleContext);
   const clock = useClock();
   const askedAgain = useJobStore((s) => s.askedAgain);
+  const repeatable = useCanRepeat(job, generation);
   const changed = useSourcesChanged(job) && outcome !== 'nothing';
   const search = job.plan?.search;
   const sources = search?.sources ?? [];
@@ -165,12 +169,15 @@ export function FillOutcome({
           {title ?? t(`fill.outcome.title.${outcome}`)}
         </h3>
         <p className="m-0 max-w-prose text-pretty text-cr-text-secondary">
-          {changed ? (
+          {changed && repeatable ? (
             t('fill.changed')
           ) : (
             <>
               {text}
               {outcome !== 'nothing' && ` ${t('fill.outcome.nothingWritten')}`}
+              {!repeatable &&
+                (missing || changed) &&
+                ` ${t('fill.outcome.startNew')}`}
             </>
           )}
         </p>
@@ -239,16 +246,21 @@ export function OutcomeActions({
   const t = useT();
   const pending = useJobStore((s) => s.pending);
   const repeatable = useCanRepeat(job, generation);
-  const changed = useSourcesChanged(job) && repeatable;
+  const changed = useSourcesChanged(job);
   const openSettings = useNavStore((s) => s.openSettings);
-  if (outcome === 'nothing' || (outcome === 'full' && !changed)) {
+  const missing = outcome === 'none' || outcome === 'partial';
+  // What cannot be repeated leaves nothing to do here but a new fill.
+  if (
+    outcome === 'nothing' ||
+    (outcome === 'full' && !changed) ||
+    (!repeatable && (missing || changed))
+  ) {
     return (
       <Button variant="primary" onClick={onClose}>
         {t('fill.close')}
       </Button>
     );
   }
-  const missing = outcome === 'none' || outcome === 'partial';
   const fix = missing ? fixableBy(job.plan?.search.sources ?? []) : null;
   const entry = fix && !changed ? integration(fix) : undefined;
   return (
@@ -256,7 +268,7 @@ export function OutcomeActions({
       <Button variant="ghost" onClick={onClose}>
         {t('fill.close')}
       </Button>
-      {repeatable && (missing || changed) && (
+      {(missing || changed) && (
         <Button
           variant={entry ? 'outline' : 'primary'}
           disabled={pending}

@@ -151,7 +151,7 @@ export function JobsPanel({
   const unsearched = job !== null && couldNotSearch(job);
   const partly = job === null ? null : partlyFinished(job);
   const amount =
-    p && p.asking === undefined
+    p && p.asking === undefined && p.total > 0
       ? {
           phase: t(`jobs.phase.${p.phase}`),
           done: n.format(Math.min(p.done + 1, p.total)),
@@ -401,6 +401,7 @@ export function JobsPanel({
                 <FillOutcome
                   job={job}
                   outcome="none"
+                  generation={view.generation}
                   title={t('jobs.couldNotSearch')}
                   where="jobs"
                 />

@@ -390,6 +390,37 @@ describe('a fill with nothing to write', () => {
     await title('No se ha podido buscar arte');
   });
 
+  it('a search of a library read again since cannot be repeated: it points to a new fill', async () => {
+    await setup({ sources: 'down' });
+    const wizard = await search();
+    await title('No se ha podido buscar arte');
+    await userEvent.click(
+      within(wizard).getByRole('button', { name: 'Cerrar' }),
+    );
+    act(() => {
+      const { last } = useJobStore.getState();
+      useJobStore.setState({ last: { ...last!, generation: -1 } });
+    });
+    await userEvent.click(screen.getByRole('button', { name: /^Trabajos/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Trabajos' });
+    const point = 'Para volver a buscar, empieza un relleno nuevo.';
+    await title('No se pudo buscar');
+    expect(dialog).toHaveTextContent(point);
+    const offered = () =>
+      within(dialog).queryByRole('button', {
+        name: /Buscar otra vez|Configurar/,
+      });
+    expect(offered()).toBeNull();
+    // The key was saved since: what it knew is out of date.
+    act(() => useCredentialsStore.getState().bump());
+    expect(dialog).toHaveTextContent(point);
+    expect(dialog).not.toHaveTextContent('Busca otra vez');
+    expect(
+      within(dialog).queryByRole('list', { name: 'Fuentes en línea' }),
+    ).toBeNull();
+    expect(offered()).toBeNull();
+  });
+
   it('Trabajos says «en parte» when only art from inside the games was written', async () => {
     await setup({}, ['libretro']);
     await search();

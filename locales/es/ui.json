@@ -1523,6 +1523,7 @@
         "full": "Se ha buscado en {sources}.",
         "fullPlain": "Se ha buscado en todas tus fuentes."
       },
+      "startNew": "Para volver a buscar, empieza un relleno nuevo.",
       "noneInJobs": "Ninguna de tus fuentes en línea pudo entregar arte.",
       "nothingWritten": "No se ha escrito nada.",
       "askedAgain": "Se ha vuelto a preguntar a las {time} y {source} sigue sin responder.",
