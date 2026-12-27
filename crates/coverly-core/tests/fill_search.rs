@@ -944,6 +944,7 @@ fn catalogues_answer(w: &World) -> bool {
     with_env(w, false, |env| {
         let db = SystemDb::builtin();
         env.can_answer(&FillSettings::default(), CATALOGUES_ID, &units, &db)
+            .is_ok()
     })
 }
 

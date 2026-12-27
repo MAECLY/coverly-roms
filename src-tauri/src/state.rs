@@ -1121,15 +1121,19 @@ impl AppState {
                     return Ok(SourceAnswerView::of_check(source, &check, now_unix()));
                 }
                 let answers = self.jobs.source_answers(&cfg, job, source)?;
-                let seen = if answers {
-                    Seen::Answered
-                } else {
-                    Seen::Down { closed: false }
+                let seen = match answers {
+                    Ok(()) => Some(Seen::Answered),
+                    Err(Some(why)) => Seen::of_trouble(why),
+                    // Their client has told what it saw (`Asking`).
+                    Err(None) if source == CATALOGUES_ID => None,
+                    Err(None) => Some(Seen::Down { closed: false }),
                 };
-                self.observer().observe(&[(source, seen)], Origin::Check);
+                if let Some(seen) = seen {
+                    self.observer().observe(&[(source, seen)], Origin::Check);
+                }
                 Ok(SourceAnswerView {
                     source: source.clone(),
-                    answers,
+                    answers: answers.is_ok(),
                     trouble: None,
                     asked_at: now_unix(),
                 })

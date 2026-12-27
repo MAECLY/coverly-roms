@@ -33,7 +33,7 @@ use coverly_core::plan::{Decision, NoneReason, Plan, PlanAction, PlanItem};
 use coverly_core::profiles::Media;
 use coverly_core::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
 use coverly_core::settings::Settings;
-use coverly_core::sources::SourceTrouble;
+use coverly_core::sources::{SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::OverwritePolicy;
 
@@ -1266,13 +1266,14 @@ impl JobManager {
     }
 
     /// Asks `source` now whether it can answer about what job `job` left
-    /// waiting for it. Nothing changes in the job.
+    /// waiting for it, and why not when that is known. Nothing changes in
+    /// the job.
     pub fn source_answers(
         &self,
         cfg: &FillConfig,
         job: u64,
         source: &str,
-    ) -> Result<bool, IpcError> {
+    ) -> Result<Result<(), Option<TroubleKind>>, IpcError> {
         let job = self.job(job)?;
         let (settings, units) = {
             let d = lock(&job.data);

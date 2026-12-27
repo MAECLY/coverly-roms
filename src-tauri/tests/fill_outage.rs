@@ -8,14 +8,18 @@ use std::sync::Arc;
 
 use common::fill::{fill_world, request, wait_for, FillWorld, Recorder, BOX, GBA};
 use common::open;
+use coverly_core::fill::Endpoints;
+use coverly_core::integrations::status::ServiceState;
 use coverly_core::net::testing::{apache_listing, MockResponse};
 use coverly_core::sources::screenscraper::AccountCheck;
 use coverly_core::sources::KeyCheck;
+use coverly_core::systems::SystemDb;
 use coverly_roms_lib::error::IpcError;
 use coverly_roms_lib::jobs::view::{
     FillRequest, ItemFilter, JobState, PendingOf, SourceAnswerView,
 };
 use coverly_roms_lib::jobs::JobManager;
+use coverly_roms_lib::state::AppState;
 use serde_json::{json, Value};
 
 const GBA_BOX: &str = "/Nintendo%20-%20Game%20Boy%20Advance/Named_Boxarts/";
@@ -169,12 +173,13 @@ fn what_was_not_searched_is_counted_and_can_be_searched_alone() {
     assert_eq!(sum + 1, 5, "{t}");
 
     // Still down: asking says so, and the job stays as it was.
-    assert!(!jobs.source_answers(&w.cfg, id, "libretro").unwrap());
+    let answers = || jobs.source_answers(&w.cfg, id, "libretro").unwrap();
+    assert!(answers().is_err());
     assert_eq!(jobs.current().unwrap().id, id);
 
     w.server
         .serve_libretro_index(snes, BOX, &["Tin Comet (USA).png"]);
-    assert!(jobs.source_answers(&w.cfg, id, "libretro").unwrap());
+    assert!(answers().is_ok());
     let (next, p) = plan(&w, &jobs, &pending_of(id, &["libretro"]));
     assert_eq!(
         p["totals"],
@@ -247,4 +252,58 @@ fn a_good_key_with_its_limit_reached_does_not_answer() {
         check(KeyCheck::Offline, false),
         json!({ "source": "screenscraper", "answers": false, "asked_at": 7 })
     );
+}
+
+/// A job left waiting because no address answers, and how the status bar
+/// tells it after asking `source` again about it.
+fn asked_again(source: &str, at: Endpoints) -> (ServiceState, ServiceState) {
+    let w = fill_world();
+    let mut cfg = (*w.cfg).clone();
+    cfg.endpoints = at;
+    let st = AppState::new(w.dirs.path().to_path_buf(), cfg);
+    common::fast(&st);
+    let state = || {
+        let views = st.integrations_status();
+        views.iter().find(|v| v.id == source).unwrap().status.state
+    };
+    let view = st
+        .open(w.lib.path(), None, &SystemDb::builtin(), &mut |_| {})
+        .unwrap();
+    let rec = Arc::new(Recorder::default());
+    let id = st
+        .start_fill(view.generation, &request(None), rec.clone())
+        .unwrap()
+        .id;
+    wait_for(&rec, JobState::Paused);
+    let before = state();
+    st.check_fill_sources(id, &[source.to_string()]).unwrap();
+    (before, state())
+}
+
+/// Asking again without a connection does not turn it into an outage of
+/// libretro. No game waits for the catalogues: nobody asks them.
+#[test]
+fn asking_again_without_a_connection_does_not_blame_the_source() {
+    let offline = ServiceState::Offline;
+    assert_eq!(asked_again("libretro", nowhere()), (offline, offline));
+    let unchecked = ServiceState::Unchecked;
+    let catalogues = asked_again("libretro-database", nowhere());
+    assert_eq!(catalogues, (unchecked, unchecked));
+}
+
+/// Every address refuses the connection.
+fn nowhere() -> Endpoints {
+    let no = || "http://127.0.0.1:1".to_string();
+    Endpoints {
+        libretro: no(),
+        libretro_raw: no(),
+        database: no(),
+        gametdb: no(),
+        gametdb_art: no(),
+        wikidata: no(),
+        wikidata_sparql: no(),
+        x360db: no(),
+        steamgriddb: no(),
+        screenscraper: no(),
+    }
 }
