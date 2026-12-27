@@ -93,7 +93,7 @@ JS argument names are camelCase; payload fields are Rust snake_case. The shapes 
 
 Event `library-scan-progress` → `{ generation, done, total, folder, roms }`: once before the first system folder, then after each.
 
-Job events: `fill-job-progress` → `{ job, phase (gather/apply), done, total, label }` (throttled, ~20 a second, first and last always); `fill-job-changed` → `JobView` on every state change; `library-entries-updated` → `{ generation, entries: EntryArtUpdate[] }` after a job or a drawer action wrote (the UI ignores another generation).
+Job events: `fill-job-progress` → `{ job, phase (gather/apply), done, total, label, tally, landed, troubles }` (throttled, ~20 a second, first and last always; `tally` counts what the finished games came to, `landed` holds the endings since the last event, 32 at most, and `troubles` the sources that are failing); `fill-job-changed` → `JobView` on every state change; `library-entries-updated` → `{ generation, entries: EntryArtUpdate[] }` after a job or a drawer action wrote (the UI ignores another generation).
 
 Services event: `integrations-changed` (no payload) when what Coverly saw of a service moved; the status bar asks `integrations_status` again.
 

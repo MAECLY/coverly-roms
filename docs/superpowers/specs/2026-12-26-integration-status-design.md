@@ -475,6 +475,13 @@ Do not paint good or bad in `CheckStage`: those counts exist only at the end. Do
 - `JobProgressEvent` also carries `landed`: the outcome code of each game finished since the last event (`cover`, `cover-partial`, `none`, `not-searched`), capped at 32. Codes only, no names or paths. If covers were not among the chosen types, the first chosen type takes their place.
 - The belt moves at most once every 400 ms and jumps several games at once. Number and bar change on every event and are exact. The name shown is that of the game under the line, so it changes with the belt.
 
+**As built (PR 6).**
+
+- The codes are `found`, `found-partly`, `nothing`, `not-searched`, `filled`, `replaced`, `no-art`, `failed` and `kept`. "Found" means any of the chosen image types, so the text says «con imagen», not «con portada».
+- The counts also carry `no_art`, to match «Sin arte» in the final result.
+- `troubles` goes in every event while there is one, not only when it changes: a screen opened late still sees it.
+- When a second pass finds what the first could not search, the counts are corrected.
+
 ### 6.5 Components
 
 Extend `src/components/progress`. Do not create a second system.

@@ -288,7 +288,8 @@ Four steps. The first two write nothing.
    (or pass `--apply`). Before the search you see which sources will be used
    and which one lacks its key. If none can answer, Coverly says which one
    fails and why, and you can search again. If only one of them fails, the
-   search goes on with the others.
+   search goes on with the others. Meanwhile you watch each game come out:
+   with an image, without one, or not searched.
 3. **Decide only the doubtful ones.** They wait in a queue you can clear from
    the keyboard, and each pick says why it was picked.
 4. **Apply it, and undo it if you change your mind.** Images are written one at
