@@ -22,6 +22,8 @@ import { useNavStore } from '@/stores/navStore';
 import { useDedupeStore } from '@/stores/dedupeStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 import type { ItemErrorKind, JobView } from '@/ipc/types';
+import { stageAfter } from '@/components/progress/seatQueue';
+import { NO_TALLY } from '@/test/fill';
 import { stubLayout } from '@/test/layout';
 
 import en from '../../../locales/en/ui.json';
@@ -867,7 +869,7 @@ describe('Jobs panel readout', () => {
     useJobStore.getState().reset();
     await useLibraryStore.getState().open(MOCK_LIBRARIES[1].path);
     const view = useLibraryStore.getState().view!;
-    act(() => useJobStore.setState({ job: JOB, progress: progressAt(0) }));
+    act(() => useJobStore.setState({ job: JOB, ...heard(0) }));
     render(
       <I18nProvider locale={locale}>
         <JobsPanel view={view} onClose={() => {}} />
@@ -882,7 +884,14 @@ describe('Jobs panel readout', () => {
     done,
     total: 120,
     label: 'Snes/Chrono Trigger (USA).sfc',
+    tally: { ...NO_TALLY, filled: done },
   });
+
+  /** What the store holds once that event is heard. */
+  const heard = (done: number) => {
+    const progress = progressAt(done);
+    return { progress, stage: stageAfter(null, progress) };
+  };
 
   /** Elements whose whole text is `text` (numbers sit in their own span). */
   const textIs = (text: string) => (_: string, el: Element | null) =>
@@ -894,9 +903,7 @@ describe('Jobs panel readout', () => {
       act(() => {
         now += 1000;
         vi.advanceTimersByTime(1000);
-        useJobStore.setState({
-          progress: progressAt(from + Math.floor(s / 2)),
-        });
+        useJobStore.setState(heard(from + Math.floor(s / 2)));
       });
     }
   }
@@ -916,7 +923,7 @@ describe('Jobs panel readout', () => {
       act(() => {
         now += 1000;
         vi.advanceTimersByTime(1000);
-        useJobStore.setState({ progress: progressAt(Math.floor(s / 8)) });
+        useJobStore.setState(heard(Math.floor(s / 8)));
       });
     }
     expect(useJobStore.getState().progress?.done).toBe(4);
@@ -944,6 +951,27 @@ describe('Jobs panel readout', () => {
       'aria-valuetext',
       'Writing art: 31 of 120',
     );
+  });
+
+  it('keeps a still picture of what it wrote, and drops that of a search', async () => {
+    const dialog = await panel();
+    const done = { ...JOB, state: 'done' as const };
+    const apply = stageAfter(null, {
+      ...progressAt(120),
+      landed: ['filled', 'filled', 'failed'],
+    })!;
+    act(() =>
+      useJobStore.setState({ job: done, progress: null, stage: apply }),
+    );
+    const picture = within(dialog).getByRole('img', {
+      name: 'The images drop into their slots',
+    });
+    expect(picture).toHaveAttribute('data-still');
+    expect(within(dialog).queryByRole('progressbar')).toBeNull();
+    act(() =>
+      useJobStore.setState({ stage: { ...apply, phase: 'gather' as const } }),
+    );
+    expect(within(dialog).queryByRole('img')).toBeNull();
   });
 
   it('hides the rate and the time left while paused', async () => {

@@ -30,6 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { FillScene } from './FillScene';
 import { WorkReadout } from '@/components/progress/WorkReadout';
 import { Tip } from '@/components/library/Tip';
 import { LocaleContext } from '@/i18n/core';
@@ -92,6 +93,7 @@ export function JobsPanel({
   );
   const job = useJobStore((s) => s.job);
   const progress = useJobStore((s) => s.progress);
+  const stage = useJobStore((s) => s.stage);
   const history = useJobStore((s) => s.history);
   const lastUndo = useJobStore((s) => s.lastUndo);
   const error = useJobStore((s) => s.error);
@@ -162,6 +164,45 @@ export function JobsPanel({
     running && p !== null && p.done >= RATE_MIN_DONE && rate !== null;
   const left = timed && p ? etaSeconds(p.total - p.done, rate) : null;
   const eta = left === null ? null : etaKey(left);
+  /** Its picture. Once it ends, only that of what it wrote. */
+  const phase =
+    state === 'gathering'
+      ? 'gather'
+      : state === 'paused'
+        ? job?.paused?.phase
+        : 'apply';
+  const scene =
+    stage?.job === jobId && stage?.phase === phase && !unsearched
+      ? stage
+      : null;
+  const readout = running && (
+    <WorkReadout
+      bar={{
+        max: p?.total || 1,
+        value: Math.min(p?.done ?? 0, p?.total || 1),
+        slots: 12,
+      }}
+      label={t('jobs.progressLabel')}
+      {...(amount
+        ? {
+            amount: tr('jobs.progress', amount, ['done', 'total']),
+            amountText: t('jobs.progress', amount),
+          }
+        : {})}
+      {...(timed && p
+        ? {
+            rate: (
+              <span>
+                {tr('progress.perMinute', {
+                  n: n.format(Math.round(rate * 60)),
+                })}
+              </span>
+            ),
+            eta: eta ? <span>{t(eta.key, eta.vars)}</span> : null,
+          }
+        : {})}
+    />
+  );
   const finished =
     state === 'done' ||
     state === 'paused' ||
@@ -412,6 +453,7 @@ export function JobsPanel({
                 />
               ) : (
                 <p
+                  role="status"
                   className={cn(
                     'm-0',
                     job.state === 'done' && 'font-semibold text-cr-text',
@@ -461,46 +503,23 @@ export function JobsPanel({
                   ))}
                 </dl>
               )}
+              {scene && (
+                <FillScene
+                  stage={scene}
+                  stopped={!running}
+                  over={!running && state !== 'paused'}
+                >
+                  {readout}
+                </FillScene>
+              )}
               {running && (
                 <div className="grid gap-2">
-                  <WorkReadout
-                    bar={{
-                      max: p?.total || 1,
-                      value: Math.min(p?.done ?? 0, p?.total || 1),
-                    }}
-                    label={t('jobs.progressLabel')}
-                    {...(amount
-                      ? {
-                          amount: tr('jobs.progress', amount, [
-                            'done',
-                            'total',
-                          ]),
-                          amountText: t('jobs.progress', amount),
-                        }
-                      : {})}
-                    {...(timed && p
-                      ? {
-                          rate: (
-                            <span>
-                              {tr('progress.perMinute', {
-                                n: n.format(Math.round(rate * 60)),
-                              })}
-                            </span>
-                          ),
-                          eta: eta ? <span>{t(eta.key, eta.vars)}</span> : null,
-                        }
-                      : {})}
-                  />
+                  {!scene && readout}
                   {p?.asking !== undefined && (
                     <p className="m-0 text-ui text-cr-text-secondary">
                       {t('fill.asking', { source: spokenSource(t, p.asking) })}
                     </p>
                   )}
-                  {p?.label ? (
-                    <p className="hint mono truncate" title={p.label}>
-                      {p.label}
-                    </p>
-                  ) : null}
                   <div>
                     <Button
                       variant="outline"

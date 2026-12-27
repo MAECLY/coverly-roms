@@ -134,6 +134,8 @@ import type { IntegrationView } from '@/ipc/types';
 import { integration } from '@/lib/integrations';
 import { applyTheme } from '@/lib/theme';
 
+import { FillSpecimens } from './FillSpecimens';
+
 function Specimen({
   name,
   children,
@@ -483,6 +485,9 @@ export function UiGallery() {
               <DedupeOptionsSpecimen />
             </Specimen>
 
+            <Specimen name="Fill: FillScene" wide>
+              <FillSpecimens />
+            </Specimen>
             <Specimen name="Duplicates: SystemSection, UnchangedList" wide>
               <div className="grid gap-2">
                 {DEDUPE_SYSTEMS.map(([id, name]) => (
