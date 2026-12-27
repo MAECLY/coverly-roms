@@ -134,14 +134,11 @@ pub fn record(
     let Some(mut db) = LibraryDb::open_existing(library_dir)? else {
         return Ok(0);
     };
-    let Some(Under {
+    let Under {
         root,
         croot,
         locations,
-    }) = locations_under(&db, root, resolver)
-    else {
-        return Ok(0);
-    };
+    } = locations_under(&db, root, resolver)?;
     let mut wanted: HashMap<String, Vec<&ArtOrigin>> = HashMap::new();
     for w in written {
         wanted.entry(rom_key(&w.rom)).or_default().push(&w.origin);

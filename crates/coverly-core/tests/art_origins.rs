@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -207,6 +208,47 @@ fn edited_file_loses_its_origin() {
     fs::write(f.cover(), b"other").unwrap();
     assert_eq!(f.of_cover(), Some(FileOrigin::Changed));
     assert_eq!(origin_of_file(&f.rows(), Media::Logo, &f.cover()), None);
+}
+
+/// What this thread logged: a fill records on the thread that called it.
+struct Lines;
+
+thread_local! {
+    static LINES: RefCell<Vec<(log::Level, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+impl log::Log for Lines {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+
+    fn log(&self, r: &log::Record) {
+        LINES.with_borrow_mut(|l| l.push((r.level(), r.args().to_string())));
+    }
+
+    fn flush(&self) {}
+}
+
+#[test]
+fn origins_that_cannot_be_recorded_are_logged_and_the_images_stay() {
+    log::set_logger(&Lines).unwrap();
+    log::set_max_level(log::LevelFilter::Info);
+    let f = fx(true);
+    let db = LibraryDb::open(&f.library_dir).unwrap();
+    db.conn().pragma_update(None, "user_version", 9999).unwrap();
+    drop(db);
+    f.fill();
+    assert!(f.cover().is_file());
+    let lines = LINES.take();
+    let warned: Vec<&String> = lines
+        .iter()
+        .filter(|(level, _)| *level == log::Level::Warn)
+        .map(|(_, line)| line)
+        .collect();
+    assert_eq!(warned.len(), 1, "{lines:?}");
+    assert!(warned[0].contains("schema 9999"), "{warned:?}");
+    let base = f.base.display().to_string();
+    assert!(lines.iter().all(|(_, l)| !l.contains(&base)), "{lines:?}");
 }
 
 #[test]
