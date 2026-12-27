@@ -111,6 +111,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Fixed
 
+- A game's sheet says where an image came from also when it was picked from a
+  title search. Images picked that way before stay without it.
 - Checking the library no longer compares a compressed disc, like a `.cso`, in a
   `.zip` with the catalogue, which never has its sum: it is known by its name.
 - Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
