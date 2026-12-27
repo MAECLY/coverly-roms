@@ -44,6 +44,8 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - ScreenScraper says when it is closed for now or does not accept this
     version of Coverly, instead of blaming your account. «Test connection»
     does say when the user or the password is wrong.
+- A game's sheet says where an image came from also when it was picked from a
+  title search. Images picked that way before stay without it.
 
 ## [0.6.4] - 2026-12-26
 
