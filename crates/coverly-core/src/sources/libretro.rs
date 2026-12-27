@@ -268,6 +268,16 @@ fn or_kept<T>(result: Result<T, SourceError>, kept: Option<T>) -> Result<T, Sour
     }
 }
 
+/// What is kept of one listing a run needs.
+struct Listing {
+    folder: String,
+    media: Media,
+    /// Its names, or that it does not exist.
+    here: bool,
+    missing: bool,
+    fresh: bool,
+}
+
 /// A listing, or why it could not be read in this run.
 type Remembered<T> = Result<Arc<T>, Miss>;
 type IndexMap = HashMap<(String, Media), Remembered<Index>>;
@@ -463,13 +473,15 @@ impl<'a> LibretroSource<'a> {
         let listed = root?.iter().any(|s| s == server);
         match answer? {
             _ if !listed => Err(unlisted(server)),
-            Answer::NotFound if kept.is_none() && self.has_other_names(server, dir)? => {
+            Answer::NotFound if kept.is_none() => {
+                if !self.has_other_names(server, dir)? {
+                    self.system_page(server, dir)?;
+                }
                 self.cache.put_json(NS_MISSING, key, &true, None)?;
                 Ok(Vec::new())
             }
-            // The server keeps no empty folder, one that had names does not
-            // vanish while its system stays, and a system has at least one
-            // folder with names: it is not well yet.
+            // The server keeps no empty folder, and one that had names does
+            // not vanish while its system stays: it is not well yet.
             _ => Err(down()),
         }
     }
@@ -480,7 +492,7 @@ impl<'a> LibretroSource<'a> {
         if lock(&self.named).contains(server) {
             return Ok(true);
         }
-        for other in Media::LEGACY.into_iter().filter_map(named_dir) {
+        for other in Media::ALL.into_iter().filter_map(named_dir) {
             if other == dir {
                 continue;
             }
@@ -499,34 +511,54 @@ impl<'a> LibretroSource<'a> {
         Ok(false)
     }
 
-    /// The server folder of `system` according to the kept root.
-    fn kept_folder(&self, system: &System) -> Option<(String, bool)> {
-        let wanted = system.libretro.as_deref()?.to_lowercase();
-        let root = self.kept_root().ok()??;
-        let folder = root.value.iter().find(|s| s.to_lowercase() == wanted)?;
-        Some((folder.clone(), self.fresh(root.fetched_at)))
+    /// Whether `dir` is really missing, by the page of its system, when no
+    /// other folder of it gives names. The page lists others but not `dir`:
+    /// it is. It lists none: the system has no art, which is not remembered.
+    /// It lists `dir`, or does not answer: the server is not well yet.
+    fn system_page(&self, server: &str, dir: &str) -> Result<(), SourceError> {
+        let url = format!("{}/{}/", self.cfg.base, encode_segment(server));
+        let resp = self
+            .http
+            .get(&HttpRequest::get(&url).max_bytes(MAX_INDEX_BYTES))?;
+        if !(200..=299).contains(&resp.status) {
+            return Err(down());
+        }
+        let dirs = parse_apache_dirs(&String::from_utf8_lossy(&resp.body));
+        if dirs.iter().any(|d| d == dir) {
+            Err(down())
+        } else if dirs.iter().any(|d| d.starts_with("Named_")) {
+            Ok(())
+        } else {
+            Err(unlisted(server))
+        }
     }
 
-    /// Whether the listing of `system` and `media` is here, and whether it
-    /// can be used without asking the server.
-    fn kept_listing(&self, system: &System, media: Media) -> (bool, bool) {
-        let Some((folder, fresh_root)) = self.kept_folder(system) else {
-            return (false, false);
-        };
+    /// What is kept of the listing of `system` and `media`; `None` when the
+    /// kept root does not have that system.
+    fn listing(
+        &self,
+        root: &Stored<Vec<String>>,
+        system: &System,
+        media: Media,
+    ) -> Option<Listing> {
+        let wanted = system.libretro.as_deref()?.to_lowercase();
+        let folder = root.value.iter().find(|s| s.to_lowercase() == wanted)?;
         let key = format!("{folder}/{}", named_dir(media).unwrap_or_default());
-        let at = match self.kept(NS_INDEX, &key) {
-            Ok(Some(k)) => Some(k.fetched_at),
-            _ => self
-                .cache
-                .get_json::<bool>(NS_MISSING, &key)
-                .ok()
-                .flatten()
-                .map(|m| m.fetched_at),
+        let names = self.kept(NS_INDEX, &key).ok().flatten();
+        let missing = match names {
+            Some(_) => None,
+            None => self.cache.get_json::<bool>(NS_MISSING, &key).ok().flatten(),
         };
-        (
-            at.is_some(),
-            fresh_root && at.is_some_and(|t| self.fresh(t)),
-        )
+        let at = names
+            .map(|k| k.fetched_at)
+            .or(missing.as_ref().map(|m| m.fetched_at));
+        Some(Listing {
+            folder: folder.clone(),
+            media,
+            here: at.is_some(),
+            missing: missing.is_some(),
+            fresh: at.is_some_and(|t| self.fresh(t)),
+        })
     }
 
     /// The server folder for `system`, matched case-insensitively against the live root.
@@ -728,18 +760,41 @@ impl ArtSource for LibretroSource<'_> {
     }
 
     /// Reads the root first, unless every listing needed is here and
-    /// fresh: an outage is known after one request, before any game.
-    fn prepare(&self, units: &[(&System, Media)]) -> Result<(), SourceError> {
-        let listings: Vec<(bool, bool)> = units
+    /// fresh: an outage is known before any game. A bad root alone is not
+    /// one: with a kept root, one folder that is needed is asked too.
+    fn prepare(&self, units: &[(&System, Media)], asking: &dyn Fn()) -> Result<(), SourceError> {
+        let kept_root = self.kept_root().ok().flatten();
+        let fresh_root = kept_root.as_ref().is_some_and(|r| self.fresh(r.fetched_at));
+        let listings: Vec<Listing> = units
             .iter()
-            .map(|(system, media)| self.kept_listing(system, *media))
+            .filter_map(|(system, media)| self.listing(kept_root.as_ref()?, system, *media))
             .collect();
-        if listings.iter().all(|(_, fresh)| *fresh) {
+        let known = listings.len() == units.len() && listings.iter().all(|l| l.fresh);
+        if known && fresh_root {
             return Ok(());
         }
+        asking();
         let Err(e) = self.live_root(false) else {
             return Ok(());
         };
+        if known {
+            // Every listing is here: a kept root of any age is enough.
+            return Ok(());
+        }
+        if !matches!(e, SourceError::Net(NetError::RateLimited { .. })) {
+            // The folder likeliest to exist, so that a 404 means something.
+            let probe = listings
+                .iter()
+                .filter(|l| !l.fresh)
+                .min_by_key(|l| (l.missing, l.media != Media::Cover));
+            if let (Some(l), Some(dir)) = (probe, probe.and_then(|l| named_dir(l.media))) {
+                let key = format!("{}/{dir}", l.folder);
+                let kept = self.kept(NS_INDEX, &key)?;
+                if self.ask_files(&l.folder, dir, &key, kept.as_ref()).is_ok() {
+                    return Ok(());
+                }
+            }
+        }
         match &e {
             SourceError::NotResponding { .. } => self.server_down.store(true, Ordering::Relaxed),
             SourceError::Net(n) if n.pauses() => {
@@ -748,7 +803,7 @@ impl ArtSource for LibretroSource<'_> {
             _ => {}
         }
         // Old lists still answer for their systems.
-        if listings.iter().any(|(here, _)| *here) {
+        if listings.iter().any(|l| l.here) {
             return Ok(());
         }
         Err(e)

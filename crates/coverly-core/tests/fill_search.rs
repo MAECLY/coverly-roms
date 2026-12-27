@@ -5,6 +5,7 @@
 mod common;
 
 use std::sync::atomic::AtomicBool;
+use std::sync::Mutex;
 
 use coverly_core::art::resolve_art;
 use coverly_core::cache::Cache;
@@ -16,7 +17,7 @@ use coverly_core::net::testing::{apache_listing, png_bytes, MockResponse, MockSe
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::plan::Plan;
 use coverly_core::profiles::Media;
-use coverly_core::progress::NoProgress;
+use coverly_core::progress::{NoProgress, ProgressEvent, ProgressSink};
 use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::systems::SystemDb;
 use tempfile::TempDir;
@@ -94,6 +95,10 @@ impl Default for Ask<'_> {
 }
 
 fn plan(w: &World, ask: &Ask) -> Plan {
+    plan_saying(w, ask, &NoProgress)
+}
+
+fn plan_saying(w: &World, ask: &Ask, progress: &dyn ProgressSink) -> Plan {
     let own = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let endpoints = Endpoints {
         libretro: w.server.base(),
@@ -136,7 +141,7 @@ fn plan(w: &World, ask: &Ask) -> Plan {
             refresh_sources: own(ask.again),
             ..FillSettings::default()
         },
-        &NoProgress,
+        progress,
         &AtomicBool::new(false),
     )
 }
@@ -364,4 +369,142 @@ fn a_repeat_asks_the_source_again_whatever_was_kept() {
         ..Ask::default()
     };
     assert_eq!(plan(&w, &ask).totals.auto, 2);
+}
+
+/// The root as a broken server gives it: an error, or a page without
+/// folders.
+fn bad_roots() -> [MockResponse; 2] {
+    [
+        MockResponse::status(500),
+        MockResponse::ok(apache_listing("Index of /", &[])),
+    ]
+}
+
+/// The paths asked for since the first `before` requests.
+fn asked(w: &World, before: usize) -> Vec<String> {
+    let all = w.server.requests().into_iter().skip(before);
+    all.map(|r| r.path).collect()
+}
+
+#[test]
+fn a_bad_root_does_not_stop_folders_that_answer() {
+    for root in bad_roots() {
+        let w = world();
+        // The root is kept from a fill of another system.
+        let gba = Ask {
+            systems: &["GBA"],
+            ..Ask::default()
+        };
+        assert_eq!(plan(&w, &gba).totals.auto, 1);
+        w.server.mock("/", root);
+        for again in [&[][..], &["libretro"][..]] {
+            let snes = Ask {
+                systems: &["SFC"],
+                again,
+                ..Ask::default()
+            };
+            let p = plan(&w, &snes);
+            assert_eq!(p.totals.auto, 1, "again: {again:?}");
+            assert_eq!(search(&p).outcome, SearchOutcome::Full);
+            assert!(p.troubles.is_empty(), "{:?}", p.troubles);
+        }
+    }
+}
+
+#[test]
+fn a_full_outage_with_a_kept_root_costs_two_requests() {
+    for root in bad_roots() {
+        let w = world();
+        let gba = Ask {
+            systems: &["GBA"],
+            ..Ask::default()
+        };
+        plan(&w, &gba);
+        outage(&w.server);
+        w.server.mock("/", root);
+        let before = w.server.requests().len();
+        let snes = Ask {
+            systems: &["SFC"],
+            media: &[Media::Cover, Media::Screenshot],
+            ..Ask::default()
+        };
+        assert_eq!(search(&plan(&w, &snes)).outcome, SearchOutcome::None);
+        assert_eq!(asked(&w, before).len(), 2, "the root, then one folder");
+    }
+}
+
+#[test]
+fn a_bad_root_on_the_first_run_ever_is_an_outage() {
+    // Without a root nobody knows how the server spells its folders.
+    for root in bad_roots() {
+        let w = world();
+        w.server.mock("/", root);
+        assert_eq!(
+            search(&plan(&w, &Ask::default())).outcome,
+            SearchOutcome::None
+        );
+        assert_eq!(asked(&w, 0), ["/"]);
+    }
+}
+
+#[test]
+fn a_system_without_folders_is_not_a_server_that_is_down() {
+    let w = world();
+    let gba = GBA_BOX.strip_suffix("Named_Boxarts/").unwrap();
+    // Its page answers, and there is nothing of ours in it.
+    for kinds in [&[][..], &["Named_Logos/"][..]] {
+        w.server.mock(
+            gba,
+            MockResponse::ok(apache_listing(
+                "Index",
+                &kinds.iter().map(|k| k.to_string()).collect::<Vec<_>>(),
+            )),
+        );
+        for dir in [
+            "Named_Boxarts",
+            "Named_Snaps",
+            "Named_Titles",
+            "Named_Logos",
+        ] {
+            w.server
+                .mock(&format!("{gba}{dir}/"), MockResponse::status(404));
+        }
+        let ask = Ask {
+            again: &["libretro"],
+            ..Ask::default()
+        };
+        let p = plan(&w, &ask);
+        assert_eq!(p.totals.auto, 1, "the other system is still searched");
+        assert!(p.troubles.is_empty(), "{:?}", p.troubles);
+        assert_eq!(search(&p).outcome, SearchOutcome::Full);
+    }
+}
+
+/// Who was said to be asked, with the requests made until then.
+struct Heard<'a>(&'a MockServer, Mutex<Vec<(Option<String>, usize)>>);
+
+impl ProgressSink for Heard<'_> {
+    fn event(&self, e: ProgressEvent) {
+        if let ProgressEvent::Asking { source } = e {
+            let n = self.0.requests().len();
+            self.1.lock().unwrap().push((source, n));
+        }
+    }
+}
+
+#[test]
+fn it_says_it_is_asking_only_while_it_asks() {
+    let w = world();
+    let ask = Ask {
+        sources: &["libretro", "steamgriddb"],
+        key: true,
+        ..Ask::default()
+    };
+    let heard = Heard(&w.server, Mutex::default());
+    plan_saying(&w, &ask, &heard);
+    let said = std::mem::take(&mut *heard.1.lock().unwrap());
+    assert_eq!(said, [(Some("libretro".to_string()), 0), (None, 1)]);
+    // Everything it needs is kept: nothing is asked, so nothing is said.
+    plan_saying(&w, &ask, &heard);
+    assert!(heard.1.lock().unwrap().is_empty());
 }

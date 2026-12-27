@@ -44,8 +44,8 @@ pub enum ProgressEvent {
         label: String,
     },
     /// `source` is being asked whether it can answer at all, before the
-    /// gather starts.
-    Asking { source: String },
+    /// gather starts; `None` once it has answered or failed to.
+    Asking { source: Option<String> },
     /// A problem that does not stop the phase.
     Warning(String),
     /// The phase ended (completed, paused or cancelled).
