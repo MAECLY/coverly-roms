@@ -836,12 +836,12 @@ Decisiones de Miguel (2026-12-19, todas las opciones por defecto):
 
 Miguel, 2026-12-26: no hay ninguna vista que enseñe todas las imágenes que has añadido. De cinco opciones eligió dos, el **Mural** y **Por juego**, con un visor. Sale en la 0.6.6, sobre la línea de la 0.6.5 (sin Dispositivos y sin cambiar el esquema de la biblioteca).
 
-- [ ] Entrada «Imágenes» en la barra lateral, con su número. Elige entre «Añadidas por ti» y «Todas»; filtra por tipo, sistema y fuente, y busca un juego.
-- [ ] **Mural:** todas juntas, cada una con su proporción real; control de tamaño; se agrupa por día, juego o tipo. Tiene que ir fluido con miles de imágenes (solo se dibuja lo que se ve).
-- [ ] **Por juego:** una fila por juego y una columna por tipo, con el hueco de puntos en lo que falta. Pulsar un hueco busca esa imagen para ese juego.
-- [ ] **Visor en ventana:** un clic abre la imagen en grande, con anterior y siguiente, su fuente, fecha y tamaño, y las acciones Cambiar, Ver el juego y Quitar (se puede deshacer).
+- [x] Entrada «Imágenes» en la barra lateral, con su número. Elige entre «Añadidas por ti» y «Todas»; filtra por tipo, sistema y fuente, y busca un juego.
+- [x] **Mural:** todas juntas, cada una con su proporción real; control de tamaño; se agrupa por día, juego o tipo. Tiene que ir fluido con miles de imágenes (solo se dibuja lo que se ve).
+- [x] **Por juego:** una fila por juego y una columna por tipo, con el hueco de puntos en lo que falta. Pulsar un hueco busca esa imagen para ese juego.
+- [x] **Visor en ventana:** un clic abre la imagen en grande, con anterior y siguiente, su fuente, fecha y tamaño, y las acciones Cambiar, Ver el juego y Quitar (se puede deshacer).
 - [x] **Zoom y pantalla completa en el visor:** ampliar, reducir y ajustar, con botones, teclado, rueda y gesto del trackpad; arrastrar para moverse por la imagen ampliada. Escape sale primero de la pantalla completa y después cierra. Partir de `src/components/media/MediaViewer.tsx`, que ya amplía, reduce y ajusta, y darle también la pantalla completa a los Extras.
-- [ ] Comprobar qué se sabe de las imágenes añadidas antes de que se guardara su origen (tabla `art_origins`): salen igual, sin inventar la fecha ni la fuente.
+- [x] Comprobar qué se sabe de las imágenes añadidas antes de que se guardara su origen (tabla `art_origins`): salen igual, sin inventar la fecha ni la fuente. Hecho el 2026-12-27: si el diario del relleno sigue guardado, se sabe la fecha y no la fuente; si no, sale en «Todas» como «Ya estaba».
 
 ## 4. Sincronizar con dispositivos
 
