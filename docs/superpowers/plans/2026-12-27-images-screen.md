@@ -5,13 +5,13 @@ Test first in every task. Each part is a PR that can be merged alone.
 
 ## Part a: the viewer (`feat/images-screen`)
 
-- [ ] `src/lib/zoom.ts`: fit, clamp, zoom at a point, pan. Pure, with tests.
-- [ ] `ImageView`: transform instead of scroll; wheel, Ctrl + wheel, `gesturechange`, two pointers,
+- [x] `src/lib/zoom.ts`: fit, clamp, zoom at a point, pan. Pure, with tests.
+- [x] `ImageView`: transform instead of scroll; wheel, Ctrl + wheel, `gesturechange`, two pointers,
       drag, double click, resize.
-- [ ] Rust `set_window_fullscreen` and `window_fullscreen`; the backends; no new capability.
-- [ ] `useFullscreen`: in, out, leaving by the system's own control, closing while in it.
-- [ ] `ViewerFrame` out of `MediaViewer`; Extras fills it; full screen for every type it shows.
-- [ ] Texts es/en, styles, screenshots at 900 and 1440 px, `CHANGELOG`, `TODO`.
+- [x] Rust `set_window_fullscreen` and `window_fullscreen`; the backends; no new capability.
+- [x] `useFullscreen`: in, out, leaving by the system's own control, closing while in it.
+- [x] `ViewerFrame` out of `MediaViewer`; Extras fills it; full screen for every type it shows.
+- [x] Texts es/en, styles, screenshots at 900 and 1440 px, `CHANGELOG`, `TODO`.
 
 ## Part b: the screen (`feat/images-mural`, from part a)
 
