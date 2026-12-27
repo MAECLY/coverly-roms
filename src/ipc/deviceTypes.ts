@@ -398,6 +398,9 @@ export interface DeviceRow {
   collection: string | null;
   /** Another version or copy of it goes, or is there, instead. */
   instead: string | null;
+  /** It goes for being compatible with RetroAchievements: the version that
+   * would go without that. */
+  for_ra: string | null;
   /** When it was seen that the user had removed it there, or `instead`
    * (Unix seconds). */
   held_since: number | null;
@@ -624,6 +627,8 @@ export interface DeviceSystemAnswers {
 /** «Qué se lleva»: what the device says, and who says another thing. */
 export interface DeviceAnswers {
   take_all: boolean;
+  /** Of several versions, the one compatible with RetroAchievements goes. */
+  prefer_ra: boolean;
   parts: [string, DeviceResolved][];
   systems: DeviceSystemAnswers[];
   own: DeviceOwnAnswer[];

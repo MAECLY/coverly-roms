@@ -91,6 +91,15 @@ export const LEFT_OUT = [
 ] as const;
 export type LeftOutKind = (typeof LEFT_OUT)[number];
 
+/** A version that goes for being compatible with RetroAchievements. */
+export interface DeviceByRa {
+  game: string;
+  title: string;
+  system: string;
+  /** The version that would go without that. */
+  instead_of: string;
+}
+
 export interface LeftGame {
   game: string;
   title: string;
@@ -127,6 +136,8 @@ export interface DeviceCopyPlan {
     storage: string;
     games: PlannedGame[];
     left: LeftGame[];
+    /** The versions that go for being compatible with RetroAchievements. */
+    by_ra: DeviceByRa[];
     art: PictureTally;
     /** The systems whose list of games on the console gets lines. */
     lists: string[];
