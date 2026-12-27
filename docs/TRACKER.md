@@ -1274,3 +1274,14 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **A qué llega:** los `.7z` en MinUI; PC-88 y CoCo en ES-DE; PC-88 y algún otro sistema en Batocera y Knulli.
 - **A qué no llega:** PS1, PSP y los demás sistemas de disco. La biblioteca no enseña sus archivos comprimidos. El plan daba por hecho que sí.
 - **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.
+
+### 2026-12-27 — Bloque 4, tanda C2-1: quitar juegos y cambiar de versión, sin pantallas
+
+- **Rama:** `feat/devices-c2` (worktree `../coverly-roms-devices-c2`). [Plan](superpowers/plans/2026-12-27-devices-c2.md) (tareas 1 a 7), [arquitectura](04-architecture/devices.md#how-a-game-leaves-the-card).
+- **Hecho:**
+  - `coverly device remove` y `change`, con vista previa, continuar y deshacer. Lo que la biblioteca no tiene se copia antes al ordenador y se relee.
+  - `coverly device kept`: qué guarda el ordenador, y vaciarlo sin tocar las copias únicas.
+  - `coverly device rules --prefer-ra`: preferir la versión compatible con RetroAchievements. Apagado al empezar.
+- **Pruebas:** cortes y fallos en cada paso de quitar, de cambiar en los dos órdenes y de deshacer. Encontraron dos fallos en el deshacer de un cambio, corregidos.
+- **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.
+- **Falta (C2-2):** las pantallas. No se publica una sin la otra.

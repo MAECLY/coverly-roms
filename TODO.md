@@ -932,7 +932,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [ ] **En las notas de esa versión: volver a la 0.6.1.** La 0.6.1 no abre una biblioteca que esta versión ya abrió: lo dice y no cambia nada. Para volver hay que poner a mano la copia de `backups/` de antes del cambio, que dura alrededor de una semana de uso, y se pierde lo hecho desde entonces.
 - [x] **C1a: «lo quitaste» (V29) para los juegos que ya estaban en la tarjeta.** Hecho en C1a-1. Antes salían en «Solo en la biblioteca». Todo lo que hace falta está guardado: la elección `as_is` de `device_picks`, que ninguna lectura borra, y la fila de `device_games` con su juego y su `missing_since`. Hay que mirarlas antes de ofrecer un juego, también con «toda la biblioteca», y pasarlo a `device_held`.
 - [x] **C1a:** no copiar a una consola un juego en un formato que su frontend no muestra, y decir por qué, también con los que solo faltan en Android, como `zso` de PS2 (V20). En «Anbernic con Android», qué carpeta recibe un sistema nuevo y «No sabemos si esta consola lo abre» (V19).
-- [x] **C1a: resolver los juegos «Por decidir».** Hecho en C1a-1. Si en el dispositivo hay otra versión u otro formato de un juego elegido, el juego espera una decisión y no se añade nada. C1a solo añade: deja quedarse con el que hay allí y, si caben los dos con sus nombres, tener los dos. Cambiarlo llega con C2, porque quita un archivo de la tarjeta.
+- [x] **C1a: resolver los juegos «Por decidir».** Hecho en C1a-1. Si en el dispositivo hay otra versión u otro formato de un juego elegido, el juego espera una decisión y no se añade nada. C1a solo añade: deja quedarse con el que hay allí y, si caben los dos con sus nombres, tener los dos. Cambiarlo es de C2-1: `coverly device change`.
 - [x] **C1b: las carátulas van con los juegos** (V18). Hecho en C1b-1, donde la consola las busca por su nombre.
 - [x] **C1b-3: Batocera y Knulli.** Hecho: Coverly añade líneas a su lista de juegos (`gamelist.xml`), con una copia antes en el ordenador. Miguel dijo que sí el 2026-12-26.
 - [x] **C1b-2: extraer al copiar los archivos comprimidos que la consola no abre.** Hecho, con un solo juego dentro, como en Organizar.
@@ -945,6 +945,22 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **B3-2: plantillas** (V26) y `coverly device template`. Hecho: «Plantilla» en «Qué se lleva», con las tres de Coverly y las que guarde el usuario.
 - [ ] **Llevar solo la carátula.** Hoy las imágenes de un juego van todas o ninguna, también con «Poca tarjeta», que lo dice. Hace falta una tercera respuesta en `device_rules`, en el espacio, en el plan y en las pantallas.
 - [x] **B3-3: mods sueltos que van junto al juego.** Hecho: se marcan uno a uno en la ficha del juego o con `device pick --item`. Los trucos y los extras quedan fuera: no hay un sitio seguro en la tarjeta que Coverly conozca ([plan](docs/superpowers/plans/2026-12-26-devices-b3.md) §1).
+
+- [x] **C2-1: quitar juegos y cambiar de versión, en la línea de comandos** (V30, V31, V33). `device remove`, `device change`, `device kept` y `device rules --prefer-ra`. Lo que la biblioteca no tiene se copia antes al ordenador.
+- [ ] **C2-2: lo mismo en las pantallas** (§11.6). Hasta entonces, la app no sabe seguir ni deshacer lo que se quitó con la línea de comandos: lo rechaza sin tocar nada. No publicar C2-1 sin C2-2.
+
+### Límites conocidos de la tanda C2-1
+
+- Nada se ha probado en una consola. Para Miguel (diseño §16.2): el punto 13, cambiar la versión de un juego con partida, y el 14, quitar un juego y deshacerlo.
+- Un juego que es una carpeta con un archivo que Coverly no conoce no cambia de versión, y solo se quita con `--only-known`, que deja ese archivo.
+- Solo se cambia lo que se sabe que es otra versión u otro formato. Dos nombres que solo se distinguen por la región, sin catálogo, son «Puede ser el mismo», y se quedan.
+- Si en la tarjeta hay dos versiones viejas del mismo juego, solo cambia la primera.
+- Los parches y los mods de la versión vieja se quedan en la tarjeta. La vista previa los enseña.
+- Quitar un juego no escribe «este no» si queda otra copia suya en la tarjeta.
+- Después de deshacer dos veces, las líneas de la lista de la consola pueden quedar en otro orden. Lo que dicen es lo mismo.
+- Si la versión nueva ya tenía su propia línea en la lista de la consola, se queda con ella, sin lo que decía la vieja.
+- Si se cambia de tarjeta con un trabajo a medias, el trabajo espera a la suya hasta «Continuar» o «Deshacer».
+- «Compatible con RetroAchievements» es la versión que la biblioteca sabe que tiene logros, o la que RetroAchievements nombra en otra versión del mismo juego. Sin esos datos no cambia nada.
 
 ### Límites conocidos de los juegos de disco comprimidos
 

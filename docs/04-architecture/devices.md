@@ -1,6 +1,6 @@
 # Devices (a card beside the library)
 
-> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. On the device it writes Coverly's own small file, if the user keeps one there, and the games of a copy: only new files, never over or in the place of another. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare), A2 (the card's own file), B2 (choose what goes) and C1a (the exact list of a copy, and the copy).
+> **TL;DR.** A console's card, or its folder, is added as a **device** and compared with the library game by game. Coverly reads only the folders of its games, recognises the card when it returns, and says of each game where it is and **how that is known**. On the device it writes Coverly's own small file, if the user keeps one there, and the games of a copy: only new files, never over or in the place of another. It deletes a game only when the user asks for that game, and keeps on the computer first what has no other copy. Design: [spec](../superpowers/specs/2026-12-22-devices-design.md); this page covers tranches A1 (add, read, compare), A2 (the card's own file), B2 (choose what goes), C1a (the exact list of a copy, and the copy) and C2 (removing games and changing their version).
 
 ## Pipeline
 
@@ -162,6 +162,26 @@ finish.rs   read again what the job touched, look at some pieces, update the car
 - **The mock answers as Rust does**: the tests of `mockDeviceCopy.test.ts` have the names of the ones in `src-tauri/tests/device_copy.rs`. Change both.
 - **`undo_last` and the undo of other jobs refuse a device job** (`WriteError::DeviceJob`); the app and `coverly undo --job` send it to its own. It does not count as a later job of the library.
 - **Tried on real file systems** by `devices_images.rs`: Linux in CI with [`device-copy-loop.sh`](../../scripts/dev/device-copy-loop.sh), macOS with [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh).
+
+## How a game leaves the card
+
+```text
+removal.rs      plan_removal: what goes, what stays and why, and what is known of the library's copy
+remove.rs       remove_games_from: prove or keep → set aside → look again → delete
+keep.rs         devices-kept/<device>/<job>/ in the data folder, with a manifest beside the files
+put_back.rs     resume_removal, undo_removal, and put_back_kept without the journal
+change.rs       plan_change, change_games and resume_change
+change_back.rs  the undo of a change
+```
+
+- **Nothing is deleted before another copy was read in the same run.** Either the file of the library was read whole, is the same and is on another volume, or the file of the card was copied to `devices-kept`, flushed, read back and named in the manifest. A location in the network, or a disk that cannot be told from the card, does not count as another copy (`KeepWhy::NotApart`).
+- **A file is set aside with a rename before it is deleted**, and looked at again under that name. If it is not the one that was proved, it gets its name back and the game stays (`OutWhy::Changed`).
+- **What never goes:** licences and keys, BIOS files, saves, states, files of another game, and files that nobody knows. A folder game with such a file stays whole, unless `only_known`.
+- **A change has two orders.** With room for both and different names, the new one is written and read back first, and only then the old one goes. If not (`Order::OldFirst`), the old one is kept and set aside first; if the copy fails it gets its name back, or is written again from what is kept.
+- **After a cut** each file is on the card, with its name or set aside, in `devices-kept` or in the library. The tests cut and fail every step of a removal, of a change in both orders and of their undo, and look for each file after it.
+- **An undo** deletes only the new version that the job wrote, if it is still the same and the library has it, and never writes over a name that is taken. What it cannot put back is told with its reason, and stays kept.
+- **What is kept is not emptied by itself.** `empty_kept` leaves the only copies unless it is told, and refuses while their job did not end.
+- **`resume_copy` and `undo_copy` refuse these jobs**, and the other way round.
 
 ## The folders a frontend reads
 
