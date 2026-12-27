@@ -1576,6 +1576,7 @@ describe('wire contract', () => {
     expect(keys(plan)).toEqual([
       'art',
       'bad_lists',
+      'console_unseen',
       'games',
       'left',
       'lists',
@@ -1583,6 +1584,7 @@ describe('wire contract', () => {
       'space',
       'stamp',
       'storage',
+      'unsaved_lists',
     ] satisfies (keyof DeviceCopyPlan['plan'])[]);
     expect(keys(plan.games[0]!)).toEqual([
       'files',

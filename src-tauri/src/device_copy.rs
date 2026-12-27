@@ -181,7 +181,7 @@ pub struct CopyEnd {
     /// by their ids as titles: nobody sees their pictures.
     pub lists_failed: Vec<NotCopied>,
     /// The ones whose list keeps some line of what was taken out.
-    pub lists_kept: Vec<String>,
+    pub lists_kept: Vec<NotCopied>,
     /// It was of pictures alone, and `of` is of them.
     pub only_pictures: bool,
     /// All its pictures are covers.
@@ -1068,7 +1068,7 @@ fn finish(
         }
         Done::Undo(u) => {
             (end.pictures, end.pictures_kept) = (u.pictures.len(), named(&u.pictures_kept));
-            end.lists_kept = u.lists_kept.clone();
+            end.lists_kept = not_copied(&u.lists_kept);
             log::info!("copy {} undone: {} games", u.job, u.undone.len());
             (end.done, end.gone) = (named(&u.undone), named(&u.gone));
             let (undone, whole) = job.undone();

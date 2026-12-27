@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 use super::card_io::{create_new, read_back, Broke, Sums};
 use super::copy::{journal_full, Card, CopyWhy, Double, Paused, Run, Step, Stop};
@@ -21,12 +22,17 @@ use super::{real_dir, NoWay};
 use crate::gamelist::{
     add, gamelist_path, path_key, remove_added, with_image, GameArt, MAX_GAMELIST_BYTES,
 };
+use crate::organize::target::file_system_decomposes;
 use crate::write::mtime_ns;
 
 /// How many times a list that something else writes in is read again.
 const TRIES: usize = 3;
 /// The user's list, when the console made another one while it had none.
 const OTHER_NAME: &str = "gamelist.old.xml";
+/// Where the frontend keeps its own things, beside the folder of the roms.
+const CONSOLE: &str = "system/configs/emulationstation";
+/// How deep what it did not save is looked for.
+const MAX_DEPTH: usize = 32;
 
 /// Which game of the list a picture is of.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +77,74 @@ fn text(bytes: &[u8]) -> Result<&str, Stop> {
     std::str::from_utf8(bytes).map_err(|_| bad_list())
 }
 
+/// The folder of the frontend on the card, for the system at `system_dir`.
+fn console_of(system_dir: &str) -> Option<String> {
+    let (roms, _) = system_dir.rsplit_once('/')?;
+    Some(join(dir_of(roms), CONSOLE))
+}
+
+/// Whether the folder of the frontend is on this card. If not, nobody can
+/// tell from here what the console has not saved.
+pub(super) fn sees_console(card: &Path, system_dir: &str) -> bool {
+    console_of(system_dir).is_some_and(|dir| real_dir(card, &dir).is_ok())
+}
+
+/// Whether the console has something of that system that is not in its list.
+/// It writes the list only when it is shut down properly. Until then what
+/// changes (a favourite, the time played) is in files of its own, that are
+/// good only for a list of the same size: if that changes, it drops them.
+fn is_unsaved(card: &Path, system_dir: &str) -> Result<bool, NoWay> {
+    let Some(console) = console_of(system_dir) else {
+        return Ok(false);
+    };
+    let dir = match real_dir(card, &join(&console, "recovery")) {
+        Ok(dir) => dir,
+        Err(NoWay::Io(e)) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let system = system_dir.rsplit('/').next().unwrap_or_default();
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        if name == system.to_lowercase() && has_xml(&e.path(), MAX_DEPTH)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn has_xml(dir: &Path, depth: usize) -> std::io::Result<bool> {
+    if !fs::symlink_metadata(dir)?.is_dir() {
+        return Ok(false);
+    }
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        // Not what macOS leaves beside a file.
+        let is_xml = name.ends_with(".xml") && !name.starts_with("._");
+        let kind = e.file_type()?;
+        if kind.is_file() && is_xml {
+            return Ok(true);
+        }
+        if kind.is_dir() && (depth == 0 || has_xml(&e.path(), depth - 1)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 impl Card<'_> {
+    /// Stops before the list at `rel` changes, if the console would lose
+    /// something with that.
+    fn is_saved(&self, rel: &str) -> Result<(), Stop> {
+        let unsaved = is_unsaved(&self.root, dir_of(rel)).map_err(|e| self.no_way(e))?;
+        self.there()?;
+        match unsaved {
+            true => Err(Stop::Drop(CopyWhy::UnsavedList)),
+            false => Ok(()),
+        }
+    }
+
     /// The bytes of the list at `rel`; `None`: there is none.
     fn list(&self, rel: &str) -> Result<Option<Vec<u8>>, Stop> {
         if !self.is_taken(rel)? {
@@ -132,6 +205,7 @@ impl Card<'_> {
         if self.list(names.to)?.as_deref() != before {
             return Ok(false);
         }
+        self.is_saved(names.to)?;
         if let (Some(aside), Some(before)) = (names.aside, before) {
             // It has its name again whatever happens, but a killed program.
             let back = |stop: Stop| {
@@ -283,6 +357,12 @@ impl Run<'_, '_> {
     /// The games of the list of `dir` whose pictures are there.
     fn listed(&self, dir: &str) -> Vec<GameArt> {
         let mut games: BTreeMap<&str, GameArt> = BTreeMap::new();
+        // The console looks for each name exactly as it is on the card.
+        let composes = file_system_decomposes(&self.card.root);
+        let as_there = |s: &str| match composes {
+            true => s.nfc().collect(),
+            false => s.to_string(),
+        };
         for (n, item) in self.planned.iter().enumerate() {
             let of = item.in_list.as_ref().filter(|of| of.dir == dir);
             let (Some(of), Some(spec), [f]) = (of, item.of.picture(), &item.files[..]) else {
@@ -291,11 +371,12 @@ impl Run<'_, '_> {
             let place = (f.to.strip_prefix(dir)).and_then(|p| p.strip_prefix('/'));
             if let Some(place) = place.filter(|_| self.on_card.contains(&n)) {
                 let game = games.entry(&of.rom).or_insert_with(|| GameArt {
-                    rom: of.rom.clone(),
-                    name: of.name.clone(),
+                    rom: as_there(&of.rom),
+                    name: as_there(&of.name),
                     art: Vec::new(),
                 });
-                game.art.push((spec.media, format!("./{place}")));
+                game.art
+                    .push((spec.media, format!("./{}", as_there(place))));
             }
         }
         games.into_values().collect()
@@ -408,9 +489,9 @@ pub(super) enum Taken {
     Whole,
     /// Those of the games that stay are, and the others are not.
     Partly,
-    /// Some line stays, and its game went: the console wrote in it, or the
-    /// list cannot be read.
-    Kept,
+    /// Some line stays, and its game went. [`CopyWhy::Changed`]: the console
+    /// wrote in it.
+    Kept(CopyWhy),
 }
 
 /// Takes the lines of `job` out of its list `g`, but those of `stay`.
@@ -433,7 +514,7 @@ pub(super) fn take_out_of_list(
     let of_job = |name: &str| kept(data_dir, journal.job(), name);
     let (before, written) = (step.before.as_deref().map(of_job), of_job(&step.written));
     let (Some(written), false) = (written, matches!(before, Some(None))) else {
-        return Ok(Taken::Kept);
+        return Ok(Taken::Kept(CopyWhy::NoBackup));
     };
     let before = before.flatten();
     let stay: HashSet<String> = (stay.iter())
@@ -455,13 +536,14 @@ pub(super) fn take_out_of_list(
             (Some(new), left.stays)
         };
         let end = match lines_stay {
-            true => Taken::Kept,
+            true => Taken::Kept(CopyWhy::Changed),
             false if stay.is_empty() => Taken::Whole,
             false => Taken::Partly,
         };
         if new.as_ref() == Some(&now) {
             return Ok(end);
         }
+        card.is_saved(names.to)?;
         journal.undoing(g.item).map_err(journal_full)?;
         let Some(new) = new else {
             let path = card.path(names.to).map_err(|e| card.no_way(e))?;
@@ -485,23 +567,28 @@ pub(super) fn take_out_of_list(
             }
         }
     }
-    Ok(Taken::Kept)
+    Ok(Taken::Kept(CopyWhy::Changed))
 }
 
 /// What the list of a system says when a copy is planned: the games that name
-/// an image, and which one. `None`: it cannot be read, and gets no line.
-pub(super) fn images_of(card: &Path, system_dir: &str) -> Option<HashMap<String, String>> {
-    let none = Some(HashMap::new());
+/// an image, and which one. An error: why it gets no line.
+pub(super) fn images_of(card: &Path, system_dir: &str) -> Result<HashMap<String, String>, CopyWhy> {
+    // Where it cannot be looked for, there may be something.
+    if is_unsaved(card, system_dir).unwrap_or(true) {
+        return Err(CopyWhy::UnsavedList);
+    }
+    let (none, bad) = (Ok(HashMap::new()), Err(CopyWhy::BadList));
     let dir = match real_dir(card, system_dir) {
         Ok(dir) => dir,
         Err(NoWay::Io(e)) if e.kind() == ErrorKind::NotFound => return none,
-        Err(_) => return None,
+        Err(_) => return bad,
     };
     let path = gamelist_path(&dir);
     match fs::symlink_metadata(&path) {
         Ok(m) if m.is_file() && m.len() <= MAX_GAMELIST_BYTES as u64 => {}
         Err(e) if e.kind() == ErrorKind::NotFound => return none,
-        _ => return None,
+        _ => return bad,
     }
-    with_image(&fs::read_to_string(path).ok()?).ok()
+    let text = fs::read_to_string(path).map_err(|_| CopyWhy::BadList)?;
+    with_image(&text).map_err(|_| CopyWhy::BadList)
 }

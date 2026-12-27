@@ -4647,7 +4647,9 @@
           "unknown": "Las carátulas no se copian: todavía no sabemos dónde las busca esta consola."
         },
         "list": "Esta consola solo muestra las que están en su lista de juegos, así que Coverly las añade ahí. Tus favoritos y tus horas de juego no cambian, y antes se guarda una copia de la lista en este ordenador.",
+        "consoleUnseen": "En esta tarjeta solo están los juegos, así que no podemos ver si la consola tiene cambios sin guardar. Antes de copiar, apágala desde su menú: si no, puede perder favoritos y horas de juego recientes.",
         "badList": "No se puede leer la lista de juegos de {systems} que hay en la tarjeta. Se queda como está, y sus carátulas no se copian porque no se verían.",
+        "unsavedList": "La consola se apagó sin guardar sus cambios en la lista de juegos de {systems}. Para que no se pierdan, la lista se queda como está y esos juegos van sin carátula. Para llevar también las carátulas, enciende la consola y apágala desde su menú antes de copiar.",
         "copied": "Carátulas copiadas: {n}.",
         "copiedImages": "Imágenes copiadas: {n}.",
         "removed": "Carátulas quitadas: {n}.",
@@ -4816,6 +4818,8 @@
       "undone": "Deshecho. {n} juegos ya no están en {name}.",
       "undoneOne": "Deshecho. 1 juego ya no está en {name}.",
       "undonePartly": "Deshecho en {done} de {of} juegos.",
+      "undoneList": "Deshecho también en la lista de juegos.",
+      "undoneNoList": "La lista de juegos sigue igual.",
       "undoneGone": "{n} ya no estaban en la tarjeta.",
       "undoneGoneOne": "1 ya no estaba en la tarjeta.",
       "undoneChanged": "{n} se quedan: han cambiado desde que se copiaron.",
@@ -4856,13 +4860,19 @@
         "too-big": "Un archivo es demasiado grande para la tarjeta",
         "folder-full": "En esa carpeta no caben más archivos",
         "read-back": "La tarjeta no guardó lo mismo que se escribió",
-        "bad-list": "La lista de juegos de la consola no se puede leer"
+        "bad-list": "La lista de juegos de la consola no se puede leer",
+        "unsaved-list": "La consola se apagó sin guardar sus cambios",
+        "no-backup": "La copia que guardamos en este ordenador ya no está"
       },
       "lists": {
         "failed": "Listas de juegos que no cambiaron: esas carátulas no se verán",
         "bad-list": "No se puede leer. Se queda como está",
         "changed": "Algo más está escribiendo en ella. Se queda como está",
-        "kept": "En la lista de juegos de {systems} queda alguna línea de lo que se quitó: la consola escribió en ella, o no se puede leer."
+        "unsaved-list": "La consola se apagó sin guardar. Enciéndela, apágala desde su menú, deshaz esta copia y repítela",
+        "kept": "Listas con líneas de lo que se quitó",
+        "keptWritten": "La consola escribió en esas líneas. Se quedan",
+        "keptUnsaved": "La consola se apagó sin guardar. Enciéndela, apágala desde su menú y vuelve a deshacer",
+        "keptNoBackup": "La copia que guardamos en este ordenador ya no está. Se queda como está"
       },
       "inUse": "{by} está usando la tarjeta. Ciérralo y vuelve a expulsarla.",
       "broke": "La copia a {name} no pudo seguir.",

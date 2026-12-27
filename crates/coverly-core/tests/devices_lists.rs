@@ -17,6 +17,7 @@ use copying::{at_each, bytes, once_at, png, Copying, File};
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyWhy, Paused, Step};
 use coverly_core::devices::resume::resume_copy;
 use coverly_core::devices::undo::{undo_copy, DeviceUndo};
+use coverly_core::organize::target::set_decomposes_override;
 use devices_fx::noise;
 
 const LIST: &str = "roms/gba/gamelist.xml";
@@ -38,7 +39,8 @@ fn console_with(names: &[&str], list: Option<&str>, first: &[&str]) -> Copying {
             [game, (format!("gba/.media/{n}.png"), png(40, 60))]
         })
         .collect();
-    let mut there: Vec<File> = vec![("roms/gba/Old.gba", noise(77))];
+    let settings = "system/configs/emulationstation/es_settings.cfg";
+    let mut there: Vec<File> = vec![("roms/gba/Old.gba", noise(77)), (settings, noise(9))];
     let first: Vec<(String, Vec<u8>)> = (first.iter())
         .map(|n| (format!("roms/gba/{n}.gba"), noise(3000 + n.len())))
         .collect();
@@ -289,7 +291,7 @@ fn an_entry_the_console_wrote_in_stays() {
     fs::write(c.card().join(LIST), &played).unwrap();
     let u = undo(&mut c);
     assert_eq!(u.undone.len(), 2);
-    assert_eq!(u.lists_kept, ["gba"]);
+    assert_eq!(u.lists_kept, [("gba".to_string(), CopyWhy::Changed)]);
     assert_eq!(list(&c), played.replace(&entry("B", "\r\n"), ""));
 }
 
@@ -508,4 +510,198 @@ fn a_picture_chosen_meanwhile_stays() {
     let r = c.try_copy_of(&plan).unwrap();
     assert_eq!((r.lists.len(), r.lists_failed.len()), (0, 0), "{r:?}");
     assert_eq!(list(&c), own);
+}
+
+/// The console saves the whole list its own way: an apostrophe as it is, and
+/// what is empty in short.
+#[test]
+fn a_list_that_the_console_saved_is_the_same_list() {
+    let old = OLD.replace("</game>", "\t<desc></desc>\r\n\t</game>");
+    let name = "Kirby's Dream & more";
+    let mut c = console(&[name], Some(&old));
+    c.copy();
+    let text = list(&c);
+    assert!(
+        text.contains("<name>Kirby's Dream &amp; more</name>"),
+        "{text}"
+    );
+    let saved = |t: &str| {
+        t.replace("\r\n", "\n")
+            .replace("<desc></desc>", "<desc />")
+            .replace("&apos;", "'")
+    };
+    fs::write(c.card().join(LIST), saved(&text)).unwrap();
+    let u = undo(&mut c);
+    assert_eq!((u.undone.len(), u.lists_kept.len()), (1, 0), "{u:?}");
+    assert_eq!(list(&c), saved(&old));
+}
+
+/// The same in an entry of the user's that only got its picture.
+#[test]
+fn a_filled_entry_that_the_console_saved_is_as_it_was() {
+    let old = "<gameList>\n\t<game>\n\t\t<path>./Kirby&apos;s.gba</path>\n\t\t<image></image>\n\t\t<desc></desc>\n\t</game>\n</gameList>\n";
+    let mut c = console(&["Kirby's"], Some(old));
+    c.copy();
+    let saved = list(&c)
+        .replace("&apos;", "'")
+        .replace("<desc></desc>", "<desc />");
+    assert!(saved.contains("images/Kirby's-image.png"), "{saved}");
+    fs::write(c.card().join(LIST), saved).unwrap();
+    let u = undo(&mut c);
+    assert_eq!(u.lists_kept.len(), 0, "{u:?}");
+    assert_eq!(list(&c), old);
+}
+
+/// What the console did not save of a game of `system`, as it leaves it when
+/// the power goes.
+fn power_cut(c: &Copying, system: &str) -> std::path::PathBuf {
+    let dir = c.card().join(RECOVERY).join(system).join("hacks");
+    fs::create_dir_all(&dir).unwrap();
+    let text = format!(
+        "<gameList parentHash=\"{}\"><game><path>./Old.gba</path><favorite>true</favorite></game></gameList>",
+        OLD.len()
+    );
+    fs::write(dir.join("Old.xml"), text).unwrap();
+    dir
+}
+
+const RECOVERY: &str = "system/configs/emulationstation/recovery";
+
+fn unsaved() -> Vec<(String, CopyWhy)> {
+    vec![("gba".to_string(), CopyWhy::UnsavedList)]
+}
+
+/// It would drop what it did not save if its list changed: the games go
+/// alone, and their covers when it was shut down properly.
+#[test]
+fn a_list_that_the_console_did_not_save_is_left() {
+    let mut c = console(&["A"], Some(OLD));
+    let dir = power_cut(&c, "gba");
+    let p = c.plan();
+    assert_eq!((p.games.len(), p.pictures.len(), p.lists.len()), (1, 0, 0));
+    assert_eq!((p.unsaved_lists.len(), p.bad_lists.len()), (1, 0));
+    let r = c.copy();
+    assert_eq!((r.done.len(), r.pictures.len(), r.lists.len()), (1, 0, 0));
+    assert_eq!(list(&c), OLD);
+    assert!(dir.join("Old.xml").exists());
+
+    fs::remove_file(dir.join("Old.xml")).unwrap();
+    let d = c.p.f.db.device(&c.d.id).unwrap();
+    c.p.read(&d);
+    c.p.gather(&d, coverly_core::devices::gather::Again::Changed);
+    c.d = c.p.f.db.device(&d.id).unwrap();
+    // «Copy missing covers»: the game was there already.
+    c.every_picture = true;
+    let p = c.plan();
+    assert_eq!((p.pictures.len(), p.lists.len()), (1, 1), "{p:?}");
+    assert_eq!((p.unsaved_lists.len(), p.console_unseen), (0, false));
+}
+
+/// Of another system, or what macOS leaves beside a file.
+#[test]
+fn what_is_not_of_that_list_does_not_stop_it() {
+    let mut c = console(&["A"], Some(OLD));
+    power_cut(&c, "snes");
+    let dir = c.card().join(RECOVERY).join("gba");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("._Old.xml"), "x").unwrap();
+    assert_eq!(c.copy().lists, ["gba"]);
+}
+
+/// The same when it is there after the preview, up to the last moment.
+#[test]
+fn it_is_looked_for_again_before_the_list_changes() {
+    let mut c = console(&["A"], Some(OLD));
+    let card = c.card();
+    let w = at_each(move |step, at| {
+        if step == Step::Ready && at.ends_with(card.file_name().unwrap()) {
+            let dir = card.join(RECOVERY).join("GBA");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("Old.xml"), "<gameList/>").unwrap();
+        }
+        Act::Go
+    });
+    let r = c.copy();
+    drop(w);
+    assert_eq!(r.lists_failed, unsaved(), "{r:?}");
+    assert_eq!((r.done.len(), r.paused.clone()), (1, None));
+    assert_eq!(list(&c), OLD);
+    assert!(is_clean(&c), "{:?}", c.there());
+}
+
+/// The lines stay until it was shut down properly, and then they go with
+/// another undo.
+#[test]
+fn an_undo_waits_for_the_console_to_save() {
+    for old in [Some(OLD), None] {
+        let mut c = console(&["A"], old);
+        c.copy();
+        let new = list(&c);
+        let dir = power_cut(&c, "gba");
+        let u = undo(&mut c);
+        assert_eq!((u.undone.len(), u.lists_kept.clone()), (1, unsaved()));
+        assert_eq!(list(&c), new);
+        assert!(is_clean(&c));
+
+        fs::remove_file(dir.join("Old.xml")).unwrap();
+        let u = undo(&mut c);
+        assert_eq!((u.undone.len(), u.lists_kept.len()), (0, 0), "{u:?}");
+        match old {
+            Some(old) => assert_eq!(list(&c), old),
+            None => assert!(!c.card().join(LIST).exists()),
+        }
+    }
+}
+
+/// With only the games on the card, nobody knows what the console did not
+/// save: it is said before anything is copied.
+#[test]
+fn a_card_with_only_games_is_told() {
+    let own = [("gba/A.gba", noise(900)), ("gba/.media/A.png", png(40, 60))];
+    let c = Copying::of("batocera", "roms", &own, &[(LIST, OLD.into())]);
+    let before = c.plan();
+    assert!(before.console_unseen);
+    fs::create_dir_all(c.card().join("system/configs/emulationstation")).unwrap();
+    let after = c.plan();
+    assert!(!after.console_unseen);
+    assert_ne!(before.stamp, after.stamp);
+    // Nor when no list changes.
+    let c = Copying::of("batocera", "roms", &own[..1], &[]);
+    assert!(!c.plan().console_unseen);
+}
+
+/// The copy of the list that was kept on the computer was deleted.
+#[test]
+fn an_undo_without_its_backup_says_so() {
+    let mut c = console(&["A"], Some(OLD));
+    c.copy();
+    let new = list(&c);
+    fs::remove_dir_all(c.data().join("backups")).unwrap();
+    let u = undo(&mut c);
+    assert_eq!(u.lists_kept, [("gba".to_string(), CopyWhy::NoBackup)]);
+    assert_eq!(list(&c), new);
+}
+
+/// macOS gives the names of a FAT card decomposed, and the console looks for
+/// them as they are on the card.
+#[test]
+fn names_with_accents_are_listed_as_the_card_has_them() {
+    let (apart, whole) = ("Poke\u{301}mon", "Pok\u{e9}mon");
+    for (fat, want, other) in [(true, whole, apart), (false, apart, whole)] {
+        set_decomposes_override(Some(fat));
+        let mut c = console(&[apart], Some(OLD));
+        c.copy();
+        let text = list(&c);
+        for line in [
+            format!("<path>./{want}.gba</path>"),
+            format!("<name>{want}</name>"),
+            format!("<image>./images/{want}-image.png</image>"),
+        ] {
+            assert!(text.contains(&line), "{fat}: {text}");
+        }
+        assert!(!text.contains(other), "{fat}: {text}");
+        let u = undo(&mut c);
+        assert_eq!((u.lists_kept.len(), list(&c)), (0, OLD.to_string()));
+        set_decomposes_override(None);
+    }
 }

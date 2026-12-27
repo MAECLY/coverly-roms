@@ -5360,6 +5360,8 @@ fn device_copy_samples() -> Value {
             pictures: Vec::new(),
             lists: vec!["snes".into()],
             bad_lists: vec!["gba".into()],
+            unsaved_lists: vec!["nes".into()],
+            console_unseen: true,
             art: PictureTally {
                 covers: 1,
                 others: 2,
@@ -5448,7 +5450,10 @@ fn device_copy_samples() -> Value {
                         title: "gba".into(),
                         why: CopyWhy::BadList,
                     }],
-                    lists_kept: vec!["snes".into()],
+                    lists_kept: vec![NotCopied {
+                        title: "snes".into(),
+                        why: CopyWhy::UnsavedList,
+                    }],
                     ..CopyEnd::default()
                 }),
                 ..view.clone()
@@ -5466,6 +5471,7 @@ fn device_copy_samples() -> Value {
         "whys": [
             CopyWhy::Missing, CopyWhy::Changed, CopyWhy::Unreadable, CopyWhy::NameTaken,
             CopyWhy::BadName, CopyWhy::TooBig, CopyWhy::FolderFull, CopyWhy::ReadBack, CopyWhy::BadList,
+            CopyWhy::UnsavedList, CopyWhy::NoBackup,
         ],
     })
 }

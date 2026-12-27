@@ -101,7 +101,13 @@ export function copyText(
         : done < of
           ? say('partly', { done: n(done), of: n(of) })
           : counted(t, 'devices.copy.done', done, locale);
-  const how = end.only_pictures ? pictures : `${games} ${pictures}`.trim();
+  // Undone again, only for the lists of games that waited.
+  const again = undoing && !end.paused && end.of === 0;
+  const how = again
+    ? say(end.lists_kept.length > 0 ? 'undoneNoList' : 'undoneList')
+    : end.only_pictures
+      ? pictures
+      : `${games} ${pictures}`.trim();
   const why = end.paused ? pausedText(t, end, name, undoing) : '';
   // Nobody is told that those games are on the card.
   const what = end.not_kept && !undoing ? (boxed ? '' : say('notKept')) : how;

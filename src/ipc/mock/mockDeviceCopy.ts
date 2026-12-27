@@ -217,11 +217,18 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
   }
 
   /** Of a console that shows only the covers that its lists name. The first
-   * one is damaged, and another one breaks later. */
+   * one is damaged, and others break later. In one of the two scenarios the
+   * card has only the games; in the other, the console did not save. */
   function lists(systems: string[]) {
     const of = [...new Set(systems)];
-    if (!scenario.startsWith('copy-lists')) return { lists: [], bad_lists: [] };
-    return { lists: of.slice(1), bad_lists: of.slice(0, 1) };
+    const on = scenario.startsWith('copy-lists');
+    const unsaved = scenario === 'copy-lists-failed';
+    return {
+      lists: on ? of.slice(unsaved ? 2 : 1) : [],
+      bad_lists: on ? of.slice(0, 1) : [],
+      unsaved_lists: unsaved ? of.slice(1, 2) : [],
+      console_unseen: on && !unsaved,
+    };
   }
 
   function plan(id: string): DeviceCopyPlan {
@@ -453,6 +460,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
             ? [
                 { title: 'gba', why: 'bad-list' },
                 { title: 'snes', why: 'changed' },
+                { title: 'psx', why: 'unsaved-list' },
               ]
             : [],
         only_pictures: only,
@@ -536,7 +544,14 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
         done: [...back],
         pictures,
         pictures_kept: kept,
-        lists_kept: scenario === 'copy-lists-failed' ? ['gba'] : [],
+        lists_kept:
+          scenario === 'copy-lists-failed'
+            ? [
+                { title: 'gba', why: 'changed' },
+                { title: 'snes', why: 'unsaved-list' },
+                { title: 'psx', why: 'no-backup' },
+              ]
+            : [],
         only_pictures: all.length === 0,
         gone,
         ...holds,

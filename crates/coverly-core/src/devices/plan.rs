@@ -11,6 +11,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::choice::{load_rules, resolve, ChoicePart, Goes, Take};
+use super::copy::CopyWhy;
 use super::facts::stamp;
 use super::listing::join;
 use super::mods;
@@ -42,7 +43,7 @@ use crate::volumes::VolumeResolver;
 use crate::write::{is_junk_name, mtime_ns, name_key, safe_file_name};
 
 pub use super::lists::InList;
-use super::lists::{images_of, with_lists};
+use super::lists::{images_of, sees_console, with_lists};
 pub use super::pictures::{ArtQuery, ItemOf, NoPictures, PictureSpec, PictureTally};
 
 /// FAT32 keeps no file of this size or larger.
@@ -243,6 +244,12 @@ pub struct DevicePlan {
     /// The systems whose list of games cannot be read: they get no pictures,
     /// that nobody would see, and their list stays as it is.
     pub bad_lists: Vec<String>,
+    /// The same, of a console that was turned off without saving: it would
+    /// lose what it has not written in that list yet.
+    pub unsaved_lists: Vec<String>,
+    /// Some list gets lines, and what the console has not saved cannot be
+    /// seen: its own folder is not on this card.
+    pub console_unseen: bool,
     pub left: Vec<LeftGame>,
     pub never: NeverTally,
     /// Of what is copied; of the pictures, about.
@@ -384,6 +391,9 @@ pub fn plan_sync(
     let mut bad_lists = Vec::new();
     let (pictures, art, art_bytes) =
         planner.pictures(db, device, &found.rows, &wanted, &games, &mut bad_lists)?;
+    let console_unseen = (pictures.iter())
+        .filter_map(|p| p.in_list.as_ref())
+        .any(|of| !sees_console(card, &of.dir));
 
     let mut now = device.clone();
     if let Some(s) = now.storages.first_mut() {
@@ -414,7 +424,7 @@ pub fn plan_sync(
     });
     let of_left = left.iter().map(|l| format!("{}|{:?}", l.game, l.why));
     let of_card = format!(
-        "{}|{:?}|{}|{art:?}|{bad_lists:?}",
+        "{}|{:?}|{}|{art:?}|{bad_lists:?}|{console_unseen}",
         storage.id, storage.last_read_at, planner.fat32
     );
     let all: Vec<String> = of_games
@@ -427,13 +437,19 @@ pub fn plan_sync(
         .collect();
     lists.sort();
     lists.dedup();
+    let of_why = |why: CopyWhy| {
+        let with = bad_lists.iter().filter(|(_, w)| *w == why);
+        with.map(|(system, _)| system.clone()).collect()
+    };
     Ok(DevicePlan {
         storage: storage.id.clone(),
         games,
         pictures,
         art,
         lists,
-        bad_lists,
+        bad_lists: of_why(CopyWhy::BadList),
+        unsaved_lists: of_why(CopyWhy::UnsavedList),
+        console_unseen,
         left,
         never: planner.never,
         space,
@@ -824,7 +840,7 @@ impl Planner<'_> {
         rows: &[DeviceRow],
         wanted: &[Wanted],
         games: &[PlannedGame],
-        bad_lists: &mut Vec<String>,
+        bad_lists: &mut Vec<(String, CopyWhy)>,
     ) -> Result<(Vec<PlannedGame>, PictureTally, u64), DeviceError> {
         let (mut out, mut tally, mut bytes) = (Vec::new(), PictureTally::default(), 0u64);
         let Some(q) = self.q.art else {
@@ -843,7 +859,7 @@ impl Planner<'_> {
 
         // What the lists of the console say, by the folders of the systems.
         let has_lists = self.folders.profile.gamelist;
-        let mut lists: HashMap<String, Option<HashMap<String, String>>> = HashMap::new();
+        let mut lists: HashMap<String, Result<HashMap<String, String>, CopyWhy>> = HashMap::new();
 
         // What each game lacks on the card.
         let mut lacks: Vec<(Shown, Vec<(PictureSpec, String)>)> = Vec::new();
@@ -902,11 +918,15 @@ impl Planner<'_> {
                 let dir = shown.system_dir();
                 let list = (lists.entry(dir.to_string()))
                     .or_insert_with(|| images_of(self.names.card, dir));
-                let Some(images) = list else {
-                    if !bad_lists.contains(&shown.system) {
-                        bad_lists.push(shown.system.clone());
+                let images = match list {
+                    Ok(images) => images,
+                    Err(why) => {
+                        let bad = (shown.system.clone(), *why);
+                        if !bad_lists.contains(&bad) {
+                            bad_lists.push(bad);
+                        }
+                        continue;
                     }
-                    continue;
                 };
                 // One that the user chose, wherever it is.
                 let ours = |(_, to): &(PictureSpec, String)| {

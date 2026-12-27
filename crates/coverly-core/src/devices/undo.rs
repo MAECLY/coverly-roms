@@ -13,7 +13,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::card_io::{pour, Broke, Sums};
 use super::copy::{
-    act, journal_full, may_begin, store_rows, Act, Card, CopyEnv, CopyProgress, Paused, Step, Stop,
+    act, journal_full, may_begin, store_rows, Act, Card, CopyEnv, CopyProgress, CopyWhy, Paused,
+    Step, Stop,
 };
 use super::journal::{
     device_job, later_places, DeviceJournal, GameState, JobGame, OpenFile, OpenGame, ReadyFile,
@@ -53,8 +54,9 @@ pub struct DeviceUndo {
     /// something has it open.
     pub pictures_kept: Vec<String>,
     /// The systems whose list of games has some line of the job still, of a
-    /// game that went: the console wrote in it, or it cannot be read.
-    pub lists_kept: Vec<String>,
+    /// game that went, and why. [`CopyWhy::Changed`]: the console wrote in it.
+    /// With [`CopyWhy::UnsavedList`] the job can be undone again, for them.
+    pub lists_kept: Vec<(String, CopyWhy)>,
     pub paused: Option<Paused>,
 }
 
@@ -210,24 +212,28 @@ pub fn undo_copy(
     }
     // The lines of a game go after it, and stay with it.
     let go_on = out.paused.is_none();
+    let mut lists_wait = false;
     let lists = (read.games.iter().rev()).filter(|g| go_on && g.is_list() && !is_over(g));
     for g in lists {
         let system = g.open.as_ref().map_or("", |o| &o.system);
         let taken = take_out_of_list(&card, &mut journal, env.data_dir, g, &listed, env.cancel);
         let taken = match taken {
             Ok(taken) => taken,
-            Err(Stop::Drop(_)) => Taken::Kept,
+            Err(Stop::Drop(why)) => Taken::Kept(why),
             Err(Stop::Kill) => return Err(DeviceError::Cancelled),
             Err(Stop::Pause(why)) => {
                 out.paused = Some(why);
                 break;
             }
         };
-        if matches!(taken, Taken::Kept) {
-            out.lists_kept.push(system.to_string());
+        let mut waits = false;
+        if let Taken::Kept(why) = taken {
+            waits = why == CopyWhy::UnsavedList;
+            out.lists_kept.push((system.to_string(), why));
         }
+        lists_wait |= waits;
         // While a game stays it can be undone again, and its lines with it.
-        if !stays {
+        if !stays && !waits {
             if let Err(Stop::Pause(why)) = journal.undone(g.item).map_err(journal_full) {
                 out.paused = Some(why);
                 break;
@@ -237,7 +243,7 @@ pub fn undo_copy(
     if card.there().is_ok() {
         said.renew();
     }
-    match (&out.paused, stays) {
+    match (&out.paused, stays || lists_wait) {
         (Some(_), _) => {}
         (None, true) => {
             journal.finish()?;

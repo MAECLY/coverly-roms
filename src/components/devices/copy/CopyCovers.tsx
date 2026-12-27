@@ -1,6 +1,7 @@
 import { Image } from 'lucide-react';
 import { useContext, useId, type JSX } from 'react';
 
+import { Alert } from '@/components/ui/alert';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { DeviceCopyPlan } from '@/ipc/types';
@@ -25,7 +26,7 @@ export function CopyCovers({
   const locale = useContext(LocaleContext);
   const id = useId();
   const names = useMyLibraryStore((s) => s.systemNames);
-  const { art, lists, bad_lists: bad } = plan;
+  const { art, lists, bad_lists: bad, unsaved_lists: unsaved } = plan;
   const all = useDeviceCopyStore((s) => s.allCovers);
   const say = (key: string, vars = {}) => t(`devices.copy.covers.${key}`, vars);
   const count = (key: 'taken' | 'without' | 'offered') =>
@@ -34,7 +35,7 @@ export function CopyCovers({
       : null;
   const go = art.covers + art.others;
   const asks = art.offered > 0 || all;
-  const says = go + art.taken + art.without + bad.length > 0;
+  const says = go + art.taken + art.without + bad.length + unsaved.length > 0;
   if (!says && !asks && art.none === null) return null;
   return (
     <section aria-labelledby={id} className="copy-covers">
@@ -55,6 +56,16 @@ export function CopyCovers({
               </p>
             )}
             {lists.length > 0 && <p>{say('list')}</p>}
+            {plan.console_unseen && (
+              <Alert variant="warning">{say('consoleUnseen')}</Alert>
+            )}
+            {unsaved.length > 0 && (
+              <Alert variant="warning">
+                {say('unsavedList', {
+                  systems: systemsText(unsaved, names, locale),
+                })}
+              </Alert>
+            )}
             {bad.length > 0 && (
               <p>
                 {say('badList', { systems: systemsText(bad, names, locale) })}

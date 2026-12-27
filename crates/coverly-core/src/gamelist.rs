@@ -259,6 +259,8 @@ fn scan(xml: &str) -> Result<Doc, MergeError> {
     Ok(Doc { root, games })
 }
 
+/// The text of an element. Quotes stay as they are, as the console writes
+/// them.
 fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -266,8 +268,6 @@ fn escape(s: &str) -> String {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&apos;"),
             c if c.is_control() && c != '\t' => {}
             c => out.push(c),
         }
@@ -706,10 +706,10 @@ pub(crate) fn remove_added(
         };
         let (game, is) = (&docs.0.games[*n].elem, text(now, &docs.0.games[*n]));
         // An undo that was cut had done it.
-        if was.is_some_and(|w| without_spaces(w) == without_spaces(is)) {
+        if was.is_some_and(|w| says_the_same(w, is)) {
             continue;
         }
-        if without_spaces(is) != without_spaces(ours) {
+        if !says_the_same(is, ours) {
             stays = true;
             continue;
         }
@@ -728,16 +728,62 @@ pub(crate) fn remove_added(
     Ok(Without { text, stays })
 }
 
-/// `xml` without the spaces between its elements: a console that saves the
-/// list writes them its own way.
-fn without_spaces(xml: &str) -> String {
-    let mut out = String::with_capacity(xml.len());
-    for piece in xml.split_inclusive('>') {
-        // What is before a `<` and is only spaces.
-        let spaces = piece.trim_start().starts_with('<');
-        out.push_str(if spaces { piece.trim_start() } else { piece });
+/// Whether two games of a list say the same. A console that saves the list
+/// writes its own way the spaces between elements, what is empty and the
+/// entities, and drops the comments.
+fn says_the_same(a: &str, b: &str) -> bool {
+    a == b || said(a).is_some_and(|a| said(b) == Some(a))
+}
+
+#[derive(Debug, PartialEq)]
+enum Said {
+    Start(String, Vec<(String, String)>),
+    Text(String),
+    End,
+}
+
+/// What `xml` says, decoded. `None`: it cannot be told.
+fn said(xml: &str) -> Option<Vec<Said>> {
+    fn end_text(text: &mut String, out: &mut Vec<Said>) {
+        let text = std::mem::take(text);
+        if !text.trim().is_empty() {
+            out.push(Said::Text(text.replace("\r\n", "\n")));
+        }
     }
-    out
+    let mut reader = Reader::from_str(xml);
+    let (mut out, mut text) = (Vec::new(), String::new());
+    loop {
+        let event = reader.read_event().ok()?;
+        match &event {
+            Event::Start(e) | Event::Empty(e) => {
+                end_text(&mut text, &mut out);
+                let mut attributes = Vec::new();
+                for a in e.attributes() {
+                    let a = a.ok()?;
+                    let name = std::str::from_utf8(a.key.as_ref()).ok()?;
+                    let value = std::str::from_utf8(&a.value).ok()?;
+                    attributes.push((name.to_string(), unescape(value)?));
+                }
+                let name = std::str::from_utf8(e.name().into_inner()).ok()?;
+                out.push(Said::Start(name.to_string(), attributes));
+                if matches!(event, Event::Empty(_)) {
+                    out.push(Said::End);
+                }
+            }
+            Event::End(_) => {
+                end_text(&mut text, &mut out);
+                out.push(Said::End);
+            }
+            Event::Text(t) => text.push_str(&unescape(std::str::from_utf8(t).ok()?)?),
+            Event::CData(t) => text.push_str(std::str::from_utf8(t).ok()?),
+            Event::GeneralRef(r) => {
+                let name = std::str::from_utf8(r).ok()?;
+                text.push_str(&unescape(&format!("&{name};"))?);
+            }
+            Event::Eof => return Some(out),
+            _ => {}
+        }
+    }
 }
 
 /// Removes the `<game>` entries of `roms` from the game list at `path`

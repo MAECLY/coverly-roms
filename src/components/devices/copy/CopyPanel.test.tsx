@@ -731,9 +731,20 @@ describe('the covers of a copy', () => {
     expect(c).toHaveTextContent(
       /No se puede leer la lista de juegos de .+ Se queda como está/,
     );
+    expect(c).toHaveTextContent('En esta tarjeta solo están los juegos');
+    expect(c).not.toHaveTextContent('se apagó sin guardar');
     // It would not be true.
     expect(await panel()).not.toHaveTextContent('ni se cambiará nada');
     expect(await panel()).toHaveTextContent('la lista de juegos de la consola');
+  });
+
+  it('a list that the console did not save is left, and it says what to do', async () => {
+    await list('copy-lists-failed');
+    const c = await covers();
+    expect(c).toHaveTextContent(
+      /se apagó sin guardar sus cambios en la lista de juegos de .+ apágala desde su menú/,
+    );
+    expect(c).not.toHaveTextContent('solo están los juegos');
   });
 
   it('a list that could not be changed is named', async () => {
@@ -744,9 +755,14 @@ describe('the covers of a copy', () => {
     expect(bad).toHaveTextContent('Algo más está escribiendo en ella.');
     await press('Deshacer');
     await press('Sí, quitarlos');
-    expect(
-      await screen.findByText(/^En la lista de juegos de Game Boy Advance/),
-    ).toBeVisible();
+    const kept = await screen.findByRole('list', {
+      name: /^Listas con líneas de lo que se quitó/,
+    });
+    expect(kept).toHaveTextContent('La consola escribió en esas líneas.');
+    expect(kept).toHaveTextContent('vuelve a deshacer');
+    expect(kept).toHaveTextContent('La copia que guardamos');
+    // For the one that the console did not save.
+    expect(await button('Volver a deshacer')).toBeEnabled();
   });
 
   it('one that fails is told apart from its game', async () => {

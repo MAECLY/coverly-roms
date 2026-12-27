@@ -459,6 +459,10 @@ fn tell_copy(
             let why = match why {
                 CopyWhy::BadList => "it cannot be read",
                 CopyWhy::Changed => "something else is writing in it",
+                CopyWhy::UnsavedList => {
+                    "the console was turned off without saving its changes; start it, shut it \
+                     down from its menu, then undo this copy and do it again"
+                }
                 why => not_copied(*why),
             };
             let _ = writeln!(
@@ -530,6 +534,8 @@ fn not_copied(why: CopyWhy) -> &'static str {
         CopyWhy::FolderFull => "its folder on the card has no room for more names",
         CopyWhy::ReadBack => "the card has something else than what was written",
         CopyWhy::BadList => "the list of games of the device cannot be read",
+        CopyWhy::UnsavedList => "the console was turned off without saving its changes",
+        CopyWhy::NoBackup => "the copy of it that was kept on this computer is not there",
     }
 }
 
@@ -589,11 +595,19 @@ fn undo_text(name: &str, job: &DeviceJob, undone: &DeviceUndo) -> String {
             "  kept the picture of {title}: it is another one by now"
         );
     }
-    for system in &undone.lists_kept {
+    for (system, why) in &undone.lists_kept {
+        let why = match why {
+            CopyWhy::Changed => "the device wrote in it",
+            CopyWhy::BadList => "it cannot be read",
+            CopyWhy::UnsavedList => {
+                "the console was turned off without saving its changes; start it, shut it down \
+                 from its menu, and undo again"
+            }
+            why => not_copied(*why),
+        };
         let _ = writeln!(
             out,
-            "  the list of games of {system} keeps some line of what went: the device wrote in \
-             it, or it cannot be read"
+            "  the list of games of {system} keeps some line of what went: {why}"
         );
     }
     for game in &undone.gone {

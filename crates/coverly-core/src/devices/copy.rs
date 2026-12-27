@@ -104,10 +104,15 @@ pub enum CopyWhy {
     ReadBack,
     /// The list of games of the console cannot be read, so it is left.
     BadList,
+    /// The console was turned off without saving what it knows of its games,
+    /// and it would lose it if its list changed.
+    UnsavedList,
+    /// The copy of the list that was kept on the computer is not there.
+    NoBackup,
 }
 
 impl CopyWhy {
-    const ALL: [CopyWhy; 9] = [
+    const ALL: [CopyWhy; 11] = [
         CopyWhy::Missing,
         CopyWhy::Changed,
         CopyWhy::Unreadable,
@@ -117,6 +122,8 @@ impl CopyWhy {
         CopyWhy::FolderFull,
         CopyWhy::ReadBack,
         CopyWhy::BadList,
+        CopyWhy::UnsavedList,
+        CopyWhy::NoBackup,
     ];
 
     pub fn parse(key: &str) -> Option<CopyWhy> {
@@ -134,6 +141,8 @@ impl CopyWhy {
             CopyWhy::FolderFull => "folder-full",
             CopyWhy::ReadBack => "read-back",
             CopyWhy::BadList => "bad-list",
+            CopyWhy::UnsavedList => "unsaved-list",
+            CopyWhy::NoBackup => "no-backup",
         }
     }
 }

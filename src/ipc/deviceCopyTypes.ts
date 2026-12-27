@@ -132,6 +132,10 @@ export interface DeviceCopyPlan {
     lists: string[];
     /** The ones whose list cannot be read: they get no pictures. */
     bad_lists: string[];
+    /** The same, of a console that was turned off without saving. */
+    unsaved_lists: string[];
+    /** What the console has not saved cannot be seen on this card. */
+    console_unseen: boolean;
     /** Files that never leave the library, told by their names. */
     never: { licences: number; bios: number; saves: number };
     space: DeviceSpace;
@@ -183,6 +187,8 @@ export const COPY_WHYS = [
   'folder-full',
   'read-back',
   'bad-list',
+  'unsaved-list',
+  'no-backup',
 ] as const;
 export type CopyWhy = (typeof COPY_WHYS)[number];
 
@@ -220,8 +226,9 @@ export interface DeviceCopyEnd {
   pictures_kept: string[];
   /** The lists of games of the console that were left, by their systems. */
   lists_failed: { title: string; why: CopyWhy }[];
-  /** The ones that keep some line of what was taken out. */
-  lists_kept: string[];
+  /** The ones that keep some line of what was taken out. `changed`: the
+   * console wrote in it. */
+  lists_kept: { title: string; why: CopyWhy }[];
   /** It was of pictures alone, and `of` is of them. */
   only_pictures: boolean;
   only_covers: boolean;

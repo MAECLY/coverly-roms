@@ -5,12 +5,16 @@ import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { errorKey, type BackendError } from '@/ipc/errors';
-import type { DeviceCard, DeviceCopyView, DeviceJob } from '@/ipc/types';
+import type {
+  CopyWhy,
+  DeviceCard,
+  DeviceCopyView,
+  DeviceJob,
+} from '@/ipc/types';
 import { counted } from '@/lib/storage';
 import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
-import { systemsText } from './copyText';
 import { Games, Listed } from './Listed';
 
 const store = () => useDeviceCopyStore.getState();
@@ -154,6 +158,14 @@ export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
   );
 }
 
+/** Why a list keeps lines of what was taken out, by its text. */
+const KEPT: Partial<Record<CopyWhy, string>> = {
+  'bad-list': 'bad-list',
+  changed: 'keptWritten',
+  'unsaved-list': 'keptUnsaved',
+  'no-backup': 'keptNoBackup',
+};
+
 /** How it ended, and what can be done now. Its sentence is the panel's. */
 export function CopyEnd({
   view,
@@ -189,7 +201,9 @@ export function CopyEnd({
   };
   const any = end.done.length + end.pictures > 0;
   // What changed, or is the only copy, would stay the same.
-  const again = [...end.waiting, ...end.in_use, ...end.partly].length > 0;
+  const again =
+    [...end.waiting, ...end.in_use, ...end.partly].length > 0 ||
+    end.lists_kept.some((l) => l.why === 'unsaved-list');
   const step = ['anbernic-stock', 'knulli'].find(
     (p) => p === device.profile_id,
   );
@@ -307,7 +321,7 @@ export function CopyEnd({
               <span className="truncate">{names[f.title] ?? f.title}</span>
               <span className="copy-list__why">
                 {say(
-                  ['bad-list', 'changed'].includes(f.why)
+                  ['bad-list', 'changed', 'unsaved-list'].includes(f.why)
                     ? `lists.${f.why}`
                     : `failed.${f.why}`,
                 )}
@@ -317,11 +331,20 @@ export function CopyEnd({
         />
       )}
       {end.lists_kept.length > 0 && (
-        <p className="m-0">
-          {say('lists.kept', {
-            systems: systemsText(end.lists_kept, names, locale),
-          })}
-        </p>
+        <Listed
+          title={<strong>{say('lists.kept')}</strong>}
+          label={say('lists.kept')}
+          open
+          items={end.lists_kept}
+          row={(f) => (
+            <>
+              <span className="truncate">{names[f.title] ?? f.title}</span>
+              <span className="copy-list__why">
+                {say(KEPT[f.why] ? `lists.${KEPT[f.why]}` : `failed.${f.why}`)}
+              </span>
+            </>
+          )}
+        />
       )}
       <Titles
         title={count(undoing ? 'undoneGone' : 'gone', end.gone)}

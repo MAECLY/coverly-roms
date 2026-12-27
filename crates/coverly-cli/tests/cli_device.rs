@@ -1033,6 +1033,7 @@ fn json_has_a_pinned_shape() {
     let all = [
         "art",
         "bad_lists",
+        "console_unseen",
         "device",
         "games",
         "left",
@@ -1040,6 +1041,7 @@ fn json_has_a_pinned_shape() {
         "never",
         "pictures",
         "space",
+        "unsaved_lists",
         "written",
     ];
     assert_eq!(keys(&plan), all);
@@ -1818,13 +1820,27 @@ fn a_console_with_a_list_gets_its_covers() {
     c.json(&["compare", &id]);
     c.json(&["pick", &id, "--search", "B"]);
     (c.device(&["sync", &id]).assert().success()).stdout(
-        contains("Pictures: 1 cover.").and(contains("list of games (gamelist.xml) of gba")),
+        contains("Pictures: 1 cover.")
+            .and(contains("list of games (gamelist.xml) of gba"))
+            .and(contains("Only the games are on this card")),
     );
     let done = c.applied(&id, &["--yes-this-card"]);
     assert_eq!(done["lists"], serde_json::json!(["gba"]));
     let new = std::fs::read_to_string(&list).unwrap();
     assert!(new.contains("./images/B-image.png") && new.contains("<favorite>true<"));
     let undo = ["undo", "--job", &c.last_job(), "--yes-this-card"];
+    // Turned off without saving: the line stays until the next undo.
+    let card = c.path("Uno");
+    let unsaved = card.join("system/configs/emulationstation/recovery/gba/Game 01.xml");
+    std::fs::create_dir_all(unsaved.parent().unwrap()).unwrap();
+    std::fs::write(&unsaved, "<gameList/>").unwrap();
+    (c.writes(&undo).assert().success()).stdout(contains("shut it down from its menu, and undo"));
+    assert_eq!(std::fs::read_to_string(&list).unwrap(), new);
+    (c.device(&["sync", &id]).assert().success()).stdout(
+        contains("without saving its changes to the list of games of gba")
+            .and(contains("Only the games").not()),
+    );
+    std::fs::remove_file(&unsaved).unwrap();
     c.writes(&undo).assert().success();
     assert_eq!(std::fs::read_to_string(&list).unwrap(), old);
     std::fs::write(&list, "<gameList><game>").unwrap();
