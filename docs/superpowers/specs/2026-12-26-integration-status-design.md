@@ -262,7 +262,7 @@ The bar never needs to measure itself for this item.
 The existing `Popover` (`src/components/ui/popover.tsx`), `side="top"`, `align="end"`, 408 px wide, scrolling inside. Not a menu: it holds text and links. Opening it sends nothing.
 
 1. **Needs attention**, first and without a heading. Each block: icon, name, state, since when, what it affects, one button.
-2. **Las demás activas** / The others that are on. One row each: name, what it is for, state with its time. The row opens its card in Settings.
+2. **Las demás activas** / The others that are on; with nothing above, just **Activas** / On. One row each: name, what it is for, state with its time. The row opens its card in Settings.
 3. **Desactivadas o no disponibles ({n})** / Off or not available ({n}). Folded.
 4. **Footer.** «Una petición a libretro, SteamGridDB y RetroAchievements.» / "One request to libretro, SteamGridDB and RetroAchievements.", naming exactly those it will ask,, **Comprobar ahora** / **Check now**, «Ver todas» / "See all".
 

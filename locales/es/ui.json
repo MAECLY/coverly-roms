@@ -2771,6 +2771,7 @@
         "catalog-failed-none": "Se usan los nombres de archivo."
       },
       "group": {
+        "on": "Activas",
         "others": "Las demás activas",
         "known": "Lo último que se supo",
         "off": "Desactivadas o no disponibles ({n})"

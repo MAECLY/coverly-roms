@@ -90,6 +90,13 @@ describe('service status item', () => {
     expect(button).toHaveAccessibleName('Integrations: nothing to report');
   });
 
+  it('with nothing above, the list is not «the others»', async () => {
+    const panel = await open('ok');
+    expect(within(panel).getByRole('heading', { level: 3 })).toHaveTextContent(
+      /^On$/,
+    );
+  });
+
   it('is on the start screen, in the library and in Organise', async () => {
     await atStart();
     act(() => useNavStore.getState().openOrganize(MOCK_MIXED));

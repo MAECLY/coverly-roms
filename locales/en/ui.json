@@ -2771,6 +2771,7 @@
         "catalog-failed-none": "File names are used."
       },
       "group": {
+        "on": "On",
         "others": "The others that are on",
         "known": "Last known",
         "off": "Off or not available ({n})"

@@ -130,7 +130,9 @@ export function ServiceStatusPanel({
         {others.length > 0 && (
           <section aria-labelledby={`${titleId}-others`}>
             <h3 id={`${titleId}-others`} className="service-panel__group">
-              {t(`${K}.group.${offline ? 'known' : 'others'}`)}
+              {t(
+                `${K}.group.${offline ? 'known' : shown.length > 0 ? 'others' : 'on'}`,
+              )}
             </h3>
             <ul>
               {others.map((s) => (
