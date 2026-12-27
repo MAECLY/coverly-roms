@@ -816,7 +816,10 @@ fn profile(p: &mut Pair, d: &Device, id: &str) {
 
 #[test]
 fn what_stays_in_the_library_is_said_with_its_reason() {
-    let one = Tally { updates: 1, dlc: 0 };
+    let one = Tally {
+        updates: 1,
+        ..Tally::default()
+    };
     let left = |p: &Pair, d: &Device| p.rows(d).stays.into_iter().collect::<Vec<_>>();
     let (mut p, d, ids) = mixed_card();
     let rows = p.rows(&d);

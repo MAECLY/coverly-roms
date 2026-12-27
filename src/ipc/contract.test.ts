@@ -1955,6 +1955,7 @@ describe('wire contract', () => {
       'held_since',
       'instead',
       'items',
+      'mods_away',
       'nickname',
       'own',
       'parts',

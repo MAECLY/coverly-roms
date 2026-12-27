@@ -2204,6 +2204,8 @@ fn run_app_build(
         .env("ARGS", matrix_args)
         .env("PLATFORM", platform)
         .env("NETFX_OK", netfx_ok)
+        .env("COVERLY_SS_DEVID", "made-up")
+        .env("COVERLY_SS_DEVPASSWORD", "made-up")
         .output()
         .unwrap();
     let args = std::fs::read_to_string(&calls)
@@ -2212,6 +2214,51 @@ fn run_app_build(
         .map(String::from)
         .collect();
     (out, args)
+}
+
+#[test]
+fn only_the_two_build_steps_see_the_screenscraper_credential_and_need_it() {
+    let wf = read(".github/workflows/release.yml");
+    let steps = [("app", "Build the bundles"), ("cli", "Build coverly")];
+    for name in ["COVERLY_SS_DEVID", "COVERLY_SS_DEVPASSWORD"] {
+        let secret = format!("secrets.{name} }}}}");
+        assert_eq!(wf.matches(&secret).count(), steps.len(), "{name}");
+        for (id, _) in steps {
+            assert_eq!(job(&wf, id).matches(&secret).count(), 1, "{id} {name}");
+        }
+    }
+    if !scripts_runnable() {
+        return;
+    }
+    for (id, step) in steps {
+        let script = step_script(&job(&wf, id), step);
+        for (user, password) in [("", ""), ("made-up", ""), ("", "made-up")] {
+            let bin = fake_bin(&["pnpm", "cargo"]);
+            let out = Command::new("bash")
+                .arg("-c")
+                .arg(&script)
+                .current_dir(bin.path())
+                .env("PATH", with_fake_bin(bin.path()))
+                .env("RUNNER_OS", "Linux")
+                .env("RUNNER_TEMP", "/runner/temp")
+                .env("GITHUB_REF_NAME", "v1.0.0")
+                .env("ARGS", "")
+                .env("PLATFORM", "ubuntu-22.04")
+                .env("NETFX_OK", "")
+                .env("TARGET", "x")
+                .env("OS", "linux")
+                .env("ARCH", "x64")
+                .env("COVERLY_SS_DEVID", user)
+                .env("COVERLY_SS_DEVPASSWORD", password)
+                .output()
+                .unwrap();
+            assert!(!out.status.success(), "{id}: {user:?} {password:?}");
+            assert!(String::from_utf8_lossy(&out.stdout).contains("::error::"));
+            for tool in ["pnpm", "cargo"] {
+                assert!(!bin.path().join(format!("{tool}.calls")).exists(), "{tool}");
+            }
+        }
+    }
 }
 
 #[test]

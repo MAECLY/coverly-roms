@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { translate } from '@/i18n/core';
 import type { DeviceRow, DeviceRows } from '@/ipc/types';
 
 import {
@@ -14,6 +15,7 @@ import {
   ticksSince,
   tickCount,
   tickedBring,
+  willText,
   type Ticks,
 } from './deviceChoice';
 
@@ -78,27 +80,27 @@ it('what a filter brings leaves out the ones that were taken off', () => {
     ({
       ...row(id, 'no'),
       alone,
-      brings: { updates: 2, dlc: 1 },
+      brings: { updates: 2, dlc: 1, mods: 0 },
       stays: [item],
       all_updates: true,
     }) as unknown as DeviceRow;
   const rows = {
     ...table([one('a'), one('b'), one('u', true)], 9),
-    brings: { updates: 20, dlc: 10 },
-    stays: { 'extract-first': { updates: 0, dlc: 9 } },
+    brings: { updates: 20, dlc: 10, mods: 0 },
+    stays: { 'extract-first': { updates: 0, dlc: 9, mods: 0 } },
     all_updates: 9,
   } as unknown as DeviceRows;
   const all = tickAll(rows);
   expect(tickedBring(setTicks(all, ['a'], false), rows)).toEqual({
-    brings: { updates: 18, dlc: 9 },
-    stays: { 'extract-first': { updates: 0, dlc: 8 } },
+    brings: { updates: 18, dlc: 9, mods: 0 },
+    stays: { 'extract-first': { updates: 0, dlc: 8, mods: 0 } },
     all_updates: 8,
   });
   // What the core said is not changed.
   expect(rows.brings.updates).toBe(20);
   expect(tickedBring(setTicks(NO_TICKS, ['b'], true), rows)).toEqual({
-    brings: { updates: 2, dlc: 1 },
-    stays: { 'extract-first': { updates: 0, dlc: 1 } },
+    brings: { updates: 2, dlc: 1, mods: 0 },
+    stays: { 'extract-first': { updates: 0, dlc: 1, mods: 0 } },
     all_updates: 1,
   });
   // An update without its game is not in it.
@@ -119,4 +121,17 @@ it('the bar never goes past its end', () => {
   const parts = spaceParts(space)!;
   expect(parts.used + parts.adds).toBeCloseTo(1);
   expect(spaceParts({ ...space, free: null })).toBeNull();
+});
+
+it('a game that stays as it was says only the mods that it gets', () => {
+  const missing = ['updates', 'dlc', 'mods'].map((part) => ({ part }));
+  const of = (will: DeviceRow['will'], goes: DeviceRow['goes'] = 'as-is') =>
+    willText(
+      (k, v) => translate('es', k, v),
+      { ...row('a', goes), will, missing, instead: null } as DeviceRow,
+      'es',
+    );
+  expect(of('complete')).toMatch(/1 mod/);
+  expect(of('complete')).not.toMatch(/DLC/);
+  expect(of('complete', 'picked')).toMatch(/1 actualización, 1 DLC y 1 mod/);
 });

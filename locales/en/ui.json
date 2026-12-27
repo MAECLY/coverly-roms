@@ -453,7 +453,7 @@
   },
   "about": {
     "license": "Licence: AGPL-3.0-only. Coverly ROMs is free software; its name and logo are trademarks (see Trademarks).",
-    "noTelemetry": "No telemetry: Coverly ROMs only contacts the art and data sources you enable (including the Switch catalogue and its online fallback) and, unless you turn it off, the update server.",
+    "noTelemetry": "No telemetry: Coverly ROMs only contacts the art and data sources that are on (including the Switch catalogue and its online fallback) and, unless you turn it off, the update server.",
     "updates": "Update channel: {channel}.",
     "link": {
       "repo": "Source code",
@@ -771,7 +771,7 @@
     "bad-variant": "That variant does not exist",
     "library-not-empty": "Your library already has games. Export a copy first; import only goes into a new or empty library.",
     "no-ra-account": "The RetroAchievements account is missing",
-    "bad-key": "The service doesn't accept that user or key.",
+    "bad-key": "RetroAchievements doesn't accept that user or key. The key is the “Web API Key” from its site (Settings → Keys), not your password.",
     "offline": "The service could not be reached. Check your connection and try again.",
     "rate-limited": "The service asked to slow down. Try again in a few minutes.",
     "busy": "A check is already running.",
@@ -2615,7 +2615,7 @@
       "connectedAs": "Connected as {name}",
       "showBadges": "Show achievement icons",
       "enable": "Turn on achievements",
-      "keyLabel": "Web key",
+      "keyLabel": "Web API Key (not your password)",
       "saveAndTest": "Save and test",
       "testKey": "Test key"
     },
@@ -4354,7 +4354,9 @@
         "updates": "{n} updates",
         "updatesOne": "1 update",
         "dlc": "{n} DLC",
-        "dlcOne": "1 DLC"
+        "dlcOne": "1 DLC",
+        "mods": "{n} mods",
+        "modsOne": "1 mod"
       },
       "will": {
         "title": "What will happen",
@@ -4433,6 +4435,11 @@
         "extract-first": "It has to be extracted first.",
         "not-supported": "The emulator of this console does not use it.",
         "no-emulator": "We do not know which emulator this console uses.",
+        "in-archive": "A patch only goes beside a game that is not compressed.",
+        "not-on-discs": "RetroArch does not apply patches to games on discs.",
+        "other-rom": "It is for another version of the game.",
+        "other-there": "There is another patch beside the game there: delete it from the console to use this one.",
+        "not-same": "The game there is not the same as the one in your library, or that is not known.",
         "not-known": "We do not know where the emulator of this console looks for it."
       },
       "allUpdates": "All the updates of {n} games go: which one is the latest is not known.",
@@ -4524,7 +4531,8 @@
         "updateFile": "Update: {name}",
         "dlc": "DLC: {name}",
         "art": "Cover",
-        "of": "{item}, of {title}"
+        "of": "{item}, of {title}",
+        "mod": "Mod: {name}"
       },
       "own": "{n} games with their own answer",
       "ownOne": "1 game with its own answer",
@@ -4590,7 +4598,7 @@
       "extras": "Extras",
       "saves": "Saves",
       "savesLater": "It will come with the saves.",
-      "notYet": "Coverly keeps what you say here, but it does not copy or count mods, cheats or extras yet.",
+      "notYet": "Coverly keeps what you say here, but it does not copy or count cheats or extras yet. Mods are chosen one by one in the sheet of each game.",
       "emulators": "Which emulator you use",
       "emulatorOf": "Emulator for {system}",
       "emulatorNone": "I have not said",
@@ -4951,12 +4959,15 @@
       "maybeHas": "{item}: it is not known whether it is on {name}",
       "stays": "{item}: stays in the library. {why}",
       "gone": "You said something about “{item}”, which is no longer in the library.",
-      "adds": "With what is chosen, {size} of updates and DLC will be added.",
+      "adds": "With what is chosen, {size} of updates, DLC and mods will be added.",
       "takeIt": "Take it",
       "heldOther": "You removed {title} from {name}, so this other version is not copied by itself either. If you want it, choose it in the table of {name}.",
       "takeTo": "Take to {name}",
       "takeToWhich": "Take to",
-      "see": "See {name}"
+      "see": "See {name}",
+      "mods": "Mods",
+      "modsNote": "Only the ones you tick are copied. A patch beside a game is applied by itself: on {name} the original will no longer start. Only one patch of a game goes.",
+      "modsAway": "It has mods, but they are in a location that is not connected."
     },
     "backLibrary": "Library"
   }

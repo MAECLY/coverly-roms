@@ -23,6 +23,7 @@ use super::journal::{
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
 use super::listing::join;
+use super::mods::is_mod_file;
 use super::packed::one_game;
 use super::plan::{DevicePlan, PictureSpec, PlannedGame};
 use super::watch::StorageWatch;
@@ -1305,7 +1306,10 @@ pub(super) fn store_rows(
                     r.crc32,
                     r.sha1,
                     job,
-                    (!open.of.is_game()).then_some("art"),
+                    match open.of.is_game() {
+                        true => is_mod_file(&f.from).then_some("mod"),
+                        false => Some("art"),
+                    },
                 ])?;
             }
         }

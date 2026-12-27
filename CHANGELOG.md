@@ -49,6 +49,12 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     chose are the same; demos go, or stop going, with their game if the
     template says so. What systems and games say apart stays unless you ask to
     remove it too. `coverly device template` does the same.
+  - **Mods beside the game, one by one.** In the sheet of a game, tick a
+    translation patch or a set of MSU-1 music from its `Mods` folder, also for
+    a game that is on the card already. It is copied beside the game with the
+    name that the emulator looks for. None goes by itself, and only one patch
+    of a game does: with it there, the original no longer starts. Remove it on
+    the console and it does not come back. Cheats and extras are not copied.
   - **From the library too.** «Take to…» in the menu of a game and with
     several selected, also with the disks away, and a block in the sheet of
     each game that says whether it goes on each device, and why.
@@ -139,6 +145,30 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
   - Without the name catalogues, games are searched by their file name.
   - ScreenScraper says when it is closed for now or does not accept this
     version of Coverly, instead of blaming your account.
+
+## [0.6.4] - 2026-12-26
+
+Integrations that could not be turned on, now can: ScreenScraper and IGDB.
+
+### Added
+
+- **ScreenScraper works.** The published versions now carry the credential that
+  ScreenScraper asks each app for. Add your own free account in Integrations,
+  test it and turn it on. Its searches can take a while when it is busy, and
+  Coverly waits for them.
+
+### Changed
+
+- Wikidata and x360db are on by default. Whoever turned them off keeps them
+  off. Wikidata gets the game IDs of Switch and PlayStation games, and GitHub the
+  title ID of Xbox 360 games; never file names or paths.
+
+### Fixed
+
+- IGDB can be turned on from its own card in Integrations, right after its keys.
+  Its switch was only in Sources.
+- The RetroAchievements card says that it asks for the Web API Key, not for the
+  password.
 
 ## [0.6.3] - 2026-12-26
 

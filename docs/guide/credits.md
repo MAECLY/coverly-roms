@@ -14,7 +14,7 @@ Coverly builds on the work of these projects. Here is what it uses from each, it
   > Covers and screenshots: libretro-thumbnails. Screenshots via MobyGames, Fandom and volunteer contributions. The art belongs to each game's developers and publishers.
 
 - [SteamGridDB](https://www.steamgriddb.com/). Courtesy credit. Community-made vertical covers, with your own API key. Licence: SteamGridDB terms (not verified).
-- [ScreenScraper](https://www.screenscraper.fr/). Media and hash identification in Organise, with your account. Licence: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- [ScreenScraper](https://www.screenscraper.fr/). Images, data and hash identification, with your account. Thanks to its team for giving Coverly access, and to the community that has kept its database going for years. Licence: [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 
   > Data and media from ScreenScraper (screenscraper.fr), CC BY-NC-SA 4.0.
 
@@ -43,8 +43,8 @@ Coverly builds on the work of these projects. Here is what it uses from each, it
 
   > Game data from GameTDB (https://www.gametdb.com/), where you can add new game entries and artwork.
 
-- [Wikidata](https://www.wikidata.org/). Links the ID a game carries to its entries in other services, and gives its title, publisher and date. Only if you turn it on. Licence: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
-- [x360db](https://github.com/xenia-manager/x360db). Name, developer, publisher and genres of Xbox 360 games. Text only, and only if you turn it on. Licence: No published licence; text only.
+- [Wikidata](https://www.wikidata.org/). Links the ID a game carries to its entries in other services, and gives its title, publisher and date. On by default; you can turn it off. Licence: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+- [x360db](https://github.com/xenia-manager/x360db). Name, developer, publisher and genres of Xbox 360 games. Text only. On by default; you can turn it off. Licence: No published licence; text only.
 - [No-Intro](https://no-intro.org/). Courtesy credit. Cartridge DATs and the file-name conventions, through libretro-database. Licence: DAT-o-MATIC terms (not verified).
 - [Redump](https://redump.org/). Courtesy credit. Disc DATs and the track and CUE sheet conventions, through libretro-database. Licence: Redump terms (not verified).
 - [TOSEC](https://www.tosecdev.org/). Courtesy credit. Classic computer DATs and their naming conventions, through libretro-database. Licence: TOSEC terms (not verified).
