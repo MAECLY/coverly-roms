@@ -44,7 +44,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup } from '@/components/ui/radio-group';
 import { SimpleTooltip } from '@/components/ui/tooltip';
-import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { useReducedMotion } from '@/lib/useReducedMotion';
 import { useT } from '@/i18n/useT';
 import type { DedupeOutcomeView, DupGroupView } from '@/ipc/dedupeTypes';
 import {

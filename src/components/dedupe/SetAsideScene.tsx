@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { useReducedMotion } from '@/lib/useReducedMotion';
 
 /** Lifts per second at most (spec D13): one every this many ms. */
 const TICK_MS = 250;
