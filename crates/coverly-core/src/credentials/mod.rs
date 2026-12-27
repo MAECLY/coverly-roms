@@ -8,9 +8,9 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+mod baked;
 /// The OS credential store, shared by the app and the CLI.
 #[cfg(feature = "keychain")]
-mod baked;
 pub mod keychain;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
