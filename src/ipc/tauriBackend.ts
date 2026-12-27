@@ -4,6 +4,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open } from '@tauri-apps/plugin-dialog';
 
 import type { AppInfo } from './appInfo';
+import type { LibraryImage, RemovedImage } from './imageTypes';
 import type { Backend } from './backend';
 import { dropIsNotALibrary, toCssPoint } from './dropTarget';
 import { BackendError, toBackendError } from './errors';
@@ -435,6 +436,25 @@ export function createTauriBackend(): Backend {
     openExtId: (kind, value) => call<void>('open_ext_id', { kind, value }),
     openArtOrigin: (generation, entryId, media) =>
       call<void>('open_art_origin', { generation, entryId, media }),
+    countLibraryImages: (generation) =>
+      call<number>('count_library_images', { generation }),
+    libraryImages: (generation) =>
+      call<LibraryImage[]>('library_images', { generation }),
+    libraryImage: (generation, entryId, media) =>
+      call<LibraryImage>('library_image', { generation, entryId, media }),
+    libraryImageThumb: (generation, entryId, media) =>
+      image('library_image_thumb', { generation, entryId, media }),
+    removeLibraryImage: (generation, entryId, media) =>
+      call<RemovedImage>('remove_library_image', {
+        generation,
+        entryId,
+        media,
+      }),
+    undoRemoveLibraryImage: (generation, ticket) =>
+      call<EntryArtUpdate[]>('undo_remove_library_image', {
+        generation,
+        ticket,
+      }),
     readKeptArt: (generation, entryId, media) =>
       image('read_kept_art', { generation, entryId, media }),
     setDefaultRevision: (generation, entryId) =>
