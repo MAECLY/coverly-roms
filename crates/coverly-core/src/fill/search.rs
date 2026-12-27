@@ -56,8 +56,15 @@ pub enum Gap {
 /// Whether only the user (a key) or another build can make it answer.
 fn needs_more_than_time(kind: TroubleKind) -> bool {
     match kind {
-        TroubleKind::MissingKey | TroubleKind::Auth | TroubleKind::NotInBuild => true,
-        TroubleKind::Exhausted | TroubleKind::NotResponding => false,
+        TroubleKind::MissingKey
+        | TroubleKind::Auth
+        | TroubleKind::NotInBuild
+        | TroubleKind::AppRejected => true,
+        TroubleKind::Exhausted
+        | TroubleKind::NotResponding
+        | TroubleKind::Limited
+        | TroubleKind::Offline
+        | TroubleKind::Closed => false,
     }
 }
 
@@ -185,7 +192,10 @@ impl SearchFacts {
         Gap::NoArt {
             with_key: own(stuck
                 .into_iter()
-                .filter(|id| trouble(id) != Some(TroubleKind::NotInBuild))
+                .filter(|id| {
+                    let of_build = [TroubleKind::NotInBuild, TroubleKind::AppRejected];
+                    !trouble(id).is_some_and(|k| of_build.contains(&k))
+                })
                 .collect()),
         }
     }

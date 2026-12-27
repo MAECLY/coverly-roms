@@ -23,7 +23,7 @@ use crate::credentials::{DevCredentials, UserCredentials};
 use crate::identify::hash::HashOutcome;
 use crate::identify::names::{parse_name, Region};
 use crate::integrations::SsQuota;
-use crate::net::{host_of, Http, HttpRequest, HttpResponse, Limiter, NetError};
+use crate::net::{Http, HttpRequest, HttpResponse, Limiter, NetError};
 use crate::profiles::{BezelRatio, ImageFormat, Media};
 use crate::systems::{Family, System};
 
@@ -185,6 +185,27 @@ pub fn region_code(region: Region) -> Option<&'static str> {
 
 fn enc(v: &str) -> String {
     utf8_percent_encode(v, QUERY_VALUE).to_string()
+}
+
+/// The parameters of a request that say who asks.
+const PRIVATE_PARAMS: [&str; 4] = ["devid", "devpassword", "ssid", "sspassword"];
+
+/// `url` without the credentials: what tells one question from another
+/// stays, and can be shown.
+fn public_url(url: &str) -> String {
+    let (page, query) = url.split_once('?').unwrap_or((url, ""));
+    let asked: Vec<&str> = query
+        .split('&')
+        .filter(|p| {
+            let name = p.split('=').next().unwrap_or_default();
+            !name.is_empty() && !PRIVATE_PARAMS.contains(&name)
+        })
+        .collect();
+    if asked.is_empty() {
+        page.to_string()
+    } else {
+        format!("{page}?{}", asked.join("&"))
+    }
 }
 
 fn bad(detail: impl Into<String>) -> SourceError {
@@ -832,7 +853,7 @@ impl<'a> ScreenScraperSource<'a> {
         if self.exhausted.load(Ordering::SeqCst) {
             return Err(self.exhausted(430));
         }
-        let public = url.split('?').next().unwrap_or_default().to_string();
+        let public = public_url(url);
         let threads = self.thread_limiter();
         let resp = {
             let _slot = threads.acquire();
@@ -853,17 +874,17 @@ impl<'a> ScreenScraperSource<'a> {
         })?;
         match resp.status {
             200..=299 | 404 => Ok(resp),
-            // The API is closed for now (or for non-members): pause.
-            401 | 423 => Err(NetError::RateLimited {
-                host: host_of(url),
+            // Too busy: closed for everybody, or for non-members.
+            401 | 423 => Err(SourceError::Closed {
+                source: SOURCE_ID.into(),
                 status: resp.status,
-            }
-            .into()),
+            }),
             430 | 431 => {
                 self.exhausted.store(true, Ordering::SeqCst);
                 Err(self.exhausted(resp.status))
             }
-            403 | 426 => Err(SourceError::Auth {
+            // The program's own credentials, or its version: never the user's.
+            403 | 426 => Err(SourceError::AppRejected {
                 source: SOURCE_ID.into(),
                 status: resp.status,
             }),
