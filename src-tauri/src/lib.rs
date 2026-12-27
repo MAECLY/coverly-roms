@@ -2,6 +2,7 @@
 
 pub mod dedupe;
 pub mod error;
+mod fullscreen;
 pub mod integrations;
 pub mod ipc;
 pub mod jobs;
@@ -27,6 +28,11 @@ use tauri::{Emitter, Manager};
 /// webview its names, sizes and position: an Extras add copies only the
 /// paths recorded here, never a path the webview sends.
 fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    #[cfg(target_os = "macos")]
+    if let tauri::WindowEvent::Resized(_) = event {
+        fullscreen::keep_keys(window);
+        return;
+    }
     if let tauri::WindowEvent::Focused(true) = event {
         // Coming back to the app is when a drive was likely plugged in.
         if let Some(m) = window.try_state::<Monitor>() {

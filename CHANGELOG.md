@@ -44,6 +44,11 @@ you can watch.
   it to move it. «Full screen» (F) works for the images, PDFs, videos and texts
   of Extras. Escape leaves full screen first, then closes the viewer.
 
+### Fixed
+
+- On macOS the keyboard works again as soon as you leave full screen, also with
+  the green button. Before, no key answered until you clicked in the window.
+
 ## [0.6.5] - 2026-12-27
 
 Coverly says when a service is down, keeps filling with the others, and tells
