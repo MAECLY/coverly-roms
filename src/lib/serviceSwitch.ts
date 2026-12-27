@@ -8,6 +8,7 @@ const METADATA: Record<string, keyof Metadata> = {
   gametdb: 'gametdb',
   wikidata: 'wikidata',
   x360db: 'x360db',
+  igdb: 'igdb',
 };
 
 /** The patch that turns an art source on or off. GameTDB gives images and

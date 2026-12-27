@@ -79,7 +79,7 @@ project's releases. The steps are under [Download](../../README.md#download).
 
 ### Does it send data anywhere?
 
-There is no telemetry. The app only talks to the art sources you enable, to
+There is no telemetry. The app only talks to the art and data sources that are on, to
 the services you set up in Settings → Integrations, to the Switch name
 catalogue if you turn it on and, unless you turn it off, to the update check at
 startup. Each integration card says exactly what it sends. Images are
@@ -93,7 +93,6 @@ middle of a job. The command line uses `coverly update`.
 
 ## What it doesn't do yet
 
-- ScreenScraper: the published builds do not include it yet.
 - Videos and mixed images.
 - Syncing the library with a handheld.
 - Running on the handheld itself.
