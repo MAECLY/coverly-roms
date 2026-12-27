@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from 'react';
 
+import { ServiceStatusButton } from '@/components/integrations/ServiceStatusButton';
 import { Input } from '@/components/ui/input';
 import {
   SegmentedControl,
@@ -134,6 +135,9 @@ export function ImagesStatus({ view }: { view: LibraryView }) {
               {name} <span className="mono">{n.format(k)}</span>
             </span>
           ))}
+      </span>
+      <span className="status-bar__end">
+        <ServiceStatusButton />
       </span>
     </footer>
   );
