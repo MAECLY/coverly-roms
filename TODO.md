@@ -925,16 +925,30 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **C1b: las carátulas van con los juegos** (V18). Hecho en C1b-1, donde la consola las busca por su nombre.
 - [ ] **C1b-3: Batocera y Knulli.** Solo enseñan la carátula que diga su lista de juegos, que es un archivo del usuario. Falta que Miguel diga si Coverly puede añadir líneas en él.
 - [x] **C1b-2: extraer al copiar los archivos comprimidos que la consola no abre.** Hecho, con un solo juego dentro, como en Organizar.
-- [ ] **Sin encargar, por decidir por Miguel:** la biblioteca no enseña los juegos comprimidos (`.zip`, `.7z`) de los sistemas de disco (PS1, PSP, PS2, Dreamcast). Por eso tampoco se pueden llevar a un dispositivo.
+- [x] **La biblioteca enseña los juegos comprimidos (`.zip`, `.7z`) de PS1, PSP, PS2, Dreamcast, Saturn y Sega CD.** Lo aprobó Miguel el 2026-12-26. Solo si dentro hay un juego; los límites están abajo.
+- [ ] Llevar a un dispositivo un disco con sus pistas (`.cue` y `.bin`, `.gdi`) que está en un comprimido. Hoy se queda, con «no es un solo juego»: solo se extrae el que tiene un único archivo dentro.
+- [ ] Decir en la app, y no solo con `coverly audit`, qué comprimidos no se enseñan y por qué. La pantalla de la biblioteca solo da el número de avisos cuando está vacía.
 - [x] **C1b: «Expulsar» también en la pantalla del dispositivo.** Hecho en C1b-1: en su menú.
 
 - [x] **B3-1: qué se lleva, por sistema** (V21, V22, §11.5). Hecho: la tabla con el dispositivo y sus sistemas, «PS2 no», el panel, la ficha del juego y `device rules --system`.
-- [ ] **B3-2: plantillas** (V26) y `coverly device template`.
-- [ ] **B3-3: mods sueltos que van junto al juego.** Los trucos y los extras quedan fuera: no hay un sitio seguro en la tarjeta que Coverly conozca ([plan](docs/superpowers/plans/2026-12-26-devices-b3.md) §1).
+- [x] **B3-2: plantillas** (V26) y `coverly device template`. Hecho: «Plantilla» en «Qué se lleva», con las tres de Coverly y las que guarde el usuario.
+- [ ] **Llevar solo la carátula.** Hoy las imágenes de un juego van todas o ninguna, también con «Poca tarjeta», que lo dice. Hace falta una tercera respuesta en `device_rules`, en el espacio, en el plan y en las pantallas.
+- [x] **B3-3: mods sueltos que van junto al juego.** Hecho: se marcan uno a uno en la ficha del juego o con `device pick --item`. Los trucos y los extras quedan fuera: no hay un sitio seguro en la tarjeta que Coverly conozca ([plan](docs/superpowers/plans/2026-12-26-devices-b3.md) §1).
+
+### Límites conocidos de los juegos de disco comprimidos
+
+- Se decide por los nombres y los tamaños de lo que hay dentro, sin extraer nada. Un juego de otro sistema con un nombre y un formato válidos (un `.iso` de PS2 en la carpeta de PSP) sale como juego, igual que si estuviera suelto.
+- No se miran los `.rar`, ni los comprimidos de los demás sistemas de disco (3DO, PC Engine CD, PC-FX, Neo Geo CD, CD-i, CD32, CDTV, Jaguar CD, FM Towns, GameCube, Wii).
+- Varios discos son un juego solo si tienen el mismo título y cada uno su número. Con pistas que no se llaman como su `.cue`, solo si hay un único disco.
+- Las actualizaciones y los DLC comprimidos de estos sistemas siguen sin salir bajo su juego.
+- Duplicados: un disco con sus pistas en un comprimido y el mismo suelto se enseñan juntos cuando coincide su serial, sin comparar sus bytes. El comprimido no se aparta ni cuenta para los demás: si hay varias copias sueltas, se eligen entre ellas como si no estuviera, y él sale en un grupo aparte. Con un solo archivo dentro sí se comparan, mientras todas las copias del grupo sean iguales byte a byte; con otro formato en el grupo, también va aparte.
+- Integridad: solo se comprueba un `.zip` con un único archivo dentro, de hasta 4 GB. Un `.7z`, o un disco con sus pistas, se conoce solo por el nombre. RetroAchievements no calcula el hash de un disco comprimido y lo dice.
+- El espacio que hará falta en un dispositivo sale como aproximado mientras no se sepa lo que ocupa el juego fuera de su comprimido.
+- Un comprimido que no cambió no se vuelve a abrir en los análisis de la app ni en `coverly dedupe`. Organizar y los demás comandos los listan cada vez. Listar 5000 tarda medio segundo en un disco interno.
 
 ### Límites conocidos de la tanda B3-1
 
-- La tabla no tiene columnas de mods, trucos ni extras mientras no se copien. Lo que se diga de ellos por sistema solo se puede decir y ver con `device rules --system`; en la pantalla cuenta como elección propia del sistema.
+- La tabla no tiene columnas de trucos ni extras mientras no se copien, ni de mods, que se eligen uno a uno. Lo que se diga de ellos por sistema solo se puede decir y ver con `device rules --system`; en la pantalla cuenta como elección propia del sistema.
 - El resumen de la tabla de juegos («Con cada juego van…») dice lo normal del dispositivo, no lo que diga cada sistema.
 - Un sistema que no va sigue enseñando sus otras respuestas: valen para los juegos suyos que se eligen uno a uno.
 - Lo que un sistema ya dice igual que el dispositivo no se guarda. Si el dispositivo cambia después, el sistema cambia con él.
@@ -943,9 +957,29 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Si una regla cambia en otra parte (por ejemplo, en la línea de comandos) con el panel abierto, las líneas que nadie tocó siguen la regla nueva y no las marcas que se ven.
 - Una elección propia de un sistema sobre algo que su emulador ya no usa sigue diciendo «sí», aunque no se copia.
 
+### Límites conocidos de la tanda B3-2
+
+- Una plantilla solo dice las cuatro partes que se copian: actualizaciones, DLC, imágenes y demos. Los mods, los trucos, los extras y lo que diga un sistema no se guardan en ella.
+- Aplicar una plantilla no se deshace con un botón: se vuelve atrás con otra, o parte por parte.
+- «Quitar también las excepciones» quita también las de los juegos que ya no están en la biblioteca, que no se cuentan en la ventana.
+- Una plantilla guardada no se puede cambiar ni renombrar: se elimina y se guarda otra vez.
+- Las plantillas no van en la exportación de la biblioteca, igual que los dispositivos.
+
+### Límites conocidos de la tanda B3-3
+
+- Solo van los parches (`.ips`, `.bps`, `.ups`, `.xdelta`, `.ppf`) y la música MSU-1 que el emulador lee junto al juego. Los packs de texturas, los trucos y lo que va en la carpeta de un emulador se quedan: Coverly no sabe dónde está esa carpeta en la tarjeta.
+- Se miran en la carpeta `Mods/` del juego, y solo con su ubicación conectada. Un juego suelto en la carpeta de su sistema no tiene carpeta propia, así que un parche a su lado no se ofrece.
+- Un juego que está en un comprimido, o que es una carpeta, no lleva parches.
+- El panel de «Llevar» no pregunta por los mods: se marcan en la ficha de cada juego. El espacio que enseña el panel sí cuenta los que ya estén marcados.
+- Para cambiar de parche hay que borrar en la consola el que está allí: Coverly no reemplaza ningún archivo.
+- Si se borra en la consola un parche con su ubicación desconectada, su marca se quita cuando la ubicación vuelve y la tarjeta se lee otra vez.
+- En macOS, con tarjetas FAT32 o exFAT, un juego con acentos en el nombre que Coverly extrajo de un archivo puede salir como «Otro formato»: la tarjeta escribe los acentos de otra manera.
+- Que un parche es para otra versión se sabe por el tamaño que dice (`.bps`, `.ups`). Un `.ips` no lo dice, y se ofrece siempre.
+- Al quitar un parche en la consola se quita su marca. Al deshacer la copia no: sigue marcado y la próxima copia lo vuelve a poner.
+
 ### Límites conocidos de la tanda B2a
 
-- Mods, trucos y extras: `device rules` guarda lo que se diga, pero no cuentan en el espacio y nada los usa todavía (B3).
+- Trucos y extras: `device rules` guarda lo que se diga, pero no cuentan en el espacio y nada los usa todavía.
 - Qué carátulas le faltan a un dispositivo se dice al ver qué se copiaría, no en la tabla. En el espacio cuentan con un máximo de 512 KB por imagen, y solo si van en la tarjeta.
 - Un disco que comparten dos listas `.m3u` se cuenta una vez. Si solo se elige la segunda lista, el espacio sale corto en ese disco.
 - Solo se sabe cuál es la última actualización en Switch, 3DS, Wii U y PS4. En los demás sistemas van todas.
@@ -959,7 +993,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 ### Límites conocidos de la tanda B2b
 
 - **Por decidir por Miguel:** un juego que sale de una colección seguida se queda en el dispositivo y deja de estar elegido. Es lo que se hace mientras no diga otra cosa.
-- Mods, trucos y extras se contestan en «Qué se lleva», que dice que Coverly todavía no los copia ni los cuenta. El panel de los juegos no los pregunta (B3).
+- Trucos y extras se contestan en «Qué se lleva», que dice que Coverly todavía no los copia ni los cuenta. El panel de los juegos no los pregunta.
 - Una colección con una regla sobre el arte no sabe si entran los juegos de un disco sin conectar: lo dice y no los cuenta hasta que el disco vuelve.
 - «Llevar a…» lleva la versión que la biblioteca enseña de cada juego, no todas.
 - El espacio de lo que se dice en el panel y el de toda la biblioteca se calculan guardando la respuesta y deshaciéndola: cada cifra toma el permiso de escritura de la base de datos y espera hasta 5 s si lo tiene otro. Una escritura muy larga en otra parte de Coverly podría enseñar un error en la barra. No se ha visto pasar.
@@ -976,7 +1010,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 
 ### Límites conocidos de la tanda C1a-2
 
-- Los mods, trucos y extras no se copian todavía (B3).
+- Los trucos y los extras no se copian todavía.
 - Una carpeta de la biblioteca en red que sea en realidad la propia tarjeta no se reconoce: al deshacer, sus archivos contarían como los de la biblioteca. Las que están en un disco del ordenador sí se reconocen.
 - Con miles de archivos pequeños la copia es lenta: cada uno se asegura en el disco y se relee antes del siguiente (26 ms por archivo en el disco del ordenador). Con archivos grandes no se nota.
 - En Linux con FAT32, si la tarjeta se saca justo entre que un archivo recibe su nombre y se guarda dónde empieza (milésimas de segundo), queda vacío en ella. Al continuar se dice que no es lo que se copió, y ese juego no se copia otra vez solo. El resto de Coverly (organizar una biblioteca que está en una tarjeta FAT32 en Linux) no guarda el archivo después de renombrarlo, y ahí la ventana es de segundos.

@@ -52,6 +52,7 @@ import type {
   DeviceReadEvent,
   DeviceRows,
   DeviceAnswers,
+  DeviceTemplates,
   GameOnDevice,
   DeviceChoice,
   DeviceDraftSpace,
@@ -310,6 +311,13 @@ export function createTauriBackend(): Backend {
     forgetDeviceAnswers: (id, game) =>
       call<void>('forget_device_answers', { id, game }),
     wholeLibrarySpace: (id) => call<DeviceSpace>('whole_library_space', { id }),
+    deviceTemplates: (id) => call<DeviceTemplates>('device_templates', { id }),
+    applyDeviceTemplate: (id, template, dropExceptions) =>
+      call<void>('apply_device_template', { id, template, dropExceptions }),
+    saveDeviceTemplate: (id, name) =>
+      call<void>('save_device_template', { id, name }),
+    deleteDeviceTemplate: (template) =>
+      call<void>('delete_device_template', { template }),
     takeWholeLibrary: (id, on) => call<void>('take_whole_library', { id, on }),
     followDeviceCollections: (id, collections) =>
       call<void>('follow_device_collections', { id, collections }),

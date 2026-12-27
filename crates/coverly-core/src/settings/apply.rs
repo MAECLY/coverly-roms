@@ -54,6 +54,7 @@ impl Settings {
             },
             confine_references: false,
             only_folders: None,
+            archive_notes: None,
         }
     }
 

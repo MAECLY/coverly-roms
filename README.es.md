@@ -24,6 +24,16 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/MAECLY/coverly-roms/releases/latest"><img alt="Última versión" src="https://img.shields.io/github/v/release/MAECLY/coverly-roms?style=flat-square&label=versi%C3%B3n&color=0E5E6F&labelColor=1B1E1B"></a>
+  <a href="https://github.com/MAECLY/coverly-roms/releases"><img alt="Descargas" src="https://img.shields.io/github/downloads/MAECLY/coverly-roms/total?style=flat-square&label=descargas&color=0E5E6F&labelColor=1B1E1B"></a>
+  <a href="https://github.com/MAECLY/coverly-roms/stargazers"><img alt="Estrellas en GitHub" src="https://img.shields.io/github/stars/MAECLY/coverly-roms?style=flat-square&color=0E5E6F&labelColor=1B1E1B&label=estrellas"></a>
+  <a href="https://github.com/MAECLY/coverly-roms/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/MAECLY/coverly-roms/ci.yml?branch=main&style=flat-square&label=CI&labelColor=1B1E1B"></a>
+  <a href="LICENSE"><img alt="Licencia: AGPL-3.0" src="https://img.shields.io/badge/licencia-AGPL--3.0-0E5E6F?style=flat-square&labelColor=1B1E1B"></a>
+  <a href="docs/guide/layouts-and-systems.es.md#sistemas-compatibles"><img alt="133 sistemas" src="https://img.shields.io/badge/sistemas-133-0E5E6F?style=flat-square&labelColor=1B1E1B"></a>
+  <a href="#privacidad-y-seguridad"><img alt="Sin telemetría" src="https://img.shields.io/badge/telemetr%C3%ADa-ninguna-0E5E6F?style=flat-square&labelColor=1B1E1B"></a>
+</p>
+
+<p align="center">
   <a href="https://coverly-roms.maecly.com/">Web</a> ·
   <a href="https://coverly-roms.maecly.com/features/">Funciones</a> ·
   <a href="https://coverly-roms.maecly.com/roadmap/">Hoja de ruta</a> ·

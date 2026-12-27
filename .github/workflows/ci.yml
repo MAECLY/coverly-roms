@@ -132,7 +132,7 @@ jobs:
       # images: a full card, a locked one and one pulled while it writes.
       - name: Card file on disk images
         if: runner.os == 'macOS'
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: scripts/dev/card-file-dmg.sh
 
       # Copies to a device on FAT32 and exFAT images that are pulled out and

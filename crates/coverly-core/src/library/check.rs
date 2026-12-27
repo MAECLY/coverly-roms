@@ -572,7 +572,13 @@ pub fn run_check_hooked(
                     Ok(ZipContent::Single { size, .. }) if size > INTEGRITY_MAX_BYTES => {
                         check.state = FileState::TooLarge;
                     }
-                    Ok(ZipContent::Single { size, crc32 }) => entry = Some((size, crc32)),
+                    // As when it is loose: no catalogue has its sum.
+                    Ok(ZipContent::Single { name, .. })
+                        if NAME_ONLY_EXTS.contains(&ext_of(&name).as_str()) =>
+                    {
+                        check.state = FileState::NameOnly;
+                    }
+                    Ok(ZipContent::Single { size, crc32, .. }) => entry = Some((size, crc32)),
                     Ok(ZipContent::Other) => check.state = FileState::NameOnly,
                     // Read below as it is, or found unreadable there.
                     Ok(ZipContent::NotAZip) | Err(_) => {}

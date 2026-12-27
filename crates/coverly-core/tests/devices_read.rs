@@ -211,6 +211,19 @@ fn a_folder_without_permission_makes_it_incomplete() {
     mode(&closed, 0o755);
 }
 
+/// An archive that cannot be opened may be a game: it says nothing of the
+/// others.
+#[cfg(unix)]
+#[test]
+fn a_closed_archive_does_not() {
+    let c = card("batocera", &["roms/psx/A.chd", "roms/psx/B.zip"]);
+    let closed = c.path.join("roms/psx/B.zip");
+    mode(&closed, 0);
+    let read = c.read();
+    mode(&closed, 0o644);
+    assert_eq!(read.unwrap().games.len(), 1);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_closed_android_folder_does_not() {

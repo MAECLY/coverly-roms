@@ -20,7 +20,7 @@ use crate::cache::mtime_ns;
 use crate::game_folder::ChildRole;
 use crate::profiles::{fit_to_root, Profile};
 use crate::scan::{scan_library, LibraryScan, RomEntry, ScanOptions};
-use crate::systems::SystemDb;
+use crate::systems::{SystemDb, CONTAINER_EXTS};
 use crate::volumes::VolumeResolver;
 
 /// What a file is to its game (§5.1 strings).
@@ -333,6 +333,14 @@ fn game_of(entry: &RomEntry, system_id: &str, root: &Path, links: &mut Links) ->
     }
 }
 
+/// Whether `path` is a file named as an archive.
+pub(crate) fn is_archive(path: &Path) -> bool {
+    let named = path
+        .extension()
+        .is_some_and(|e| CONTAINER_EXTS.contains(&&*e.to_string_lossy().to_lowercase()));
+    named && path.is_file()
+}
+
 impl ScannedRoot {
     /// The games of a core scan of `root`, whose ROMs folder is
     /// `roms_dir`. Unreadable when the root is not a folder or a warning
@@ -356,8 +364,12 @@ impl ScannedRoot {
             .filter(|w| !w.missing_reference)
             .filter(|w| w.path != roms_dir && w.path.starts_with(roms_dir))
             .map(|w| {
-                // A file it could not read protects its folder.
-                let folder = if std::fs::symlink_metadata(&w.path).is_ok_and(|m| m.is_file()) {
+                // A file it could not read protects its folder. An archive
+                // is only itself: it names no other file.
+                let names_others = !is_archive(&w.path);
+                let folder = if names_others
+                    && std::fs::symlink_metadata(&w.path).is_ok_and(|m| m.is_file())
+                {
                     w.path.parent().unwrap_or(&w.path)
                 } else {
                     &w.path

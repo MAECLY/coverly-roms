@@ -1,7 +1,7 @@
 //! Archives that a console does not open, taken out while they are copied
-//! (devices spec V20, plan C1b, Task 8). The library is only read. It lists
-//! no archive of a disc system nor of PSP: these are of PC-88, that ES-DE
-//! shows out of them only, and of MinUI, that opens `.zip` and not `.7z`.
+//! (devices spec V20, plan C1b, Task 8). The library is only read. Most are of
+//! PC-88, that ES-DE shows out of them only, and of MinUI, that opens `.zip`
+//! and not `.7z`; the ones of the disc systems are at the end.
 
 #[path = "devices_fx/copying.rs"]
 mod copying;
@@ -604,4 +604,35 @@ fn a_file_of_that_name_there_stays() {
     let c = Copying::of("esde", "ROMs", &own, &[(DISK, noise(100))]);
     let p = c.plan();
     assert!(p.games.is_empty(), "{:?}", p.games);
+}
+
+/// The library lists the archive, and the console gets the disc.
+#[test]
+fn a_disc_in_an_archive_arrives_out_of_it() {
+    let iso = noise(40_960);
+    for (system, name) in [("psp", "A.iso"), ("ps2", "A.iso"), ("dreamcast", "A.chd")] {
+        for archive in ["zip", "7z"] {
+            let body = match archive {
+                "zip" => zipped(&[(name, &iso)]),
+                _ => sevenz_copy(&[(name, &iso)]),
+            };
+            let rel = format!("{system}/A.{archive}");
+            let mut c = Copying::of("batocera", "roms", &[(&rel, body)], &[]);
+            let p = c.plan();
+            assert_eq!(to(&p), [format!("roms/{system}/{name}")], "{rel}");
+            assert_eq!(p.games[0].warn, [Warn::Extracted], "{rel}");
+            assert_eq!(c.copy().done.len(), 1, "{rel}");
+            let there = std::fs::read(c.card().join(to(&p)[0])).unwrap();
+            assert!(there == iso, "{rel}");
+        }
+    }
+}
+
+/// Only an archive of one file is taken out: the plan says why it stays.
+#[test]
+fn a_disc_with_its_tracks_in_an_archive_stays() {
+    let cue = b"FILE \"A.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n";
+    let body = zipped(&[("A.cue", cue), ("A.bin", &noise(2352 * 4))]);
+    let c = Copying::of("batocera", "roms", &[("psx/A.zip", body)], &[]);
+    assert_eq!(why(&c), LeftOut::NotOneGame);
 }

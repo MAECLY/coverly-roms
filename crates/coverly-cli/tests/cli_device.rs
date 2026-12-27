@@ -8,6 +8,7 @@ mod devices_fx;
 use std::path::PathBuf;
 
 use assert_cmd::Command;
+use coverly_core::addons::testing::{bps, ips};
 use devices_fx::{noise, put, tree, T};
 use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
@@ -182,6 +183,34 @@ fn folders_can_be_pointed_at() {
     with.extend(["--folder", psx]);
     (c.device(&with).assert().success()).stdout(contains("8 games of 2 systems"));
     c.device(&["set", id, "--folder", "psx"]).assert().code(2);
+}
+
+#[test]
+fn the_system_of_a_folder_and_of_a_filter_in_any_case() {
+    let c = Cards::new();
+    for n in 1..=5 {
+        c.put("RG", &format!("roms/Games/G{n}.gba"), 500 + n);
+    }
+    let path = c.path("RG");
+    let path = path.to_str().unwrap();
+    let folder = |system: &str| format!("{system}=Games");
+    let add = |system: &str| {
+        let folder = folder(system);
+        c.device(&["add", path, "--profile", "batocera", "--folder", &folder])
+    };
+    add("nope").assert().code(2);
+    (add(" GBA").assert().success()).stdout(contains("5 games of 1 systems"));
+    let id = c.json(&["list"])["devices"][0]["id"].clone();
+    let id = id.as_str().unwrap();
+    // The same system, and not a second row of it.
+    c.device(&["set", id, "--folder", &folder("Gba")])
+        .assert()
+        .success();
+    let rows = |system: &str| c.json(&["compare", id, "--system", system])["rows"].clone();
+    // Five on the card, and the two that only the library has.
+    assert_eq!(rows("GBA").as_array().unwrap().len(), 7);
+    assert_eq!(rows("GBA"), rows("gba"));
+    (c.device(&["compare", id, "--system", "nope"]).assert()).code(2);
 }
 
 #[test]
@@ -730,16 +759,17 @@ fn rules_show_where_each_answer_comes_from() {
     let id = c.choice();
     (c.device(&["rules", &id]).assert().success())
         .stdout(contains("Only the games that are chosen go").and(contains("Coverly")));
-    (c.device(&["rules", &id, "--skip", "dlc", "--take", "mods"])
+    (c.device(&["rules", &id, "--skip", "dlc", "--take", "cheats"])
         .assert()
         .success())
     .stdout(contains("the device").and(contains("does not count or copy them yet")));
+    (c.device(&["rules", &id, "--take", "mods"]).assert().code(2)).stderr(contains("one by one"));
     let aurora = c.game(&id, "Aurora");
     let v = c.json(&["rules", &id, "--game", &aurora, "--take", "dlc"]);
     let parts = v["parts"].as_array().unwrap();
     let from = |name: &str| parts.iter().find(|p| p["part"] == name).unwrap()["from"].clone();
     assert_eq!(
-        (from("dlc"), from("mods")),
+        (from("dlc"), from("cheats")),
         ("game".into(), "device".into())
     );
     let v = c.json(&["rules", &id, "--games", "all"]);
@@ -756,6 +786,132 @@ fn rules_show_where_each_answer_comes_from() {
     assert_eq!(c.will(&id, "Bravo"), "refused nothing");
     c.json(&["rules", &id, "--games", "chosen"]);
     assert_eq!(c.will(&id, "Aurora"), "no nothing");
+}
+
+#[test]
+fn a_mod_goes_when_it_is_said_by_its_name() {
+    let c = Cards::new();
+    c.put("Library", "snes/Quest/Quest.sfc", 4096);
+    let lib = c.path("Library");
+    put(&lib, "snes/Quest/Mods/Spanish.ips", &ips(), T);
+    put(&lib, "snes/Quest/Mods/Other.bps", &bps(9999, 7), T);
+    let id = c.choice();
+    let quest = c.game(&id, "Quest");
+    (c.device(&["rules", &id, "--game", &quest])
+        .assert()
+        .success())
+    .stdout(
+        contains("Mods/Spanish.ips: no")
+            .and(contains(
+                "Mods/Other.bps: stays in the library, as it is for another version",
+            ))
+            .and(contains("the original no longer starts there")),
+    );
+    let pick = |item: &str| c.device(&["pick", &id, "--game", &quest, "--item", item]);
+    (pick("Mods/Other.bps=yes").assert().code(2)).stderr(contains("another version"));
+    (pick("Mods/None.ips=yes").assert().code(2)).stderr(contains("Mods/Spanish.ips"));
+    pick("Mods/Spanish.ips=yes").assert().success();
+    let v = c.json(&["rules", &id, "--game", &quest]);
+    let taken: Vec<_> = (v["mods"].as_array().unwrap().iter())
+        .map(|m| (m["rel"].as_str().unwrap(), m["take"].as_bool().unwrap()))
+        .collect();
+    let want = [("Mods/Other.bps", false), ("Mods/Spanish.ips", true)];
+    assert_eq!(taken, want);
+    (c.device(&["sync", &id, "--yes-this-card", "--apply"])
+        .assert())
+    .success();
+    assert_eq!(
+        std::fs::read(c.path("Uno").join("roms/snes/Quest.ips")).unwrap(),
+        ips()
+    );
+    (c.device(&["rules", &id, "--game", &quest])
+        .assert()
+        .success())
+    .stdout(contains("Mods/Spanish.ips: on the device"));
+}
+
+/// As in its sheet: the game stays as it is, and gets only the mod.
+#[test]
+fn a_mod_does_not_choose_a_game_that_is_there() {
+    let c = Cards::new();
+    for (name, size) in [("Quest", 4096), ("Changed", 5000)] {
+        c.put("Library", &format!("snes/{name}/{name}.sfc"), size);
+        let lib = c.path("Library");
+        put(&lib, &format!("snes/{name}/Mods/Spanish.ips"), &ips(), T);
+        c.put("Uno", &format!("roms/snes/{name}.sfc"), size);
+    }
+    let id = c.choice();
+    // It was the same, and is not any more.
+    c.put("Uno", "roms/snes/Changed.sfc", 6000);
+    c.json(&["compare", &id]);
+    let pick = |game: &str, item: &str| {
+        c.device(&["pick", &id, "--game", &c.game(&id, game), "--item", item])
+    };
+    assert_eq!(c.will(&id, "Quest"), "as-is nothing");
+    (pick("Quest", "Mods/Spanish.ips=yes").assert().success())
+        .stdout(contains("1 mod answered for"));
+    assert_eq!(c.will(&id, "Quest"), "as-is complete");
+    pick("Quest", "Mods/Spanish.ips=no").assert().success();
+    assert_eq!(c.will(&id, "Quest"), "as-is nothing");
+    (pick("Changed", "Mods/Spanish.ips=yes").assert().code(2))
+        .stderr(contains("the game there is not the same as yours"));
+    assert_eq!(c.will(&id, "Changed"), "as-is nothing");
+}
+
+#[test]
+fn a_template_is_copied_at_once_and_says_so() {
+    let c = Cards::new();
+    let id = c.choice();
+    let template = |args: &[&str]| {
+        let mut all = vec!["template"];
+        all.extend(args);
+        c.device(&all)
+    };
+    (template(&["list"]).assert().success()).stdout(
+        contains("minimal")
+            .and(contains("small-card"))
+            .and(contains("full")),
+    );
+    let aurora = c.game(&id, "Aurora");
+    let will = c.will(&id, "Aurora");
+    c.json(&["rules", &id, "--game", &aurora, "--skip", "dlc"]);
+    (template(&["apply", &id, "small-card"]).assert().success()).stdout(
+        contains("Uno says now what small-card does:")
+            .and(contains("DLC: no, before all"))
+            .and(contains("Kept: the answers of"))
+            .and(contains("The games you chose are the same.").and(contains("emos").not())),
+    );
+    assert_eq!(c.will(&id, "Aurora"), will);
+    (template(&["apply", &id, "SMALL card"]).assert().success())
+        .stdout(contains("Uno already says what small-card does"));
+    // Kept, copied by its name in any case, and forgotten.
+    (template(&["save", &id, "Para el tren"]).assert().success())
+        .stdout(contains("DLC: no").and(contains("Updates: the latest")));
+    (template(&["save", &id, "para el TREN"]).assert().code(2)).stderr(contains("taken"));
+    (template(&["apply", &id, "Completo"]).assert().success())
+        .stdout(contains("are the same. Demos go now with their game."));
+    (template(&["apply", &id, "minimal"]).assert().success()).stdout(contains(
+        "are the same. Demos no longer go with their game.",
+    ));
+    c.json(&["template", "apply", &id, "small-card"]);
+    let full = c.json(&["template", "apply", &id, "full", "--drop-exceptions"]);
+    assert_eq!(
+        (&full["exceptions_dropped"], &full["template"]["id"]),
+        (&true.into(), &"full".into())
+    );
+    assert_eq!(
+        full["changes"][0].to_string(),
+        r#"{"after":"all","before":"no","part":"dlc"}"#
+    );
+    let v = c.json(&["rules", &id]);
+    assert_eq!(v["with_own_answer"], 0);
+    let back = c.json(&["template", "apply", &id, "para el tren"]);
+    assert_eq!(back["template"]["name"], "Para el tren");
+    let list = &c.json(&["template", "list"])["templates"];
+    assert_eq!(list.as_array().unwrap().len(), 4);
+    template(&["delete", "full"]).assert().code(2);
+    (template(&["delete", "Para el tren"]).assert().success()).stdout(contains("No device"));
+    (template(&["apply", &id, "Para el tren"]).assert().code(2)).stderr(contains("no template"));
 }
 
 #[test]
@@ -916,6 +1072,8 @@ fn json_has_a_pinned_shape() {
         "game",
         "goes",
         "items",
+        "mods",
+        "mods_away",
         "parts",
         "system",
         "systems",

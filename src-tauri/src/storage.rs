@@ -634,7 +634,7 @@ impl AppState {
         let layout = self.library_layout(&library)?;
         self.settle_imports(&mut db);
         let root = db.require_online(id, &*self.resolver())?;
-        let scan = self.settings().scan_options();
+        let scan = self.scan_options();
         let outcome = rescan_root(&mut db, id, &layout, &scan, &*self.resolver())?;
         if outcome == snapshot::SyncOutcome::Skipped {
             return Err(IpcError::LocationOffline {

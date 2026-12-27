@@ -172,8 +172,8 @@
         "igdb": false,
         "screenscraper_text": true,
         "gametdb": false,
-        "wikidata": false,
-        "x360db": false
+        "wikidata": true,
+        "x360db": true
       },
       "achievements": {
         "retroachievements": false,
@@ -374,6 +374,39 @@
           "label": "CARD",
           "entries": 12
         }
+      ],
+      "search": {
+        "catalogues": ["gametdb"],
+        "not_offered": 2,
+        "not_searched": 7,
+        "outcome": "partial",
+        "sources": [
+          {
+            "answered": "some",
+            "asked_at": 1792130640,
+            "source": "libretro",
+            "trouble": "not-responding"
+          },
+          {
+            "answered": "nothing",
+            "source": "steamgriddb",
+            "trouble": "missing-key"
+          }
+        ]
+      },
+      "troubles": [
+        {
+          "kind": "missing-key",
+          "source": "steamgriddb"
+        },
+        {
+          "kind": "not-in-build",
+          "source": "screenscraper"
+        },
+        {
+          "kind": "not-responding",
+          "source": "libretro"
+        }
       ]
     },
     "decided": 1,
@@ -448,7 +481,8 @@
     "phase": "gather",
     "done": 1,
     "total": 5,
-    "label": "Zelda (USA)"
+    "label": "Zelda (USA)",
+    "asking": "libretro"
   },
   "entries_updated": {
     "generation": 3,
@@ -3937,6 +3971,10 @@
     {
       "source": "libretro",
       "kind": "not-responding"
+    },
+    {
+      "source": "screenscraper",
+      "kind": "not-in-build"
     }
   ],
   "integration_notices": [
@@ -6832,6 +6870,9 @@
       "code": "device-choice-changed"
     },
     {
+      "code": "device-template-exists"
+    },
+    {
       "code": "device-read-only"
     },
     {
@@ -7047,6 +7088,7 @@
     "all_updates": 1,
     "brings": {
       "dlc": 2,
+      "mods": 1,
       "updates": 3
     },
     "chosen": 4,
@@ -7088,6 +7130,7 @@
         "both": "same-name",
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7134,6 +7177,7 @@
         "both": null,
         "brings": {
           "dlc": 1,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7192,6 +7236,7 @@
         "both": null,
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7238,6 +7283,7 @@
         "both": null,
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7296,6 +7342,7 @@
         "both": null,
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7342,6 +7389,7 @@
         "both": "same-name",
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7380,6 +7428,7 @@
         "both": null,
         "brings": {
           "dlc": 1,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7430,6 +7479,7 @@
         "both": null,
         "brings": {
           "dlc": 0,
+          "mods": 0,
           "updates": 0
         },
         "by_user": false,
@@ -7487,22 +7537,52 @@
     "stays": {
       "extract-first": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "in-archive": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "installed-in-emulator": {
         "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "no-emulator": {
         "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "not-known": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "not-on-discs": {
+        "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "not-same": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "not-supported": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "other-rom": {
+        "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "other-there": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       }
     },
@@ -7528,22 +7608,52 @@
     "stays": {
       "extract-first": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "in-archive": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "installed-in-emulator": {
         "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "no-emulator": {
         "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "not-known": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "not-on-discs": {
+        "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "not-same": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       },
       "not-supported": {
         "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "other-rom": {
+        "dlc": 2,
+        "mods": 1,
+        "updates": 1
+      },
+      "other-there": {
+        "dlc": 2,
+        "mods": 1,
         "updates": 1
       }
     },
@@ -7935,7 +8045,21 @@
       "gone": ["DLC/Extra.nsp"],
       "held_since": 1760000000,
       "instead": "A (Rev 1)",
-      "items": [],
+      "items": [
+        {
+          "bytes": 300,
+          "fit": {
+            "kind": "goes"
+          },
+          "newest": false,
+          "on_device": false,
+          "part": "mods",
+          "rel": "Mods/Spanish.ips",
+          "take": true,
+          "version": null
+        }
+      ],
+      "mods_away": false,
       "nickname": "Mi Anbernic",
       "own": true,
       "parts": [
@@ -8616,5 +8740,26 @@
     "of": 12,
     "pictures": false,
     "undoing": false
+  },
+  "device_templates": {
+    "exceptions": {
+      "games": 2,
+      "systems": ["gba"]
+    },
+    "templates": [
+      {
+        "built_in": true,
+        "changes": [
+          {
+            "after": "no",
+            "before": "all",
+            "part": "dlc"
+          }
+        ],
+        "id": "small-card",
+        "name": "Small card",
+        "parts": [["dlc", "no"]]
+      }
+    ]
   }
 }

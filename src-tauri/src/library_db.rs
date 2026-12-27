@@ -457,7 +457,7 @@ impl AppState {
             resolver: self.resolver(),
             choices_lock: self.choices_lock(),
             prefs: self.prefs(),
-            scan: self.settings().scan_options(),
+            scan: self.scan_options(),
         }
     }
 
@@ -716,7 +716,7 @@ impl AppState {
                     &OpenRequest {
                         path,
                         profile_id: Some(&layout.id),
-                        scan: &settings.scan_options(),
+                        scan: &self.scan_options(),
                         generation,
                         custom: &custom,
                         default_profile: None,
@@ -822,12 +822,8 @@ impl AppState {
         let path = self.location_folder(LIBRARY_PROFILE_ID, &chosen.display().to_string())?;
         let layout = find_profile(&self.custom_profiles(), LIBRARY_PROFILE_ID)
             .ok_or_else(|| IpcError::UnknownProfile(LIBRARY_PROFILE_ID.into()))?;
-        let scanned = snapshot::scan_root(
-            &path,
-            &layout,
-            &SystemDb::builtin(),
-            &self.settings().scan_options(),
-        );
+        let scanned =
+            snapshot::scan_root(&path, &layout, &SystemDb::builtin(), &self.scan_options());
         let mut per: BTreeMap<String, u64> = BTreeMap::new();
         for g in &scanned.games {
             *per.entry(g.system_id.clone()).or_default() += 1;
@@ -1044,7 +1040,7 @@ impl AppState {
             &OpenRequest {
                 path: &path,
                 profile_id: Some(&layout.id),
-                scan: &settings.scan_options(),
+                scan: &self.scan_options(),
                 generation,
                 custom: &custom,
                 default_profile: None,
@@ -1410,7 +1406,7 @@ impl AppState {
         let Ok(layout) = self.library_layout(&library) else {
             return;
         };
-        let scan = self.settings().scan_options();
+        let scan = self.scan_options();
         for root in roots {
             match rescan_root(db, &root, &layout, &scan, &*self.resolver()) {
                 Ok(outcome) => {

@@ -37,6 +37,7 @@ import {
 } from '@/lib/integrations';
 import { sheetSwitch, sourcePatch } from '@/lib/serviceSwitch';
 import { cn, focusRing } from '@/lib/utils';
+import { useCredentialsStore } from '@/stores/credentialsStore';
 import { useNavStore } from '@/stores/navStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
@@ -203,6 +204,7 @@ export function IntegrationCard({
     const mine = generation.current;
     // A failure is shown by the field itself.
     await (await getBackend()).setCredential(key, value);
+    if (entry.source) useCredentialsStore.getState().bump();
     // Announced in the card's one live region (§6.4); a later save, test
     // or forget owns the region from then on.
     if (generation.current === mine) setResult({ kind: 'saved', input });
@@ -253,6 +255,7 @@ export function IntegrationCard({
     setForgetError(null);
     try {
       onView(await (await getBackend()).forgetIntegration(id));
+      if (entry.source) useCredentialsStore.getState().bump();
       if (ra) {
         raSession.clear();
         setRaUser('');
@@ -304,7 +307,13 @@ export function IntegrationCard({
       }
     />
   ) : sheetKey ? (
-    <SheetToggle entry={entry} domId={domId} setting={sheetKey} />
+    <SheetToggle
+      entry={entry}
+      domId={domId}
+      setting={sheetKey}
+      ready={view.built && allSet}
+      describedBy={line ? stateId : undefined}
+    />
   ) : null;
 
   const quota = view.quota;
@@ -715,22 +724,30 @@ function SheetToggle({
   entry,
   domId,
   setting,
+  ready,
+  describedBy,
 }: {
   entry: Integration;
   domId: string;
   setting: keyof Settings['sources']['metadata'];
+  /** Built and every required field stored. */
+  ready: boolean;
+  describedBy?: string | undefined;
 }) {
   const t = useT();
   const metadata = useSettingsStore((s) => s.settings?.sources.metadata);
   const update = useSettingsStore((s) => s.update);
   const id = `${domId}-enabled`;
+  const checked = metadata?.[setting] === true;
   return (
     <div className="flex items-center gap-2.5">
       <Switch
         id={id}
         name={`integration-${entry.id}-enabled`}
-        checked={metadata?.[setting] === true}
-        disabled={!metadata}
+        checked={checked}
+        // An enabled service can always be turned off, like a source.
+        disabled={!metadata || !(checked || ready)}
+        aria-describedby={describedBy}
         onCheckedChange={(on) =>
           metadata &&
           void update({ sources: { metadata: { ...metadata, [setting]: on } } })

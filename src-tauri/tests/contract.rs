@@ -2,6 +2,7 @@
 //! exactly `src/ipc/contract.sample.json`.
 
 use coverly_core::credentials::CredentialKey;
+use coverly_core::fill::search::{Answered, SearchOutcome, SearchSource, SearchSummary};
 use coverly_core::identify::names::Region;
 use coverly_core::identify::IdMethod;
 use coverly_core::jobs::ItemErrorKind;
@@ -9,7 +10,7 @@ use coverly_core::matching::{PickReason, StrategyKind};
 use coverly_core::plan::{Counts, Decision, PlanNote};
 use coverly_core::profiles::Media;
 use coverly_core::progress::{PauseKind, Phase};
-use coverly_core::sources::{KeyCheck, MatchKind, Votes};
+use coverly_core::sources::{KeyCheck, MatchKind, SourceTrouble, TroubleKind, Votes};
 use coverly_core::volumes::Volume;
 use coverly_core::write::OverwritePolicy;
 use coverly_roms_lib::error::IpcError;
@@ -143,7 +144,7 @@ fn rust_serialises_the_shared_sample() {
             id: 4,
             generation: 3,
             state: JobState::Paused,
-            progress: Some(JobProgressView { phase: Phase::Apply, done: 2, total: 5, label: "Zelda (USA)".into() }),
+            progress: Some(JobProgressView { phase: Phase::Apply, done: 2, total: 5, label: "Zelda (USA)".into(), asking: None }),
             paused: Some(PauseView {
                 phase: Phase::Apply,
                 kind: PauseKind::Volume,
@@ -155,6 +156,31 @@ fn rust_serialises_the_shared_sample() {
                 per_system: vec![SystemCountsView { folder: "SFC".into(), auto: 3, review: 1, none: 1 }],
                 warnings: vec![],
                 offline: vec![OfflineView { id: "loc-card".into(), label: "CARD".into(), entries: 12 }],
+                troubles: vec![
+                    SourceTrouble { source: "steamgriddb".into(), kind: TroubleKind::MissingKey },
+                    SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::NotInBuild },
+                    SourceTrouble { source: "libretro".into(), kind: TroubleKind::NotResponding },
+                ],
+                search: SearchSummary {
+                    outcome: SearchOutcome::Partial,
+                    sources: vec![
+                        SearchSource {
+                            source: "libretro".into(),
+                            answered: Answered::Some,
+                            trouble: Some(TroubleKind::NotResponding),
+                            asked_at: Some(1_792_130_640),
+                        },
+                        SearchSource {
+                            source: "steamgriddb".into(),
+                            answered: Answered::Nothing,
+                            trouble: Some(TroubleKind::MissingKey),
+                            asked_at: None,
+                        },
+                    ],
+                    catalogues: vec!["gametdb".into()],
+                    not_searched: 7,
+                    not_offered: 2,
+                },
             }),
             decided: 1,
             skipped: 0,
@@ -204,7 +230,7 @@ fn rust_serialises_the_shared_sample() {
                 message: Some("write denied".into()),
             }),
         },
-        "job_progress": JobProgressEvent { job: 4, phase: Phase::Gather, done: 1, total: 5, label: "Zelda (USA)".into() },
+        "job_progress": JobProgressEvent { job: 4, phase: Phase::Gather, done: 1, total: 5, label: "Zelda (USA)".into(), asking: Some("libretro".into()) },
         "entries_updated": EntriesUpdatedEvent {
             generation: 3,
             entries: vec![EntryArtUpdate {
@@ -306,10 +332,12 @@ fn rust_reads_the_shared_requests() {
     assert_eq!(one.entry_ids, Some(vec![0, 2]));
     assert_eq!(one.strategy, StrategyKind::RomRegion);
     assert_eq!(one.overwrite, OverwritePolicy::Never);
+    assert!(one.refresh_sources.is_empty(), "may be left out");
     let all: FillRequest = serde_json::from_value(req["fill_request_all"].clone()).unwrap();
     assert_eq!(all.entry_ids, None);
     assert_eq!(all.media, vec![Media::Cover, Media::Title]);
     assert_eq!(all.overwrite, OverwritePolicy::Backup);
+    assert_eq!(all.refresh_sources, vec!["libretro"]);
     let decisions: Vec<DecisionIn> = serde_json::from_value(req["decisions"].clone()).unwrap();
     assert_eq!(
         decisions,
@@ -2430,6 +2458,7 @@ fn integration_views_match_the_shared_sample() {
             SourceTrouble { source: "steamgriddb".into(), kind: TroubleKind::Auth },
             SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::Exhausted },
             SourceTrouble { source: "libretro".into(), kind: TroubleKind::NotResponding },
+            SourceTrouble { source: "screenscraper".into(), kind: TroubleKind::NotInBuild },
         ],
         "integration_notices": [
             Notice { integration: "steamgriddb".into(), problem: Problem::Missing },
@@ -4645,6 +4674,7 @@ fn device_samples() -> Value {
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
     use coverly_core::devices::store::SystemPatch;
+    use coverly_core::devices::template::{Change, Exceptions, Offer, Offers, Template};
     use coverly_core::devices::view::{
         Both, Decided, Decision, DeviceRow, DeviceRows, RowSide, Status, Tally, Will,
     };
@@ -4887,6 +4917,7 @@ fn device_samples() -> Value {
             brings: Tally {
                 updates: 0,
                 dlc: usize::from(will == Will::Complete),
+                mods: 0,
             },
             all_updates: false,
             alone: false,
@@ -4912,10 +4943,22 @@ fn device_samples() -> Value {
         Fit::ExtractFirst,
         Fit::NotSupported(NotSupportedWhy::OlderUpdate),
         Fit::NoEmulator,
+        Fit::InArchive,
+        Fit::NotOnDiscs,
+        Fit::OtherRom,
+        Fit::OtherThere,
+        Fit::NotSame,
         Fit::NotKnown,
     ]
     .into_iter()
-    .map(|f| (f.key(), Tally { updates: 1, dlc: 2 }))
+    .map(|f| {
+        let tally = Tally {
+            updates: 1,
+            dlc: 2,
+            mods: 1,
+        };
+        (f.key(), tally)
+    })
     .collect();
     let read = DeviceReadEvent {
         id: "d1".into(),
@@ -4961,7 +5004,11 @@ fn device_samples() -> Value {
             to_decide: 2,
             held: 1,
             takeable: 7,
-            brings: Tally { updates: 3, dlc: 2 },
+            brings: Tally {
+                updates: 3,
+                dlc: 2,
+                mods: 1,
+            },
             stays: stays.clone(),
             all_updates: 1,
             chosen: 4,
@@ -5037,8 +5084,20 @@ fn device_samples() -> Value {
                         from: From::Game,
                     },
                 )],
-                items: vec![],
+                items: vec![ChoiceItem {
+                    item: Item {
+                        part: ChoicePart::Mods,
+                        rel: "Mods/Spanish.ips".into(),
+                        bytes: 300,
+                        version: None,
+                        newest: false,
+                        fit: Fit::Goes,
+                        on_device: Some(false),
+                    },
+                    take: true,
+                }],
                 gone: vec!["DLC/Extra.nsp".into()],
+                mods_away: false,
                 system_id: "switch".into(),
                 system_says: true,
                 unsure: false,
@@ -5145,6 +5204,25 @@ fn device_samples() -> Value {
                 ..read
             },
         ],
+        "device_templates": Offers {
+            templates: vec![Offer {
+                template: Template {
+                    id: "small-card".into(),
+                    name: "Small card".into(),
+                    built_in: true,
+                    parts: vec![(ChoicePart::Dlc, Take::No)],
+                },
+                changes: vec![Change {
+                    part: ChoicePart::Dlc,
+                    before: Take::All,
+                    after: Take::No,
+                }],
+            }],
+            exceptions: Exceptions {
+                systems: vec!["gba".into()],
+                games: 2,
+            },
+        },
         "device_steps": [
             Step::Waiting, Step::Listing, Step::Games, Step::Contents, Step::Checking,
         ],
@@ -5166,6 +5244,7 @@ fn device_samples() -> Value {
             IpcError::DeviceManyMissing { missing: 60, before: 220 },
             IpcError::DeviceCardFile { why: "read-only".into() },
             IpcError::DeviceChoiceChanged,
+            IpcError::DeviceTemplateExists,
             IpcError::DeviceReadOnly,
             IpcError::DeviceJobWaiting,
             IpcError::DeviceListLost,

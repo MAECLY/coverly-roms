@@ -14,13 +14,13 @@ the optional ones, and turn the online services on or off:
 | RetroAchievements     | Each game's achievements and the ones you have earned     | Your user name and web API key, from [your settings page](https://retroachievements.org/settings)       |
 | Switch name catalogue | Switch game names, publisher and date from the title ID   | Nothing; it stays off until you turn it on                                                              |
 | GameTDB               | Names, covers, 3D boxes and discs for Wii, GameCube, Wii U, 3DS, DS and PS3 | Nothing; off until you turn it on, and slow: one request every 30 seconds |
-| Wikidata              | The exact SteamGridDB game, title, publisher and date from the ID inside a Switch, PS3, PS4, PS5 or Vita game | Nothing; off until you turn it on |
-| x360db                | Name, studio and genres of Xbox 360 games                 | Nothing; off until you turn it on |
+| Wikidata              | The exact SteamGridDB game, title, publisher and date from the ID inside a Switch, PS3, PS4, PS5 or Vita game | Nothing; on by default, and you can turn it off |
+| x360db                | Name, studio and genres of Xbox 360 games                 | Nothing; on by default, and you can turn it off |
 | Coverly updates       | Checks GitHub for a new version of Coverly ROMs           | Nothing; turn it off in Settings → General                                                              |
 
-ScreenScraper also needs developer credentials built into the app, and the
-published versions do not carry them yet: its card shows "Not available", and
-you can save your account for when it arrives.
+ScreenScraper also needs a credential of the app, which the published versions
+carry since 0.6.4: you only add your account. If you build Coverly yourself,
+its card shows "Not available".
 
 **Getting a key.** "How to get the key" on each card opens the service's own
 account page, never a third-party site. SteamGridDB: sign in with Steam, open

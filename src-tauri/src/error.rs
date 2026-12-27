@@ -43,6 +43,9 @@ pub enum IpcError {
     JobRunning,
     #[error("there is no fill job")]
     NoJob,
+    /// The plan would not write a single image.
+    #[error("this plan writes nothing")]
+    NothingToWrite,
     #[error("the fill job was replaced by a newer one")]
     StaleJob,
     #[error("bad request: {0}")]
@@ -318,6 +321,9 @@ pub enum IpcError {
     /// chosen (devices spec §6).
     #[error("the games on screen are no longer those")]
     DeviceChoiceChanged,
+    /// A template with that name is there already.
+    #[error("a template with that name already exists")]
+    DeviceTemplateExists,
     #[error("that folder is part of the library")]
     DeviceIsLibrary,
     /// A folder that cannot be a device; `why` is the kebab-case reason.

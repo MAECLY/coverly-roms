@@ -44,6 +44,17 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     games do not go, or go without their DLC. A table shows the device and its
     systems, and where each value comes from. `coverly device rules --system`
     does the same.
+  - **Start from a template.** «Minimal», «Small card», «Full», or one you save
+    from a device. You see what changes before you apply it. The games you
+    chose are the same; demos go, or stop going, with their game if the
+    template says so. What systems and games say apart stays unless you ask to
+    remove it too. `coverly device template` does the same.
+  - **Mods beside the game, one by one.** In the sheet of a game, tick a
+    translation patch or a set of MSU-1 music from its `Mods` folder, also for
+    a game that is on the card already. It is copied beside the game with the
+    name that the emulator looks for. None goes by itself, and only one patch
+    of a game does: with it there, the original no longer starts. Remove it on
+    the console and it does not come back. Cheats and extras are not copied.
   - **From the library too.** «Take to…» in the menu of a game and with
     several selected, also with the disks away, and a block in the sheet of
     each game that says whether it goes on each device, and why.
@@ -83,6 +94,12 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - **Formats a frontend does not show.** When you organize for ES-DE, Batocera
   or Knulli, Coverly says which games will not appear in its list because of
   their format, like a `.cia` in ES-DE. They still go.
+- **Compressed disc games.** The library now lists the `.zip` and `.7z` of PS1,
+  PSP, PS2, Dreamcast, Saturn and Sega CD that hold one game: a disc, a disc
+  with its tracks, or all the discs of one title. Coverly looks at the list of
+  files inside and extracts nothing. Those with several games, with a password,
+  damaged or with no game of that system are not listed, and `coverly audit`
+  says why.
 
 ### Changed
 
@@ -94,10 +111,47 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Fixed
 
+- Checking the library no longer compares a compressed disc, like a `.cso`, in a
+  `.zip` with the catalogue, which never has its sum: it is known by its name.
 - Organizing for ES-DE, Batocera or Knulli no longer writes an `.m3u` playlist
   for the systems where they do not list it, like Neo Geo CD.
 - Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
   already happened with loose discs.
+- **Filling art says why it found nothing.** With libretro down and no
+  SteamGridDB key, the wizard ended in «Run (0)» and the job in «Finished»,
+  without a word about either.
+  - The last step says which sources could not answer, why and since when, and
+    leads to what helps: search again, set up a key or choose sources. A plan
+    that writes nothing can't be run.
+  - The step before the search lists where it will look, so a missing key is
+    seen first.
+  - Jobs says «Could not search» when nobody could answer.
+  - «Search again» really asks again. A libretro folder that is missing while
+    its server recovers is no longer remembered for two days as having no art.
+
+## [0.6.4] - 2026-12-26
+
+Integrations that could not be turned on, now can: ScreenScraper and IGDB.
+
+### Added
+
+- **ScreenScraper works.** The published versions now carry the credential that
+  ScreenScraper asks each app for. Add your own free account in Integrations,
+  test it and turn it on. Its searches can take a while when it is busy, and
+  Coverly waits for them.
+
+### Changed
+
+- Wikidata and x360db are on by default. Whoever turned them off keeps them
+  off. Wikidata gets the game IDs of Switch and PlayStation games, and GitHub the
+  title ID of Xbox 360 games; never file names or paths.
+
+### Fixed
+
+- IGDB can be turned on from its own card in Integrations, right after its keys.
+  Its switch was only in Sources.
+- The RetroAchievements card says that it asks for the Web API Key, not for the
+  password.
 
 ## [0.6.3] - 2026-12-26
 

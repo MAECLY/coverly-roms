@@ -316,4 +316,78 @@ describe('the devices of a game, in its sheet', () => {
     await user.click(on.getByRole('button', { name: 'Llevarlo' }));
     expect(await on.findByText('Sí, lo elegiste.')).toBeVisible();
   });
+
+  describe('its mods', () => {
+    const snes = (goes: DeviceRow['goes']) => (r: DeviceRow) =>
+      r.system_id === 'snes' && r.goes === goes && r.held_since === null;
+
+    it('none goes until it is ticked, and only one patch does', async () => {
+      start('chosen');
+      const id = await find(
+        (r) => snes('no')(r) && r.status === 'only-library',
+      );
+      await b.pickDeviceGames('dev-1', { games: [id], take: true });
+      show(id);
+      const on = await block();
+      const one = () =>
+        on.getByRole('checkbox', { name: 'Mod: Hard Mode.ips' });
+      const two = () =>
+        on.getByRole('checkbox', {
+          name: 'Mod: Spanish Translation (v1.1).bps',
+        });
+      expect(one()).not.toBeChecked();
+      expect(two()).not.toBeChecked();
+      expect(on.getByText(/ya no arrancará el original/)).toBeVisible();
+      expect(
+        on.getByText(
+          'Widescreen (Europe).bps: se queda en la biblioteca. Es para otra versión del juego.',
+        ),
+      ).toBeVisible();
+      await user.click(one());
+      await waitFor(() => expect(one()).toBeChecked());
+      await user.click(two());
+      await waitFor(() => expect(two()).toBeChecked());
+      expect(one()).not.toBeChecked();
+      // The device says nothing of them, so there is nothing to go back to.
+      expect(on.queryByRole('button', { name: /^Volver a lo de/ })).toBeNull();
+      await user.click(two());
+      await waitFor(() => expect(two()).not.toBeChecked());
+    });
+
+    it('a game that stays as it was gets one, and nothing else', async () => {
+      start('chosen');
+      show(await find((r) => snes('as-is')(r) && r.status === 'same'));
+      const on = await block();
+      await user.click(
+        on.getByRole('checkbox', { name: 'Mod: Hard Mode.ips' }),
+      );
+      expect(await on.findByText('Todavía le falta algo.')).toBeVisible();
+      expect(
+        on.getByText(
+          'Con lo elegido se añadirán 280 kB de actualizaciones, DLC y mods.',
+        ),
+      ).toBeVisible();
+      expect(on.queryByText('Actualizaciones')).toBeNull();
+    });
+
+    it('one that does not go shows none', async () => {
+      start('chosen');
+      show(await find((r) => snes('no')(r) && r.status === 'only-library'));
+      const on = await block();
+      expect(on.queryByRole('checkbox', { name: /^Mod:/ })).toBeNull();
+    });
+
+    it('says that their disk is not connected', async () => {
+      start('chosen');
+      const real = b.gameOnDevices.bind(b);
+      b.gameOnDevices = async (game) =>
+        (await real(game)).map((on) => ({
+          ...on,
+          mods_away: true,
+          items: on.items.filter((i) => i.part !== 'mods'),
+        }));
+      show(await find(snes('as-is')));
+      expect((await block()).getByText(/no está conectada/)).toBeVisible();
+    });
+  });
 });

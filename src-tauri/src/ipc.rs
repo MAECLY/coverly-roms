@@ -62,6 +62,7 @@ use coverly_core::devices::choice::{ChoicePart, Picked, Take};
 use coverly_core::devices::draft::{Choice, Draft, DraftSpace};
 use coverly_core::devices::space::Space;
 use coverly_core::devices::store::SystemPatch;
+use coverly_core::devices::template::Offers;
 use coverly_core::devices::view::{Decided, DeviceRows, RowsQuery};
 use coverly_core::library::reclaim::ReclaimItem;
 use coverly_core::library::storage::Problems;
@@ -744,6 +745,42 @@ pub async fn forget_device_answers(
     game: String,
 ) -> Result<(), IpcError> {
     blocking(move || app.state::<AppState>().forget_device_answers(&id, &game)).await
+}
+
+/// The templates, and what each one would do to a device.
+#[tauri::command]
+pub async fn device_templates(app: AppHandle, id: String) -> Result<Offers, IpcError> {
+    blocking(move || app.state::<AppState>().device_templates(&id)).await
+}
+
+/// Copies what a template says to a device.
+#[tauri::command]
+pub async fn apply_device_template(
+    app: AppHandle,
+    id: String,
+    template: String,
+    drop_exceptions: bool,
+) -> Result<(), IpcError> {
+    blocking(move || {
+        (app.state::<AppState>()).apply_device_template(&id, &template, drop_exceptions)
+    })
+    .await
+}
+
+/// Keeps what a device says now with a name.
+#[tauri::command]
+pub async fn save_device_template(
+    app: AppHandle,
+    id: String,
+    name: String,
+) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().save_device_template(&id, &name)).await
+}
+
+/// Forgets one of the user's templates. No device changes.
+#[tauri::command]
+pub async fn delete_device_template(app: AppHandle, template: String) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().delete_device_template(&template)).await
 }
 
 /// The space that the whole library would take, before it is chosen.

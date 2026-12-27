@@ -21,7 +21,7 @@ use super::{
     is_left_out, list_dir, real_dir, ArtPlace, Device, DeviceError, Lineage, NoWay, Place,
     PlaceRole,
 };
-use crate::library::snapshot::{rel, GameKind, ScannedGame, ScannedRoot};
+use crate::library::snapshot::{is_archive, rel, GameKind, ScannedGame, ScannedRoot};
 use crate::library::LibraryDb;
 use crate::organize::{cluster_size, file_system_is_fat32};
 use crate::profiles::{Profile, ProfileFolder};
@@ -485,7 +485,14 @@ fn read_folder(
     let scanned = ScannedRoot::from_scan(&scan, path, &games_dir);
     holes.extend(disagreements(&listing, &scanned));
     holes.extend(hidden_by_links(&kept, &listing, &scanned));
-    holes.extend(scanned.unread.iter().cloned());
+    // A closed archive that was no game of the card says nothing of the rest.
+    let was_there = |u: &str| (kept.iter()).any(|g| g.missing_since.is_none() && g.rel_path == u);
+    let unread = scanned.unread.iter();
+    holes.extend(
+        unread
+            .filter(|u| !is_archive(&path.join(u)) || was_there(u))
+            .cloned(),
+    );
     let had_games = card.only.is_none() && kept.iter().any(|g| g.missing_since.is_none());
     if !scanned.readable || (scanned.games.is_empty() && had_games) {
         holes.insert(roms.clone());
@@ -835,6 +842,9 @@ struct CardMemory<'a> {
     root: &'a Path,
     sheets: HashMap<&'a str, &'a [String]>,
     folders: HashMap<&'a str, bool>,
+    /// Its games of one file, and their system: an archive that was one of
+    /// them still is.
+    games: HashMap<&'a str, &'a str>,
     listing: &'a Listing,
     learned: BTreeMap<String, Evidence>,
 }
@@ -850,6 +860,7 @@ impl<'a> CardMemory<'a> {
             root,
             sheets: HashMap::new(),
             folders: HashMap::new(),
+            games: HashMap::new(),
             listing,
             learned: BTreeMap::new(),
         };
@@ -858,6 +869,9 @@ impl<'a> CardMemory<'a> {
                 (listing.files.get(&f.rel_path)).is_some_and(|l| f.holds(l.size, l.mtime_ns, shift))
             };
             for f in g.files.iter().filter(|f| as_it_was(f)) {
+                if f.rel_path == g.rel_path {
+                    out.games.insert(&f.rel_path, &g.system_id);
+                }
                 for item in f.evidence.iter().flat_map(|e| &e.items) {
                     if let Evidence::Sheet { names } = item {
                         out.sheets.insert(&f.rel_path, names);
@@ -956,5 +970,9 @@ impl ScanMemory for CardMemory<'_> {
     }
     fn learned_folder(&mut self, dir: &Path, is: bool) {
         (self.learned).insert(rel(dir, self.root), Evidence::Folder { console: is });
+    }
+    fn is_packed_game(&self, path: &Path, system: &str) -> bool {
+        let of = self.games.get(rel(path, self.root).as_str());
+        of.is_some_and(|id| *id == system)
     }
 }

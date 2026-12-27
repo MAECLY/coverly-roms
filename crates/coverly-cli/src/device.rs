@@ -46,6 +46,7 @@ use serde_json::json;
 
 use crate::device_choice::{self, MissingArgs, PickArgs, RulesArgs};
 use crate::device_sync::{self, SyncArgs};
+use crate::device_template::{self, TemplateCommand};
 use crate::library::{forbidden, library_dir, library_failure, now_unix, open_db};
 use crate::library_check::open_cache;
 use crate::library_collection::layout_of;
@@ -92,6 +93,10 @@ enum DeviceCommand {
     Missing(MissingArgs),
     /// Show or change what goes with every game, or with one.
     Rules(RulesArgs),
+    /// A few answers with a name, to start from: see them, copy them to a
+    /// device, or keep the ones of a device.
+    #[command(subcommand)]
+    Template(TemplateCommand),
     /// Say that a game of the device is one of the library's.
     Pair(PairArgs),
     /// Say that a game of the device is not the library's one it is with.
@@ -287,6 +292,7 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
         DeviceCommand::Sync(a) => device_sync::sync(&mut db, &dir, &cache()?, a),
         DeviceCommand::Missing(a) => device_choice::missing(&mut db, &cache()?, a),
         DeviceCommand::Rules(a) => device_choice::rules(&mut db, &cache()?, a),
+        DeviceCommand::Template(a) => device_template::run(&db, a),
         DeviceCommand::Pair(a) => pair(&mut db, &cache()?, &a.id, &a.game, Some(&a.library_game)),
         DeviceCommand::Split(a) => pair(&mut db, &cache()?, &a.id, &a.game, None),
     }
@@ -303,6 +309,8 @@ pub(crate) fn failure(e: DeviceError) -> Failure {
         }
         DeviceError::NotConnected => 3,
         DeviceError::BadName
+        | DeviceError::NameTaken
+        | DeviceError::NoTemplate
         | DeviceError::BadProfile
         | DeviceError::BadFolder(_)
         | DeviceError::BadChoice => 2,
@@ -382,19 +390,24 @@ pub(crate) fn storage(device: &Device) -> Result<&DeviceStorage, Failure> {
     (device.storages.first()).ok_or_else(|| failure(DeviceError::NotFound))
 }
 
+/// The id of a system as the library has it: it may be written in capitals.
+pub(crate) fn system_id(systems: &SystemDb, text: &str) -> Result<String, Failure> {
+    match systems.get(text) {
+        Some(known) => Ok(known.id.clone()),
+        None => Err(Failure::usage(format!(
+            "unknown system {}; see `coverly systems`",
+            one_line(text)
+        ))),
+    }
+}
+
 fn folders(given: &[String], systems: &SystemDb) -> Result<Vec<SystemPatch>, Failure> {
     (given.iter())
         .map(|text| {
             let (system, name) = (text.split_once('='))
                 .ok_or_else(|| Failure::usage("--folder is SYSTEM=NAME, as psx=PS1"))?;
-            if systems.get(system).is_none() {
-                return Err(Failure::usage(format!(
-                    "unknown system {}; see `coverly systems`",
-                    one_line(system)
-                )));
-            }
             Ok(SystemPatch {
-                system_id: system.to_string(),
+                system_id: system_id(systems, system)?,
                 folder: (!name.is_empty()).then(|| name.to_string()),
                 ..SystemPatch::default()
             })
@@ -971,15 +984,12 @@ fn compare(
     let systems = SystemDb::builtin();
     let target = device(db, &args.id)?;
     let id = storage(&target)?.id.clone();
-    if let Some(system) = args.system.as_deref().filter(|s| systems.get(s).is_none()) {
-        return Err(Failure::usage(format!(
-            "unknown system {}; see `coverly systems`",
-            one_line(system)
-        )));
-    }
+    let system = (args.system.as_deref())
+        .map(|s| system_id(&systems, s))
+        .transpose()?;
     let query = RowsQuery {
         status: args.status,
-        system: args.system.clone(),
+        system,
         limit: usize::MAX,
         ..RowsQuery::default()
     };

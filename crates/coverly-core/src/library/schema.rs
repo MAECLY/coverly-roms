@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 11;
+pub const SCHEMA_VERSION: i32 = 12;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -596,6 +596,16 @@ INSERT OR IGNORE INTO device_held (storage_id, game_id, since)
   GROUP BY storage_id, game_id;
 ";
 
+/// v11 → v12 (devices spec V26): the templates that the user saved.
+pub(crate) const SCHEMA_V12: &str = "
+CREATE TABLE IF NOT EXISTS device_templates (
+  id             TEXT PRIMARY KEY,
+  library_id     TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+  name           TEXT NOT NULL,
+  rules_json     TEXT NOT NULL               -- [[part, take], …]
+);
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
@@ -610,6 +620,7 @@ pub(crate) fn step(from: i32) -> Option<&'static str> {
         8 => Some(SCHEMA_V9),
         9 => Some(SCHEMA_V10),
         10 => Some(SCHEMA_V11),
+        11 => Some(SCHEMA_V12),
         _ => None,
     }
 }

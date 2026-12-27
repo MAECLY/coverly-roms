@@ -437,6 +437,8 @@ impl From<DeviceError> for IpcError {
             },
             DeviceError::ReadOnly => IpcError::DeviceReadOnly,
             DeviceError::BadName => IpcError::BadRequest("the name is empty or too long".into()),
+            DeviceError::NameTaken => IpcError::DeviceTemplateExists,
+            DeviceError::NoTemplate => IpcError::BadRequest("unknown template".into()),
             DeviceError::BadProfile => IpcError::BadRequest("unknown frontend".into()),
             DeviceError::BadFolder(folder) => IpcError::DeviceBadFolder { folder },
             DeviceError::BadChoice => IpcError::BadRequest("that cannot be chosen".into()),

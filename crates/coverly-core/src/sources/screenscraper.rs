@@ -33,6 +33,12 @@ pub const SOFTNAME: &str = concat!("CoverlyROMs-", env!("CARGO_PKG_VERSION"));
 pub const MIN_INTERVAL: Duration = Duration::from_millis(1200);
 pub const GAME_TTL_SECS: i64 = 7 * 24 * 3600;
 const MAX_JSON_BYTES: u64 = 4 * 1024 * 1024;
+/// How long a search may take. The service is slow when it is busy: on
+/// 2026-12-26 it took 24 s for a game and 39 s for a search by title, over
+/// the 30 s of the settings. The images come at once and keep those.
+const SEARCH_TIMEOUT: Duration = Duration::from_secs(90);
+/// The endpoints that wait [`SEARCH_TIMEOUT`].
+const SEARCHES: [&str; 2] = ["/jeuInfos.php", "/jeuRecherche.php"];
 const MAX_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_NAME_CHARS: usize = 200;
 const MAX_THREADS: u64 = 6;
@@ -128,6 +134,20 @@ pub fn media_types(media: Media, arcade: bool, bezel: BezelRatio) -> &'static [&
         },
         _ => &[],
     }
+}
+
+/// [`media_types`] for `system`. Arcade-family systems that are not
+/// `arcade` (Type X) keep their covers as flyers too (spec
+/// 2026-10-26-pc-arcade P11).
+fn types_of(system: &System, media: Media, bezel: BezelRatio) -> &'static [&'static str] {
+    let arcade = system.arcade || system.family == Family::Arcade;
+    media_types(media, arcade, bezel)
+}
+
+/// Whether ScreenScraper has `media` for `system`, also in a build that
+/// cannot ask it.
+pub fn offers(system: &System, media: Media) -> bool {
+    system.screenscraper.is_some() && !types_of(system, media, BezelRatio::default()).is_empty()
 }
 
 /// ScreenScraper's region codes, which release dates also use.
@@ -823,8 +843,11 @@ impl<'a> ScreenScraperSource<'a> {
         let resp = {
             let _slot = threads.acquire();
             let _start = self.spacing.acquire();
-            self.http
-                .get(&HttpRequest::get(url).forbidden_passes().max_bytes(max))
+            let mut req = HttpRequest::get(url).forbidden_passes().max_bytes(max);
+            if SEARCHES.iter().any(|s| public.ends_with(s)) {
+                req = req.timeout(SEARCH_TIMEOUT);
+            }
+            self.http.get(&req)
         };
         let resp = resp.map_err(|e| match e {
             NetError::Status { status, .. } => NetError::Status {
@@ -1224,6 +1247,10 @@ impl<'a> ScreenScraperSource<'a> {
 }
 
 impl ArtSource for ScreenScraperSource<'_> {
+    fn offers(&self, system: &System, media: Media) -> bool {
+        offers(system, media)
+    }
+
     fn id(&self) -> &str {
         SOURCE_ID
     }
@@ -1235,13 +1262,7 @@ impl ArtSource for ScreenScraperSource<'_> {
                 system: q.system.name.clone(),
             });
         };
-        // Arcade-family systems that are not `arcade` (Type X) keep their
-        // covers as flyers too (spec 2026-10-26-pc-arcade P11).
-        let types = media_types(
-            q.media,
-            q.system.arcade || q.system.family == Family::Arcade,
-            q.bezel,
-        );
+        let types = types_of(q.system, q.media, q.bezel);
         if types.is_empty() {
             return Ok(Vec::new());
         }
@@ -1398,6 +1419,39 @@ mod tests {
         assert_eq!(ss_region("ss"), None);
         assert_eq!(enc("box-2D(us)"), "box-2D%28us%29");
         assert_eq!(enc("a b&c=d"), "a%20b%26c%3Dd");
+    }
+
+    /// Keeps the wait each request asked for.
+    struct Waits(Mutex<Vec<Option<Duration>>>);
+    impl Http for Waits {
+        fn get(&self, req: &HttpRequest) -> Result<HttpResponse, NetError> {
+            self.0.lock().unwrap().push(req.timeout);
+            Err(NetError::Timeout)
+        }
+    }
+
+    #[test]
+    fn searches_wait_for_a_busy_service_and_the_rest_does_not() {
+        let http = Waits(Mutex::new(Vec::new()));
+        let cache = Cache::in_memory().unwrap();
+        let dev = DevCredentials::from_values(Some("dev"), Some("devpw")).unwrap();
+        let cfg = SsConfig {
+            min_interval: Duration::ZERO,
+            ..SsConfig::default()
+        };
+        let src = ScreenScraperSource::new(&http, &cache, dev, None, cfg);
+        for endpoint in [
+            "jeuInfos.php",
+            "jeuRecherche.php",
+            "ssuserInfos.php",
+            "mediaJeu.php",
+        ] {
+            let _ = src.send(&src.api_url(endpoint, &[]), 10);
+        }
+        assert_eq!(
+            *http.0.lock().unwrap(),
+            [Some(SEARCH_TIMEOUT), Some(SEARCH_TIMEOUT), None, None]
+        );
     }
 
     #[test]

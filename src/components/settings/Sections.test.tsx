@@ -79,7 +79,7 @@ describe('settings sections', () => {
     const panel = await open('about');
     expect(
       within(panel).getByText(
-        'No telemetry: Coverly ROMs only contacts the art and data sources you enable (including the Switch catalogue and its online fallback) and, unless you turn it off, the update server.',
+        'No telemetry: Coverly ROMs only contacts the art and data sources that are on (including the Switch catalogue and its online fallback) and, unless you turn it off, the update server.',
       ),
     ).toBeInTheDocument();
   });
@@ -92,7 +92,7 @@ describe('settings sections', () => {
     const panel = await screen.findByRole('tabpanel');
     expect(
       within(panel).getByText(
-        'Sin telemetría: Coverly ROMs solo contacta con las fuentes de arte y de datos que actives (incluido el catálogo de Switch y su respaldo en línea) y, salvo que lo desactives, con el servidor de actualizaciones.',
+        'Sin telemetría: Coverly ROMs solo contacta con las fuentes de arte y de datos que estén activadas (incluido el catálogo de Switch y su respaldo en línea) y, salvo que lo desactives, con el servidor de actualizaciones.',
       ),
     ).toBeInTheDocument();
   });

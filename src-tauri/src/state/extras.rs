@@ -177,13 +177,7 @@ impl AppState {
     /// the session (part D D22): the `library-entries-updated` payload for
     /// entry `id`, or `None` once another library is open.
     fn refresh_counts(&self, generation: u64, id: u32, dir: &Path) -> Option<EntriesUpdatedEvent> {
-        refresh_counts_in(
-            &self.session,
-            &self.settings().scan_options(),
-            generation,
-            id,
-            dir,
-        )
+        refresh_counts_in(&self.session, &self.scan_options(), generation, id, dir)
     }
 
     /// The listing `rev` of entry `id` and its game folder, once the
@@ -362,7 +356,7 @@ impl AppState {
                 trash: Arc::clone(&self.trash),
                 extras: Arc::clone(&self.extras),
                 session: Arc::clone(&self.session),
-                opts: self.settings().scan_options(),
+                opts: self.scan_options(),
                 events,
             },
             n,
@@ -415,7 +409,7 @@ impl AppState {
                 trash: Arc::clone(&self.trash),
                 extras: Arc::clone(&self.extras),
                 session: Arc::clone(&self.session),
-                opts: self.settings().scan_options(),
+                opts: self.scan_options(),
                 events,
             },
             files.len(),

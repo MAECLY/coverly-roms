@@ -1,5 +1,6 @@
 //! Library DB schema v11 (devices spec §3, V28, V29): what was left on each
-//! device and what was removed there. It reaches the library of everybody.
+//! device and what was removed there; and v12 (V26): the templates. They reach
+//! the library of everybody.
 
 use coverly_core::library::{LibraryDb, SCHEMA_VERSION};
 use rusqlite::Connection;
@@ -7,8 +8,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// Schema v1 … v7 as released in 0.6.1, and v1 … v10, verbatim.
+/// v11 was never in a release.
 const SCHEMA_V7: &str = include_str!("fixtures/library/schema-v7.sql");
 const SCHEMA_V10: &str = include_str!("fixtures/library/schema-v10.sql");
+const SCHEMA_V11: &str = include_str!("fixtures/library/schema-v11.sql");
 
 /// Of every kind of thing a library in use holds.
 const IN_USE: &str = r#"
@@ -63,7 +66,7 @@ INSERT INTO device_games (id, storage_id, system_id, title, rel_path, kind, game
   VALUES ('dg6', 's1', 'snes', 'E2', 'Roms/SFC/E2.sfc', 'base', 'g4', 'other-version', 'yes', 1, 66),
          ('dg7', 's1', 'snes', 'F', 'Roms/SFC/F.zip', 'base', 'g5', 'same', 'no-device', 1, 67);
 INSERT INTO device_collections VALUES ('d1', 'c1'), ('d1', 'c2');
-INSERT INTO device_picks VALUES ('d1', 'g1', 1, 1), ('d1', 'g3', 0, 0);
+INSERT INTO device_picks (device_id, game_id, take, as_is) VALUES ('d1', 'g1', 1, 1), ('d1', 'g3', 0, 0);
 INSERT INTO device_rules (device_id, system_id, game_id, part, take)
   VALUES ('d1', NULL, NULL, 'dlc', 0), ('d1', 'gba', NULL, 'art', 0), ('d1', NULL, 'g1', 'updates', 2);
 INSERT INTO device_item_rules VALUES ('d1', 'g1', 'DLC/x.nsp', 1);
@@ -141,7 +144,7 @@ fn number(db: &LibraryDb, what: &str) -> i64 {
 }
 
 #[test]
-fn a_v10_library_with_followed_collections_and_single_answers_opens_as_v11() {
+fn a_v10_library_with_followed_collections_and_single_answers_opens_with_what_is_held() {
     let db = migrates_whole(10, &[SCHEMA_V10, IN_USE, DEVICE]);
     assert_eq!(number(&db, "device_collections"), 2);
     assert_eq!(number(&db, "device_picks WHERE beside = 0"), 2);
@@ -166,9 +169,35 @@ fn what_was_missing_is_held_after_the_migration() {
 }
 
 #[test]
-fn a_0_6_1_library_opens_as_v11() {
+fn a_v11_library_with_what_was_left_there_opens_as_v12() {
+    let left = "INSERT INTO device_left VALUES
+        ('s1', 'Roms/SFC/A.sfc', 'g1', 'base', 1, 1, '0', '0', 1, 'j');
+        INSERT INTO device_held VALUES ('s1', 'g2', 77);";
+    let db = migrates_whole(11, &[SCHEMA_V11, IN_USE, DEVICE, left]);
+    assert_eq!(number(&db, "device_templates"), 0);
+}
+
+#[test]
+fn templates_outlive_their_device_and_go_with_the_library() {
     let db = migrates_whole(7, &[SCHEMA_V7, IN_USE]);
-    for table in ["devices", "device_picks", "device_left", "device_held"] {
+    let put = "INSERT INTO device_templates VALUES ('t', 'lib', 'Para el tren', '[]')";
+    db.conn().execute(put, []).unwrap();
+    db.conn().execute("DELETE FROM devices", []).unwrap();
+    assert_eq!(number(&db, "device_templates"), 1);
+    db.conn().execute("DELETE FROM libraries", []).unwrap();
+    assert_eq!(number(&db, "device_templates"), 0);
+}
+
+#[test]
+fn a_0_6_1_library_opens_as_v12() {
+    let db = migrates_whole(7, &[SCHEMA_V7, IN_USE]);
+    for table in [
+        "devices",
+        "device_picks",
+        "device_left",
+        "device_held",
+        "device_templates",
+    ] {
         assert_eq!(number(&db, table), 0, "{table}");
     }
 }

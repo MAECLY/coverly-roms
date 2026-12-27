@@ -15,6 +15,7 @@ use crate::identify::names::parse_name;
 use crate::systems::SystemDb;
 
 use super::keys::KeyedUnit;
+use super::proof::is_packed_set;
 use super::units::{Unit, UnitKind};
 use super::ReportWhy;
 
@@ -98,6 +99,8 @@ impl Kept {
                 of.extend(first.map(|key| (n, key)));
             }
         }
+        // An archive that never leaves does not hold back the loose ones.
+        of.retain(|n, _| !units.get(*n).is_some_and(is_packed_set));
         let stay: Vec<SetKey> = (units.len()..all.len())
             .filter_map(|n| of.remove(&n))
             .collect();

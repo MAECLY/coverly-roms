@@ -54,6 +54,14 @@ nombre o formato, se aparta en vez de copiarse otra vez. No pisa ningún
 archivo, las copias entre discos se verifican y un trabajo interrumpido se
 puede reanudar o deshacer.
 
+**Juegos de disco comprimidos.** En la biblioteca, un `.zip` o `.7z` en la
+carpeta de PS1, PSP, PS2, Dreamcast, Saturn o Sega CD aparece si dentro hay un
+juego: una imagen de disco, un `.cue` o `.gdi` con sus pistas, o todos los
+discos de un título. Sigue comprimido, y su tamaño es el del comprimido. Los que
+tienen varios juegos, contraseña, daños o nada de ese sistema no aparecen;
+`coverly audit` dice por qué. Al copiarlo a un dispositivo, Coverly lo extrae si
+dentro hay un solo archivo; un disco con sus pistas se queda, y el plan lo dice.
+
 **133 sistemas, de los cartuchos a las consolas actuales.** De la Atari 2600 a
 la PlayStation 5, cada uno con los nombres de carpeta que usan los formatos.
 Las imágenes de disco y los comprimidos se identifican por lo que llevan
@@ -187,8 +195,9 @@ cuenta (las versiones publicadas aún no lo incluyen) y, solo si lo activas con
 tus claves de Twitch, de IGDB, que se muestra
 en vivo y no se guarda. Edita cualquier campo en el sitio: tu valor manda sobre
 todas las fuentes, sobrevive a un nuevo escaneo o a un cambio de nombre, y
-«Volver a GameTDB» (o a la fuente que sea) recupera el de la fuente. Las listas
-completas de GameTDB, Wikidata y x360db añaden más datos si las activas. Cada
+«Volver a GameTDB» (o a la fuente que sea) recupera el de la fuente. Wikidata
+y x360db añaden más datos, y las listas completas de GameTDB también si las
+activas. Cada
 imagen dice de dónde viene: fuente, autor, idioma, formato y tamaño, con un
 enlace al original. Los ids
 externos (ScreenScraper, SteamGridDB, IGDB, Wikidata, Steam, RetroAchievements,
@@ -298,7 +307,9 @@ Cuatro pasos. Los dos primeros no escriben nada.
    firmware o frontend y te enseña cada sistema con lo que le falta.
 2. **Prueba el trabajo antes de hacerlo.** La simulación identifica cada ROM,
    elige la imagen y te enseña el plan entero. Hasta que pulsas **Ejecutar**
-   (o pasas `--apply`), no se escribe nada.
+   (o pasas `--apply`), no se escribe nada. Antes de buscar ves qué fuentes se
+   van a usar y a cuál le falta la clave. Si ninguna puede responder, Coverly
+   dice cuál falla y por qué, y puedes buscar otra vez.
 3. **Decide solo las dudosas.** Esperan en una cola que recorres con el
    teclado, y la elegida dice por qué.
 4. **Aplica, y deshaz si no te convence.** Las imágenes se escriben de una en

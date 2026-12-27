@@ -305,25 +305,31 @@ export type DeviceTodo = (typeof DEVICE_TODOS)[number];
 export const DEVICE_ART_PLACES = ['card', 'internal', 'unknown'] as const;
 export type DeviceArtPlace = (typeof DEVICE_ART_PLACES)[number];
 
-/** A number of updates and of DLC. */
+/** A number of updates, of DLC and of mods. */
 export interface DeviceTally {
   updates: number;
   dlc: number;
+  mods: number;
 }
 
-/** Why an update or a DLC stays in the library. */
+/** Why an update, a DLC or a mod stays in the library. */
 export const DEVICE_STAYS = [
   'installed-in-emulator',
   'extract-first',
   'not-supported',
   'no-emulator',
+  'in-archive',
+  'not-on-discs',
+  'other-rom',
+  'other-there',
+  'not-same',
   'not-known',
 ] as const;
 export type DeviceStays = Partial<
   Record<(typeof DEVICE_STAYS)[number], DeviceTally>
 >;
 
-/** An update or a DLC of a game. */
+/** An update, a DLC or a mod of a game. */
 export interface DeviceItem {
   part: string;
   /** Its path inside the game. */
@@ -624,6 +630,27 @@ export interface DeviceAnswers {
   emulators: DeviceSystemEmulator[];
 }
 
+/** A few answers with a name, and what they would change of a device. */
+export interface DeviceTemplate {
+  id: string;
+  /** Of Coverly's, in English: the app has its own names. */
+  name: string;
+  built_in: boolean;
+  parts: [string, DeviceTake][];
+  changes: { part: string; before: DeviceTake; after: DeviceTake }[];
+}
+
+/** Who answers by itself of the parts of a template. */
+export interface DeviceTemplateExceptions {
+  systems: string[];
+  games: number;
+}
+
+export interface DeviceTemplates {
+  templates: DeviceTemplate[];
+  exceptions: DeviceTemplateExceptions;
+}
+
 /** A game of the library on one device, for its sheet. */
 export interface GameOnDevice {
   device_id: string;
@@ -647,6 +674,8 @@ export interface GameOnDevice {
   items: DeviceChoiceItem[];
   /** Answered by themselves, and no longer in the library. */
   gone: string[];
+  /** It has mods, in a location that is not connected. */
+  mods_away: boolean;
   /** It does not go as far as it is known: a collection may take it. */
   unsure: boolean;
   /** Another version or copy of it goes, or is there, instead. */

@@ -267,6 +267,7 @@ mod tests {
             embedded_first: false,
             no_emulator: false,
             pc_only: false,
+            packed: false,
         }
     }
 

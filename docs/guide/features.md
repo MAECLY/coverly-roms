@@ -50,6 +50,15 @@ pages saved as `.zip` and damaged or multi-game archives stay where they are.
 Nothing is clobbered, copies across drives are verified, and an interrupted job
 can be resumed or undone.
 
+**Compressed disc games.** In the library, a `.zip` or `.7z` in the folder of
+PS1, PSP, PS2, Dreamcast, Saturn or Sega CD is listed when it holds one game: a
+disc image, a `.cue` or `.gdi` with its tracks, or all the discs of one title.
+It stays compressed, and its size is the one of the archive. Archives with
+several games, with a password, damaged or with nothing of that system are not
+listed; `coverly audit` says why. When you copy one to a device, Coverly
+extracts it if there is a single file inside; a disc with its tracks stays, and
+the plan says so.
+
 **133 systems, from cartridges to current consoles.** From the Atari 2600 to
 the PlayStation 5, each under the folder names the layouts use. Disc images and
 archives are identified from what is inside them. GameCube, Wii, Wii U, 3DS,
@@ -174,8 +183,8 @@ with your account (the published builds do not include it yet), and,
 only if you turn it on with your own Twitch keys, from IGDB, which is shown
 live and never saved. Edit any field in place; your value wins over every
 source, survives a rescan or a rename, and «Revert to GameTDB» (or whichever
-source) brings the source's value back. GameTDB's full lists, Wikidata and
-x360db add more facts if you turn them on. Each image says where it came from:
+source) brings the source's value back. Wikidata and x360db add
+more facts, and so do GameTDB's full lists if you turn them on. Each image says where it came from:
 source, author, language, format and size, with a link to the original. External ids (ScreenScraper,
 SteamGridDB, IGDB, Wikidata, Steam, RetroAchievements, Microsoft Store) can be
 corrected by hand and open the game's page on that site. «Open full sheet»
@@ -276,7 +285,9 @@ Four steps. The first two write nothing.
    frontend's layout and shows every system with what it lacks.
 2. **Rehearse the job first.** The dry run identifies each ROM, picks the
    image and shows the whole plan. Nothing is written until you press **Run**
-   (or pass `--apply`).
+   (or pass `--apply`). Before the search you see which sources will be used
+   and which one lacks its key. If none can answer, Coverly says which one
+   fails and why, and you can search again.
 3. **Decide only the doubtful ones.** They wait in a queue you can clear from
    the keyboard, and each pick says why it was picked.
 4. **Apply it, and undo it if you change your mind.** Images are written one at

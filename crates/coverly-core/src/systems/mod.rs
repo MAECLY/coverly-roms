@@ -104,6 +104,10 @@ pub struct System {
     /// Runs only on PC hardware (Taito Type X): the library shelf says so;
     /// no loader is named (spec 2026-10-26-pc-arcade P9).
     pub pc_only: bool,
+    /// The `.zip` and `.7z` in its folder are looked into, and one with a
+    /// single game of the system is listed. They are no extensions of the
+    /// system: no emulator is said to open them.
+    pub packed: bool,
 }
 
 impl System {
@@ -187,6 +191,9 @@ struct RawSystem {
     /// PC arcade: a user file using it is rejected by an older Coverly
     /// (`deny_unknown_fields`), as spec 2026-10-26-pc-arcade accepts.
     pc_only: Option<bool>,
+    /// A user file using it is rejected by an older Coverly
+    /// (`deny_unknown_fields`).
+    packed: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -214,7 +221,7 @@ impl SystemDb {
     ///
     /// Ids are trimmed and lowercased, aliases are trimmed (empty ones are
     /// dropped). An entry whose `id` already exists overrides it: `name`, `libretro`,
-    /// `arcade`, `multi_file`, `header`, `dats`, `screenscraper`, `embedded_first`, `no_emulator` and `pc_only` replace the current values when given;
+    /// `arcade`, `multi_file`, `header`, `dats`, `screenscraper`, `embedded_first`, `no_emulator`, `pc_only` and `packed` replace the current values when given;
     /// `aliases`, `extensions`, `weak_extensions`, `scoped_aliases` and
     /// `libretro_also` are added to the current lists (without repeats). An
     /// alias claimed by an override is removed from any other system (and from its scoped aliases), so the user file
@@ -326,6 +333,7 @@ impl SystemDb {
                     embedded_first: false,
                     no_emulator: false,
                     pc_only: false,
+                    packed: false,
                 });
                 self.systems.len() - 1
             }
@@ -360,6 +368,9 @@ impl SystemDb {
         }
         if let Some(pc_only) = raw.pc_only {
             system.pc_only = pc_only;
+        }
+        if let Some(packed) = raw.packed {
+            system.packed = packed;
         }
         // An unknown family is ignored silently (the crate has no logger):
         // the current value, or the default of a new system, is kept.
