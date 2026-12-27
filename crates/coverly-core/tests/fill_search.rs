@@ -897,7 +897,7 @@ const FBNEO: &str = "/metadat/fbneo-split/FBNeo%20-%20Arcade%20Games.dat";
 /// One invented arcade set, with a cover under its full name.
 fn arcade() -> World {
     let w = world();
-    esde_games(&w, &["cps1/tincomet.zip"]);
+    esde_games(&w, &["cps1/tcw9001.zip"]);
     w.server.serve_libretro_root(&["MAME", GBA, SNES]);
     let covers = ["Tin Comet (World 900101).png"];
     w.server
@@ -964,7 +964,7 @@ fn an_arcade_set_without_its_catalogue_was_not_searched() {
         // The others were found by their names, and nothing is said of them.
         let why = reasons(&p);
         assert_eq!(why.len(), 1, "{how}: {why:?}");
-        assert_eq!(why[0].0, "tincomet", "{how}");
+        assert_eq!(why[0].0, "tcw9001", "{how}");
         assert!(not_searched(&[CATALOGUES_ID], true)(why[0].2), "{why:?}");
         assert_eq!(p.totals.not_searched, 1, "{how}");
         let s = search(&p);
@@ -985,7 +985,7 @@ fn an_arcade_set_without_its_catalogue_was_not_searched() {
         w.at.database = up;
         w.server.mock_prefix("/metadat/", MockResponse::status(404));
         let game = "Tin Comet (World 900101)";
-        w.server.mock(FBNEO, dat(game, "tincomet.zip"));
+        w.server.mock(FBNEO, dat(game, "tcw9001.zip"));
         assert!(catalogues_answer(&w), "{how}");
         let ask = hashed("esde", MatchMethod::HashThenName);
         let p = repeat(&w, &p, ask);

@@ -21,8 +21,10 @@ use crate::art::{OldFiles, SystemArt};
 use crate::cache::Cache;
 use crate::credentials::SourceKeys;
 use crate::gamelist::{merge_into, rel_slash, GameArt};
-use crate::gather::{gather, select_targets, GatherOptions, Scope, TargetFilter, LIMITED_WAIT};
-use crate::identify::dat::{DatStore, DATABASE_BASE};
+use crate::gather::{
+    gather, select_targets, GatherOptions, Scope, TargetFilter, CATALOGUES_ID, LIMITED_WAIT,
+};
+use crate::identify::dat::{dat_sources, DatStatus, DatStore, DATABASE_BASE};
 use crate::identify::overrides::{rom_key, Overrides, OVERRIDES_FILE};
 use crate::identify::title_ids::read_title_ids;
 use crate::identify::{IdMethod, Identifier, IdentifyOptions, MatchMethod};
@@ -868,7 +870,9 @@ impl FillEnv<'_> {
     }
 
     /// Asks source `id` now, whatever is kept of it, whether it can answer
-    /// about any of `units` (system id, kind of image).
+    /// about any of `units` (system id, kind of image). The name catalogues
+    /// ([`CATALOGUES_ID`]) are asked for those of these systems, and keep
+    /// what they give.
     pub fn can_answer(
         &self,
         settings: &FillSettings,
@@ -876,6 +880,17 @@ impl FillEnv<'_> {
         units: &BTreeSet<(String, Media)>,
         systems: &SystemDb,
     ) -> bool {
+        if id == CATALOGUES_ID {
+            let dats = DatStore::new(self.http, self.cache, self.endpoints.database.clone());
+            let wanted: BTreeSet<String> = units
+                .iter()
+                .filter_map(|(system, _)| systems.get(system))
+                .flat_map(dat_sources)
+                .collect();
+            let here =
+                |d: &String| matches!(dats.ensure(d), Ok(DatStatus::Ready | DatStatus::Missing));
+            return wanted.iter().take(PROBED_LISTS).any(here);
+        }
         let sources = self.sources_of(&FillSettings {
             refresh_sources: vec![id.to_string()],
             ..settings.clone()

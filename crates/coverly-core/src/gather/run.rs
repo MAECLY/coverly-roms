@@ -51,6 +51,9 @@ pub(super) struct Run<'a> {
     broken: BTreeMap<String, Fault>,
     /// Games a source did not ask about, to spare its daily limit.
     held: BTreeMap<String, BTreeSet<PathBuf>>,
+    /// Items that no catalogue named because it could not be had: without
+    /// an image, nobody can say that there is none.
+    unnamed: BTreeSet<usize>,
     /// Systems whose identification failure was already reported: a DAT that
     /// cannot be read fails every ROM of the system the same way.
     warned: BTreeSet<String>,
@@ -96,6 +99,7 @@ impl<'a> Run<'a> {
             aside: BTreeMap::new(),
             broken: BTreeMap::new(),
             held: BTreeMap::new(),
+            unnamed: BTreeSet::new(),
             warned: BTreeSet::new(),
             errors: BTreeMap::new(),
             target_of: Vec::new(),
@@ -143,7 +147,8 @@ impl<'a> Run<'a> {
     }
 
     /// What `t` is. The name catalogues that do not answer never stop the
-    /// run: their server is left alone and the games go by file name.
+    /// run: their server is left alone and the games go by file name, or by
+    /// nothing when only their contents count.
     fn identity(&mut self, t: &GatherTarget, system: &System) -> Identity {
         let (identifier, at) = (self.identifier, self.out.items.len());
         let by_name =
@@ -151,9 +156,10 @@ impl<'a> Run<'a> {
         if !self.opts.identify {
             return by_name();
         }
+        identifier.take_lacked();
         let ask = || identifier.identify(&t.rom, system, t.strip_numbering);
         let e = match ask() {
-            Ok(i) => return i,
+            Ok(i) => return self.named(i),
             Err(e) => e,
         };
         let outage = match &e {
@@ -165,14 +171,37 @@ impl<'a> Run<'a> {
         };
         if let Some(kind) = outage {
             identifier.rest_catalogues();
-            let why = format!("the name catalogues are not responding ({e}); file names are used");
+            let instead = match by_name().method {
+                IdMethod::Unknown => "a game they do not have here is not identified",
+                _ => "file names are used",
+            };
+            let why = format!("the name catalogues are not responding ({e}); {instead}");
             self.note(CATALOGUES_ID, kind, why, false);
-            return ask().unwrap_or_else(|_| by_name());
+            return match ask() {
+                Ok(i) => self.named(i),
+                Err(_) => {
+                    self.unnamed.insert(at);
+                    by_name()
+                }
+            };
+        }
+        // The first fault of an outage says no more than this.
+        if matches!(e, DatError::Net(_) | DatError::Unavailable { .. }) {
+            self.unnamed.insert(at);
         }
         if self.warned.insert(t.system_id.clone()) {
             self.warn(format!("{}: identification failed: {e}", t.folder));
         }
         by_name()
+    }
+
+    /// Notes whether the next item has its name from a catalogue or could
+    /// not have it.
+    fn named(&mut self, i: Identity) -> Identity {
+        if self.identifier.take_lacked() && i.canonical.is_none() {
+            self.unnamed.insert(self.out.items.len());
+        }
+        i
     }
 
     /// Asks every source for each image of the last item, until nobody is
@@ -473,6 +502,17 @@ impl<'a> Run<'a> {
     }
 
     fn finish(mut self) -> Gathered {
+        if self.out.troubles.iter().any(|t| t.source == CATALOGUES_ID) {
+            for at in std::mem::take(&mut self.unnamed) {
+                let Some(item) = self.out.items.get(at) else {
+                    continue;
+                };
+                for &media in &item.target.media {
+                    let silent = self.out.unanswered.entry((item.target.path.clone(), media));
+                    silent.or_default().insert(CATALOGUES_ID.to_string());
+                }
+            }
+        }
         for (at, item) in self.out.items.iter_mut().enumerate() {
             for &media in &item.target.media {
                 let errors = self.errors.remove(&(at, media)).unwrap_or_default();

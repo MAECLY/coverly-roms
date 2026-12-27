@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
+use crate::gather::CATALOGUES_ID;
 use crate::profiles::Media;
 use crate::sources::{SourceTrouble, TroubleKind};
 
@@ -36,6 +37,9 @@ pub struct SearchFacts {
     /// The wanted (system, kind) an enabled source on this computer has:
     /// the games themselves, or a list. Those always answer.
     pub at_hand: BTreeSet<(String, Media)>,
+    /// Some image was not found and its game could not be named: the name
+    /// catalogues did not answer ([`CATALOGUES_ID`]).
+    pub unnamed: bool,
 }
 
 /// Why an image has no candidate, once everybody was asked.
@@ -111,7 +115,8 @@ pub struct SearchSource {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SearchSummary {
     pub outcome: SearchOutcome,
-    /// The online sources with something to offer here.
+    /// The online sources with something to offer here, and the name
+    /// catalogues when an image was not searched for want of them.
     pub sources: Vec<SearchSource>,
     /// The sources with a list on this computer that were looked at.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -147,6 +152,7 @@ impl SearchFacts {
             }
         }
         self.at_hand.extend(other.at_hand.iter().cloned());
+        self.unnamed |= other.unnamed;
     }
 
     /// Why one wanted image of `system` has no candidate, when the sources
@@ -180,9 +186,13 @@ impl SearchFacts {
             };
         }
         let trouble = |id: &str| troubles.iter().find(|t| t.source == id).map(|t| t.kind);
-        let (stuck, down): (Vec<&String>, Vec<&String>) = quiet
+        let (stuck, mut down): (Vec<&String>, Vec<&String>) = quiet
             .into_iter()
             .partition(|id| trouble(id).is_some_and(needs_more_than_time));
+        // Whoever answered was asked about a game without its name.
+        if !spoke.is_empty() {
+            down.extend(silent.get(CATALOGUES_ID));
+        }
         if !down.is_empty() {
             return Gap::NotSearched {
                 sources: own(down),
@@ -201,7 +211,8 @@ impl SearchFacts {
     }
 
     pub fn summary(&self, troubles: &[SourceTrouble]) -> SearchSummary {
-        let sources: Vec<SearchSource> = self
+        let trouble = |id: &str| troubles.iter().find(|t| t.source == id).map(|t| t.kind);
+        let mut sources: Vec<SearchSource> = self
             .online
             .iter()
             .filter_map(|id| {
@@ -217,11 +228,19 @@ impl SearchFacts {
                         n if n == total => Answered::All,
                         _ => Answered::Some,
                     },
-                    trouble: troubles.iter().find(|t| &t.source == id).map(|t| t.kind),
+                    trouble: trouble(id),
                     asked_at: self.asked_at.get(id).copied(),
                 })
             })
             .collect();
+        if self.unnamed {
+            sources.push(SearchSource {
+                source: CATALOGUES_ID.to_string(),
+                answered: Answered::Nothing,
+                trouble: trouble(CATALOGUES_ID),
+                asked_at: self.asked_at.get(CATALOGUES_ID).copied(),
+            });
+        }
         let (mut not_searched, mut not_offered) = (0, 0);
         for ((system, media), n) in &self.wanted {
             let mut of = self
@@ -265,7 +284,7 @@ impl SearchFacts {
             .count()
         {
             0 => SearchOutcome::None,
-            n if n == self.units.len() => SearchOutcome::Full,
+            n if n == self.units.len() && !self.unnamed => SearchOutcome::Full,
             _ => SearchOutcome::Partial,
         }
     }

@@ -329,6 +329,33 @@ fn resume_after_a_rate_limit_finishes_the_same_journal() {
     assert_eq!(undo_last(&w.cfg.data_dir).unwrap().removed.len(), 2);
 }
 
+/// The search itself paused: nobody was left to ask.
+#[test]
+fn a_paused_search_resumes_and_finds_every_game() {
+    let w = fill_world();
+    let (jobs, rec) = (JobManager::default(), Arc::new(Recorder::default()));
+    let once = Arc::new(FillConfig {
+        net: NetConfig {
+            retries: 0,
+            ..NetConfig::default()
+        },
+        ..(*w.cfg).clone()
+    });
+    let later = MockResponse::status(429).header("Retry-After", "3600");
+    w.server.mock("/", later);
+    let v = jobs
+        .start(7, once, session(&w), &request(None), rec.clone())
+        .unwrap();
+    let why = wait_for(&rec, JobState::Paused).paused.unwrap();
+    assert_eq!((why.phase, why.kind), (Phase::Gather, PauseKind::RateLimit));
+    w.server.serve_libretro_root(&[GBA]);
+    jobs.resume(v.id, rec.clone()).unwrap();
+    let plan = wait_for(&rec, JobState::Planned).plan.unwrap();
+    let t = &plan.totals;
+    assert_eq!((t.auto, t.review, t.none), (3, 1, 0));
+    assert!(plan.troubles.is_empty(), "{:?}", plan.troubles);
+}
+
 #[test]
 fn a_second_job_is_refused_while_one_runs() {
     let w = fill_world();

@@ -144,6 +144,12 @@ impl<'a> Identifier<'a> {
         self.serials_failed.store(true, Ordering::Relaxed);
     }
 
+    /// Whether a name catalogue that is not here was wanted since the last
+    /// call ([`DatStore::take_lacked`]).
+    pub fn take_lacked(&self) -> bool {
+        self.dats.take_lacked()
+    }
+
     /// A manual identity (D32) first. Arcade: short name → description (no
     /// hashing). Otherwise, unless
     /// name-only: hash (memoised by path + size + mtime) → DAT game. A miss
