@@ -22,6 +22,7 @@ pub mod gather;
 mod held;
 pub mod identity;
 pub mod journal;
+pub mod keep;
 pub mod kept;
 pub mod lease;
 pub mod leave;

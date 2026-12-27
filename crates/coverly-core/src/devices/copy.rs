@@ -191,6 +191,10 @@ pub enum Step {
     Stored,
     /// A file of the job was deleted.
     Deleted,
+    /// A file of the card is whole on the computer, with its name.
+    Kept,
+    /// And the manifest names it.
+    Manifest,
 }
 
 /// What a test makes of a step.

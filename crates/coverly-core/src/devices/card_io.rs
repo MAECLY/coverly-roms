@@ -99,7 +99,7 @@ pub(super) fn pour(
 
 /// Opens the file at `path` so that its bytes come from the disk.
 #[cfg(not(windows))]
-fn open_past_memory(path: &Path) -> io::Result<File> {
+pub(super) fn open_past_memory(path: &Path) -> io::Result<File> {
     let mut options = File::options();
     options.read(true);
     #[cfg(unix)]
@@ -113,7 +113,7 @@ fn open_past_memory(path: &Path) -> io::Result<File> {
 }
 
 #[cfg(windows)]
-fn open_past_memory(path: &Path) -> io::Result<File> {
+pub(super) fn open_past_memory(path: &Path) -> io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{
         FILE_FLAG_NO_BUFFERING, FILE_FLAG_OPEN_REPARSE_POINT,

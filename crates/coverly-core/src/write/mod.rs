@@ -3666,6 +3666,7 @@ pub fn prune_jobs_at(
     let mut counted: HashMap<(String, JobKind), bool> = HashMap::new();
     let mut group_kept: HashSet<String> = HashSet::new();
     let mut found = Vec::new();
+    let with_files = crate::devices::keep::jobs_with_files(data_dir)?;
     for journal in journals(data_dir)? {
         let (kind, group) = header_kind_group(&journal.path);
         let mut decide = || {
@@ -3680,7 +3681,9 @@ pub fn prune_jobs_at(
         // A copy that did not end is the only one that knows what it left
         // half written on a card.
         let paused = || kind == JobKind::Device && !journal.undone && !is_complete(&journal.path);
-        let kept = kept || paused();
+        // Nor is what a card had, and is kept on the computer, without the
+        // journal that says all of it.
+        let kept = kept || paused() || with_files.contains(&journal.job);
         if let Some(g) = group.as_ref().filter(|_| kept) {
             group_kept.insert(g.clone());
         }
