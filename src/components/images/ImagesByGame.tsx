@@ -134,7 +134,11 @@ export function ImagesByGame({
     .join(' ')}`;
   return (
     // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the arrows of the grid inside
-    <div ref={scroller} className="images-scroll" onKeyDown={onKeyDown}>
+    <div
+      ref={scroller}
+      className="images-scroll images-scroll--games"
+      onKeyDown={onKeyDown}
+    >
       <div
         role="grid"
         aria-label={t('images.byGame')}

@@ -8367,6 +8367,28 @@ time {
   font-size: 0.875rem;
 }
 
+/* The game stays in sight while its images scroll under it. */
+.images-games__name,
+.images-games__head > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  align-self: stretch;
+  align-content: center;
+  margin-left: -1.25rem;
+  padding-left: 1.25rem;
+  background: var(--cr-bg);
+}
+
+.images-games__head > :first-child {
+  display: grid;
+}
+
+/* What gets the focus is not left under that column. */
+.images-scroll--games {
+  scroll-padding-left: 13rem;
+}
+
 .images-games__name > span {
   color: var(--cr-text-secondary);
 }
