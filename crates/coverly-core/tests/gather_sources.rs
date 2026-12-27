@@ -13,7 +13,7 @@ use coverly_core::identify::{Identifier, IdentifyOptions, MatchMethod};
 use coverly_core::net::testing::MockServer;
 use coverly_core::net::{NetConfig, NetError, PoliteHttp, UreqHttp};
 use coverly_core::profiles::Media;
-use coverly_core::progress::{NoProgress, PauseKind};
+use coverly_core::progress::{NoProgress, PauseKind, ProgressEvent, ProgressSink};
 use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::sources::{
     ArtQuery, ArtSource, Candidate, MatchKind, SourceError, SourceTrouble, TroubleKind,
@@ -107,6 +107,33 @@ fn run_on(
     cache: &Cache,
     refresh: bool,
 ) -> coverly_core::gather::Gathered {
+    let go = AtomicBool::new(false);
+    let opts = GatherOptions {
+        consensus,
+        refresh,
+        ..GatherOptions::default()
+    };
+    run_with(sources, &[Media::Cover], opts, cache, &NoProgress, &go)
+}
+
+/// The same, heard by `progress` and stopped by `cancel`.
+fn run_saying(
+    sources: &[&dyn ArtSource],
+    progress: &dyn ProgressSink,
+    cancel: &AtomicBool,
+) -> coverly_core::gather::Gathered {
+    let (cache, opts) = (Cache::in_memory().unwrap(), GatherOptions::default());
+    run_with(sources, &[Media::Cover], opts, &cache, progress, cancel)
+}
+
+fn run_with(
+    sources: &[&dyn ArtSource],
+    media: &[Media],
+    opts: GatherOptions,
+    cache: &Cache,
+    progress: &dyn ProgressSink,
+    cancel: &AtomicBool,
+) -> coverly_core::gather::Gathered {
     let lib = three_roms();
     let server = MockServer::start();
     let cfg = NetConfig {
@@ -128,7 +155,7 @@ fn run_on(
     let db = SystemDb::builtin();
     let scan = scan_library(lib.path(), &profile, &db, &ScanOptions::default());
     let art = resolve_art(&scan, &profile, &db, &[Media::Cover]);
-    let targets = select_targets(
+    let mut targets = select_targets(
         &art,
         &TargetFilter {
             systems: vec![],
@@ -136,11 +163,9 @@ fn run_on(
             scope: Scope::Missing,
         },
     );
-    let opts = GatherOptions {
-        consensus,
-        refresh,
-        ..GatherOptions::default()
-    };
+    for t in &mut targets {
+        t.media = media.to_vec();
+    }
     gather(
         &targets,
         &db,
@@ -148,8 +173,8 @@ fn run_on(
         &identifier,
         cache,
         &opts,
-        &NoProgress,
-        &AtomicBool::new(false),
+        progress,
+        cancel,
     )
 }
 
@@ -440,6 +465,55 @@ fn two_faults_in_a_row_at_different_addresses_are_an_outage_and_one_is_not() {
     assert_eq!(asked(&[Some("1"), None, Some("2")]), (3, vec![]));
 }
 
+/// Two kinds of image of one game, at two broken addresses.
+struct TwoPages {
+    /// The games whose pages are broken.
+    broken: &'static [&'static str],
+    calls: AtomicUsize,
+}
+
+impl ArtSource for TwoPages {
+    fn id(&self) -> &str {
+        "pages"
+    }
+    fn candidates(&self, q: &ArtQuery) -> Result<Vec<Candidate>, SourceError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        if !self.broken.contains(&q.stem) {
+            return Ok(Vec::new());
+        }
+        Err(NetError::Status {
+            status: 503,
+            url: format!("https://p/{}/{:?}", q.stem, q.media),
+        }
+        .into())
+    }
+    fn has_name(&self, _: &System, _: Media, _: &str) -> Result<bool, SourceError> {
+        Ok(false)
+    }
+    fn fetch(&self, _: &Candidate) -> Result<Vec<u8>, SourceError> {
+        Err(SourceError::NotFound(String::new()))
+    }
+}
+
+#[test]
+fn one_broken_game_is_not_an_outage_and_two_are() {
+    let two = [Media::Cover, Media::Screenshot];
+    let asked = |broken: &'static [&'static str]| {
+        let bad = TwoPages {
+            broken,
+            calls: AtomicUsize::new(0),
+        };
+        let (cache, opts) = (Cache::in_memory().unwrap(), GatherOptions::default());
+        let go = AtomicBool::new(false);
+        let g = run_with(&[&bad], &two, opts, &cache, &NoProgress, &go);
+        assert_eq!(g.items.len(), 3);
+        (bad.calls.load(Ordering::SeqCst), g.troubles.len())
+    };
+    assert_eq!(asked(&["Advance Wars (USA)"]), (6, 0));
+    let first = &["Advance Wars (USA)", "Golden Sun (USA)"];
+    assert_eq!(asked(first), (3, 1), "both pages of one, then the next");
+}
+
 /// Asks to slow down until it has been asked `until` times.
 struct Busy {
     until: usize,
@@ -501,6 +575,81 @@ fn a_short_wait_is_asked_once_more_at_the_end() {
     let g = run(&[&good, &b], false);
     assert_eq!(b.calls.load(Ordering::SeqCst), 1);
     assert_eq!(g.unanswered.len(), 3);
+}
+
+/// The count of the search, as it is told.
+#[derive(Default)]
+struct Told(std::sync::Mutex<Vec<String>>);
+
+impl ProgressSink for Told {
+    fn event(&self, e: ProgressEvent) {
+        let line = match e {
+            ProgressEvent::Item { done, total, .. } => format!("{done}/{total}"),
+            ProgressEvent::Asking { source: Some(s) } => format!("ask {s}"),
+            ProgressEvent::Asking { source: None } => "asked".into(),
+            _ => return,
+        };
+        self.0.lock().unwrap().push(line);
+    }
+}
+
+#[test]
+fn the_second_pass_counts_its_games() {
+    let (told, go) = (Told::default(), AtomicBool::new(false));
+    let busy = Busy {
+        until: 1,
+        wait: 0,
+        calls: AtomicUsize::new(0),
+    };
+    run_saying(&[&one("a"), &busy], &told, &go);
+    // The wait ends before the first of its questions.
+    let want = [
+        "0/3", "1/3", "2/3", "ask busy", "asked", "0/3", "1/3", "2/3",
+    ];
+    assert_eq!(*told.0.lock().unwrap(), want);
+}
+
+/// Cancels as soon as it hears that a source is waited for.
+struct StopAtTheWait<'a>(&'a AtomicBool);
+
+impl ProgressSink for StopAtTheWait<'_> {
+    fn event(&self, e: ProgressEvent) {
+        if matches!(e, ProgressEvent::Asking { source: Some(_) }) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+#[test]
+fn a_cancel_during_the_wait_ends_it_at_once() {
+    let stop = AtomicBool::new(false);
+    let busy = Busy {
+        until: 1,
+        wait: 20,
+        calls: AtomicUsize::new(0),
+    };
+    let from = std::time::Instant::now();
+    let g = run_saying(&[&one("a"), &busy], &StopAtTheWait(&stop), &stop);
+    assert!(from.elapsed() < std::time::Duration::from_secs(10));
+    assert!(g.cancelled);
+    assert_eq!(busy.calls.load(Ordering::SeqCst), 1, "not asked again");
+    // What was found stays, and what was missed is not «no art».
+    assert_eq!((g.items.len(), g.unanswered.len()), (3, 3));
+    assert_eq!(g.troubles[0].kind, TroubleKind::Limited);
+}
+
+#[test]
+fn a_paused_search_goes_on_where_it_was() {
+    let cache = Cache::in_memory().unwrap();
+    let bad = Fake::failing("b", || NetError::Timeout.into());
+    let paused = run_on(&[&bad], false, &cache, false);
+    assert!(paused.paused.is_some());
+    // Resumed: the same search again, with what was kept.
+    let good = one("b");
+    let g = run_on(&[&good], false, &cache, false);
+    assert_eq!((g.paused, g.items.len()), (None, 3));
+    assert!(g.unanswered.is_empty() && g.troubles.is_empty());
+    assert_eq!(good.calls.load(Ordering::SeqCst), 3);
 }
 
 #[test]

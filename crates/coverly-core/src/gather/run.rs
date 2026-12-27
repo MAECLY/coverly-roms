@@ -27,6 +27,12 @@ struct Aside {
     again: Option<Instant>,
 }
 
+/// A server's fault: the item that met it, and the address.
+struct Fault {
+    at: usize,
+    url: String,
+}
+
 pub(super) struct Run<'a> {
     pub targets: &'a [GatherTarget],
     pub systems: &'a SystemDb,
@@ -40,9 +46,9 @@ pub(super) struct Run<'a> {
     /// Online sources that have something to offer here.
     online: BTreeSet<String>,
     aside: BTreeMap<String, Aside>,
-    /// The last address each server answered with a fault, until it answers
-    /// well: one broken page is not an outage, two in a row are.
-    broken: BTreeMap<String, String>,
+    /// The last fault of each server, until it answers well: one broken page
+    /// is not an outage, nor are those of one game; two games in a row are.
+    broken: BTreeMap<String, Fault>,
     /// Games a source did not ask about, to spare its daily limit.
     held: BTreeMap<String, BTreeSet<PathBuf>>,
     /// Systems whose identification failure was already reported: a DAT that
@@ -139,7 +145,7 @@ impl<'a> Run<'a> {
     /// What `t` is. The name catalogues that do not answer never stop the
     /// run: their server is left alone and the games go by file name.
     fn identity(&mut self, t: &GatherTarget, system: &System) -> Identity {
-        let identifier = self.identifier;
+        let (identifier, at) = (self.identifier, self.out.items.len());
         let by_name =
             || identifier.unidentified(names::parse_name(t.rom.title_stem(), t.strip_numbering));
         if !self.opts.identify {
@@ -152,7 +158,7 @@ impl<'a> Run<'a> {
         };
         let outage = match &e {
             DatError::Net(n) if n.pauses() => SourceError::Net(n.clone()).trouble(),
-            DatError::Net(n) if is_fault(&mut self.broken, CATALOGUES_ID, n) => {
+            DatError::Net(n) if is_fault(&mut self.broken, CATALOGUES_ID, at, n) => {
                 Some(TroubleKind::NotResponding)
             }
             _ => None,
@@ -244,7 +250,7 @@ impl<'a> Run<'a> {
                 true
             }
             Err(e) => {
-                let why = self.failed(src, &e);
+                let why = self.failed(src, at, &e);
                 // It has nothing of that system: that is an answer.
                 let known = matches!(e, SourceError::SystemUnavailable { .. });
                 if known && !src.is_local() {
@@ -292,10 +298,10 @@ impl<'a> Run<'a> {
 
     /// Notes what `e` says about its source, sets it aside when it is not
     /// worth asking again in this run, and gives the reason to show.
-    fn failed(&mut self, src: &dyn ArtSource, e: &SourceError) -> String {
+    fn failed(&mut self, src: &dyn ArtSource, at: usize, e: &SourceError) -> String {
         let id = src.id();
         let down = match e {
-            SourceError::Net(n) => is_fault(&mut self.broken, id, n),
+            SourceError::Net(n) => is_fault(&mut self.broken, id, at, n),
             SourceError::NotResponding { .. } => src.is_down(),
             _ => false,
         };
@@ -384,10 +390,10 @@ impl<'a> Run<'a> {
                 source: Some(id.to_string()),
             });
             self.wait_until(at);
+            self.progress.event(ProgressEvent::Asking { source: None });
             if !self.out.cancelled {
                 self.ask_rest(src);
             }
-            self.progress.event(ProgressEvent::Asking { source: None });
             if self.out.cancelled {
                 return;
             }
@@ -408,14 +414,30 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Asks `src`, set aside, for every image it has not answered about.
+    /// Asks `src`, set aside, for every image it has not answered about,
+    /// counting the games that have one.
     fn ask_rest(&mut self, src: &dyn ArtSource) {
         let id = src.id();
         src.wake();
         self.aside.remove(id);
         let targets = self.targets;
-        for at in 0..self.target_of.len() {
+        let left: Vec<usize> = (0..self.target_of.len())
+            .filter(|at| {
+                let t = &targets[self.target_of[*at]];
+                t.media.iter().any(|m| {
+                    let silent = self.out.unanswered.get(&(t.rom.path.clone(), *m));
+                    silent.is_some_and(|s| s.contains(id))
+                })
+            })
+            .collect();
+        for (done, &at) in left.iter().enumerate() {
             let t = &targets[self.target_of[at]];
+            self.progress.event(ProgressEvent::Item {
+                phase: Phase::Gather,
+                done,
+                total: left.len(),
+                label: t.rom.stem.clone(),
+            });
             let Some(system) = self.systems.get(&t.system_id) else {
                 continue;
             };
@@ -480,13 +502,21 @@ impl<'a> Run<'a> {
     }
 }
 
-/// Whether `e` is the second server fault of `id` in a row, at another
-/// address than the one before.
-fn is_fault(broken: &mut BTreeMap<String, String>, id: &str, e: &NetError) -> bool {
+/// Whether `e`, met by item `at`, is the second server fault of `id` in a
+/// row: of another game than the one before, at another address.
+fn is_fault(broken: &mut BTreeMap<String, Fault>, id: &str, at: usize, e: &NetError) -> bool {
     match e {
-        NetError::Status { status, url } if *status >= 500 => broken
-            .insert(id.to_string(), url.clone())
-            .is_some_and(|last| last != *url),
+        NetError::Status { status, url } if *status >= 500 => {
+            let url = url.clone();
+            let last = broken.insert(
+                id.to_string(),
+                Fault {
+                    at,
+                    url: url.clone(),
+                },
+            );
+            last.is_some_and(|l| l.at != at && l.url != url)
+        }
         _ => false,
     }
 }

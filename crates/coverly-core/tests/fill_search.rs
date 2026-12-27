@@ -886,6 +886,149 @@ fn catalogues_that_do_not_answer_leave_the_search_to_the_file_names() {
         assert_eq!(p.troubles[0].source, CATALOGUES_ID);
         assert_eq!(p.troubles[0].kind, TroubleKind::NotResponding, "{how}");
         // It gives no art: the search itself is complete.
-        assert_eq!(search(&p).outcome, SearchOutcome::Full, "{how}");
+        let s = search(&p);
+        assert_eq!(s.outcome, SearchOutcome::Full, "{how}");
+        assert_eq!(s.sources.len(), 1, "{how}: {:?}", s.sources);
     }
+}
+
+const FBNEO: &str = "/metadat/fbneo-split/FBNeo%20-%20Arcade%20Games.dat";
+
+/// One invented arcade set, with a cover under its full name.
+fn arcade() -> World {
+    let w = world();
+    esde_games(&w, &["cps1/tincomet.zip"]);
+    w.server.serve_libretro_root(&["MAME", GBA, SNES]);
+    let covers = ["Tin Comet (World 900101).png"];
+    w.server
+        .serve_libretro_index("MAME", "Named_Boxarts", &covers);
+    w
+}
+
+fn dat(game: &str, rom: &str) -> MockResponse {
+    MockResponse::ok(format!(
+        "clrmamepro (\n name \"x\"\n)\ngame (\n name \"{game}\"\n \
+         rom ( name {rom} size 1 crc 01234567 )\n)\n"
+    ))
+}
+
+fn hashed<'a>(profile: &'a str, method: MatchMethod) -> Ask<'a> {
+    Ask {
+        profile,
+        method,
+        ..Ask::default()
+    }
+}
+
+/// The plan of a job that repeats what `p` left behind.
+fn repeat(w: &World, p: &Plan, ask: Ask) -> Plan {
+    let left = p.items.iter().filter(|i| {
+        matches!(&i.action, PlanAction::None { reason: NoneReason::NotSearched { sources, .. } }
+            if sources.iter().any(|s| s == CATALOGUES_ID))
+    });
+    let only = left.map(|i| (i.system_dir.join(&i.rel_path), [i.media].into()));
+    plan(
+        w,
+        &Ask {
+            only: Some(only.collect()),
+            again: &[CATALOGUES_ID],
+            ..ask
+        },
+    )
+}
+
+/// Whether the catalogues answer now about the arcade cover.
+fn catalogues_answer(w: &World) -> bool {
+    let units = [("cps1".to_string(), Media::Cover)].into();
+    with_env(w, false, |env| {
+        let db = SystemDb::builtin();
+        env.can_answer(&FillSettings::default(), CATALOGUES_ID, &units, &db)
+    })
+}
+
+#[test]
+fn an_arcade_set_without_its_catalogue_was_not_searched() {
+    for how in ["refused", "5xx"] {
+        let mut w = arcade();
+        // Two games of other systems, that their names are enough for.
+        for g in ["gba/Moss Harbor (USA).gba", "snes/Tin Comet (USA).sfc"] {
+            common::write(w.lib.path(), &format!("ROMs/{g}"), g);
+        }
+        let up = w.at.database.clone();
+        match how {
+            "refused" => w.at.database = NOWHERE.into(),
+            _ => w.server.mock_prefix("/metadat/", MockResponse::status(503)),
+        }
+        let p = plan(&w, &hashed("esde", MatchMethod::HashThenName));
+        assert_eq!(p.paused, None, "{how}");
+        // The others were found by their names, and nothing is said of them.
+        let why = reasons(&p);
+        assert_eq!(why.len(), 1, "{how}: {why:?}");
+        assert_eq!(why[0].0, "tincomet", "{how}");
+        assert!(not_searched(&[CATALOGUES_ID], true)(why[0].2), "{why:?}");
+        assert_eq!(p.totals.not_searched, 1, "{how}");
+        let s = search(&p);
+        assert_eq!(s.outcome, SearchOutcome::Partial, "{how}");
+        let last = s.sources.last().unwrap();
+        assert_eq!(
+            (last.source.as_str(), last.answered, last.trouble),
+            (
+                CATALOGUES_ID,
+                Answered::Nothing,
+                Some(TroubleKind::NotResponding)
+            ),
+            "{how}"
+        );
+        assert!(last.asked_at.is_some(), "{how}");
+        assert!(!catalogues_answer(&w), "{how}");
+        // They are back: the repeat knows the set and finds its cover.
+        w.at.database = up;
+        w.server.mock_prefix("/metadat/", MockResponse::status(404));
+        let game = "Tin Comet (World 900101)";
+        w.server.mock(FBNEO, dat(game, "tincomet.zip"));
+        assert!(catalogues_answer(&w), "{how}");
+        let ask = hashed("esde", MatchMethod::HashThenName);
+        let p = repeat(&w, &p, ask);
+        assert_eq!((p.items.len(), p.totals.auto), (1, 1), "{how}: {p:?}");
+    }
+}
+
+#[test]
+fn by_content_alone_nothing_is_searched_without_the_catalogues() {
+    let mut w = world();
+    w.at.database = NOWHERE.into();
+    let p = plan(&w, &hashed("anbernic-stock", MatchMethod::HashOnly));
+    let why = reasons(&p);
+    assert_eq!(why.len(), 2);
+    assert!(why
+        .iter()
+        .all(|(_, _, r)| not_searched(&[CATALOGUES_ID], true)(r)));
+    let said: Vec<_> = p
+        .warnings
+        .iter()
+        .filter(|w| w.contains("catalogues"))
+        .collect();
+    assert_eq!(said.len(), 1);
+    assert!(!said[0].contains("file names"), "{said:?}");
+}
+
+#[test]
+fn a_kept_catalogue_answers_during_an_outage() {
+    let mut w = arcade();
+    w.server.mock_prefix("/metadat/", MockResponse::status(404));
+    w.server
+        .mock(FBNEO, dat("Another Game (World)", "another.zip"));
+    let ask = || hashed("esde", MatchMethod::HashThenName);
+    let known = plan(&w, &ask());
+    assert_eq!(reasons(&known)[0].2, &NoneReason::NoCandidates);
+    // A game of another system finds the server down.
+    let gba = "ROMs/gba/Moss Harbor (USA).gba";
+    common::write(w.lib.path(), gba, "a");
+    w.at.database = NOWHERE.into();
+    let p = plan(&w, &ask());
+    assert_eq!(p.troubles.len(), 1, "{:?}", p.troubles);
+    let why = reasons(&p);
+    assert_eq!(why.len(), 1, "{why:?}");
+    assert_eq!(why[0].2, &NoneReason::NoCandidates);
+    assert_eq!(search(&p).outcome, SearchOutcome::Full);
 }
