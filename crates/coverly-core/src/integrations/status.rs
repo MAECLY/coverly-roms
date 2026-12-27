@@ -5,6 +5,8 @@
 use serde::Serialize;
 
 use super::{Reason, SeenQuota, State};
+use crate::plan::Plan;
+use crate::sources::{KeyCheck, SourceTrouble, TroubleKind};
 
 /// What one run, or one check, saw of a service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +38,66 @@ impl Seen {
     /// Whether the service itself said something.
     fn is_answer(self) -> bool {
         !matches!(self, Seen::Down { .. } | Seen::Offline)
+    }
+}
+
+impl Seen {
+    /// What a trouble of a run says; `None` when it is not about the
+    /// service (no key, not in this build).
+    pub fn of_trouble(kind: TroubleKind) -> Option<Seen> {
+        Some(match kind {
+            TroubleKind::MissingKey | TroubleKind::NotInBuild => return None,
+            TroubleKind::Auth => Seen::Refused,
+            TroubleKind::Exhausted => Seen::UsedUp,
+            TroubleKind::NotResponding => Seen::Down { closed: false },
+            TroubleKind::Closed => Seen::Down { closed: true },
+            TroubleKind::Limited => Seen::Limited { until: None },
+            TroubleKind::Offline => Seen::Offline,
+            TroubleKind::AppRejected => Seen::AppRejected,
+        })
+    }
+
+    /// What a connection test says; `None` without a key.
+    pub fn of_check(check: KeyCheck) -> Option<Seen> {
+        Some(match check {
+            KeyCheck::Missing => return None,
+            KeyCheck::Ok => Seen::Answered,
+            KeyCheck::Invalid => Seen::Refused,
+            KeyCheck::Offline => Seen::Offline,
+            KeyCheck::RateLimited => Seen::Limited { until: None },
+            KeyCheck::Unavailable => Seen::Down { closed: false },
+        })
+    }
+}
+
+impl Plan {
+    /// What its gather saw of each service, once: the trouble when there
+    /// was one, whatever it answered before.
+    pub fn seen(&self) -> Vec<(String, Seen)> {
+        let trouble = |t: &SourceTrouble| {
+            let seen = match Seen::of_trouble(t.kind)? {
+                Seen::Down { closed: false } => match self.search.partial.get(&t.source) {
+                    Some(&missing) => Seen::Partial { missing },
+                    None => Seen::Down { closed: false },
+                },
+                Seen::Limited { .. } => Seen::Limited {
+                    until: self.search.waits.get(&t.source).copied(),
+                },
+                other => other,
+            };
+            Some((t.source.clone(), seen))
+        };
+        let mut out: Vec<(String, Seen)> = self.troubles.iter().filter_map(trouble).collect();
+        for id in &self.answered {
+            if !out.iter().any(|(told, _)| told == id) {
+                let seen = match self.search.partial.get(id) {
+                    Some(&missing) => Seen::Partial { missing },
+                    None => Seen::Answered,
+                };
+                out.push((id.clone(), seen));
+            }
+        }
+        out
     }
 }
 

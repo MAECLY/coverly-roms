@@ -348,6 +348,15 @@ impl<'a> Run<'a> {
             self.note(id, kind, why.clone(), held_back);
         }
         let pause = e.pause_kind();
+        if let SourceError::Net(NetError::RateLimited {
+            retry_after: Some(wait),
+            ..
+        }) = e
+        {
+            let wait = i64::try_from(wait.as_secs()).unwrap_or(i64::MAX);
+            let until = now_unix().saturating_add(wait);
+            self.out.waits.insert(id.to_string(), until);
+        }
         if (down || pause.is_some() || e.is_source_wide()) && !self.aside.contains_key(id) {
             let again = match e {
                 SourceError::Net(NetError::RateLimited { retry_after, .. }) => {
@@ -501,6 +510,28 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// The sources that answered and are not set aside, with the systems
+    /// they said nothing about.
+    fn partial(&self) -> BTreeMap<String, u32> {
+        let mut systems: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for item in &self.out.items {
+            for &media in &item.target.media {
+                let silent = self.out.unanswered.get(&(item.target.path.clone(), media));
+                for id in silent.into_iter().flatten() {
+                    let up = self.out.answered.contains(id) && !self.aside.contains_key(id);
+                    if up && id != CATALOGUES_ID {
+                        let of = systems.entry(id).or_default();
+                        of.insert(&item.target.system_id);
+                    }
+                }
+            }
+        }
+        systems
+            .into_iter()
+            .map(|(id, s)| (id.to_string(), u32::try_from(s.len()).unwrap_or(u32::MAX)))
+            .collect()
+    }
+
     fn finish(mut self) -> Gathered {
         if self.out.troubles.iter().any(|t| t.source == CATALOGUES_ID) {
             for at in std::mem::take(&mut self.unnamed) {
@@ -513,6 +544,7 @@ impl<'a> Run<'a> {
                 }
             }
         }
+        self.out.partial = self.partial();
         for (at, item) in self.out.items.iter_mut().enumerate() {
             for &media in &item.target.media {
                 let errors = self.errors.remove(&(at, media)).unwrap_or_default();

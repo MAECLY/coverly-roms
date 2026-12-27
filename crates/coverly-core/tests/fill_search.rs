@@ -16,6 +16,7 @@ use coverly_core::fill::search::{Answered, SearchOutcome, SearchSummary};
 use coverly_core::fill::{Endpoints, FillEnv, FillSettings};
 use coverly_core::gather::CATALOGUES_ID;
 use coverly_core::identify::MatchMethod;
+use coverly_core::integrations::status::Seen;
 use coverly_core::jobs::{write_report_csv, ApplyOptions};
 use coverly_core::net::testing::{
     apache_listing, png_bytes, HangingServer, MockResponse, MockServer,
@@ -1031,4 +1032,61 @@ fn a_kept_catalogue_answers_during_an_outage() {
     assert_eq!(why.len(), 1, "{why:?}");
     assert_eq!(why[0].2, &NoneReason::NoCandidates);
     assert_eq!(search(&p).outcome, SearchOutcome::Full);
+}
+
+/// What the plan passes on about each service, by name.
+fn seen(p: &Plan) -> BTreeMap<String, Seen> {
+    p.seen().into_iter().collect()
+}
+
+#[test]
+fn a_plan_says_once_what_it_saw_of_each_service() {
+    let w = two_sources();
+    let both = || Ask {
+        sources: &["libretro", "steamgriddb"],
+        key: true,
+        ..Ask::default()
+    };
+    let p = plan(&w, &both());
+    assert_eq!(seen(&p)["libretro"], Seen::Answered);
+    assert_eq!(seen(&p)["steamgriddb"], Seen::Answered);
+    // Read from what it kept: nobody was asked.
+    assert_eq!(seen(&plan(&w, &both())), BTreeMap::new());
+
+    let w = two_sources();
+    outage(&w.server);
+    let p = plan(&w, &both());
+    assert_eq!(seen(&p)["libretro"], Seen::Down { closed: false });
+    assert_eq!(seen(&p)["steamgriddb"], Seen::Answered);
+    // A key that is missing is no news of the service.
+    let p = plan(
+        &w,
+        &Ask {
+            sources: &["libretro", "steamgriddb"],
+            ..Ask::default()
+        },
+    );
+    assert!(!seen(&p).contains_key("steamgriddb"));
+}
+
+#[test]
+fn a_source_that_answered_for_some_systems_only_is_partial() {
+    let w = world();
+    w.server.mock(GBA_BOX, MockResponse::status(404));
+    let p = plan(&w, &Ask::default());
+    assert_eq!(seen(&p)["libretro"], Seen::Partial { missing: 1 });
+}
+
+#[test]
+fn a_source_that_asks_to_wait_says_until_when() {
+    let w = world();
+    w.server
+        .mock("/", MockResponse::status(429).header("Retry-After", "120"));
+    let before = coverly_core::time::now_unix();
+    let p = plan(&w, &Ask::default());
+    let Seen::Limited { until: Some(until) } = seen(&p)["libretro"] else {
+        panic!("{:?}", seen(&p));
+    };
+    let now = coverly_core::time::now_unix();
+    assert!((before + 119..=now + 120).contains(&until), "{until} {now}");
 }

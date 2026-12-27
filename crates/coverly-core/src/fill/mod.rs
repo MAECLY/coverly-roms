@@ -831,6 +831,8 @@ impl FillEnv<'_> {
         );
         facts.searched = gathered.searched;
         facts.asked_at = gathered.asked_at;
+        facts.partial = gathered.partial;
+        facts.waits = gathered.waits;
         plan.search = facts;
         let (said, known): (Vec<String>, Vec<Option<SourceTrouble>>) =
             skipped.into_iter().map(|s| (s.warning, s.trouble)).unzip();
