@@ -77,6 +77,7 @@ pub(super) const OF_SYSTEM: [ChoicePart; 4] = [
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Answers {
     pub take_all: bool,
+    pub prefer_ra: bool,
     pub parts: Vec<(ChoicePart, Resolved)>,
     pub systems: Vec<SystemAnswers>,
     pub own: Vec<OwnAnswer>,
@@ -182,6 +183,7 @@ pub fn answers(db: &LibraryDb, device_id: &str) -> Result<Answers, DeviceError> 
     Ok(Answers {
         systems,
         take_all: rules.take_all,
+        prefer_ra: rules.prefer_ra,
         // No system and no game are named "": what the device says.
         parts: (parts.into_iter())
             .map(|p| {

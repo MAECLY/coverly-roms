@@ -3,7 +3,7 @@
 //! inside one transaction, after a backup (D2, D3).
 
 /// Schema version stored in `PRAGMA user_version`.
-pub const SCHEMA_VERSION: i32 = 12;
+pub const SCHEMA_VERSION: i32 = 13;
 
 /// v0 → v1. `IF NOT EXISTS` so a file that only has `meta` (an older
 /// build's) migrates too.
@@ -606,6 +606,12 @@ CREATE TABLE IF NOT EXISTS device_templates (
 );
 ";
 
+/// v12 → v13 (devices spec V31).
+pub(crate) const SCHEMA_V13: &str = "
+-- 1: of several versions, the one known to be compatible with RetroAchievements.
+ALTER TABLE devices ADD COLUMN prefer_ra INTEGER NOT NULL DEFAULT 0 CHECK (prefer_ra IN (0, 1));
+";
+
 /// The step that brings a file at version `from` to `from + 1`.
 pub(crate) fn step(from: i32) -> Option<&'static str> {
     match from {
@@ -621,6 +627,7 @@ pub(crate) fn step(from: i32) -> Option<&'static str> {
         9 => Some(SCHEMA_V10),
         10 => Some(SCHEMA_V11),
         11 => Some(SCHEMA_V12),
+        12 => Some(SCHEMA_V13),
         _ => None,
     }
 }

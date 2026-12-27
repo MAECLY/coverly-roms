@@ -91,13 +91,61 @@ pub(super) struct Instead {
     pub held_since: Option<i64>,
 }
 
+pub(super) struct OneOfEach {
+    /// The games that give way to another.
+    pub instead: HashMap<String, Instead>,
+    /// The ones that go for being compatible with RetroAchievements, and the
+    /// title of the version that would go without that.
+    pub by_ra: HashMap<String, String>,
+}
+
+/// How a version that RetroAchievements names may be called here: it gives
+/// them with the extension of their file, or without it.
+fn as_named(name: &str) -> impl Iterator<Item = String> {
+    let name = name.trim().to_lowercase();
+    let is_extension =
+        |ext: &str| (1..=4).contains(&ext.len()) && ext.bytes().all(|b| b.is_ascii_alphanumeric());
+    let stem = name.rsplit_once('.').filter(|(_, ext)| is_extension(ext));
+    let stem = stem.map(|(stem, _)| stem.to_string());
+    std::iter::once(name).chain(stem)
+}
+
+/// What the library knows of RetroAchievements already.
+#[derive(Default)]
+struct Compatible {
+    games: HashSet<String>,
+    /// The names of the versions that are, by a game that is not.
+    names: HashMap<String, Vec<String>>,
+}
+
+fn known_compatible(conn: &Connection) -> Result<Compatible, DeviceError> {
+    let mut out = Compatible::default();
+    let mut query = conn.prepare_cached(
+        "SELECT game_id, state, compatible FROM game_achievements
+         WHERE state = 'has-achievements' OR compatible IS NOT NULL",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(r) = rows.next()? {
+        let (id, state, json): (String, String, Option<String>) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        if state == "has-achievements" {
+            out.games.insert(id);
+        } else if let Some(json) = json {
+            let of: Vec<String> = serde_json::from_str(&json).unwrap_or_default();
+            out.names
+                .insert(id, of.iter().flat_map(|n| as_named(n)).collect());
+        }
+    }
+    Ok(out)
+}
+
 /// Of the games of `now`, the ones that give way to another.
 pub(super) fn one_of_each(
     conn: &Connection,
     now: &HashMap<&str, Now>,
     versions: &Versions,
     offline: &HashSet<String>,
-) -> Result<HashMap<String, Instead>, DeviceError> {
+    prefer_ra: bool,
+) -> Result<OneOfEach, DeviceError> {
     struct Member {
         id: String,
         root: String,
@@ -128,7 +176,11 @@ pub(super) fn one_of_each(
             state: *state,
         });
     }
-    let mut out = HashMap::new();
+    let known = match prefer_ra {
+        true => known_compatible(conn)?,
+        false => Compatible::default(),
+    };
+    let (mut out, mut by_ra) = (HashMap::new(), HashMap::new());
     for ((_, group, _), members) in groups.into_iter().filter(|(_, m)| m.len() > 1) {
         let revision = |m: &Member| -> Revision {
             (parse_tags(&m.title).revision).unwrap_or(Revision {
@@ -141,18 +193,36 @@ pub(super) fn one_of_each(
         // One that was removed holds the rest back with it, unless there is
         // one there or the user chose another.
         let holds = !any(Now::There) && !any(Now::Picked);
-        let first = members.iter().max_by_key(|m| {
+        // What the user chose by hand goes before what is compatible.
+        let picked = any(Now::Picked);
+        let named: HashSet<&String> = (members.iter())
+            .flat_map(|m| known.names.get(&m.id).into_iter().flatten())
+            .collect();
+        let is_compatible = |m: &Member| {
+            (known.games.contains(&m.id) || named.contains(&m.title.to_lowercase()))
+                && (!picked || m.state == Now::Picked)
+        };
+        let rank = |m: &&Member, with_ra: bool| {
             (
                 m.state == Now::There,
                 matches!(m.state, Now::Held(_)) == holds,
                 versions.is_chosen(&m.root, &group, &m.rel_path),
+                with_ra && is_compatible(m),
                 dump_rank(parse_tags(&m.title).flags),
                 revision(m),
                 !offline.contains(&m.root),
-                std::cmp::Reverse((&m.rel_path, &m.root)),
+                std::cmp::Reverse((m.rel_path.clone(), m.root.clone())),
             )
-        });
-        let Some(first) = first else { continue };
+        };
+        let Some(first) = members.iter().max_by_key(|m| rank(m, true)) else {
+            continue;
+        };
+        if prefer_ra {
+            let without = members.iter().max_by_key(|m| rank(m, false));
+            if let Some(other) = without.filter(|m| m.id != first.id) {
+                by_ra.insert(first.id.clone(), other.title.clone());
+            }
+        }
         for m in (members.iter()).filter(|m| m.state != Now::There && m.id != first.id) {
             let instead = Instead {
                 title: first.title.clone(),
@@ -166,7 +236,10 @@ pub(super) fn one_of_each(
             out.insert(m.id.clone(), instead);
         }
     }
-    Ok(out)
+    Ok(OneOfEach {
+        instead: out,
+        by_ra,
+    })
 }
 
 /// A game that will be copied, with its files: all, or what it lacks.

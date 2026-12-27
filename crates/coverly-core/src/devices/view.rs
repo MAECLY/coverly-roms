@@ -22,7 +22,9 @@ use super::held::held_of;
 use super::listing::is_below;
 use super::mods::Mods;
 use super::parts::{game_parts, going_with, missing, stays, GameParts, Item};
-use super::space::{device_space_needed, going, one_of_each, Now, Space, Versions, Wanted};
+use super::space::{
+    device_space_needed, going, one_of_each, Now, OneOfEach, Space, Versions, Wanted,
+};
 use super::whole::extension;
 use super::{is_left_out, Device, DeviceError};
 use crate::library::snapshot::{FileRole, GameKind};
@@ -235,6 +237,9 @@ pub struct DeviceRow {
     pub collection: Option<String>,
     /// Another version or copy of it goes, or is there, instead.
     pub instead: Option<String>,
+    /// It goes for being compatible with RetroAchievements: the version that
+    /// would go without that.
+    pub for_ra: Option<String>,
     /// When it was seen that the user had removed it there, or `instead`.
     pub held_since: Option<i64>,
 }
@@ -616,6 +621,7 @@ pub(super) fn matching(
             alone: lib.is_some_and(|l| l.kind == GameKind::Unknown),
             collection: None,
             instead: None,
+            for_ra: None,
             held_since: None,
         });
     }
@@ -671,6 +677,7 @@ pub(super) fn matching(
             alone: lib.kind == GameKind::Unknown,
             collection: None,
             instead: None,
+            for_ra: None,
             held_since: None,
         });
     }
@@ -877,10 +884,12 @@ fn decide(
         })
         .collect();
     let taken_out = left_there(db.conn(), &device.id)?;
-    let mut instead = one_of_each(db.conn(), &now, &q.versions, offline)?;
+    let OneOfEach { mut instead, by_ra } =
+        one_of_each(db.conn(), &now, &q.versions, offline, rules.prefer_ra)?;
     drop(now);
     for r in (rows.iter_mut()).filter(|r| r.goes.is_yes() || r.held_since.is_some()) {
         let other = (r.library.as_ref()).and_then(|l| instead.remove(&l.id));
+        r.for_ra = (r.library.as_ref()).and_then(|l| by_ra.get(&l.id).cloned());
         let held = r.held_since;
         if let Some(o) = &other {
             r.held_since = o.held_since;

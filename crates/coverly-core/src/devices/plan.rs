@@ -250,12 +250,25 @@ pub struct DevicePlan {
     /// Some list gets lines, and what the console has not saved cannot be
     /// seen: its own folder is not on this card.
     pub console_unseen: bool,
+    /// The games that go in another version than without «Prefer the version
+    /// compatible with RetroAchievements».
+    pub by_ra: Vec<ByRa>,
     pub left: Vec<LeftGame>,
     pub never: NeverTally,
     /// Of what is copied; of the pictures, about.
     pub space: Space,
     /// Changes when the card, the library or the choice does.
     pub stamp: String,
+}
+
+/// A game whose version is the one compatible with RetroAchievements.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ByRa {
+    pub game: String,
+    pub title: String,
+    pub system: String,
+    /// The title of the version that would go without that.
+    pub instead_of: String,
 }
 
 impl DevicePlan {
@@ -475,8 +488,19 @@ pub(super) fn plan_with(
         let with = bad_lists.iter().filter(|(_, w)| *w == why);
         with.map(|(system, _)| system.clone()).collect()
     };
+    let by_ra = (found.rows.iter())
+        .filter_map(|r| Some((r.library.as_ref()?, r.for_ra.as_ref()?, &r.system_id)))
+        .filter(|(l, ..)| games.iter().any(|g| g.game == l.id))
+        .map(|(l, instead_of, system)| ByRa {
+            game: l.id.clone(),
+            title: l.title.clone(),
+            system: system.clone(),
+            instead_of: instead_of.clone(),
+        })
+        .collect();
     Ok(DevicePlan {
         storage: storage.id.clone(),
+        by_ra,
         games,
         pictures,
         art,
