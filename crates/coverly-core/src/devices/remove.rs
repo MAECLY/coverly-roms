@@ -303,6 +303,20 @@ impl Remover<'_, '_> {
     /// Takes a game off: the files that could not be deleted, and whether a
     /// copy of some is kept.
     fn one(&mut self, item: usize, game: &PlannedOut) -> Result<(Vec<String>, bool), Halt> {
+        let (open, known) = self.get_ready(item, game, None)?;
+        self.aside(&open)?;
+        let stayed = self.finish_off(item, &open, &known)?;
+        Ok((stayed, open.is_kept()))
+    }
+
+    /// Finds the bytes of a game somewhere else, or keeps them, and notes
+    /// that it is about to go. `replaced_by`: the files of its new version.
+    pub fn get_ready(
+        &mut self,
+        item: usize,
+        game: &PlannedOut,
+        replaced_by: Option<Vec<String>>,
+    ) -> Result<(OutgoingGame, Vec<Option<Known>>), Halt> {
         if self.env.cancel.load(Ordering::Relaxed) {
             return Err(Halt::Stop(Stop::Pause(Paused::Stopped)));
         }
@@ -332,30 +346,46 @@ impl Remover<'_, '_> {
             pictures,
             in_list: game.in_list.clone(),
             pick: self.pick_before(game),
+            replaced_by,
         };
         let out = Box::new(open.clone());
         self.journal
             .out(item, OutStep::Open { out })
             .map_err(full)?;
         self.card.at(Step::Opened, &self.card.root)?;
+        let known = ready.iter().map(|r| Some(r.known)).collect();
+        Ok((open, known))
+    }
 
-        if let Err(why) = self.set_aside(&open).and_then(|()| self.look_again(&open)) {
+    /// Sets the files of a game aside, and looks for their bytes once more.
+    /// If they are not there, it has its names again.
+    pub fn aside(&self, open: &OutgoingGame) -> Result<(), Halt> {
+        if let Err(why) = self.set_aside(open).and_then(|()| self.look_again(open)) {
             return Err(match why {
                 Halt::Stop(Stop::Kill) => why,
                 // A card that left has them aside until the job goes on.
-                why => match self.names_back(&open) {
+                why => match self.names_back(open) {
                     Err(Halt::Stop(stop)) => Halt::Stop(stop),
                     Err(Halt::Drop(_)) => Halt::Stop(Stop::Pause(Paused::CardFailed)),
                     Ok(()) => why,
                 },
             });
         }
+        Ok(())
+    }
+
+    /// Deletes what is aside: the files that could not be are returned.
+    pub fn finish_off(
+        &mut self,
+        item: usize,
+        open: &OutgoingGame,
+        known: &[Option<Known>],
+    ) -> Result<Vec<String>, Halt> {
         self.journal.out(item, OutStep::Going).map_err(full)?;
         self.card.at(Step::Going, &self.card.root)?;
-        let known: Vec<Option<Known>> = ready.iter().map(|r| Some(r.known)).collect();
-        let stayed = self.delete(&open, &known)?;
-        self.close(item, &open, &stayed)?;
-        Ok((stayed, open.is_kept()))
+        let stayed = self.delete(open, known)?;
+        self.close(item, open, &stayed)?;
+        Ok(stayed)
     }
 
     /// Reads a file of the card whole, and finds its bytes in the library or
@@ -755,15 +785,19 @@ pub(super) fn forget_game(
     stayed: &[String],
 ) -> Result<(), DeviceError> {
     let tx = (db.conn_mut()).transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // The new version may have its name.
+    let new = open.replaced_by.as_deref().unwrap_or_default();
     let gone: BTreeSet<&str> = (open.files.iter().map(|f| &*f.rel))
         .chain(open.pictures.iter().map(|p| &*p.rel))
-        .filter(|rel| !stayed.iter().any(|s| s == rel))
+        .filter(|rel| !stayed.iter().chain(new).any(|s| s == rel))
         .collect();
     forget_places(&tx, storage, &gone, None)?;
     if stayed.is_empty() {
         // A folder that stays with what nobody knows is no game any more.
         tx.execute("DELETE FROM device_games WHERE id = ?1", [&open.id])?;
-        if let Some(game) = &open.game {
+        // One that changed its version still goes there.
+        let gone = open.game.as_ref().filter(|_| open.replaced_by.is_none());
+        if let Some(game) = gone {
             tx.execute(
                 "INSERT INTO device_picks (device_id, game_id, take, as_is)
                  SELECT s.device_id, g.id, 0, 0 FROM device_storages s, games g

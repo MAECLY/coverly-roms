@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
+use super::change::PlannedChange;
 use super::keep::Elsewhere;
 pub use super::lists::ListStep;
 use super::plan::{InList, ItemOf, PackedEntry, PlannedGame};
@@ -188,6 +189,9 @@ pub struct OutgoingGame {
     pub pictures: Vec<OutgoingPicture>,
     pub in_list: Option<InList>,
     pub pick: Option<PickBefore>,
+    /// The files of the version that takes its place, if one does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<Vec<String>>,
 }
 
 /// A step of a game that leaves the card.
@@ -238,7 +242,11 @@ pub struct JobOut {
 /// What a job that takes games off a card was asked for.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct OutPlan {
+    #[serde(default)]
     pub outs: Vec<PlannedOut>,
+    /// If it changes versions: what goes is in each of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<PlannedChange>,
 }
 
 /// A line of the journal.
@@ -287,6 +295,12 @@ pub struct JobGame {
 }
 
 impl JobGame {
+    /// It is the game that has `files`, and not a picture or a list.
+    pub(super) fn is_one_of(&self, files: &[String]) -> bool {
+        let own = self.open.iter().flat_map(|o| &o.files);
+        self.of.is_game() && own.into_iter().any(|f| files.contains(&f.to))
+    }
+
     /// Its files with what was read of them, once all were.
     pub fn files(&self) -> impl Iterator<Item = (&OpenFile, &ReadyFile)> {
         let files = self.open.iter().flat_map(|g| &g.files);
@@ -315,6 +329,8 @@ pub struct DeviceJob {
     pub planned: Vec<PlannedGame>,
     /// The games that it takes off the card, if it is of that.
     pub planned_outs: Vec<PlannedOut>,
+    /// The versions that it changes: the same games, each with what comes.
+    pub changes: Vec<PlannedChange>,
     /// In the order they were begun.
     pub games: Vec<JobGame>,
     pub outs: Vec<JobOut>,
@@ -332,6 +348,16 @@ impl DeviceJob {
     /// It takes games off the card.
     pub fn is_removal(&self) -> bool {
         !(self.planned_outs.is_empty() && self.outs.is_empty())
+    }
+
+    /// It changes versions: what goes has something that takes its place.
+    pub fn is_change(&self) -> bool {
+        let of_out = |o: &JobOut| {
+            o.open
+                .as_ref()
+                .is_some_and(|open| open.replaced_by.is_some())
+        };
+        !self.changes.is_empty() || self.outs.iter().any(of_out)
     }
 
     /// It copied only pictures, of games that were there.
@@ -366,8 +392,18 @@ impl DeviceJob {
     /// An undo of it began, and did not get to its end.
     pub fn is_undoing(&self) -> bool {
         use GameState::{Undoing, Undone};
-        let outs =
-            (self.outs.iter()).any(|o| matches!(o.state, OutState::Undoing | OutState::Undone));
+        // A change whose new version could not be copied puts the old one
+        // back by itself.
+        let by_itself = |o: &JobOut| {
+            let new = o.open.as_ref().and_then(|open| open.replaced_by.as_ref());
+            new.is_some_and(|new| {
+                (self.games.iter())
+                    .any(|g| matches!(g.state, GameState::Dropped(_)) && g.is_one_of(new))
+            })
+        };
+        let outs = (self.outs.iter())
+            .filter(|o| matches!(o.state, OutState::Undoing | OutState::Undone))
+            .any(|o| !by_itself(o));
         let games = (self.games.iter()).any(|g| matches!(g.state, Undoing | Undone));
         !self.complete && (outs || games)
     }
@@ -417,8 +453,17 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
     let plan = plan_path(&data_dir.join("jobs"), job);
     // Without it the job cannot go on, and there has to be a way out of it.
     let plan = std::fs::read(&plan).unwrap_or_default();
-    let planned: Vec<PlannedGame> = serde_json::from_slice(&plan).unwrap_or_default();
-    let of_outs: OutPlan = serde_json::from_slice(&plan).unwrap_or_default();
+    let mut planned: Vec<PlannedGame> = serde_json::from_slice(&plan).unwrap_or_default();
+    let mut of_outs: OutPlan = serde_json::from_slice(&plan).unwrap_or_default();
+    if !of_outs.changes.is_empty() {
+        planned = of_outs
+            .changes
+            .iter()
+            .flat_map(PlannedChange::items)
+            .cloned()
+            .collect();
+        of_outs.outs = of_outs.changes.iter().map(|c| c.out.clone()).collect();
+    }
     let mut outs: Vec<JobOut> = Vec::new();
     let mut games: Vec<JobGame> = Vec::new();
     let mut at: BTreeMap<usize, usize> = BTreeMap::new();
@@ -480,6 +525,7 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
         created_at: lines.created_at,
         planned,
         planned_outs: of_outs.outs,
+        changes: of_outs.changes,
         games,
         outs,
         complete: lines.complete,
@@ -579,7 +625,19 @@ impl DeviceJournal {
         outs: &[PlannedOut],
     ) -> Result<DeviceJournal, WriteError> {
         let outs = outs.to_vec();
-        DeviceJournal::begin_as(root, data_dir, tag, None, &OutPlan { outs })
+        let changes = Vec::new();
+        DeviceJournal::begin_as(root, data_dir, tag, None, &OutPlan { outs, changes })
+    }
+
+    /// Begins a job that changes the versions of games on the card at `root`.
+    pub(super) fn begin_change(
+        root: &Path,
+        data_dir: &Path,
+        tag: DeviceTag,
+        changes: &[PlannedChange],
+    ) -> Result<DeviceJournal, WriteError> {
+        let (outs, changes) = (Vec::new(), changes.to_vec());
+        DeviceJournal::begin_as(root, data_dir, tag, None, &OutPlan { outs, changes })
     }
 
     fn begin_as(

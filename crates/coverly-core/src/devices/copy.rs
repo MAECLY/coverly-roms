@@ -807,11 +807,14 @@ pub(super) struct Run<'a, 'e> {
     picture: Vec<u8>,
     /// What the user said of the card.
     said: Held,
+    /// Places that are taken now, and will be free by the time that a game
+    /// gets its names, as [`name_key`] has them.
+    pub freed: HashSet<String>,
     /// Of the next temporary name.
     pub temps: u32,
     cluster: u64,
     /// The rows of some game could not be stored.
-    rows_lack: bool,
+    pub rows_lack: bool,
     bytes: u64,
     total: u64,
 }
@@ -843,6 +846,7 @@ impl<'a, 'e> Run<'a, 'e> {
             library: Library::of(env.roots, env.library_dir),
             picture: Vec::new(),
             said: env.write.answers.holding(leave.path()),
+            freed: HashSet::new(),
             temps,
             cluster: cluster_size(leave.path()).unwrap_or(1),
             rows_lack: false,
@@ -992,12 +996,47 @@ impl<'a, 'e> Run<'a, 'e> {
         self.game(item, game, progress)
     }
 
-    fn game(
+    pub fn game(
         &mut self,
         item: usize,
         game: &PlannedGame,
         progress: &dyn Fn(u64, u64),
     ) -> Result<(), Stop> {
+        let (open, ready) = self.whole(item, game, progress)?;
+        self.name(item, &open, &ready, &[])
+    }
+
+    /// Reads whole what a game is copied from, before anything goes to make
+    /// room for it.
+    pub fn read_library(&self, game: &PlannedGame) -> Result<(), Stop> {
+        for f in &game.files {
+            let f = OpenFile {
+                root_id: f.root_id.clone(),
+                from: f.from.clone(),
+                to: f.to.clone(),
+                temp: String::new(),
+                size: f.size,
+                mtime_ns: f.mtime_ns,
+                entry: f.entry.clone(),
+            };
+            let path = self.library.is_same(&f)?;
+            match read_back(&path, self.env.cancel) {
+                Ok(_) => {}
+                Err(Broke::Stopped) => return Err(Stop::Pause(Paused::Stopped)),
+                Err(Broke::From(e) | Broke::To(e)) => return Err(self.library.broke(&f, &e)),
+            }
+            self.library.is_same(&f)?;
+        }
+        Ok(())
+    }
+
+    /// Writes a game with its temporary names, whole and read back.
+    pub fn whole(
+        &mut self,
+        item: usize,
+        game: &PlannedGame,
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<(OpenGame, Vec<ReadyFile>), Stop> {
         if self.env.cancel.load(Ordering::Relaxed) {
             return Err(Stop::Pause(Paused::Stopped));
         }
@@ -1011,24 +1050,23 @@ impl<'a, 'e> Run<'a, 'e> {
         self.has_room(&open)?;
         (self.journal.open(item, open.clone())).map_err(journal_full)?;
         self.card.at(Step::Opened, &self.card.root)?;
-        let ready = match self.write(item, &open, progress) {
-            Ok(ready) => ready,
-            Err(Stop::Kill) => return Err(Stop::Kill),
+        match self.write(item, &open, progress) {
+            Ok(ready) => Ok((open, ready)),
+            Err(Stop::Kill) => Err(Stop::Kill),
             Err(stop) => {
                 // Without its card, or with one that fails, it stays for when
                 // the job goes on.
                 self.card.delete_temps(&open)?;
                 self.card.delete_empty(&open.dirs)?;
                 self.card.save_gone(open.names())?;
-                return Err(match stop {
+                Err(match stop {
                     Stop::Pause(Paused::Full) if self.has_room(&open).is_ok() => {
                         Stop::Drop(CopyWhy::FolderFull)
                     }
                     stop => stop,
-                });
+                })
             }
-        };
-        self.name(item, &open, &ready, &[])
+        }
     }
 
     /// A temporary name in the folder `dir` of the card, that nothing had.
@@ -1079,7 +1117,7 @@ impl<'a, 'e> Run<'a, 'e> {
                 dir = dir_of(&dir);
             }
             dirs.extend(missing.into_iter().rev());
-            if self.card.is_taken(to)? {
+            if !self.freed.contains(&crate::write::name_key(to)) && self.card.is_taken(to)? {
                 return Err(Stop::Drop(CopyWhy::NameTaken));
             }
         }

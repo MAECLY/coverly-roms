@@ -7,6 +7,8 @@ pub mod card_file;
 pub mod card_format;
 mod card_io;
 pub mod card_store;
+pub mod change;
+mod change_back;
 pub mod choice;
 pub mod compare;
 pub mod copy;

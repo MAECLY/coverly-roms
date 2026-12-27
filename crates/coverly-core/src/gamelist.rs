@@ -587,6 +587,62 @@ pub(crate) fn game_xml(existing: &str, rom: &str) -> Option<String> {
     existing.get(game.start..game.end).map(str::to_string)
 }
 
+/// What a console says of a game, and not of one of its files.
+const OF_THE_GAME: [&str; 4] = ["favorite", "playcount", "lastplayed", "gametime"];
+
+/// A game whose file changed for another version of it.
+pub(crate) struct Swapped {
+    /// As the list has them: `./A.gba`.
+    pub old: String,
+    pub new: String,
+    /// The name of a new `<game>`.
+    pub name: String,
+}
+
+/// The list with the new version of each game instead of the old one: what
+/// the console knew of the game goes with it. One that the list names already
+/// stays as it is there. `None`: no change.
+pub(crate) fn swap_versions(
+    existing: &str,
+    games: &[Swapped],
+) -> Result<Option<String>, MergeError> {
+    let doc = scan_bounded(existing)?;
+    let index = PathIndex::new(existing, &doc);
+    let nl = newline_of(existing);
+    let (mut added, mut gone) = (Vec::new(), Vec::new());
+    for g in games.iter().filter(|g| norm(&g.old) != norm(&g.new)) {
+        let Some(old) = index
+            .find(&norm(&g.old), &[])
+            .and_then(|i| doc.games.get(i))
+        else {
+            continue;
+        };
+        gone.push(g.old.clone());
+        let mut text = format!(
+            "<game>{nl}\t\t<path>{}</path>{nl}\t\t<name>{}</name>",
+            escape(&g.new),
+            escape(&g.name)
+        );
+        for child in old
+            .children
+            .iter()
+            .filter(|c| OF_THE_GAME.contains(&&*c.name))
+        {
+            if let Some(child) = existing.get(child.start..child.end) {
+                text.push_str(&format!("{nl}\t\t{child}"));
+            }
+        }
+        text.push_str(&format!("{nl}\t</game>"));
+        added.push((g.new.clone(), text));
+    }
+    if gone.is_empty() {
+        return Ok(None);
+    }
+    let with = put_back_games(existing, &added)?;
+    let with = with.unwrap_or_else(|| existing.to_string());
+    Ok(remove_games(&with, &gone)?.or(Some(with)))
+}
+
 /// Puts whole `<game>`s at the end of a list, each with the path it is of.
 /// One that the list names again stays as it is there. `None`: no change.
 pub(crate) fn put_back_games(

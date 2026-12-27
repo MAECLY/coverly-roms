@@ -60,7 +60,7 @@ pub struct DeviceUndo {
     pub paused: Option<Paused>,
 }
 
-enum Fate {
+pub(super) enum Fate {
     Undone,
     Changed,
     OnlyCopy,
@@ -293,14 +293,14 @@ pub fn close_job(library_dir: &Path, data_dir: &Path, job: &str) -> Result<(), D
     Ok(())
 }
 
-struct Undoing<'a, 'e> {
-    env: &'a CopyEnv<'e>,
-    card: &'a Card<'e>,
-    job: &'a str,
+pub(super) struct Undoing<'a, 'e> {
+    pub env: &'a CopyEnv<'e>,
+    pub card: &'a Card<'e>,
+    pub job: &'a str,
     /// The one that the card is now.
-    storage: &'a str,
+    pub storage: &'a str,
     /// What jobs after this one have on it.
-    later: HashSet<String>,
+    pub later: HashSet<String>,
 }
 
 /// A file that the job left: where it is now, and what it is.
@@ -312,7 +312,7 @@ struct Found<'a> {
 }
 
 impl Undoing<'_, '_> {
-    fn game(
+    pub fn game(
         &self,
         db: &mut LibraryDb,
         g: &JobGame,
@@ -438,7 +438,7 @@ impl Undoing<'_, '_> {
     }
 
     /// What is left of a game whose files with final names are not there.
-    fn take_the_rest(&self, open: &OpenGame) -> Result<(), Stop> {
+    pub fn take_the_rest(&self, open: &OpenGame) -> Result<(), Stop> {
         let card = self.card;
         let own = card.own_dirs(open);
         card.delete_temps(open)?;
@@ -511,7 +511,7 @@ impl Undoing<'_, '_> {
     }
 
     /// What was read of a game now is not what the job left.
-    fn uncheck(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
+    pub fn uncheck(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
         for (f, _) in g.files() {
             db.conn().execute(
                 "UPDATE device_left SET verified = 0
@@ -524,7 +524,7 @@ impl Undoing<'_, '_> {
 
     /// The rows of a game that is not there any more. Without them it was not
     /// removed by the user: it is to be copied again if it is still chosen.
-    fn forget_rows(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
+    pub fn forget_rows(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
         // What the last read said of it goes with it, or the next one would
         // say that the user removed it. Not a game that has files of its own
         // there, nor what a later job has at the same place.

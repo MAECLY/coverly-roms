@@ -15,6 +15,7 @@ use rusqlite::{params, TransactionBehavior};
 use serde::Serialize;
 
 use super::card_io::{create_new, pour, read_back, Broke, Sums};
+use super::change_back::undo_change;
 use super::copy::{
     act, journal_full, may_begin, out_of_the_index, Act, Card, CopyEnv, CopyProgress, CopyWhy,
     Paused, Step, Stop,
@@ -26,7 +27,9 @@ use super::journal::{
 use super::keep::{kept_like, kept_of, Keeper, KeptFile, KeptLine};
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
-use super::lists::{kept, put_back_in_list, settle_begun, InList, Relisted};
+use super::lists::{
+    kept, lines_of, put_back_in_list, settle_begun, take_out_of_list, InList, Relisted, Taken,
+};
 use super::removal::{candidates, KeepWhy, PlannedOut, Sought};
 use super::remove::{forget_game, Halt, OutWhy, RemovalReport, RemovedGame, Remover};
 use super::resume::is_its_card;
@@ -46,7 +49,7 @@ pub fn resume_removal(
 ) -> Result<RemovalReport, DeviceError> {
     let _lease = StorageLease::take(env.library_dir, leave.storage())?;
     let read = device_job(env.data_dir, job)?;
-    if !read.is_removal() {
+    if !read.is_removal() || read.is_change() {
         return Err(DeviceError::BadChoice);
     }
     if read.planned_outs.is_empty() {
@@ -146,7 +149,7 @@ impl OutgoingGame {
 
 impl Remover<'_, '_> {
     /// Ends a game that was being deleted when the job stopped.
-    fn go_on(&mut self, item: usize, open: &OutgoingGame) -> Result<Vec<String>, Halt> {
+    pub(super) fn go_on(&mut self, item: usize, open: &OutgoingGame) -> Result<Vec<String>, Halt> {
         self.asides_whole(open);
         let mut known = Vec::new();
         for f in &open.files {
@@ -225,6 +228,21 @@ pub enum BackWhy {
     Away { root_id: String },
     /// The card did not let it.
     CardRefused,
+    /// Its new version stays there, so it is not needed.
+    NewStays { why: NewWhy },
+}
+
+/// Why the new version of a game stays on the card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NewWhy {
+    /// It is not as Coverly left it.
+    Changed,
+    /// The library does not have it any more.
+    OnlyCopy,
+    /// The library may have it on a disk that is not connected.
+    Waiting,
+    InUse,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -259,6 +277,9 @@ pub fn undo_removal(
     let read = device_job(env.data_dir, job)?;
     if !read.is_removal() {
         return Err(DeviceError::BadChoice);
+    }
+    if read.is_change() {
+        return undo_change(db, &leave, &read, only_what_matches, env);
     }
     is_its_card(db, &leave, &read, only_what_matches)?;
     may_begin(&leave, env)?;
@@ -348,6 +369,31 @@ pub fn undo_removal(
             }),
         }
     }
+    let lists_wait = lists_back(&card, &mut journal, &read, &there, &[], env, &mut out)?;
+    if card.there().is_ok() {
+        said.renew();
+    }
+    match (&out.paused, out.stays.is_empty() && !lists_wait) {
+        (Some(_), _) => {}
+        (None, true) => journal.finish_undone()?,
+        (None, false) => {
+            journal.finish()?;
+        }
+    }
+    Ok(out)
+}
+
+/// Puts the lines of the games that are `there` again back in the lists that
+/// `read` changed, and takes out the ones of `gone`. `true`: some list waits.
+pub(super) fn lists_back(
+    card: &Card,
+    journal: &mut DeviceJournal,
+    read: &DeviceJob,
+    there: &[InList],
+    gone: &[InList],
+    env: &CopyEnv,
+    out: &mut RemovalUndo,
+) -> Result<bool, DeviceError> {
     let lists = (read.games.iter().rev())
         .filter(|g| g.is_list() && !matches!(g.state, GameState::Undone | GameState::Dropped(_)));
     let mut lists_wait = false;
@@ -361,9 +407,17 @@ pub fn undo_removal(
         };
         let dir = to.rsplit_once('/').map_or("", |(dir, _)| dir);
         let all = out.stays.is_empty();
-        let step = settle_begun(&card, &mut journal, g).and_then(|_| {
-            let of = |name: &str| kept(env.data_dir, job, name);
+        let step = settle_begun(card, journal, g).and_then(|_| {
+            let of = |name: &str| kept(env.data_dir, &read.job, name);
             let Some(list) = &g.list else { return Ok(()) };
+            if list.before.is_none() {
+                // The job made it, for the pictures of the new versions.
+                let taken = take_out_of_list(card, journal, env.data_dir, g, &[], env.cancel)?;
+                return match taken {
+                    Taken::Kept(why) => Err(Stop::Drop(why)),
+                    _ => Ok(()),
+                };
+            }
             let before = list.before.as_deref().and_then(of);
             let before = before.ok_or(Stop::Drop(CopyWhy::NoBackup))?;
             let roms: Vec<&str> = (there.iter().filter(|of| of.dir == dir))
@@ -371,12 +425,16 @@ pub fn undo_removal(
                 .collect();
             let again = Relisted {
                 dir,
-                lines: super::lists::lines_of(&before, &roms),
+                lines: lines_of(&before, &roms),
+                gone: (gone.iter().filter(|of| of.dir == dir))
+                    .filter(|of| lines_of(&before, &[&of.rom]).is_empty())
+                    .map(|of| of.rom.clone())
+                    .collect(),
                 before: all.then(|| (&*before, of(&list.written))),
                 temp: &open.files[0].temp,
                 aside: &list.aside,
             };
-            put_back_in_list(&card, Some((&mut journal, g.item)), &again, env.cancel)
+            put_back_in_list(card, Some((&mut *journal, g.item)), &again, env.cancel)
         });
         let mut waits = !out.stays.is_empty();
         match step {
@@ -396,17 +454,7 @@ pub fn undo_removal(
             out.paused = Some(Paused::ComputerFull);
         }
     }
-    if card.there().is_ok() {
-        said.renew();
-    }
-    match (&out.paused, out.stays.is_empty() && !lists_wait) {
-        (Some(_), _) => {}
-        (None, true) => journal.finish_undone()?,
-        (None, false) => {
-            journal.finish()?;
-        }
-    }
-    Ok(out)
+    Ok(lists_wait)
 }
 
 /// Puts back what `job` keeps on the computer with only its manifest, when
@@ -484,6 +532,7 @@ pub fn put_back_kept(
         let again = Relisted {
             dir: &dir,
             lines: lines.into_iter().map(|l| (l.rom, l.text)).collect(),
+            gone: Vec::new(),
             before: None,
             temp: &own(n),
             aside: &own(n + 1),
@@ -533,11 +582,12 @@ fn from_manifest(job: &str, files: &[KeptFile], n: &mut usize) -> OutgoingGame {
         pictures: Vec::new(),
         in_list: None,
         pick: None,
+        replaced_by: None,
     }
 }
 
 /// Why a game does not come back.
-enum Off {
+pub(super) enum Off {
     Stays(BackWhy),
     Stop(Stop),
 }
@@ -548,19 +598,19 @@ impl From<Stop> for Off {
     }
 }
 
-struct Back<'a, 'e> {
-    env: &'a CopyEnv<'e>,
-    card: &'a Card<'e>,
-    job: &'a str,
+pub(super) struct Back<'a, 'e> {
+    pub env: &'a CopyEnv<'e>,
+    pub card: &'a Card<'e>,
+    pub job: &'a str,
     /// `None`: what is kept cannot be read.
-    keeper: Option<Keeper>,
+    pub keeper: Option<Keeper>,
     /// What Coverly moved, read from its journals only if it is needed.
-    moved: OnceCell<Vec<(PathBuf, Fingerprint)>>,
+    pub moved: OnceCell<Vec<(PathBuf, Fingerprint)>>,
 }
 
 impl Back<'_, '_> {
     /// Gives what is aside its name again. It is the user's own file.
-    fn names(&self, open: &OutgoingGame) -> Result<(), Off> {
+    pub fn names(&self, open: &OutgoingGame) -> Result<(), Off> {
         asides_whole(self.card, self.job, open);
         for f in &open.files {
             if self.card.is_taken(&f.aside)? && !self.card.give(&f.aside, &f.rel, false)? {
@@ -575,18 +625,20 @@ impl Back<'_, '_> {
         self.card.there()
     }
 
-    /// Puts back the files of a game that are not there: all, or none.
-    fn game(
+    /// The files of a game that are not there, and where their bytes are now.
+    /// What is at the places of `free` will have gone by then. It writes
+    /// nothing.
+    pub fn missing<'f>(
         &self,
         db: &LibraryDb,
-        open: &OutgoingGame,
+        open: &'f OutgoingGame,
         stayed: &[String],
-        journal: Option<(&mut DeviceJournal, usize)>,
-    ) -> Result<(), Off> {
+        free: &[String],
+    ) -> Result<Vec<(&'f OutgoingFile, PathBuf)>, Off> {
         self.card.there()?;
-        let mut missing: Vec<(&OutgoingFile, PathBuf)> = Vec::new();
+        let mut missing = Vec::new();
         for f in open.files.iter().filter(|f| !stayed.contains(&f.rel)) {
-            if self.card.is_taken(&f.rel)? {
+            if !free.contains(&f.rel) && self.card.is_taken(&f.rel)? {
                 let path = self.card.path(&f.rel).map_err(|e| self.card.no_way(e))?;
                 match read_back(&path, self.env.cancel) {
                     Ok(own) if is_it(f, &own) => continue,
@@ -596,13 +648,30 @@ impl Back<'_, '_> {
             }
             missing.push((f, self.find(db, open, f)?));
         }
-        // What was found, or not, was of this card.
-        self.card.there()?;
-        let bytes: u64 = missing.iter().map(|(f, _)| f.size).sum();
+        Ok(missing)
+    }
+
+    /// There is room for `files` once `gives` bytes went.
+    pub fn has_room(&self, files: &[(&OutgoingFile, PathBuf)], gives: u64) -> Result<(), Off> {
+        let bytes: u64 = files.iter().map(|(f, _)| f.size).sum();
         let space = self.env.write.resolver.space(&self.card.root);
-        if space.is_some_and(|s| s.free < bytes + SPARE) {
-            return Err(Off::Stop(Stop::Pause(Paused::Full)));
+        match space.is_some_and(|s| s.free + gives < bytes + SPARE) {
+            true => Err(Off::Stop(Stop::Pause(Paused::Full))),
+            false => Ok(()),
         }
+    }
+
+    /// Puts back the files of a game that are not there: all, or none.
+    pub fn game(
+        &self,
+        db: &LibraryDb,
+        open: &OutgoingGame,
+        stayed: &[String],
+        journal: Option<(&mut DeviceJournal, usize)>,
+    ) -> Result<(), Off> {
+        let missing = self.missing(db, open, stayed, &[])?;
+        self.card.there()?;
+        self.has_room(&missing, 0)?;
         if let Some((journal, item)) = journal {
             // From here on, what has a temporary name was written by this.
             let undoing = journal.out(item, OutStep::Undoing);
@@ -811,9 +880,14 @@ fn dirs_for(open: &OutgoingGame) -> Vec<String> {
 
 /// What the user had said of a game that is back, and what Coverly had left.
 /// The next read finds the rest.
-fn restore_rows(db: &mut LibraryDb, storage: &str, open: &OutgoingGame) -> Result<(), DeviceError> {
+pub(super) fn restore_rows(
+    db: &mut LibraryDb,
+    storage: &str,
+    open: &OutgoingGame,
+) -> Result<(), DeviceError> {
     let tx = (db.conn_mut()).transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if let Some(game) = &open.game {
+    // One that changed its version never stopped going there.
+    if let Some(game) = open.game.as_ref().filter(|_| open.replaced_by.is_none()) {
         tx.execute(
             "DELETE FROM device_picks WHERE game_id = ?2 AND take = 0
                AND device_id = (SELECT device_id FROM device_storages WHERE id = ?1)",

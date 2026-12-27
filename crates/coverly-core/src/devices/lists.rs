@@ -21,7 +21,7 @@ use super::plan::PlannedGame;
 use super::{real_dir, NoWay};
 use crate::gamelist::{
     add, game_xml, gamelist_path, path_key, put_back_games, remove_added, remove_games, with_image,
-    GameArt, MAX_GAMELIST_BYTES,
+    GameArt, MergeError, MAX_GAMELIST_BYTES,
 };
 use crate::organize::target::file_system_decomposes;
 use crate::write::mtime_ns;
@@ -339,6 +339,38 @@ pub(super) fn with_lists(items: Vec<PlannedGame>) -> Vec<PlannedGame> {
     out
 }
 
+/// What the list of `dir` gets for `pictures`, by game.
+pub(super) fn art_in<'g>(
+    card: &Card,
+    dir: &str,
+    pictures: impl Iterator<Item = &'g PlannedGame>,
+) -> Vec<GameArt> {
+    let mut games: BTreeMap<&str, GameArt> = BTreeMap::new();
+    // The console looks for each name exactly as it is on the card.
+    let composes = file_system_decomposes(&card.root);
+    let as_there = |s: &str| match composes {
+        true => s.nfc().collect(),
+        false => s.to_string(),
+    };
+    for item in pictures {
+        let of = item.in_list.as_ref().filter(|of| of.dir == dir);
+        let (Some(of), Some(spec), [f]) = (of, item.of.picture(), &item.files[..]) else {
+            continue;
+        };
+        let place = (f.to.strip_prefix(dir)).and_then(|p| p.strip_prefix('/'));
+        if let Some(place) = place {
+            let game = games.entry(&of.rom).or_insert_with(|| GameArt {
+                rom: as_there(&of.rom),
+                name: as_there(&of.name),
+                art: Vec::new(),
+            });
+            game.art
+                .push((spec.media, format!("./{}", as_there(place))));
+        }
+    }
+    games.into_values().collect()
+}
+
 impl Run<'_, '_> {
     /// Adds the pictures that this job put there to the list at the folder of
     /// `game`. `false`: it had nothing to add.
@@ -362,32 +394,9 @@ impl Run<'_, '_> {
 
     /// The games of the list of `dir` whose pictures are there.
     fn listed(&self, dir: &str) -> Vec<GameArt> {
-        let mut games: BTreeMap<&str, GameArt> = BTreeMap::new();
-        // The console looks for each name exactly as it is on the card.
-        let composes = file_system_decomposes(&self.card.root);
-        let as_there = |s: &str| match composes {
-            true => s.nfc().collect(),
-            false => s.to_string(),
-        };
-        for (n, item) in self.planned.iter().enumerate() {
-            let of = item.in_list.as_ref().filter(|of| of.dir == dir);
-            let (Some(of), Some(spec), [f]) = (of, item.of.picture(), &item.files[..]) else {
-                continue;
-            };
-            let place = (f.to.strip_prefix(dir)).and_then(|p| p.strip_prefix('/'));
-            if let Some(place) = place.filter(|_| self.on_card.contains(&n)) {
-                let game = games.entry(&of.rom).or_insert_with(|| GameArt {
-                    rom: as_there(&of.rom),
-                    name: as_there(&of.name),
-                    art: Vec::new(),
-                });
-                game.art
-                    .push((spec.media, format!("./{}", as_there(place))));
-            }
-        }
-        games.into_values().collect()
+        let there = (self.planned.iter().enumerate()).filter(|(n, _)| self.on_card.contains(n));
+        art_in(&self.card, dir, there.map(|(_, item)| item))
     }
-
     fn add_to_list(&mut self, item: usize, game: &PlannedGame) -> Result<bool, Stop> {
         let planned = game.files.first().map_or("", |f| &f.to);
         let dir = dir_of(planned).to_string();
@@ -596,8 +605,8 @@ pub(super) struct Unlisted<'a> {
     pub roms: &'a [String],
 }
 
-/// Takes games that left the card out of a list of the user's, whole. The
-/// list of before is in the backups of the job. `false`: it named none.
+/// Takes games that left the card out of a list of the user's, whole.
+/// `false`: it named none.
 pub(super) fn remove_from_list(
     card: &Card,
     journal: &mut DeviceJournal,
@@ -606,16 +615,37 @@ pub(super) fn remove_from_list(
     temps: &mut u32,
     cancel: &AtomicBool,
 ) -> Result<bool, Stop> {
+    let edit = |list: Option<&str>| match list {
+        Some(list) => remove_games(list, of.roms),
+        None => Ok(None),
+    };
+    edit_list(card, journal, data_dir, of, temps, cancel, &edit)
+}
+
+/// Gets the list, if there is one, and gives the new one, or `None` if there is
+/// nothing to change.
+pub(super) type EditList<'a> = dyn Fn(Option<&str>) -> Result<Option<String>, MergeError> + 'a;
+
+/// Changes a list of the user's. The one of before is in the backups of the
+/// job. `false`: there was nothing to change.
+pub(super) fn edit_list(
+    card: &Card,
+    journal: &mut DeviceJournal,
+    data_dir: &Path,
+    of: &Unlisted,
+    temps: &mut u32,
+    cancel: &AtomicBool,
+    edit: &EditList,
+) -> Result<bool, Stop> {
     for _ in 0..TRIES {
         card.there()?;
         let real = real_dir(&card.root, of.dir).map_err(|e| card.no_way(e))?;
         let name = gamelist_path(&real);
         let name = (name.file_name().and_then(|n| n.to_str())).ok_or_else(bad_list)?;
         let to = join(of.dir, name);
-        let Some(before) = card.list(&to)? else {
-            return Ok(false);
-        };
-        let new = remove_games(text(&before)?, of.roms).map_err(|_| bad_list())?;
+        let before = card.list(&to)?;
+        let old = before.as_deref().map(text).transpose()?;
+        let new = edit(old).map_err(|_| bad_list())?;
         let Some(new) = new.map(String::into_bytes) else {
             return Ok(false);
         };
@@ -626,7 +656,9 @@ pub(super) fn remove_from_list(
         let (temp, aside) = (own(n), own(n + 1));
         let named = |what: &str| format!("{}-{n}-{what}.xml", of.item);
         let (job, item) = (journal.job().to_string(), of.item);
-        keep(data_dir, &job, &named("before"), &before)?;
+        if let Some(before) = &before {
+            keep(data_dir, &job, &named("before"), before)?;
+        }
         keep(data_dir, &job, &named("written"), &new)?;
         let open = OpenGame {
             of: ItemOf::List,
@@ -657,13 +689,13 @@ pub(super) fn remove_from_list(
         let done = file.and_then(|file| {
             let step = ListStep {
                 aside: aside.clone(),
-                before: Some(named("before")),
+                before: before.as_ref().map(|_| named("before")),
                 written: named("written"),
                 file,
             };
             journal.listed(item, step).map_err(journal_full)?;
             card.at(Step::Ready, &card.root)?;
-            card.swap_list(&names, Some(&before))
+            card.swap_list(&names, before.as_deref())
         });
         match done {
             Ok(true) => {
@@ -713,6 +745,8 @@ pub(super) struct Relisted<'a> {
     pub dir: &'a str,
     /// The path and the whole `<game>` of each.
     pub lines: Vec<(String, String)>,
+    /// The games that left it: their new versions, that went.
+    pub gone: Vec<String>,
     /// If all of them are back: the list from before, and the one that the
     /// job left. While nobody wrote in that one, the first comes back.
     pub before: Option<(&'a [u8], Option<Vec<u8>>)>,
@@ -728,7 +762,7 @@ pub(super) fn put_back_in_list(
     of: &Relisted,
     cancel: &AtomicBool,
 ) -> Result<(), Stop> {
-    if of.lines.is_empty() {
+    if of.lines.is_empty() && of.gone.is_empty() {
         return Ok(());
     }
     for _ in 0..TRIES {
@@ -742,9 +776,12 @@ pub(super) fn put_back_in_list(
         };
         let new = match &of.before {
             Some((before, Some(written))) if now == *written => Some(before.to_vec()),
-            _ => put_back_games(text(&now)?, &of.lines)
-                .map_err(|_| bad_list())?
-                .map(String::into_bytes),
+            _ => {
+                let with = put_back_games(text(&now)?, &of.lines).map_err(|_| bad_list())?;
+                let list = with.as_deref().map_or_else(|| text(&now), Ok)?;
+                let less = remove_games(list, &of.gone).map_err(|_| bad_list())?;
+                less.or(with).map(String::into_bytes)
+            }
         };
         let Some(new) = new.filter(|new| *new != now) else {
             return Ok(());

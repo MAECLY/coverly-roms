@@ -70,6 +70,11 @@ pub fn looks_as_left(card: &Path, job: &DeviceJob) -> Left {
     for o in &job.outs {
         let files = o.open.iter().flat_map(|open| &open.files);
         for f in files {
+            // Its new version says it by itself.
+            let new = o.open.as_ref().and_then(|open| open.replaced_by.as_ref());
+            if new.is_some_and(|new| new.contains(&f.rel)) {
+                continue;
+            }
             let (named, aside) = (is_there(&f.rel, f.size), is_there(&f.aside, f.size));
             let as_left = match o.state {
                 OutState::Open => named || aside,
