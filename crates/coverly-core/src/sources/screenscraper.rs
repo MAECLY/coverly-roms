@@ -853,7 +853,7 @@ impl<'a> ScreenScraperSource<'a> {
         if self.exhausted.load(Ordering::SeqCst) {
             return Err(self.exhausted(430));
         }
-        let public = public_url(url);
+        let public = url.split('?').next().unwrap_or_default().to_string();
         let threads = self.thread_limiter();
         let resp = {
             let _slot = threads.acquire();
@@ -864,7 +864,7 @@ impl<'a> ScreenScraperSource<'a> {
         let resp = resp.map_err(|e| match e {
             NetError::Status { status, .. } => NetError::Status {
                 status,
-                url: public.clone(),
+                url: public_url(url),
             },
             NetError::Offline(m) => NetError::Offline(self.scrub(&m)),
             NetError::Invalid(m) => NetError::Invalid(self.scrub(&m)),
@@ -891,7 +891,7 @@ impl<'a> ScreenScraperSource<'a> {
             400 => Err(bad("request refused (HTTP 400)")),
             status => Err(NetError::Status {
                 status,
-                url: public,
+                url: public_url(url),
             }
             .into()),
         }
