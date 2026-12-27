@@ -187,7 +187,9 @@ stays, and none is downloaded. `--missing-covers` also copies those of the games
 that were there before, or whose cover you removed on the console. Batocera and
 Knulli only show the ones that their list of games (`gamelist.xml`) names, so
 Coverly adds the games to it: it keeps a copy of the list on this computer first
-and changes nothing that it says. If the console keeps them in its own memory,
+and changes nothing that it says. If the console was turned off without shutting
+down, that list stays as it is and those games go without covers: start it and
+shut it down from its menu before you copy. If the console keeps them in its own memory,
 Coverly says so.
 **`device missing`:** without `--take` it only lists, also what is
 already chosen; `--game ID` for some.

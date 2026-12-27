@@ -1039,6 +1039,9 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Nada se ha probado en una Batocera ni en una Knulli, ni que un favorito siga ahí después de una copia.
 - Solo se apuntan los juegos que reciben una imagen en esa copia. Un juego cuya línea ya dice una imagen propia se queda como está y no recibe carátula.
 - Si la lista de un sistema no se puede leer, sus carátulas no van. Los juegos sí.
+- Lo que la consola no guardó (`system/configs/emulationstation/recovery/`) se conoce por su código fuente, el de Batocera y el de Knulli, y no por una consola. Se busca la carpeta con el nombre de la del sistema: si la consola llama al sistema de otra forma, no se ve. Con una tarjeta que solo tiene los juegos tampoco se ve, y solo se avisa.
+- Los nombres con acentos se apuntan compuestos en las tarjetas FAT y exFAT desde macOS, que los lista descompuestos. No está probado en una tarjeta de verdad. Un archivo que ya tuviera el nombre descompuesto en la tarjeta quedaría mal apuntado: la consola no enseñaría su carátula.
+- [ ] Apuntar en la lista una imagen que ya está en la tarjeta, cuando su juego no tiene línea o la tiene sin imagen. Hoy dice que ya tiene carátula, y no se ve. Pasa si la lista no se pudo cambiar en la copia que la llevó: hay que deshacer esa copia y repetirla. Hace falta un trabajo que solo cambie la lista.
 - Si Coverly se cierra a la fuerza justo entre los dos cambios de nombre de la lista, la tarjeta la tiene con un nombre `.coverly-…tmp` hasta que se sigue o se deshace la copia. Si se da por terminada sin eso, queda así; la copia está en `backups/`, en el ordenador.
 - Una copia que se da por terminada antes de apuntar la lista deja imágenes que ninguna copia posterior apunta.
 - Si la consola escribe en una línea que Coverly añadió o completó, deshacer la deja entera, con lo nuestro, y lo dice.

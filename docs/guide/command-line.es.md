@@ -192,7 +192,9 @@ tarjeta se queda, y no se descarga ninguna. `--missing-covers` copia también la
 de los juegos que ya estaban allí, o cuya carátula quitaste en la consola. Batocera
 y Knulli solo enseñan las que diga su lista de juegos (`gamelist.xml`), así que
 Coverly añade ahí los juegos: antes guarda una copia de la lista en este
-ordenador, y no cambia nada de lo que dice. Si la consola las guarda en su
+ordenador, y no cambia nada de lo que dice. Si la consola se apagó de golpe, esa
+lista se queda como está y esos juegos van sin carátula: enciéndela y apágala
+desde su menú antes de copiar. Si la consola las guarda en su
 memoria, Coverly lo dice.
 **`device missing`:** sin `--take` solo los muestra, también lo que ya
 está elegido; `--game ID` para algunos.
