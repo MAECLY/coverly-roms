@@ -42,6 +42,8 @@ import {
   MisplacedCoversDialog,
   MisplacedCoversNote,
 } from '@/components/library/MisplacedCovers';
+import { ImagesBody } from '@/components/images/ImagesBody';
+import { ImagesHeader, ImagesStatus } from '@/components/images/ImagesHeader';
 import { UpdateBanner } from '@/components/update/UpdateBanner';
 import { useViewShortcuts } from '@/hooks/useViewShortcuts';
 import { useT } from '@/i18n/useT';
@@ -77,6 +79,7 @@ import { CollectionMarksContext } from '@/components/library/collections/marks';
 import { useMarks } from '@/components/library/collections/useMarks';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { useCollectionSortSync } from '@/stores/useCollectionSort';
+import { useImagesStore } from '@/stores/imagesStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useViewStore } from '@/stores/viewStore';
 import { awayLocations, duplicatesRoot, viewOffline } from '@/lib/locations';
@@ -113,6 +116,18 @@ export function LibraryScreen() {
     () => () => useCollectionsUiStore.getState().setGridOpen(false),
     [],
   );
+  // «Imágenes» takes the place of the view and its bar, not of the full
+  // sheet; it belongs to this library session too.
+  const imagesOpen = useImagesStore((s) => s.open);
+  const generation = view?.generation;
+  useEffect(() => {
+    if (generation !== undefined)
+      void useImagesStore.getState().loadCount(generation);
+  }, [generation]);
+  useEffect(() => () => useImagesStore.getState().reset(), []);
+  useEffect(() => {
+    if (gridOpen) useImagesStore.getState().setOpen(false);
+  }, [gridOpen]);
   const showHidden = useCollectionsStore((s) => s.showHidden);
   const marks = useMarks(view, byEntry, membership);
   useCollectionsSync(view);
@@ -171,7 +186,7 @@ export function LibraryScreen() {
   useViewShortcuts({
     prefs,
     setPrefs,
-    enabled: overlay === 'none' && previewId === null,
+    enabled: overlay === 'none' && previewId === null && !imagesOpen,
     library: Boolean(view?.library),
   });
 
@@ -453,40 +468,46 @@ export function LibraryScreen() {
     });
   }
 
+  const imagesShown = imagesOpen && !sheetEntry;
   return (
     <div className="library-shell">
-      <Toolbar
-        view={view}
-        searchRef={searchRef}
-        onSettings={() => useNavStore.getState().openSettings()}
-        onStorage={
-          view.library ? () => useNavStore.getState().openStorage() : undefined
-        }
-        onFill={() => setOverlay('wizard')}
-        onJobs={() => setOverlay('jobs')}
-        onReports={() => setOverlay('reports')}
-        onDuplicates={() => {
-          const root = duplicatesRoot(view);
-          if (root !== null) useNavStore.getState().openDuplicates(root);
-        }}
-        onImport={() => void importHere()}
-        misplaced={
-          misplaced.action
-            ? {
-                frontend: misplaced.action.misplaced.profile,
-                onOpen: () => setMoving(misplaced.action),
-              }
-            : undefined
-        }
-        onOrganizeLoose={(root) => {
-          useNavStore.getState().openOrganize(root, {
-            layout: view.profile.id,
-            mode: 'move',
-            locked: true,
-            flat: view.profile.fitted,
-          });
-        }}
-      />
+      {imagesShown && <ImagesHeader view={view} searchRef={searchRef} />}
+      {!imagesShown && (
+        <Toolbar
+          view={view}
+          searchRef={searchRef}
+          onSettings={() => useNavStore.getState().openSettings()}
+          onStorage={
+            view.library
+              ? () => useNavStore.getState().openStorage()
+              : undefined
+          }
+          onFill={() => setOverlay('wizard')}
+          onJobs={() => setOverlay('jobs')}
+          onReports={() => setOverlay('reports')}
+          onDuplicates={() => {
+            const root = duplicatesRoot(view);
+            if (root !== null) useNavStore.getState().openDuplicates(root);
+          }}
+          onImport={() => void importHere()}
+          misplaced={
+            misplaced.action
+              ? {
+                  frontend: misplaced.action.misplaced.profile,
+                  onOpen: () => setMoving(misplaced.action),
+                }
+              : undefined
+          }
+          onOrganizeLoose={(root) => {
+            useNavStore.getState().openOrganize(root, {
+              layout: view.profile.id,
+              mode: 'move',
+              locked: true,
+              flat: view.profile.fitted,
+            });
+          }}
+        />
+      )}
       <CollectionMarksContext.Provider value={marks}>
         <div className="library-body">
           <Sidebar
@@ -499,7 +520,26 @@ export function LibraryScreen() {
               ? { collections: { list: collections, membership, showHidden } }
               : {})}
           />
-          <main className="library-main">
+          {imagesShown && (
+            <main className="library-main">
+              <ImagesBody
+                view={view}
+                artTypes={(artTypes ?? []).filter((m) =>
+                  view.profile.media.includes(m),
+                )}
+                onOpenArt={(id, media) => {
+                  onOpenArt(id, media);
+                  // The slot itself, not the top of the panel.
+                  openDrawer('art');
+                }}
+                onOpenGame={(id) => {
+                  select(id);
+                  useViewStore.getState().openFullSheet(view.generation, id);
+                }}
+              />
+            </main>
+          )}
+          <main className="library-main" hidden={imagesShown || undefined}>
             {away.length > 0 && <OfflineBanner away={away} />}
             {misplaced.note ? (
               <MisplacedCoversNote
@@ -616,14 +656,18 @@ export function LibraryScreen() {
       {!((docked || drawerOpen) && selected && !sheetEntry) && (
         <MiniPlayer variant="strip" />
       )}
-      <StatusBar
-        total={counts}
-        shown={orphansOpen ? counts : shownCounts}
-        filtered={!orphansOpen && visibleGames.length !== counts.games}
-        games={orphansOpen ? games : visibleGames}
-        scanMs={view.scan_ms}
-        library={Boolean(view.library)}
-      />
+      {imagesShown ? (
+        <ImagesStatus view={view} />
+      ) : (
+        <StatusBar
+          total={counts}
+          shown={orphansOpen ? counts : shownCounts}
+          filtered={!orphansOpen && visibleGames.length !== counts.games}
+          games={orphansOpen ? games : visibleGames}
+          scanMs={view.scan_ms}
+          library={Boolean(view.library)}
+        />
+      )}
       <QuickLook
         entries={visible}
         systems={view.systems}
