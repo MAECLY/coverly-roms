@@ -566,7 +566,7 @@ describe('Fill wizard', () => {
     );
     const dialog = screen.getByRole('dialog', { name: 'Fill missing art' });
     await toPreview(dialog, /Whole library/);
-    expect(within(dialog).getByRole('status')).toHaveTextContent(
+    expect(await within(dialog).findByRole('status')).toHaveTextContent(
       'Looking for art',
     );
     expect(

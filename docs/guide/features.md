@@ -285,7 +285,9 @@ Four steps. The first two write nothing.
    frontend's layout and shows every system with what it lacks.
 2. **Rehearse the job first.** The dry run identifies each ROM, picks the
    image and shows the whole plan. Nothing is written until you press **Run**
-   (or pass `--apply`).
+   (or pass `--apply`). Before the search you see which sources will be used
+   and which one lacks its key. If none can answer, Coverly says which one
+   fails and why, and you can search again.
 3. **Decide only the doubtful ones.** They wait in a queue you can clear from
    the keyboard, and each pick says why it was picked.
 4. **Apply it, and undo it if you change your mind.** Images are written one at

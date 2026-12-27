@@ -11,7 +11,8 @@
     "media": ["cover", "title"],
     "strategy": "priority",
     "regions": ["usa"],
-    "overwrite": "backup"
+    "overwrite": "backup",
+    "refresh_sources": ["libretro"]
   },
   "decisions": [
     {

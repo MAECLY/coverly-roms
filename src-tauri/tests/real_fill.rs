@@ -130,6 +130,7 @@ fn fills_a_copy_auto_only_and_undo_restores_it() {
             .map(String::from)
             .to_vec(),
         overwrite: OverwritePolicy::Never,
+        refresh_sources: Vec::new(),
     };
     let id = st
         .start_fill(view.generation, &request, ev.clone())

@@ -48,6 +48,7 @@ import type {
 import { CopyHistory } from '@/components/devices/copy/CopyHistory';
 import { copiedText } from '@/components/devices/copy/copyText';
 import { foldHistory, type HistoryRow } from '@/lib/jobHistory';
+import { couldNotSearch, partlyFinished } from '@/lib/fillOutcome';
 import { undoCounts } from '@/components/organize/undoCounts';
 import { useRate } from '@/hooks/useRate';
 import { etaKey, etaSeconds } from '@/lib/rate';
@@ -55,10 +56,12 @@ import { isRunning, useJobStore } from '@/stores/jobStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useDedupeStore } from '@/stores/dedupeStore';
 import { useNavStore, WHOLE_LIBRARY } from '@/stores/navStore';
+import { useViewStore } from '@/stores/viewStore';
 import { counted } from '@/lib/storage';
 import { useStorageJobStore } from '@/stores/storageJobStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 
+import { FillOutcome, OutcomeActions, spokenSource } from './FillOutcome';
 import { SourcesDown } from './SourcesDown';
 
 /** Covers done before a rate or a time left shows (spec §6.4, D12). */
@@ -146,13 +149,17 @@ export function JobsPanel({
   const rate = useRate(running ? jobId : null, p?.done ?? null, {
     minSpanMs: RATE_MIN_SPAN_MS,
   });
-  const amount = p
-    ? {
-        phase: t(`jobs.phase.${p.phase}`),
-        done: n.format(Math.min(p.done + 1, p.total)),
-        total: n.format(p.total),
-      }
-    : null;
+  /** Nobody online could answer, and nothing was written. */
+  const unsearched = job !== null && couldNotSearch(job);
+  const partly = job === null ? null : partlyFinished(job);
+  const amount =
+    p && p.asking === undefined
+      ? {
+          phase: t(`jobs.phase.${p.phase}`),
+          done: n.format(Math.min(p.done + 1, p.total)),
+          total: n.format(p.total),
+        }
+      : null;
   // The panel only shows this block while running, so a paused job has
   // neither rate nor time left (its hook goes idle too).
   const timed =
@@ -357,6 +364,12 @@ export function JobsPanel({
       .join(', ');
   }
 
+  /** The same fill again, followed where it was asked for. */
+  async function searchAgain() {
+    if (await useJobStore.getState().repeat())
+      useViewStore.getState().setOverlay('wizard');
+  }
+
   function close() {
     if (moved.current) {
       moved.current = false;
@@ -387,7 +400,20 @@ export function JobsPanel({
               <h3 id="jobs-current" className={sectionTitle}>
                 {t('jobs.current')}
               </h3>
-              <p className="m-0">{t(`jobs.state.${job.state}`)}</p>
+              {unsearched ? (
+                <FillOutcome
+                  job={job}
+                  outcome="none"
+                  title={t('jobs.couldNotSearch')}
+                  where="jobs"
+                />
+              ) : (
+                <p className="m-0">
+                  {partly === null
+                    ? t(`jobs.state.${job.state}`)
+                    : counted(t, 'jobs.partlyFinished', partly, locale)}
+                </p>
+              )}
               {job.locations.length >= 2 && (
                 // Each location's part, in run order (A.2 §24.5).
                 <p className="m-0 text-ui font-semibold text-cr-text">
@@ -450,6 +476,11 @@ export function JobsPanel({
                         }
                       : {})}
                   />
+                  {p?.asking !== undefined && (
+                    <p className="m-0 text-ui text-cr-text-secondary">
+                      {t('fill.asking', { source: spokenSource(t, p.asking) })}
+                    </p>
+                  )}
                   {p?.label ? (
                     <p className="hint mono truncate" title={p.label}>
                       {p.label}
@@ -545,7 +576,7 @@ export function JobsPanel({
                   {t('jobs.failed', { detail: job.error })}
                 </Alert>
               )}
-              <SourcesDown troubles={job.plan?.troubles} />
+              {!unsearched && <SourcesDown troubles={job.plan?.troubles} />}
               {job.result && (
                 <dl className="jobs-totals">
                   {TOTALS.map((k) => (
@@ -885,9 +916,19 @@ export function JobsPanel({
           )}
         </DialogBody>
         <DialogFooter>
-          <Button variant="outline" onClick={close}>
-            {t('jobs.close')}
-          </Button>
+          {job && unsearched ? (
+            <OutcomeActions
+              job={job}
+              outcome="none"
+              generation={view.generation}
+              onClose={close}
+              onRepeat={() => void searchAgain()}
+            />
+          ) : (
+            <Button variant="outline" onClick={close}>
+              {t('jobs.close')}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

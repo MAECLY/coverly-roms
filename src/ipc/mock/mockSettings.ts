@@ -56,6 +56,7 @@ import {
 import type { Backend } from '../backend';
 import { BackendError } from '../errors';
 import { FIXTURE_SYSTEMS } from './fixture';
+import { MOCK_SOURCES_SCENARIOS } from './mockJobs';
 import { ORGANIZE_SYSTEMS } from './mockOrganize';
 import {
   CREDENTIAL_KEYS,
@@ -181,6 +182,9 @@ function urlSwitch<T extends string>(
 /** `?mockIntegrations=`, or null (the default build). */
 export const readMockIntegrations = () =>
   urlSwitch('mockIntegrations', MOCK_INTEGRATIONS_SCENARIOS);
+/** `?mockSources=`, or null (libretro answers). */
+export const readMockSources = () =>
+  urlSwitch('mockSources', MOCK_SOURCES_SCENARIOS);
 /** `?mockKeychain=`, or null (a keychain that works). */
 export const readMockKeychain = () =>
   urlSwitch('mockKeychain', MOCK_KEYCHAIN_SCENARIOS);

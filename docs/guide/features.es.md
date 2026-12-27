@@ -306,7 +306,9 @@ Cuatro pasos. Los dos primeros no escriben nada.
    firmware o frontend y te enseña cada sistema con lo que le falta.
 2. **Prueba el trabajo antes de hacerlo.** La simulación identifica cada ROM,
    elige la imagen y te enseña el plan entero. Hasta que pulsas **Ejecutar**
-   (o pasas `--apply`), no se escribe nada.
+   (o pasas `--apply`), no se escribe nada. Antes de buscar ves qué fuentes se
+   van a usar y a cuál le falta la clave. Si ninguna puede responder, Coverly
+   dice cuál falla y por qué, y puedes buscar otra vez.
 3. **Decide solo las dudosas.** Esperan en una cola que recorres con el
    teclado, y la elegida dice por qué.
 4. **Aplica, y deshaz si no te convence.** Las imágenes se escriben de una en

@@ -58,6 +58,15 @@ impl ArtSource for TitledbSource<'_> {
         true
     }
 
+    fn offers(&self, system: &System, media: Media) -> bool {
+        system.id == "switch"
+            && matches!(
+                media,
+                Media::Icon | Media::CoverSquare | Media::CoverWide | Media::Screenshot
+            )
+            && self.catalog().is_some()
+    }
+
     fn id(&self) -> &str {
         ID
     }

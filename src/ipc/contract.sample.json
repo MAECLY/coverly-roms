@@ -374,6 +374,39 @@
           "label": "CARD",
           "entries": 12
         }
+      ],
+      "search": {
+        "catalogues": ["gametdb"],
+        "not_offered": 2,
+        "not_searched": 7,
+        "outcome": "partial",
+        "sources": [
+          {
+            "answered": "some",
+            "asked_at": 1792130640,
+            "source": "libretro",
+            "trouble": "not-responding"
+          },
+          {
+            "answered": "nothing",
+            "source": "steamgriddb",
+            "trouble": "missing-key"
+          }
+        ]
+      },
+      "troubles": [
+        {
+          "kind": "missing-key",
+          "source": "steamgriddb"
+        },
+        {
+          "kind": "not-in-build",
+          "source": "screenscraper"
+        },
+        {
+          "kind": "not-responding",
+          "source": "libretro"
+        }
       ]
     },
     "decided": 1,
@@ -448,7 +481,8 @@
     "phase": "gather",
     "done": 1,
     "total": 5,
-    "label": "Zelda (USA)"
+    "label": "Zelda (USA)",
+    "asking": "libretro"
   },
   "entries_updated": {
     "generation": 3,
@@ -3937,6 +3971,10 @@
     {
       "source": "libretro",
       "kind": "not-responding"
+    },
+    {
+      "source": "screenscraper",
+      "kind": "not-in-build"
     }
   ],
   "integration_notices": [
