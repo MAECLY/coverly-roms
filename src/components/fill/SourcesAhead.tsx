@@ -11,7 +11,7 @@ import {
 import { useJobStore } from '@/stores/jobStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
-import { spokenSource, useClock, useSourcesChanged } from './FillOutcome';
+import { spokenSource, useClock, useSourcesChanged } from './fillSources';
 import { SourceList, SourceRow } from './SourceRow';
 
 /** Art that is looked up in a list, not by asking a server. */
