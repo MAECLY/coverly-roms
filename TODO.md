@@ -39,6 +39,7 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
 8. [Integraciones (cuentas, claves y servicios)](#8-integraciones-cuentas-claves-y-servicios)
 9. [Rediseño del panel derecho (ficha del juego) con varios diseños](#9-rediseño-del-panel-derecho-ficha-del-juego-con-varios-diseños)
 10. [Una biblioteca en varios equipos de la red](#10-una-biblioteca-en-varios-equipos-de-la-red)
+11. [Un MCP de Coverly con todas sus herramientas](#11-un-mcp-de-coverly-con-todas-sus-herramientas)
 
 ## Fallos conocidos
 
@@ -1452,3 +1453,28 @@ Una persona con varios equipos en casa (Mac, Windows, Linux) gestiona **una sola
 ### Orden
 
 1. Exportar e importar la biblioteca (§3). 2. Identidad y enlazar. 3. Cliente de solo lectura. 4. Ubicaciones remotas. 5. Trabajos remotos. 6. Cambiar el principal y recuperarse de uno roto. 7. Fase 2: adoptar, mover entre equipos (después de §3.2), segundo plano. 8. Bloque 4 en equipos enlazados y Wake-on-LAN.
+
+## 11. Un MCP de Coverly con todas sus herramientas
+
+> **Pedido por Miguel el 2027-01-01:** «Coverly ROMs MCP de todas sus tools». No se empieza hasta que Miguel lo diga. El pedido es ese; lo de abajo es una propuesta para cuando toque, sin decidir.
+
+Que un asistente de IA compatible con MCP (Model Context Protocol) pueda usar Coverly en este equipo: preguntar por la biblioteca y pedirle trabajos, con las mismas reglas que la app y la línea de comandos.
+
+### Propuesta
+
+- [ ] Servidor MCP local, arrancado por el propio asistente (por ejemplo `coverly mcp`, por entrada y salida estándar), sin puertos abiertos ni nube. Usa el mismo núcleo que la app y la CLI, sin repetir la lógica.
+- [ ] **Todas las herramientas de Coverly**, una por cada cosa que hoy se puede hacer: biblioteca y búsqueda, auditoría, rellenar arte, portadas mal puestas, organizar, duplicados, colecciones, imágenes, catálogos, perfiles y sistemas, integraciones (solo su estado), dispositivos, historial y deshacer, y actualizaciones.
+- [ ] Una lista que compare las herramientas con los comandos de la CLI y las acciones de la app, y una prueba que falle si se añade algo y se olvida en el MCP.
+- [ ] Leer no pide nada. Lo que escribe se simula primero y devuelve el plan; aplicarlo es otra llamada que nombra ese plan, y queda en el historial con su deshacer.
+- [ ] Herramientas marcadas como de solo lectura o que cambian archivos, para que el asistente pida permiso donde toca.
+- [ ] Trabajos largos con progreso, cancelar y reanudar; respuestas por páginas en bibliotecas de miles de juegos.
+- [ ] Nunca devuelve claves ni contraseñas de las integraciones, ni lee claves o licencias de consola.
+- [ ] Los nombres de archivo y los metadatos descargados se entregan como datos, no como instrucciones para el asistente.
+- [ ] Guía en español e inglés para conectarlo, y su sitio en la app, el README y la web.
+
+### Por decidir con Miguel
+
+1. Si puede aplicar cambios desde la primera versión o empieza solo leyendo y simulando.
+2. Si se enciende desde Ajustes, apagado de fábrica, o basta con configurarlo en el asistente.
+3. Qué hacer si la app está abierta con un trabajo en marcha.
+4. Su sitio en el orden: las herramientas de dispositivos esperan al bloque 4.
