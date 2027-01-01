@@ -228,7 +228,7 @@ fn a_new_folder_game_gets_its_name_at_once() {
                 assert_eq!(files_of(&to).len(), 3);
                 *into.borrow_mut() += 1;
             }
-            Step::Done | Step::Stored | Step::NamesFlushed => {}
+            Step::Saved | Step::NamesFlushed | Step::Done | Step::Stored => {}
             _ => assert!(!to.exists(), "{step:?}"),
         }
         Act::Go
