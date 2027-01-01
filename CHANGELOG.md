@@ -8,7 +8,7 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ## [Unreleased]
 
-## [0.6.6] - 2026-12-27
+## [0.6.6] - 2027-01-01
 
 All your images in one screen, a viewer with zoom and full screen, and a fill
 you can watch.
