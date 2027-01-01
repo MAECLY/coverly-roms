@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use super::card_io::{read_back, Broke, Sums};
 use super::choice::is_in_library;
 use super::copy::CopyWhy;
 use super::facts::stamp;
@@ -516,7 +517,7 @@ impl Planner<'_> {
                     size: file.size,
                     crc32: None,
                 };
-                let known = self.is_left(&file)? || self.is_of_library(&sought)?;
+                let known = self.is_known(g, &file, &sought)?;
                 match known {
                     true => out.files.push(file),
                     false => {
@@ -539,10 +540,61 @@ impl Planner<'_> {
         Ok(Ok(out))
     }
 
-    /// The folder of the library's game has a file there, with that size.
-    fn is_of_library(&self, file: &Sought) -> Result<bool, DeviceError> {
-        let (Some(game), Some(inner)) = (file.game, file.inner) else {
+    /// The file `f` of the folder game `g` is the one that Coverly left or the
+    /// library's, byte for byte. A console saves in those folders, often
+    /// without changing a size: unless a date says that nothing wrote in it,
+    /// it is read.
+    fn is_known(&self, g: &There, f: &OutFile, sought: &Sought) -> Result<bool, DeviceError> {
+        let read_whole =
+            g.relation.as_deref() == Some("same") && g.proof.as_deref() == Some("full");
+        if self.is_left(f)? || (read_whole && g.files.iter().any(|(read, _)| read == f)) {
+            return Ok(true);
+        }
+        let left: Option<String> = (self.db.conn())
+            .query_row(
+                "SELECT sha1 FROM device_left WHERE storage_id = ?1 AND rel_path = ?2
+                   AND size = ?3",
+                params![
+                    self.storage,
+                    f.rel,
+                    i64::try_from(f.size).unwrap_or(i64::MAX)
+                ],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let of_library = self.of_library(sought)?;
+        if left.is_none() && of_library.is_none() {
             return Ok(false);
+        }
+        let Ok((path, _)) = real_file(self.card, &f.rel) else {
+            return Ok(false);
+        };
+        let Some(own) = self.read(&path)? else {
+            return Ok(false);
+        };
+        if left.is_some_and(|sha1| sha1 == own.sha1) {
+            return Ok(true);
+        }
+        match of_library {
+            Some(path) => Ok(self.read(&path)?.is_some_and(|sums| sums == own)),
+            None => Ok(false),
+        }
+    }
+
+    /// The sums of a file. `None`: it cannot be read.
+    fn read(&self, path: &Path) -> Result<Option<Sums>, DeviceError> {
+        match read_back(path, self.q.cancel) {
+            Ok(sums) => Ok(Some(sums)),
+            Err(Broke::Stopped) => Err(DeviceError::Cancelled),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// The file that the folder of the library's game has there, if it is of
+    /// that size.
+    fn of_library(&self, file: &Sought) -> Result<Option<PathBuf>, DeviceError> {
+        let (Some(game), Some(inner)) = (file.game, file.inner) else {
+            return Ok(None);
         };
         let of: Option<(String, String)> = (self.db.conn())
             .query_row(
@@ -553,8 +605,11 @@ impl Planner<'_> {
             .optional()?;
         let path =
             of.and_then(|(root, rel)| inside(self.q.roots.get(&root)?, &join(&rel, inner)).ok());
-        let meta = path.and_then(|p| fs::metadata(p).ok());
-        Ok(meta.is_some_and(|m| m.is_file() && m.len() == file.size))
+        let is_it = |p: &PathBuf| {
+            let meta = fs::metadata(p).ok();
+            meta.is_some_and(|m| m.is_file() && m.len() == file.size)
+        };
+        Ok(path.filter(is_it))
     }
 
     /// A game of loose files, with what is beside them.

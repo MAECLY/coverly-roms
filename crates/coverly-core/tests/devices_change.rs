@@ -116,8 +116,25 @@ fn old_eboot() -> Vec<u8> {
     noise(900).iter().map(|b| b ^ 0x5a).collect()
 }
 
+/// The old version is one that Coverly copied: of another nobody knows
+/// whether the console saved in it.
 fn folder() -> Copying {
-    folder_with(old_eboot())
+    let c = folder_with(old_eboot());
+    for (rel, bytes) in copying::folder_game() {
+        left_before(&c, &format!("roms/{rel}"), bytes.len());
+    }
+    c
+}
+
+/// A job before this one copied the file `rel`.
+fn left_before(c: &Copying, rel: &str, size: usize) {
+    let sql = "INSERT INTO device_left (storage_id, rel_path, game_id, part, size, mtime_ns,
+                     crc32, sha1, verified, job)
+                   VALUES (?1, ?2, NULL, 'rom', ?3, ?4, '00000000', '', 1, 'before')";
+    let date = i64::try_from(T).unwrap() * 1_000_000_000;
+    let size = i64::try_from(size).unwrap();
+    let row = (&c.storage(), rel, size, date);
+    assert_eq!(c.p.f.db.conn().execute(sql, row).unwrap(), 1);
 }
 
 /// Both versions are a folder with the same name.
@@ -159,6 +176,8 @@ fn sheet() -> Copying {
     let mut c = Copying::of("batocera", "roms", &own, &there);
     look(&mut c);
     pair_as(&c, SHEET, "other-version");
+    left_before(&c, SHEET, CUE.len());
+    left_before(&c, TRACK, OLD_SIZE);
     c
 }
 
@@ -685,16 +704,19 @@ fn a_folder_with_the_same_name_waits_for_the_old_one_to_go() {
     assert!(files(&c) == before);
 }
 
-/// A file that nobody knows is never deleted, nor its folder changed.
+/// A file that nobody knows is never deleted, nor its folder changed: also
+/// one of the same size as the library's.
 #[test]
 fn a_folder_with_something_else_inside_does_not_change() {
-    let plan = plan_of(&folder_with(noise(1700)));
-    assert!(plan.changes.is_empty());
-    let why = &plan.left[0].why;
-    let NotChanged::Out { why } = why else {
-        panic!("{why:?}");
-    };
-    assert!(matches!(why, NotOut::UnknownFiles { .. }), "{why:?}");
+    for eboot in [noise(1700), old_eboot()] {
+        let plan = plan_of(&folder_with(eboot));
+        assert!(plan.changes.is_empty());
+        let why = &plan.left[0].why;
+        let NotChanged::Out { why } = why else {
+            panic!("{why:?}");
+        };
+        assert!(matches!(why, NotOut::UnknownFiles { .. }), "{why:?}");
+    }
 }
 
 /// What the first one takes is not there for the second one.

@@ -188,6 +188,75 @@ fn a_folder_with_files_that_nobody_knows_is_not_removed() {
     assert_eq!(g.stays.iter().filter(of).count(), 1);
 }
 
+/// A console saves in the folder of the game, and many saves never change
+/// their size.
+#[test]
+fn a_file_that_changed_with_the_same_size_is_unknown() {
+    let file = "roms/ps3/Game.ps3/PS3_GAME/USRDIR/EBOOT.BIN";
+    let saved: Vec<u8> = noise(900).iter().map(|b| b ^ 0x5a).collect();
+    // Coverly copied it, or the user did.
+    for by_coverly in [true, false] {
+        let mut c = copied_by(by_coverly, if by_coverly { &[] } else { &saved });
+        if by_coverly {
+            put(&c.card(), file, &saved, T + 60);
+        }
+        look(&mut c);
+        pair(&c);
+        let whole = plan(&c);
+        assert!(
+            whole.games.is_empty(),
+            "by Coverly {by_coverly}: {whole:#?}"
+        );
+        let of = |why: &NotOut| matches!(why, NotOut::UnknownFiles { count: 1, .. });
+        assert!(of(&whole.left[0].why), "{whole:#?}");
+        let known = plan_as(&c, &ids(&c), true).unwrap();
+        assert_eq!(stays(the_one(&known), file), Some(&StaysWhy::Unknown));
+        assert_eq!(the_one(&known).files.len(), 2);
+    }
+}
+
+/// Another date alone says nothing: the bytes are read.
+#[test]
+fn a_file_with_another_date_and_the_same_bytes_goes() {
+    for by_coverly in [true, false] {
+        let mut c = copied_by(by_coverly, &[]);
+        for (rel, bytes) in folder_game() {
+            put(&c.card(), &format!("roms/{rel}"), &bytes, T + 3600);
+        }
+        look(&mut c);
+        pair(&c);
+        assert_eq!(the_one(&plan(&c)).files.len(), 3, "{by_coverly}");
+    }
+}
+
+/// A folder game that is on the card too, with another `eboot` if it is not
+/// empty.
+fn copied_by(coverly: bool, eboot: &[u8]) -> Copying {
+    if coverly {
+        let mut c = Copying::new(&folder_game(), &[]);
+        c.copy();
+        return c;
+    }
+    let there: Vec<(String, Vec<u8>)> = (folder_game().into_iter())
+        .map(|(rel, bytes)| {
+            let other = rel.ends_with("EBOOT.BIN") && !eboot.is_empty();
+            (
+                format!("roms/{rel}"),
+                if other { eboot.to_vec() } else { bytes },
+            )
+        })
+        .collect();
+    Copying::new(&folder_game(), &copying::borrowed(&there))
+}
+
+/// The library's game of that name is the one of the card, and nobody has
+/// read both whole.
+fn pair(c: &Copying) {
+    let sql = "UPDATE device_games SET game_id = (SELECT id FROM games LIMIT 1),
+                 relation = 'same', proof = 'title'";
+    assert_eq!(c.p.f.db.conn().execute(sql, []).unwrap(), 1);
+}
+
 /// The console wrote in a file that Coverly left, and its size is another.
 #[test]
 fn a_file_of_the_game_that_the_console_changed_is_unknown() {
