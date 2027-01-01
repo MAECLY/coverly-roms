@@ -33,6 +33,7 @@ use super::removal::{
 };
 use super::undo::forget_places;
 use super::{real_file, DeviceError};
+use crate::archive::names::name_key;
 use crate::library::LibraryDb;
 use crate::organize::extract::is_disk_full;
 use crate::write::{any_open, mtime_ns, same_file, Known};
@@ -305,7 +306,7 @@ impl Remover<'_, '_> {
     fn one(&mut self, item: usize, game: &PlannedOut) -> Result<(Vec<String>, bool), Halt> {
         let (open, known) = self.get_ready(item, game, None)?;
         self.aside(&open)?;
-        let stayed = self.finish_off(item, &open, &known)?;
+        let stayed = self.finish_off(item, &open, &known, &[])?;
         Ok((stayed, open.is_kept()))
     }
 
@@ -375,15 +376,17 @@ impl Remover<'_, '_> {
     }
 
     /// Deletes what is aside: the files that could not be are returned.
+    /// `new`: see [`Remover::delete`].
     pub fn finish_off(
         &mut self,
         item: usize,
         open: &OutgoingGame,
         known: &[Option<Known>],
+        new: &[String],
     ) -> Result<Vec<String>, Halt> {
         self.journal.out(item, OutStep::Going).map_err(full)?;
         self.card.at(Step::Going, &self.card.root)?;
-        let stayed = self.delete(open, known)?;
+        let stayed = self.delete(open, known, new)?;
         self.close(item, open, &stayed)?;
         Ok(stayed)
     }
@@ -638,17 +641,20 @@ impl Remover<'_, '_> {
 
     /// Deletes what is aside. The ones that a program wrote in, or has open,
     /// have their names again, and are returned. `known`: what is aside, or
-    /// `None` if it is not what was read.
+    /// `None` if it is not what was read. `new`: the files of its new version
+    /// that have their names already, so what has one of them is not of `open`.
     pub fn delete(
         &self,
         open: &OutgoingGame,
         known: &[Option<Known>],
+        new: &[String],
     ) -> Result<Vec<String>, Halt> {
         let mut stayed = Vec::new();
         for (f, known) in open.files.iter().zip(known).rev() {
             if !self.card.is_taken(&f.aside)? {
                 // A run that was cut may have given it back.
-                if self.card.is_taken(&f.rel)? {
+                let is_new = new.iter().any(|rel| name_key(rel) == name_key(&f.rel));
+                if !is_new && self.card.is_taken(&f.rel)? {
                     stayed.push(f.rel.clone());
                 }
                 continue;

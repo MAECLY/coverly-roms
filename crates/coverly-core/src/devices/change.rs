@@ -721,7 +721,7 @@ impl Changer<'_, '_> {
             }
             Err(stop) => return Err(End::Stop(stop)),
         }
-        let stayed = self.removing(|r| r.finish_off(n, &old, &known));
+        let stayed = self.removing(|r| r.finish_off(n, &old, &known, &c.new_files()));
         Ok((old, stayed.map_err(after_the_new_one)?))
     }
 
@@ -737,7 +737,7 @@ impl Changer<'_, '_> {
             r.aside(&old)?;
             Ok((old, known))
         })?;
-        let stayed = self.removing(|r| r.finish_off(n, &old, &known));
+        let stayed = self.removing(|r| r.finish_off(n, &old, &known, &[]));
         let stayed = stayed.map_err(after_the_new_one)?;
         self.new_one(n, c, &old, stayed, None)
     }
@@ -903,7 +903,7 @@ impl Changer<'_, '_> {
         match old {
             Some((state @ (OutState::Going | OutState::Done), open, stayed)) => {
                 let stayed = match state {
-                    OutState::Going => self.go_on(n, open)?,
+                    OutState::Going => self.go_on(n, open, is_there)?,
                     _ => {
                         let _ = forget_game(self.db, self.leave.storage(), open, stayed);
                         stayed.to_vec()
@@ -924,7 +924,7 @@ impl Changer<'_, '_> {
                 let going = self
                     .parted(|_, parts| parts.journal.out(n, OutStep::Going).map_err(journal_full));
                 going.map_err(End::Stop)?;
-                let stayed = self.go_on(n, open)?;
+                let stayed = self.go_on(n, open, is_there)?;
                 self.changed(n, open, stayed, Some(read))?;
                 Ok(true)
             }
@@ -940,8 +940,11 @@ impl Changer<'_, '_> {
         }
     }
 
-    fn go_on(&mut self, n: usize, open: &OutgoingGame) -> Result<Vec<String>, End> {
-        (self.removing(|r| r.go_on(n, open))).map_err(after_the_new_one)
+    /// `is_there`: the new one has its names.
+    fn go_on(&mut self, n: usize, open: &OutgoingGame, is_there: bool) -> Result<Vec<String>, End> {
+        let new = open.replaced_by.as_deref().filter(|_| is_there);
+        let new = new.unwrap_or_default();
+        (self.removing(|r| r.go_on(n, open, new))).map_err(after_the_new_one)
     }
 
     fn names_back(&mut self, open: &OutgoingGame) -> Result<(), End> {

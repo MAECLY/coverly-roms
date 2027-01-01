@@ -89,7 +89,7 @@ pub fn resume_removal(
                 todo.push((item, planned));
                 None
             }),
-            Some((OutState::Going, open)) => run.go_on(item, open).map(Some),
+            Some((OutState::Going, open)) => run.go_on(item, open, &[]).map(Some),
             Some((OutState::Done, open)) => {
                 let stayed = out.map_or(Vec::new(), |o| o.stayed.clone());
                 forget_game(run.db, &run.storage, open, &stayed)?;
@@ -148,15 +148,21 @@ impl OutgoingGame {
 }
 
 impl Remover<'_, '_> {
-    /// Ends a game that was being deleted when the job stopped.
-    pub(super) fn go_on(&mut self, item: usize, open: &OutgoingGame) -> Result<Vec<String>, Halt> {
+    /// Ends a game that was being deleted when the job stopped. `new`: see
+    /// [`Remover::delete`].
+    pub(super) fn go_on(
+        &mut self,
+        item: usize,
+        open: &OutgoingGame,
+        new: &[String],
+    ) -> Result<Vec<String>, Halt> {
         self.asides_whole(open);
         let mut known = Vec::new();
         for f in &open.files {
             known.push(self.known_aside(f)?);
         }
         self.card.there()?;
-        let stayed = self.delete(open, &known)?;
+        let stayed = self.delete(open, &known, new)?;
         self.close(item, open, &stayed)?;
         Ok(stayed)
     }

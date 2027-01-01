@@ -2,6 +2,8 @@
 //! (devices spec V30): the new one is whole there before the old one goes,
 //! or the user was told that it is not so, and nothing is lost either way.
 
+#[path = "devices_fx/changing.rs"]
+mod changing;
 #[path = "devices_fx/copying.rs"]
 mod copying;
 #[path = "devices_fx/mod.rs"]
@@ -16,20 +18,15 @@ mod removing;
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 
+use changing::{go_on, plan_of, try_change, undo};
 use copying::{bytes, once_at, Copying, File};
-use coverly_core::devices::change::{
-    change_games, plan_change, resume_change, ApartWhy, ChangePlan, ChangeQuery, ChangeReport,
-    ChangeWhy, NotChanged, Order,
-};
+use coverly_core::devices::change::{ApartWhy, ChangeReport, ChangeWhy, NotChanged, Order};
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyWhy, Step};
 use coverly_core::devices::journal::paused_job;
-use coverly_core::devices::plan::{ArtQuery, LeftOut, PlanQuery};
-use coverly_core::devices::put_back::{undo_removal, BackWhy, NewWhy, RemovalUndo};
+use coverly_core::devices::plan::LeftOut;
+use coverly_core::devices::put_back::{undo_removal, BackWhy, NewWhy};
 use coverly_core::devices::removal::NotOut;
-use coverly_core::devices::DeviceError;
-use coverly_core::profiles::builtin_profiles;
 use devices_fx::{noise, put, tree, T};
-use pair::all;
 use removing::{contents, kept, look, nothing_is_lost, rest};
 
 const OLD: &str = "roms/snes/Game (USA).sfc";
@@ -139,45 +136,6 @@ fn folder_with(eboot: Vec<u8>) -> Copying {
     c
 }
 
-fn plan_of(c: &Copying) -> ChangePlan {
-    let layout = (builtin_profiles().into_iter())
-        .find(|p| p.id == "coverly-library")
-        .unwrap();
-    let q = ChangeQuery {
-        plan: PlanQuery {
-            systems: &c.p.systems,
-            resolver: &c.p.f.fake,
-            roots: &c.roots(),
-            base: &all(),
-            art: Some(ArtQuery {
-                library_dir: &c.p.path("db"),
-                layout: &layout,
-                of_all: false,
-            }),
-            cancel: &c.p.cancel,
-        },
-        data_dir: &c.data(),
-    };
-    let device = c.p.f.db.device(&c.d.id).unwrap();
-    let conn = c.p.f.db.conn();
-    let mut paired = conn
-        .prepare("SELECT id FROM device_games WHERE game_id IS NOT NULL ORDER BY rel_path")
-        .unwrap();
-    let ids: Vec<String> = (paired.query_map([], |r| r.get(0)).unwrap())
-        .map(Result::unwrap)
-        .collect();
-    assert!(!ids.is_empty());
-    let before = (tree(&c.card()), tree(&c.data()));
-    let plan = plan_change(&c.p.f.db, &device, &c.card(), &ids, &q).unwrap();
-    assert_eq!((tree(&c.card()), tree(&c.data())), before);
-    plan
-}
-
-fn try_change(c: &mut Copying, plan: &ChangePlan) -> Result<ChangeReport, DeviceError> {
-    let leave = c.try_leave()?;
-    c.with(|db, env| change_games(db, leave, plan, env))
-}
-
 fn change(c: &mut Copying) -> ChangeReport {
     let plan = plan_of(c);
     assert!(
@@ -185,18 +143,6 @@ fn change(c: &mut Copying) -> ChangeReport {
         "{plan:#?}"
     );
     try_change(c, &plan).unwrap()
-}
-
-fn go_on(c: &mut Copying) -> ChangeReport {
-    let (job, leave) = (c.job_id(), c.leave());
-    c.with(|db, env| resume_change(db, leave, &job, env))
-        .unwrap()
-}
-
-fn undo(c: &mut Copying) -> RemovalUndo {
-    let (job, leave) = (c.job_id(), c.leave());
-    c.with(|db, env| undo_removal(db, leave, &job, false, env))
-        .unwrap()
 }
 
 fn files(c: &Copying) -> BTreeMap<String, Option<Vec<u8>>> {
@@ -318,6 +264,7 @@ fn what_the_console_knew_goes_to_the_new_one() {
 fn a_cut_anywhere_loses_nothing_and_going_on_ends_the_same() {
     in_each(&all_ways(), |way, make, order| {
         let mut whole = make();
+        let before = files(&whole);
         change(&mut whole);
         let (end, mut cuts) = (files(&whole), 0);
         for step in STEPS {
@@ -344,6 +291,8 @@ fn a_cut_anywhere_loses_nothing_and_going_on_ends_the_same() {
                     let report = go_on(&mut c);
                     assert!(report.failed.is_empty(), "{when}: {report:#?}");
                     assert!(report.paused.is_none(), "{when}: {report:#?}");
+                    let stayed = report.changed.iter().flat_map(|g| &g.stayed).next();
+                    assert_eq!(stayed, None, "{when}");
                 }
                 let now = files(&c);
                 let differs: Vec<_> = (end.keys().chain(now.keys()))
@@ -351,6 +300,10 @@ fn a_cut_anywhere_loses_nothing_and_going_on_ends_the_same() {
                     .collect();
                 assert!(differs.is_empty(), "{when}: {differs:?}");
                 nothing_is_lost(&c, &had, &when);
+                // What went on can be undone as what had no cut.
+                let undone = undo(&mut c);
+                assert!(undone.stays.is_empty(), "{when}: {undone:#?}");
+                assert!(files(&c) == before, "{when}: {:?}", names(&c));
             }
         }
         assert!(cuts > 25, "{way}: only {cuts} cuts");
