@@ -24,7 +24,7 @@ use coverly_core::devices::put_back::{
 };
 use coverly_core::devices::remove::RemovalReport;
 use coverly_core::devices::resume::resume_copy;
-use coverly_core::devices::undo::undo_copy;
+use coverly_core::devices::undo::{close_job, undo_copy};
 use coverly_core::devices::DeviceError;
 use devices_fx::{noise, put, tree, T};
 use removing::{contents, cut, kept, look, nothing_is_lost, plan, remove, rest, try_remove};
@@ -90,7 +90,7 @@ fn files(c: &Copying) -> BTreeMap<String, Option<Vec<u8>>> {
     all
 }
 
-const STEPS: [Step; 18] = [
+const STEPS: [Step; 19] = [
     Step::Folder,
     Step::Temp,
     Step::Part,
@@ -108,6 +108,7 @@ const STEPS: [Step; 18] = [
     Step::Done,
     Step::Stored,
     Step::Ready,
+    Step::Naming,
     Step::NamesFlushed,
 ];
 
@@ -320,6 +321,50 @@ fn a_name_that_is_taken_keeps_what_it_has() {
     assert_eq!(std::fs::read(&file).unwrap(), b"mine");
     // Nobody sees half a game.
     assert!(!c.card().join("roms/psx/Disc.cue").exists());
+}
+
+/// The removal stopped with the files aside, and something took the name of
+/// one. That file is only there, with a name that nobody looks for: the job
+/// waits, and the next undo gives it back.
+#[test]
+fn a_file_that_is_still_aside_keeps_the_job_open() {
+    let only = "roms/snes/Only.sfc";
+    let mut c = full();
+    let (before, had) = (files(&c), contents(&c.card()));
+    let (plan, at) = (plan(&c), c.card().join(only));
+    let watching = copying::at_each(move |step, _| match step {
+        Step::SetAside if !at.exists() => Act::Kill,
+        _ => Act::Go,
+    });
+    assert!(try_remove(&mut c, &plan).is_err());
+    drop(watching);
+    put(&c.card(), only, b"mine", T);
+    let undone = undo(&mut c);
+    assert_eq!(undone.stays.len(), 1, "{undone:#?}");
+    assert_eq!(undone.stays[0].why, BackWhy::NameTaken);
+    nothing_is_lost(&c, &had, "with its name taken");
+    assert!(
+        paused_job(&c.data(), &c.storage()).unwrap().is_some(),
+        "the job ended with a file aside: {:?}",
+        c.there()
+    );
+    std::fs::remove_file(c.card().join(only)).unwrap();
+    assert!(undo(&mut c).stays.is_empty());
+    is_as_before(&c, &before, false);
+}
+
+/// «Darlo por terminado» looks at no card: what is aside is not given back,
+/// and the job can still be undone.
+#[test]
+fn a_removal_that_was_closed_gives_back_what_was_aside() {
+    let mut c = full();
+    let before = files(&c);
+    assert!(cut(&mut c, Step::SetAside, 0));
+    let job = c.job_id();
+    close_job(&c.p.path("db"), &c.data(), &job).unwrap();
+    assert!(paused_job(&c.data(), &c.storage()).unwrap().is_none());
+    assert!(undo(&mut c).stays.is_empty());
+    is_as_before(&c, &before, false);
 }
 
 /// One line that the console wrote in its list since stays.

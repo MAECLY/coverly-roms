@@ -311,6 +311,7 @@ pub fn undo_removal(
     };
     // The lines of the games that are there.
     let mut there: Vec<InList> = Vec::new();
+    let mut waits = false;
     let total = read.outs.len();
     for (n, o) in read.outs.iter().rev().enumerate() {
         let Some(open) = &o.open else { continue };
@@ -347,6 +348,12 @@ pub fn undo_removal(
                 .map_err(|e| Off::Stop(journal_full(e))),
             stays => stays,
         };
+        if matches!(done, Err(Off::Stays(_) | Off::Stop(Stop::Drop(_)))) {
+            // Something has the name of a file that is still aside.
+            for f in &open.files {
+                waits |= card.is_taken(&f.aside).unwrap_or(true);
+            }
+        }
         match done {
             Ok(()) => {
                 if matches!(act(Step::Done, &card.root), Act::Kill) {
@@ -380,11 +387,12 @@ pub fn undo_removal(
         said.renew();
     }
     match (&out.paused, out.stays.is_empty() && !lists_wait) {
-        (Some(_), _) => {}
         (None, true) => journal.finish_undone()?,
-        (None, false) => {
+        (None, false) if !waits => {
             journal.finish()?;
         }
+        // It is not over while a file of the user's has another name.
+        _ => {}
     }
     Ok(out)
 }
