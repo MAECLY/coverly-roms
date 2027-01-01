@@ -53,6 +53,7 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
 - [ ] **La biblioteca mide 4 px de más a 900x600 en español**: el botón de idioma de la barra se corta y la página se desplaza en horizontal.
 - [ ] **Al cerrar los diálogos «Comprobar la biblioteca» y «Rellenar arte que falta» se pierde el foco**: debería volver al botón que los abrió.
 - [ ] **Leer las portadas de una ubicación con el formato de su consola** (`Imgs/` de Anbernic y los demás). Hoy la biblioteca lee todas sus ubicaciones con una sola disposición (`library_layout`), que también usan importar, mover, duplicados, relleno y colecciones: necesita diseño (dónde se escriben las portadas nuevas y qué pasa al mover un juego entre dos ubicaciones con formatos distintos). La 0.6.0 solo lo dice (`other_covers`) y ofrece abrir la carpeta.
+- [ ] **macOS pide la contraseña del llavero varias veces en cada versión nueva** (Miguel, 2027-01-01). Las versiones van firmadas ad hoc (ADR-0008), así que macOS reconoce la app por su huella exacta, que cambia en cada versión, y pregunta una vez por cada entrada del llavero. Gratis: guardar todas las claves en una sola entrada, para que pregunte una vez por versión, y pasar las que ya hay sin perder ninguna. Definitivo: un certificado Developer ID de Apple, de pago (lo decide Miguel).
 
 ## 0. Nombres de los archivos de cada release y Windows ARM
 

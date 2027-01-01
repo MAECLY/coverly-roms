@@ -207,6 +207,42 @@ describe('Jobs panel', () => {
     expect(within(history).getByText('Complete')).toBeInTheDocument();
   });
 
+  it('does not list what is being written now as a job that stopped', async () => {
+    const { backend } = await running();
+    await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
+    const [real] = await backend.jobHistory();
+    vi.spyOn(backend, 'jobHistory').mockResolvedValue([
+      { ...real!, job: 'now', entries: 0, complete: false },
+      { ...real!, job: 'before', entries: 2, complete: false },
+    ]);
+    const dialog = await openPanel();
+    const history = await within(dialog).findByRole('list', {
+      name: 'History',
+    });
+    const rows = () => within(history).getAllByRole('listitem').length;
+    await waitFor(() => expect(rows()).toBe(2));
+    const job = useJobStore.getState().job!;
+    act(() =>
+      useJobStore.setState({
+        job: { ...job, state: 'applying', result: null },
+      }),
+    );
+    expect(rows()).toBe(1);
+    expect(within(history).getByText('2 files')).toBeInTheDocument();
+    // Paused, it did stop.
+    act(() =>
+      useJobStore.setState({
+        job: {
+          ...job,
+          state: 'paused',
+          result: null,
+          paused: { phase: 'apply', kind: 'rate-limit', detail: 'libretro' },
+        },
+      }),
+    );
+    expect(rows()).toBe(2);
+  });
+
   it('says one file, not one files, in the history', async () => {
     const { backend } = await running();
     await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));

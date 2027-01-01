@@ -10,18 +10,6 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
-- **See all your images.** «Images», in the sidebar, shows the ones you added,
-  or every one in your library.
-  - «Wall» puts them all together, each with its real shape, by day, game or
-    type, and you choose the size. «By game» has a row per game and a column per
-    type; press a gap to look for that image.
-  - Filter by type, system and source, or find a game.
-  - Click one to see it large, with where it came from, when you added it and
-    its size. From there you can change it, see the game or remove it, and
-    bring it back.
-  - Coverly says «Not known» when it does not know where an image came from.
-  - Removing many images keeps a way back to all of them in «Jobs», and does not
-    use up the jobs kept for undo.
 - **Devices.** Add the card of a console and compare it with your library,
   game by game.
   - It recognises Anbernic (Linux and Android), muOS, Knulli, Batocera, ES-DE
@@ -137,6 +125,47 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 - Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
   already happened with loose discs.
 
+## [0.6.6] - 2027-01-01
+
+All your images in one screen, a viewer with zoom and full screen, and a fill
+you can watch.
+
+### Added
+
+- **Watch a fill as it happens.** While it searches, each game passes under a
+  line: a cover rises when an image is found, the slot stays empty when nobody
+  has it, and a «?» marks what could not be searched. While it writes, a cover
+  drops into its slot only once its image is on the card; one that failed
+  leaves the slot empty, with a mark.
+  - Beside it, how many games have an image, were not searched or failed, and
+    which source is not responding or asks to wait.
+  - It stays still when the fill is paused or the window is hidden. With
+    reduced motion, the picture changes without moving.
+- **See all your images.** «Images», in the sidebar, shows the ones you added,
+  or every one in your library.
+  - «Wall» puts them all together, each with its real shape, by day, game or
+    type, and you choose the size. «By game» has a row per game and a column per
+    type; press a gap to look for that image.
+  - Filter by type, system and source, or find a game.
+  - Click one to see it large, with where it came from, when you added it and
+    its size. From there you can change it, see the game or remove it, and
+    bring it back.
+  - Coverly says «Not known» when it does not know where an image came from.
+  - Removing many images keeps a way back to all of them in «Jobs», and does not
+    use up the jobs kept for undo.
+
+### Changed
+
+- **The viewer zooms where you point and fills the screen.** The wheel, a
+  trackpad pinch and a double click zoom an image at the pointer, and you drag
+  it to move it. «Full screen» (F) works for the images, PDFs, videos and texts
+  of Extras. Escape leaves full screen first, then closes the viewer.
+
+### Fixed
+
+- On macOS the keyboard works again as soon as you leave full screen, also with
+  the green button. Before, no key answered until you clicked in the window.
+
 ## [0.6.5] - 2026-12-27
 
 Coverly says when a service is down, keeps filling with the others, and tells
@@ -155,22 +184,8 @@ you what it found and what it could not.
 - **libretro has its card in Integrations.** You can test it there and with
   `coverly integrations test libretro`.
 
-- **Watch a fill as it happens.** While it searches, each game passes under a
-  line: a cover rises when an image is found, the slot stays empty when nobody
-  has it, and a «?» marks what could not be searched. While it writes, a cover
-  drops into its slot only once its image is on the card; one that failed
-  leaves the slot empty, with a mark.
-  - Beside it, how many games have an image, were not searched or failed, and
-    which source is not responding or asks to wait.
-  - It stays still when the fill is paused or the window is hidden. With
-    reduced motion, the picture changes without moving.
-
 ### Changed
 
-- **The viewer zooms where you point and fills the screen.** The wheel, a
-  trackpad pinch and a double click zoom an image at the pointer, and you drag
-  it to move it. «Full screen» (F) works for the images, PDFs, videos and texts
-  of Extras. Escape leaves full screen first, then closes the viewer.
 - The status bar stays on one line. In a narrow window it leaves out the scan
   time and shortens what your games have inside.
 
