@@ -342,7 +342,8 @@ impl Undoing<'_, '_> {
                 true => &file.temp,
                 false => &file.to,
             };
-            if !is_temp && (!card.is_taken(rel)? || self.is_of_another_job(db, rel)) {
+            let is_own = || g.may_have_names && !self.is_of_another_job(db, rel);
+            if !is_temp && (!card.is_taken(rel)? || !is_own()) {
                 missing = true;
                 continue;
             }
@@ -426,6 +427,10 @@ impl Undoing<'_, '_> {
             }
             some_went = true;
         }
+        if g.may_have_names {
+            card.save_gone(open.names())?;
+            journal.unnamed(g.item).map_err(journal_full)?;
+        }
         match self.take_the_rest(open) {
             Err(Stop::Drop(_)) if some_went => return Ok(Fate::Partly),
             rest => rest?,
@@ -461,6 +466,7 @@ impl Undoing<'_, '_> {
         if g.state != GameState::Ready {
             return Ok(());
         }
+        journal.naming(g.item).map_err(journal_full)?;
         match self.give_names(open) {
             Ok(true) => {}
             Ok(false) | Err(Stop::Drop(_)) => return Ok(()),

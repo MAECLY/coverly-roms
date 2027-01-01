@@ -671,6 +671,10 @@ enum Op {
     GameReady {
         files: Vec<ReadyFile>,
     },
+    /// Its files are about to get their names.
+    GameNaming,
+    /// None of its files has its name any more.
+    GameUnnamed,
     GameListed(Box<ListStep>),
     GameDone,
     GameDropped {
@@ -696,6 +700,8 @@ impl Op {
             self,
             Op::GameOpen(_)
                 | Op::GameReady { .. }
+                | Op::GameNaming
+                | Op::GameUnnamed
                 | Op::GameListed(_)
                 | Op::GameDone
                 | Op::GameDropped { .. }
@@ -1694,6 +1700,8 @@ impl Writer {
         let op = match step {
             GameStep::Open(game) => Op::GameOpen(game),
             GameStep::Ready(files) => Op::GameReady { files },
+            GameStep::Naming => Op::GameNaming,
+            GameStep::Unnamed => Op::GameUnnamed,
             GameStep::Listed(list) => Op::GameListed(list),
             GameStep::Done => Op::GameDone,
             GameStep::Dropped(why) => Op::GameDropped { why },
@@ -2928,6 +2936,8 @@ pub(crate) fn device_lines(data_dir: &Path, job: &str) -> Result<DeviceLines, Wr
             let step = match op {
                 Op::GameOpen(game) => GameStep::Open(game),
                 Op::GameReady { files } => GameStep::Ready(files),
+                Op::GameNaming => GameStep::Naming,
+                Op::GameUnnamed => GameStep::Unnamed,
                 Op::GameListed(list) => GameStep::Listed(list),
                 Op::GameDone => GameStep::Done,
                 Op::GameDropped { why } => GameStep::Dropped(why),
@@ -3433,6 +3443,8 @@ fn undo_line(
             | Op::CopiedIn { .. }
             | Op::GameOpen(_)
             | Op::GameReady { .. }
+            | Op::GameNaming
+            | Op::GameUnnamed
             | Op::GameListed(_)
             | Op::GameDone
             | Op::GameDropped { .. }

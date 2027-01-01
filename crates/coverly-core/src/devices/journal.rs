@@ -256,6 +256,10 @@ pub(crate) enum GameStep {
     Open(Box<OpenGame>),
     /// Of each of its files, in their order.
     Ready(Vec<ReadyFile>),
+    /// Its files are about to get their names.
+    Naming,
+    /// None of its files has its name any more.
+    Unnamed,
     /// A new list of games is whole, and the one there is about to go.
     Listed(Box<ListStep>),
     Done,
@@ -293,6 +297,10 @@ pub struct JobGame {
     pub list: Option<ListStep>,
     /// It got its names, whatever came after that.
     pub was_named: bool,
+    /// What has one of its names may be of the job: it was about to get them,
+    /// and was not taken back since. If not, it is of somebody, whatever its
+    /// bytes are.
+    pub may_have_names: bool,
     pub state: GameState,
 }
 
@@ -485,6 +493,7 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
                 ready: None,
                 list: None,
                 was_named: false,
+                may_have_names: false,
                 state: GameState::Open,
             });
             games.len() - 1
@@ -502,6 +511,7 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
                 game.of = open.of;
                 (game.open, game.ready, game.list) = (Some(*open), None, None);
                 (game.was_named, game.state) = (false, GameState::Open);
+                game.may_have_names = false;
             }
             GameStep::Ready(files) => {
                 let of = game.open.as_ref().map_or(0, |g| g.files.len());
@@ -514,7 +524,12 @@ pub fn device_job(data_dir: &Path, job: &str) -> Result<DeviceJob, WriteError> {
                 game.ready = Some(vec![list.file.clone()]);
                 (game.list, game.state) = (Some(*list), GameState::Ready);
             }
-            GameStep::Done => (game.was_named, game.state) = (true, GameState::Done),
+            GameStep::Naming => game.may_have_names = true,
+            GameStep::Unnamed => game.may_have_names = false,
+            GameStep::Done => {
+                (game.was_named, game.state) = (true, GameState::Done);
+                game.may_have_names = true;
+            }
             GameStep::Dropped(why) => game.state = GameState::Dropped(why),
             GameStep::Undoing => game.state = GameState::Undoing,
             GameStep::Undone => game.state = GameState::Undone,
@@ -693,6 +708,17 @@ impl DeviceJournal {
     pub(super) fn listed(&mut self, item: usize, list: ListStep) -> Result<(), WriteError> {
         self.writer
             .note_game(item, "", GameStep::Listed(Box::new(list)))
+    }
+
+    /// To be noted before the first of its files gets its name.
+    pub fn naming(&mut self, item: usize) -> Result<(), WriteError> {
+        self.writer.note_game(item, "", GameStep::Naming)
+    }
+
+    /// To be noted once the files that got their names are gone, and before
+    /// the temporary ones go: they tell which is which until then.
+    pub fn unnamed(&mut self, item: usize) -> Result<(), WriteError> {
+        self.writer.note_game(item, "", GameStep::Unnamed)
     }
 
     pub fn done(&mut self, item: usize) -> Result<(), WriteError> {

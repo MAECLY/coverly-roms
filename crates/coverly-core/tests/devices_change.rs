@@ -17,11 +17,14 @@ mod removing;
 
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use changing::{go_on, plan_of, try_change, undo};
 use copying::{bytes, once_at, Copying, File};
-use coverly_core::devices::change::{ApartWhy, ChangeReport, ChangeWhy, NotChanged, Order};
-use coverly_core::devices::copy::{set_copy_cut, Act, CopyWhy, Step};
+use coverly_core::devices::change::{
+    change_games, ApartWhy, ChangeReport, ChangeWhy, NotChanged, Order,
+};
+use coverly_core::devices::copy::{set_copy_cut, Act, CopyEnv, CopyWhy, Paused, Step};
 use coverly_core::devices::journal::paused_job;
 use coverly_core::devices::plan::LeftOut;
 use coverly_core::devices::put_back::{undo_removal, BackWhy, NewWhy};
@@ -136,6 +139,29 @@ fn folder_with(eboot: Vec<u8>) -> Copying {
     c
 }
 
+const CUE: &str = "FILE \"Game.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n";
+const SHEET: &str = "roms/psx/Game.cue";
+const TRACK: &str = "roms/psx/Game.bin";
+
+/// Both versions have the same names, and the same sheet byte for byte.
+fn sheet() -> Copying {
+    let rest = rest();
+    let mut there: Vec<File> = vec![
+        (SHEET, CUE.into()),
+        (TRACK, noise(OLD_SIZE)),
+        ("system/configs/emulationstation/es_settings.cfg", noise(9)),
+    ];
+    there.extend(copying::borrowed(&rest));
+    let own: [File; 2] = [
+        ("psx/Game.cue", CUE.into()),
+        ("psx/Game.bin", noise(NEW_SIZE)),
+    ];
+    let mut c = Copying::of("batocera", "roms", &own, &there);
+    look(&mut c);
+    pair_as(&c, SHEET, "other-version");
+    c
+}
+
 fn change(c: &mut Copying) -> ChangeReport {
     let plan = plan_of(c);
     assert!(
@@ -173,6 +199,7 @@ fn all_ways() -> Vec<Way> {
     let why = ApartWhy::SameFolder;
     let mut out = ways().to_vec();
     out.push(("several", several, Order::Both));
+    out.push(("one sheet", sheet, Order::Both));
     out.push(("a folder", folder, Order::OldFirst { why }));
     out
 }
@@ -186,7 +213,7 @@ fn in_each(ways: &[Way], f: fn(&str, fn() -> Copying, Order)) {
     });
 }
 
-const STEPS: [Step; 18] = [
+const STEPS: [Step; 19] = [
     Step::Folder,
     Step::Temp,
     Step::Part,
@@ -197,6 +224,7 @@ const STEPS: [Step; 18] = [
     Step::Manifest,
     Step::Opened,
     Step::Ready,
+    Step::Naming,
     Step::Named,
     Step::SetAside,
     Step::LookedAgain,
@@ -308,6 +336,47 @@ fn a_cut_anywhere_loses_nothing_and_going_on_ends_the_same() {
         }
         assert!(cuts > 25, "{way}: only {cuts} cuts");
     });
+}
+
+/// The user stops while the old one is read: the new one, whole by then, is
+/// taken back. What has its names later is the old one, also the file that is
+/// the same in both.
+#[test]
+fn stopping_and_going_on_never_takes_the_old_sheet_for_the_new_one() {
+    for then_undo in [false, true] {
+        let mut c = sheet();
+        let (before, plan) = (files(&c), plan_of(&c));
+        assert_eq!(plan.changes[0].order, Order::Both);
+        let cancel: &'static AtomicBool = Box::leak(Box::default());
+        let watching = once_at(Step::Ready, 0, |_| {
+            cancel.store(true, Ordering::Relaxed);
+            Act::Go
+        });
+        let leave = c.leave();
+        let report = c.with(|db, env| {
+            let env = CopyEnv { cancel, ..*env };
+            change_games(db, leave, &plan, &env).unwrap()
+        });
+        drop(watching);
+        assert_eq!(report.paused, Some(Paused::Stopped), "{report:#?}");
+        assert!(files(&c) == before, "{:?}", c.there());
+        if then_undo {
+            assert!(undo(&mut c).stays.is_empty());
+            assert!(files(&c) == before, "{:?}", c.there());
+            continue;
+        }
+        let report = go_on(&mut c);
+        assert!(
+            files(&c).contains_key(SHEET),
+            "the user's sheet went: {:?} {report:#?}",
+            c.there()
+        );
+        assert!(
+            report.paused.is_none() && report.failed.is_empty(),
+            "{report:#?}"
+        );
+        assert_eq!(files(&c)[TRACK], Some(noise(NEW_SIZE)));
+    }
 }
 
 #[test]
@@ -646,31 +715,35 @@ fn the_room_is_counted_once() {
 /// The change was cut, and its undo too, more than once.
 #[test]
 fn undoing_twice_after_two_cuts_loses_nothing() {
-    let mut cuts = 0;
-    for first in [Step::Ready, Step::SetAside, Step::Done] {
-        for step in STEPS {
-            for n in 0.. {
-                let mut c = same_name();
-                let (before, had) = (files(&c), contents(&c.card()));
-                let (plan, when) = (plan_of(&c), format!("{first:?}, {step:?} {n}"));
-                set_copy_cut(Some((first, 0)));
-                assert!(try_change(&mut c, &plan).is_err(), "{when}");
-                let (job, leave) = (c.job_id(), c.leave());
-                set_copy_cut(Some((step, n)));
-                let done = c.with(|db, env| undo_removal(db, leave, &job, false, env));
-                set_copy_cut(None);
-                nothing_is_lost(&c, &had, &when);
-                if done.is_ok() {
-                    break;
+    let why = Order::Both;
+    let ways: [Way; 2] = [("one name", same_name, why), ("one sheet", sheet, why)];
+    in_each(&ways, |way, make, _| {
+        let mut cuts = 0;
+        for first in [Step::Ready, Step::SetAside, Step::Named, Step::Done] {
+            for step in STEPS {
+                for n in 0.. {
+                    let mut c = make();
+                    let (before, had) = (files(&c), contents(&c.card()));
+                    let (plan, when) = (plan_of(&c), format!("{way}: {first:?}, {step:?} {n}"));
+                    set_copy_cut(Some((first, 0)));
+                    assert!(try_change(&mut c, &plan).is_err(), "{when}");
+                    let (job, leave) = (c.job_id(), c.leave());
+                    set_copy_cut(Some((step, n)));
+                    let done = c.with(|db, env| undo_removal(db, leave, &job, false, env));
+                    set_copy_cut(None);
+                    nothing_is_lost(&c, &had, &when);
+                    if done.is_ok() {
+                        break;
+                    }
+                    cuts += 1;
+                    let undone = undo(&mut c);
+                    assert!(undone.stays.is_empty(), "{when}: {undone:#?}");
+                    assert!(files(&c) == before, "{when}: {:?}", names(&c));
                 }
-                cuts += 1;
-                let undone = undo(&mut c);
-                assert!(undone.stays.is_empty(), "{when}: {undone:#?}");
-                assert!(files(&c) == before, "{when}: {:?}", names(&c));
             }
         }
-    }
-    assert!(cuts > 3, "only {cuts} cuts");
+        assert!(cuts > 3, "only {cuts} cuts");
+    });
 }
 
 /// The new one got its name, the job stopped, and the user changed the new

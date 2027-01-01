@@ -327,7 +327,7 @@ impl Run<'_, '_> {
         self.card.asides_back(self.journal.job(), open);
         let (mut named, mut whole) = (Vec::new(), true);
         for (f, r) in open.files.iter().zip(ready) {
-            let has = self.is_whole(&f.to, f, r)?;
+            let has = begun.may_have_names && self.is_whole(&f.to, f, r)?;
             named.push(has);
             whole &= has || self.is_whole(&f.temp, f, r)?;
         }
@@ -339,7 +339,7 @@ impl Run<'_, '_> {
             self.name(begun.item, open, ready, &named)?;
             return Ok(true);
         }
-        let mut was_named = true;
+        let mut was_named = begun.may_have_names;
         for f in &open.files {
             was_named &= self.card.is_taken(&f.to)? && !self.card.is_taken(&f.temp)?;
         }
@@ -349,7 +349,8 @@ impl Run<'_, '_> {
             self.journal.done(begun.item).map_err(journal_full)?;
             return Err(Stop::Drop(CopyWhy::ReadBack));
         }
-        self.take_back(open, ready)?;
+        let named = begun.may_have_names.then_some(ready);
+        self.take_back(begun.item, open, named)?;
         Ok(false)
     }
 

@@ -700,7 +700,7 @@ impl Changer<'_, '_> {
             Err(Halt::Stop(Stop::Kill)) => return Err(End::Stop(Stop::Kill)),
             Err(halt) => {
                 // Without its card, it goes when the job goes on.
-                let gone = self.copying(HashSet::new(), |run| run.take_back(&open, &ready));
+                let gone = self.copying(HashSet::new(), |run| run.take_back(item, &open, None));
                 return Err(match (gone, halt) {
                     (Err(Stop::Kill), _) => End::Stop(Stop::Kill),
                     (Err(stop), Halt::Drop(_)) => End::Stop(stop),
@@ -958,8 +958,8 @@ impl Changer<'_, '_> {
         };
         let cleared = self.copying(HashSet::new(), |run| {
             run.card.asides_back(run.journal.job(), open);
-            // Before it was whole it had no other names.
-            run.take_back(open, begun.ready.as_deref().unwrap_or_default())
+            let named = begun.ready.as_deref().filter(|_| begun.may_have_names);
+            run.take_back(begun.item, open, named)
         });
         cleared.map_err(End::Stop)
     }

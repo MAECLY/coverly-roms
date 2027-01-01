@@ -184,6 +184,8 @@ pub enum Step {
     Flushed,
     ReadBack,
     Ready,
+    /// It is noted that its files are about to get their names.
+    Naming,
     /// A file, or a new folder, got its name.
     Named,
     NamesFlushed,
@@ -1276,7 +1278,7 @@ impl<'a, 'e> Run<'a, 'e> {
     }
 
     /// Gives the files of a game that are whole their names, the sheet last,
-    /// and notes that it is there. `named`: which ones have theirs already.
+    /// and notes that it is about to, and that it is there. `named`: which ones have theirs already.
     /// One that cannot get them all is taken back: nothing of it stays.
     pub fn name(
         &mut self,
@@ -1285,10 +1287,12 @@ impl<'a, 'e> Run<'a, 'e> {
         ready: &[ReadyFile],
         named: &[bool],
     ) -> Result<(), Stop> {
+        self.journal.naming(item).map_err(journal_full)?;
+        self.card.at(Step::Naming, &self.card.root)?;
         match self.give_all(open, named) {
             Ok(()) => {}
             Err(Stop::Drop(why)) => {
-                self.take_back(open, ready)?;
+                self.take_back(item, open, Some(ready))?;
                 return Err(Stop::Drop(why));
             }
             Err(stop) => return Err(stop),
@@ -1325,15 +1329,32 @@ impl<'a, 'e> Run<'a, 'e> {
 
     /// Deletes what a game that did not get to its end has on the card, if
     /// it is as it was left. While something of it cannot be deleted the job
-    /// stops there: a game that is left out is not looked at again.
-    pub fn take_back(&self, open: &OpenGame, ready: &[ReadyFile]) -> Result<(), Stop> {
-        self.try_take_back(open, ready).map_err(|stop| match stop {
+    /// stops there: a game that is left out is not looked at again. `named`:
+    /// what was read of its files, if they may have their names. Without it
+    /// what has them is of somebody: the old version has the same ones.
+    pub fn take_back(
+        &mut self,
+        item: usize,
+        open: &OpenGame,
+        named: Option<&[ReadyFile]>,
+    ) -> Result<(), Stop> {
+        let done = match named {
+            Some(ready) => self.take_names(item, open, ready),
+            None => Ok(()),
+        };
+        let done = done.and_then(|()| self.take_temps(open));
+        done.map_err(|stop| match stop {
             Stop::Drop(_) => Stop::Pause(Paused::CardFailed),
             stop => stop,
         })
     }
 
-    fn try_take_back(&self, open: &OpenGame, ready: &[ReadyFile]) -> Result<(), Stop> {
+    fn take_names(
+        &mut self,
+        item: usize,
+        open: &OpenGame,
+        ready: &[ReadyFile],
+    ) -> Result<(), Stop> {
         let card = &self.card;
         for (f, r) in open.files.iter().zip(ready).rev() {
             // While it has its temporary name, the other one is of somebody,
@@ -1350,6 +1371,12 @@ impl<'a, 'e> Run<'a, 'e> {
                 }
             }
         }
+        card.save_gone(open.names())?;
+        self.journal.unnamed(item).map_err(journal_full)
+    }
+
+    fn take_temps(&self, open: &OpenGame) -> Result<(), Stop> {
+        let card = &self.card;
         let own = card.own_dirs(open);
         card.delete_temps(open)?;
         card.delete_empty(&own)?;
