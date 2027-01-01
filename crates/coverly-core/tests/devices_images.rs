@@ -7,6 +7,8 @@
 //! macOS: `scripts/dev/card-file-dmg.sh`.
 #![cfg(unix)]
 
+#[path = "devices_fx/changing.rs"]
+mod changing;
 #[path = "devices_fx/copying.rs"]
 mod copying;
 #[path = "devices_fx/mod.rs"]
@@ -15,6 +17,10 @@ mod devices_fx;
 mod library_fx;
 #[path = "devices_fx/pair.rs"]
 mod pair;
+#[path = "devices_fx/removing.rs"]
+mod removing;
+#[path = "devices_fx/stuck.rs"]
+mod stuck;
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -28,18 +34,23 @@ use copying::{at_each, each_kind, once_at, png, Copying, File};
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyReport, CopyWhy, Paused, Step};
 use coverly_core::devices::leave::ask_to_write;
 use coverly_core::devices::plan::LeftOut;
+use coverly_core::devices::put_back::{resume_removal, undo_removal};
 use coverly_core::devices::resume::resume_copy;
 use coverly_core::devices::undo::{undo_copy, DeviceUndo};
 use coverly_core::devices::DeviceError;
 use coverly_core::volumes::{OsVolumeResolver, VolumeResolver};
 use devices_fx::noise;
+use removing::{contents, look, nothing_is_lost, plan_as, try_remove};
+use stuck::during;
 
 const KINDS: [&str; 2] = ["fat32", "exfat"];
 
 /// `COVERLY_IMAGES_TOOL new NAME KIND MB | put NAME AT [ro] | pull NAME | break NAME`
 fn tool(args: &[&str]) {
     let tool = std::env::var("COVERLY_IMAGES_TOOL").expect("run it with its script");
-    let out = Command::new(tool).args(args).output().unwrap();
+    let out = during(format!("disk {args:?}"), || {
+        Command::new(tool).args(args).output().unwrap()
+    });
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{args:?}: {said}");
 }
@@ -109,8 +120,14 @@ struct Card {
 
 impl Card {
     fn new(name: &str, kind: &str, own: &[File]) -> Card {
+        Card::with(name, kind, own, &[])
+    }
+
+    /// With the games `more` on it too.
+    fn with(name: &str, kind: &str, own: &[File], more: &[File]) -> Card {
         let (disk, stock) = (Disk::new(&format!("{name}-{kind}"), kind, 64), stock());
-        let c = Copying::on(own, &borrowed(&stock), |at| {
+        let there = [&borrowed(&stock)[..], more].concat();
+        let c = Copying::on(own, &there, |at| {
             fs::create_dir_all(at).unwrap();
             disk.put(at);
         });
@@ -126,6 +143,22 @@ impl Card {
     /// system.
     fn tree(&self) -> BTreeMap<String, Option<Vec<u8>>> {
         games_of(&self.at())
+    }
+
+    /// It is pulled at the first `step` of what `f` does, and put back.
+    fn pulled_at<R>(&mut self, step: Step, what: &str, f: impl FnOnce(&mut Copying) -> R) -> R {
+        let disk = self.disk.clone();
+        let w = once_at(step, 0, move |_| {
+            disk.pull();
+            Act::Go
+        });
+        let done = during(what, || f(&mut self.c));
+        drop(w);
+        assert!(!self.disk.put.get(), "{what}: it was not pulled");
+        // Nothing was written in the folder where it was mounted.
+        assert!(is_empty(&self.at()), "{what}");
+        self.disk.put(&self.at());
+        done
     }
 
     fn resume(&mut self) -> CopyReport {
@@ -624,5 +657,134 @@ fn no_dot_underscore_is_left() {
         card.clean();
         card.undo();
         card.clean();
+    }
+}
+
+/// A game that only the card has, and one that the library has too: whatever
+/// the moment of the pull, each is on the card, on the computer or in the
+/// library, and undoing gives the card back.
+#[test]
+#[ignore = "needs disk images"]
+fn a_pull_while_games_leave_loses_none() {
+    const GONE: [&str; 2] = ["roms/gba/Mine.gba", "roms/gba/Shared.gba"];
+    let steps = [
+        Step::Kept,
+        Step::Manifest,
+        Step::SetAside,
+        Step::LookedAgain,
+        Step::Going,
+        Step::Deleted,
+        Step::Stored,
+    ];
+    for kind in KINDS {
+        let shared = noise(70_000);
+        let there = [(GONE[0], noise(90_000)), (GONE[1], shared.clone())];
+        let mut card = Card::with("leaving", kind, &[("gba/Shared.gba", shared)], &there);
+        let (before, had) = (card.tree(), contents(&card.at()));
+        for step in steps {
+            let what = format!("{kind} {step:?}");
+            // What a run before kept says nothing of this one.
+            let _ = fs::remove_dir_all(card.c.data().join("devices-kept"));
+            look(&mut card.c);
+            let ids: Vec<String> = {
+                let conn = card.c.p.f.db.conn();
+                let mut of =
+                    (conn.prepare("SELECT id FROM device_games WHERE rel_path = ?1")).unwrap();
+                let id = |rel: &str| of.query_row([rel], |r| r.get(0)).unwrap();
+                GONE.map(id).to_vec()
+            };
+            let plan = plan_as(&card.c, &ids, false).unwrap();
+            assert_eq!(plan.games.len(), 2, "{what} {plan:#?}");
+            let report = card.pulled_at(step, &what, |c| try_remove(c, &plan).unwrap());
+            nothing_is_lost(&card.c, &had, &what);
+            assert!(report.paused.is_some(), "{what} {report:#?}");
+            let (job, leave) = (card.c.job_id(), card.c.leave());
+            let end = (card.c).with(|db, env| resume_removal(db, leave, &job, env));
+            let end = end.unwrap();
+            assert!(
+                end.paused.is_none() && end.failed.is_empty(),
+                "{what} {end:#?}"
+            );
+            nothing_is_lost(&card.c, &had, &what);
+            card.clean();
+            let left = card.tree();
+            assert!(GONE.iter().all(|g| !left.contains_key(*g)), "{what}");
+            // And while they come back.
+            let leave = card.c.leave();
+            let undone = card.pulled_at(Step::Named, &what, |c| {
+                c.with(|db, env| undo_removal(db, leave, &job, false, env).unwrap())
+            });
+            nothing_is_lost(&card.c, &had, &what);
+            assert!(undone.paused.is_some(), "{what} {undone:#?}");
+            let undone = changing::undo(&mut card.c);
+            assert!(
+                undone.stays.is_empty() && undone.paused.is_none(),
+                "{what} {undone:#?}"
+            );
+            assert_eq!(card.tree(), before, "{what}");
+        }
+    }
+}
+
+/// The same with the version of a game, in the two orders: with another name,
+/// and with the same one.
+#[test]
+#[ignore = "needs disk images"]
+fn a_pull_while_a_version_changes_loses_none() {
+    const OLD: &str = "roms/gba/Game (USA).gba";
+    let steps = [
+        Step::Kept,
+        Step::Manifest,
+        Step::Part,
+        Step::Ready,
+        Step::SetAside,
+        Step::Named,
+        Step::Going,
+        Step::Deleted,
+        Step::Stored,
+    ];
+    for (way, own) in [
+        ("both", "gba/Game (USA) (Rev 1).gba"),
+        ("same-name", "gba/Game (USA).gba"),
+    ] {
+        for kind in KINDS {
+            let (new, old) = (noise(120_000), noise(90_000));
+            let mut card = Card::with(way, kind, &[(own, new.clone())], &[(OLD, old.clone())]);
+            let (before, had) = (card.tree(), contents(&card.at()));
+            for step in steps {
+                let what = format!("{way} {kind} {step:?}");
+                let _ = fs::remove_dir_all(card.c.data().join("devices-kept"));
+                look(&mut card.c);
+                let pair = "UPDATE device_games SET game_id = (SELECT id FROM games LIMIT 1),
+                              relation = 'other-version', proof = 'full', whole = 'yes'
+                            WHERE rel_path = ?1";
+                assert_eq!(card.c.p.f.db.conn().execute(pair, [OLD]).unwrap(), 1);
+                let plan = changing::plan_of(&card.c);
+                assert_eq!(plan.changes.len(), 1, "{what} {plan:#?}");
+                let report =
+                    card.pulled_at(step, &what, |c| changing::try_change(c, &plan).unwrap());
+                nothing_is_lost(&card.c, &had, &what);
+                assert!(report.paused.is_some(), "{what} {report:#?}");
+                let end = changing::go_on(&mut card.c);
+                assert!(
+                    end.paused.is_none() && end.failed.is_empty(),
+                    "{what} {end:#?}"
+                );
+                nothing_is_lost(&card.c, &had, &what);
+                card.clean();
+                let there = card.tree();
+                assert!(
+                    there.get(&format!("roms/{own}")) == Some(&Some(new.clone())),
+                    "{what}"
+                );
+                assert!(!there.values().any(|b| b.as_ref() == Some(&old)), "{what}");
+                let undone = changing::undo(&mut card.c);
+                assert!(
+                    undone.stays.is_empty() && undone.paused.is_none(),
+                    "{what} {undone:#?}"
+                );
+                assert_eq!(card.tree(), before, "{what}");
+            }
+        }
     }
 }

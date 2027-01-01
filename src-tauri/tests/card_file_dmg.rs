@@ -7,6 +7,9 @@
 //! attached at live under `target/card-file-dmg/`, never in `/Volumes`.
 #![cfg(target_os = "macos")]
 
+#[path = "../../crates/coverly-core/tests/devices_fx/stuck.rs"]
+mod stuck;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,11 +26,14 @@ use coverly_core::devices::evidence::Evidence;
 use coverly_core::devices::watch::StorageWatch;
 use coverly_core::devices::Lineage;
 use coverly_core::volumes::OsVolumeResolver;
+use stuck::during;
 
 const TODAY: i64 = 20_000;
 
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(cmd).args(args).output().unwrap();
+    let out = during(format!("{cmd} {args:?}"), || {
+        Command::new(cmd).args(args).output().unwrap()
+    });
     if !out.status.success() {
         eprintln!("{cmd} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         return None;
@@ -95,7 +101,9 @@ impl Card {
     fn is_attached(&self) -> bool {
         use std::os::unix::fs::MetadataExt;
         let dev = |p: &Path| fs::metadata(p).map(|m| m.dev()).ok();
-        dev(&self.at) != dev(self.at.parent().unwrap())
+        during("asking if it is mounted", || {
+            dev(&self.at) != dev(self.at.parent().unwrap())
+        })
     }
 
     /// One that was just pulled may need a moment to come back.
@@ -211,16 +219,23 @@ fn write(
     known: &mut Option<Lineage>,
     files: &[IndexEntry],
 ) -> Result<(), CardFileError> {
-    let mut store = card.store();
-    write_identity(&mut store, &identity(id))?;
-    if let Written::New { line, .. } = write_index(&mut store, id, known.as_ref(), files, TODAY)? {
-        *known = Some(line);
-    }
-    Ok(())
+    let name = card.at.file_name().unwrap().display();
+    during(format!("writing on {name}"), || {
+        let mut store = card.store();
+        write_identity(&mut store, &identity(id))?;
+        let written = write_index(&mut store, id, known.as_ref(), files, TODAY)?;
+        if let Written::New { line, .. } = written {
+            *known = Some(line);
+        }
+        Ok(())
+    })
 }
 
 fn newest(card: &Card, id: &CardId) -> Option<Vec<IndexEntry>> {
-    let copies = read_copies(&DiskCard::to_read(&card.at), Some(id), TODAY);
+    let name = card.at.file_name().unwrap().display();
+    let copies = during(format!("reading {name}"), || {
+        read_copies(&DiskCard::to_read(&card.at), Some(id), TODAY)
+    });
     copies.newest.map(|(_, index)| index.files)
 }
 
@@ -322,12 +337,17 @@ fn one_pulled_while_it_writes_has_a_good_copy() {
                 "{error:?}"
             );
             // Nothing was written in the folder that is left in its place.
-            assert_eq!(fs::read_dir(&card.at).unwrap().count(), 0);
+            let left = during("listing the folder it was at", || {
+                fs::read_dir(&card.at).unwrap().count()
+            });
+            assert_eq!(left, 0);
             card.attach(&[]);
             let found = newest(&card, &id);
             assert!(found.is_some_and(|f| f.len() == 8_000), "after {wait} ms");
             // What was written last may not be what is there: start from it.
-            let copies = read_copies(&DiskCard::to_read(&card.at), Some(&id), TODAY);
+            let copies = during("reading what it has", || {
+                read_copies(&DiskCard::to_read(&card.at), Some(&id), TODAY)
+            });
             known = copies.newest.map(|(_, index)| index.head.line);
             eprintln!(
                 "{}: pulled after {} writes: {error}",

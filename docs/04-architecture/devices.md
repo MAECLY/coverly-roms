@@ -178,7 +178,7 @@ change_back.rs  the undo of a change
 - **A file is set aside with a rename before it is deleted**, and looked at again under that name. If it is not the one that was proved, it gets its name back and the game stays (`OutWhy::Changed`).
 - **What never goes:** licences and keys, BIOS files, saves, states, files of another game, and files that nobody knows. A folder game with such a file stays whole, unless `only_known`.
 - **A change has two orders.** With room for both and different names, the new one is written and read back first, and only then the old one goes. If not (`Order::OldFirst`), the old one is kept and set aside first; if the copy fails it gets its name back, or is written again from what is kept.
-- **After a cut** each file is on the card, with its name or set aside, in `devices-kept` or in the library. The tests cut and fail every step of a removal, of a change in both orders and of their undo, and look for each file after it.
+- **After a cut** each file is on the card, with its name or set aside, in `devices-kept` or in the library. The tests cut and fail every step of a removal, of a change in both orders and of their undo, and look for each file after it; `devices_images.rs` pulls the card out of real FAT32 and exFAT disks.
 - **An undo** deletes only the new version that the job wrote, if it is still the same and the library has it, and never writes over a name that is taken. What it cannot put back is told with its reason, and stays kept.
 - **What is kept is not emptied by itself.** `empty_kept` leaves the only copies unless it is told, and refuses while their job did not end.
 - **`resume_copy` and `undo_copy` refuse these jobs**, and the other way round.

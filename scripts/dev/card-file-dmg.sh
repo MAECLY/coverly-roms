@@ -83,17 +83,77 @@ if [[ -n "${COVERLY_IMAGES_DIR:-}" ]]; then
 fi
 
 own="$PWD/target/card-file-dmg"
+stuck="$PWD/target/card-file-dmg.stuck"
+export COVERLY_STUCK_FILE="$stuck"
+
+# Runs it for at most so many seconds: a disk that does not answer may hold
+# even `hdiutil` for ever.
+within() {
+  perl -e 'alarm shift; exec @ARGV or die' "$@"
+}
+
+# Where each thread of the test waits, and of who should answer it.
+tell_stuck() {
+  local pid="$1" each who
+  echo "== what has to do with disks"
+  # shellcheck disable=SC2009 # The state of each one is wanted too.
+  who="$(ps -axo pid=,ppid=,state=,etime=,comm= |
+    grep -iE 'card_file|covers_dmg|devices_images|hdiutil|diskimage|diskarb|fskit|exfat|msdos|newfs')" || true
+  echo "$who"
+  within 10 /sbin/mount | grep -F "$own" || true
+  for each in "$pid" $(awk '$5 ~ /hdiutil|diskimage|diskarb|fskit|exfat|msdos/ { print $1 }' <<<"$who"); do
+    echo "== sample of $each"
+    within 30 sample "$each" 2 -mayDie 2>/dev/null | sed -n '/^Call graph/,/^Total number/p' |
+      head -n 120 || true
+    if [[ -n "${CI:-}" && "$each" != "$pid" ]]; then
+      within 30 sudo -n sample "$each" 2 -mayDie 2>/dev/null |
+        sed -n '/^Call graph/,/^Total number/p' | head -n 120 || true
+    fi
+  done
+  # The system's side of each call.
+  if [[ -n "${CI:-}" ]]; then
+    echo "== spindump"
+    within 60 sudo -n spindump "$pid" 2 -stdout 2>/dev/null | head -n 400 || true
+  fi
+}
+
+# Runs tests for at most `$1` seconds. One that is stuck in a call of the
+# system may not even end when it is killed, so nobody waits for it.
+guarded() {
+  local most="$1" began="$SECONDS" run pid
+  shift
+  rm -f "$stuck"
+  "$@" &
+  run=$!
+  while kill -0 "$run" 2>/dev/null; do
+    if [[ -s "$stuck" ]] || ((SECONDS - began > most)); then
+      pid="$(cat "$stuck" 2>/dev/null || pgrep -P "$run" | head -n 1)"
+      echo "card-file-dmg: stuck after $((SECONDS - began)) s (process ${pid:-?})" >&2
+      tell_stuck "${pid:-$run}" >&2
+      kill -9 ${pid:+"$pid"} "$run" 2>/dev/null || true
+      sleep 2
+      if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+        echo "card-file-dmg: process $pid does not end when it is killed" >&2
+      fi
+      rm -f "$stuck"
+      return 1
+    fi
+    sleep 1
+  done
+  wait "$run"
+}
+
 cleanup() {
   local at
   for at in "$own"/images/*.disk; do
     [[ -e "$at" ]] || continue
-    hdiutil detach -quiet -force "$(cat "$at")" || true
+    within 30 hdiutil detach -quiet -force "$(cat "$at")" || true
   done
   for at in target/card-file-dmg/*/; do
     [[ -d "$at" ]] || continue
     # Only one that is a disk of its own, not a folder that stayed.
-    if [[ "$(stat -f %d "$at")" != "$(stat -f %d target/card-file-dmg)" ]]; then
-      hdiutil detach -quiet -force "${at%/}" || true
+    if [[ "$(within 10 stat -f %d "$at")" != "$(stat -f %d target/card-file-dmg)" ]]; then
+      within 30 hdiutil detach -quiet -force "${at%/}" || true
     fi
   done
   # Never through a disk that would still be attached.
@@ -103,12 +163,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cargo test -p coverly-roms --test card_file_dmg -- --ignored --nocapture --test-threads=1 "$@"
-cargo test -p coverly-core --features test-util --test covers_dmg -- --ignored --nocapture --test-threads=1 "$@"
+# Building has no limit.
+tests=(-p coverly-roms --test card_file_dmg)
+cargo test "${tests[@]}" --no-run
+guarded 600 cargo test "${tests[@]}" -- --ignored --nocapture --test-threads=1 "$@"
+tests=(-p coverly-core --features test-util --test covers_dmg)
+cargo test "${tests[@]}" --no-run
+guarded 600 cargo test "${tests[@]}" -- --ignored --nocapture --test-threads=1 "$@"
 
 mkdir -p "$own/images" "$own/tmp"
 export COVERLY_IMAGES_DIR="$own/images" COVERLY_IMAGES_TOOL="$PWD/scripts/dev/card-file-dmg.sh"
 # The one of 4 GB is slow without optimized checksums.
-TMPDIR="$own/tmp" cargo test --config 'profile.test.package."*".opt-level=3' \
-  -p coverly-core --features test-util --test devices_images -- \
+tests=(--config 'profile.test.package."*".opt-level=3'
+  -p coverly-core --features test-util --test devices_images)
+cargo test "${tests[@]}" --no-run
+TMPDIR="$own/tmp" guarded 1200 cargo test "${tests[@]}" -- \
   --ignored --nocapture --test-threads=1 "$@"

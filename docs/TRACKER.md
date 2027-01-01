@@ -1282,6 +1282,6 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - `coverly device remove` y `change`, con vista previa, continuar y deshacer. Lo que la biblioteca no tiene se copia antes al ordenador y se relee.
   - `coverly device kept`: qué guarda el ordenador, y vaciarlo sin tocar las copias únicas.
   - `coverly device rules --prefer-ra`: preferir la versión compatible con RetroAchievements. Apagado al empezar.
-- **Pruebas:** cortes y fallos en cada paso de quitar, de cambiar en los dos órdenes y de deshacer. Encontraron dos fallos en el deshacer de un cambio, corregidos.
+- **Pruebas:** cortes y fallos en cada paso de quitar, de cambiar en los dos órdenes y de deshacer. Encontraron tres fallos en el deshacer de un cambio, corregidos; ninguno perdía un juego. En CI (Linux), también con la tarjeta sacada de un FAT32 y un exFAT de verdad.
 - **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.
 - **Falta (C2-2):** las pantallas. No se publica una sin la otra.
