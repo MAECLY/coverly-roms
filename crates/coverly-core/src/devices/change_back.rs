@@ -259,6 +259,10 @@ pub(super) fn undo_change(
             job,
             storage: leave.storage(),
             later: later_places(env.data_dir, read, leave.storage())?,
+            before: (read.outs.iter().filter_map(|o| o.open.as_ref()))
+                .flat_map(|o| &o.files)
+                .filter_map(|f| Some(f.left_by.as_ref()?.job.clone()))
+                .collect(),
         },
     };
     let mut out = RemovalUndo {

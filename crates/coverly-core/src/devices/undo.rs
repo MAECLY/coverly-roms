@@ -108,6 +108,7 @@ pub fn undo_copy(
         job,
         storage: leave.storage(),
         later: later_places(env.data_dir, &read, leave.storage())?,
+        before: HashSet::new(),
     };
     let mut stays = false;
     let mut out = DeviceUndo {
@@ -301,6 +302,9 @@ pub(super) struct Undoing<'a, 'e> {
     pub storage: &'a str,
     /// What jobs after this one have on it.
     pub later: HashSet<String>,
+    /// The jobs that had left what this one took away to put something in its
+    /// place. The database says so until the new one is noted there.
+    pub before: HashSet<String>,
 }
 
 /// A file that the job left: where it is now, and what it is.
@@ -513,7 +517,8 @@ impl Undoing<'_, '_> {
             [self.storage, rel],
             |r| r.get(0),
         );
-        by.is_ok_and(|by| by != self.job) || self.later.contains(&rel.to_lowercase())
+        by.is_ok_and(|by| by != self.job && !self.before.contains(&by))
+            || self.later.contains(&rel.to_lowercase())
     }
 
     /// What was read of a game now is not what the job left.
