@@ -1391,7 +1391,7 @@ El panel derecho (`DetailDrawer`) ya tiene mucha información y va a tener más.
 
 ## 10. Refactor de todas las pantallas
 
-> **Pedido por Miguel el 2027-01-01.** No se empieza hasta que Miguel lo diga. Ese día bajó un puesto lo que había detrás: varios equipos pasó de 10 a 11 y el MCP, de 11 a 12.
+> **Pedido por Miguel el 2027-01-01, con prioridad:** va antes que lo que tenía detrás, que bajó un puesto (varios equipos pasó de 10 a 11 y el MCP, de 11 a 12). No se empieza hasta que Miguel lo diga.
 
 ### Lo que pidió Miguel
 
