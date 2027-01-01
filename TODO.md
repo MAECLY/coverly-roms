@@ -38,7 +38,9 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
 7. [Agradecimientos y créditos](#7-agradecimientos-y-créditos)
 8. [Integraciones (cuentas, claves y servicios)](#8-integraciones-cuentas-claves-y-servicios)
 9. [Rediseño del panel derecho (ficha del juego) con varios diseños](#9-rediseño-del-panel-derecho-ficha-del-juego-con-varios-diseños)
-10. [Una biblioteca en varios equipos de la red](#10-una-biblioteca-en-varios-equipos-de-la-red)
+10. [Refactor de todas las pantallas](#10-refactor-de-todas-las-pantallas)
+11. [Una biblioteca en varios equipos de la red](#11-una-biblioteca-en-varios-equipos-de-la-red)
+12. [Un MCP de Coverly con todas sus herramientas](#12-un-mcp-de-coverly-con-todas-sus-herramientas)
 
 ## Fallos conocidos
 
@@ -836,13 +838,14 @@ Decisiones de Miguel (2026-12-19, todas las opciones por defecto):
 
 Miguel, 2026-12-26: no hay ninguna vista que enseñe todas las imágenes que has añadido. De cinco opciones eligió dos, el **Mural** y **Por juego**, con un visor. Sale en la 0.6.6, sobre la línea de la 0.6.5 (sin Dispositivos y sin cambiar el esquema de la biblioteca).
 
-- [ ] Entrada «Imágenes» en la barra lateral, con su número. Elige entre «Añadidas por ti» y «Todas»; filtra por tipo, sistema y fuente, y busca un juego.
-- [ ] **Mural:** todas juntas, cada una con su proporción real; control de tamaño; se agrupa por día, juego o tipo. Tiene que ir fluido con miles de imágenes (solo se dibuja lo que se ve).
-- [ ] **Por juego:** una fila por juego y una columna por tipo, con el hueco de puntos en lo que falta. Pulsar un hueco busca esa imagen para ese juego.
-- [ ] **Visor en ventana:** un clic abre la imagen en grande, con anterior y siguiente, su fuente, fecha y tamaño, y las acciones Cambiar, Ver el juego y Quitar (se puede deshacer).
+- [x] Entrada «Imágenes» en la barra lateral, con su número. Elige entre «Añadidas por ti» y «Todas»; filtra por tipo, sistema y fuente, y busca un juego.
+- [x] **Mural:** todas juntas, cada una con su proporción real; control de tamaño; se agrupa por día, juego o tipo. Tiene que ir fluido con miles de imágenes (solo se dibuja lo que se ve).
+- [x] **Por juego:** una fila por juego y una columna por tipo, con el hueco de puntos en lo que falta. Pulsar un hueco busca esa imagen para ese juego.
+- [x] **Visor en ventana:** un clic abre la imagen en grande, con anterior y siguiente, su fuente, fecha y tamaño, y las acciones Cambiar, Ver el juego y Quitar (se puede deshacer).
 - [x] **Zoom y pantalla completa en el visor:** ampliar, reducir y ajustar, con botones, teclado, rueda y gesto del trackpad; arrastrar para moverse por la imagen ampliada. Escape sale primero de la pantalla completa y después cierra. Partir de `src/components/media/MediaViewer.tsx`, que ya amplía, reduce y ajusta, y darle también la pantalla completa a los Extras.
+- [x] Comprobar qué se sabe de las imágenes añadidas antes de que se guardara su origen (tabla `art_origins`): salen igual, sin inventar la fecha ni la fuente. Hecho el 2026-12-27: con el diario del relleno (o lo que se apuntó de él al borrarlo) se sabe la fecha y no la fuente; sin nada que lo pruebe dice «No se sabe», y «Ya estaba» solo si el archivo es anterior a Coverly.
 - [ ] Visor, tres detalles pequeños: el botón verde cuando la ventana ya estaba en pantalla completa; el estado de pantalla completa se lee una sola vez, 400 ms después del último cambio de tamaño; al arrastrar más allá del borde de la ventana, WebKit selecciona texto.
-- [ ] Comprobar qué se sabe de las imágenes añadidas antes de que se guardara su origen (tabla `art_origins`): salen igual, sin inventar la fecha ni la fuente.
+- [ ] Mural con el tamaño mínimo en una ventana grande: dibuja hasta 486 imágenes y la memoria de imágenes (`artCache`) guarda 400.
 
 ## 4. Sincronizar con dispositivos
 
@@ -1367,6 +1370,10 @@ Petición de Miguel (2026-11-02): mejorar la parte de «Cuentas» de Fuentes y c
 - [ ] `watch.rs` toma dos direcciones del mismo juego por una caída; `is_fault` pide dos juegos distintos. Usar la misma regla.
 - [ ] Tras negar el llavero, «Probar conexión» no lo vuelve a pedir.
 
+### Pendientes de «Ver el relleno mientras ocurre» (#124)
+
+- [ ] Una fuente que empieza a fallar solo se ve con el siguiente evento que se envía, no en ese momento (`ProgressEvent::Troubles` en `src-tauri/src/jobs/mod.rs`).
+
 > **Nota (macOS):** la CLI pide permiso al llavero después de cada actualización, porque las builds se firman ad hoc y el sistema las trata como una app distinta. Seguirá así hasta firmar con un certificado de Apple.
 
 ## 9. Rediseño del panel derecho (ficha del juego) con varios diseños
@@ -1398,7 +1405,37 @@ El panel derecho (`DetailDrawer`) ya tiene mucha información y va a tener más.
 - [ ] Arreglos que valen para cualquier diseño: no mostrar «.» ni «0 B» en juegos que son carpetas (Type X), y abrir el taller de arte al elegir un hueco en vez de tenerlo siempre abierto.
 - [ ] Revisar diseños y secciones al terminar 3 y 3.1 (los datos cambian), y otra vez con 4, 5 y 6.
 
-## 10. Una biblioteca en varios equipos de la red
+## 10. Refactor de todas las pantallas
+
+> **Pedido por Miguel el 2027-01-01, con prioridad:** va antes que lo que tenía detrás, que bajó un puesto (varios equipos pasó de 10 a 11 y el MCP, de 11 a 12). No se empieza hasta que Miguel lo diga.
+
+### Lo que pidió Miguel
+
+1. Refactorizar **cada una de las pantallas**. Por qué: hay muchísimas funciones, muchas aportan valor y varias están desorganizadas.
+2. Sobre todo la **pantalla principal** (la biblioteca) y la **de entrada** (Inicio).
+3. **Configuración** está bien organizada, pero necesita mejoras.
+4. Acercar la app a lo que se ofrece en la landing: las **animaciones** que ya se hicieron y demás quedarían genial dentro de la app, como bonus.
+5. El **núcleo y el backend están bien**; aun así, conviene revisarlos y aplicar los distintos «alignments» que ya tenemos (entendido como las normas y criterios del proyecto; confirmarlo con Miguel al empezar).
+6. Usar **varias skills y plugins** en el refactor, y cuidar que todo **funcione y se vea bien en distintos tamaños**.
+
+### Tareas (propuesta, sin decidir)
+
+- [ ] **Inventario antes de mover nada:** cada función de la app, desde dónde se llega hoy, cuántos pasos cuesta y si se encuentra. Ejemplo real: en la 0.6.6, Miguel no encontró desde dónde ver todas las imágenes de un juego; «Imágenes» está abajo en la barra lateral y la ficha del juego no lleva a ella.
+- [ ] **Organización común:** qué va en la barra de arriba, en la lateral, en los menús y en la ficha, igual en todas las pantallas.
+- [ ] Enseñar maquetas de varias opciones a Miguel y que elija antes de programar, empezando por la biblioteca y por Inicio.
+- [ ] **Biblioteca** (pantalla principal): `LibraryScreen`.
+- [ ] **Inicio** (pantalla de entrada): `StartScreen`.
+- [ ] **Configuración**, mejoras sin cambiar su organización: `SettingsScreen`.
+- [ ] **Organizar**, **Duplicados**, **Almacenamiento** y **Dispositivos**: `OrganizeScreen`, `DuplicatesScreen`, `StorageScreen`, `DeviceScreen`.
+- [ ] **Imágenes**, **Colecciones**, la **ficha del juego** (con el bloque 9, sin hacerlo dos veces) y los diálogos: Rellenar, Trabajos, Integraciones y Comprobar la biblioteca.
+- [ ] **Animaciones de la landing en la app:** elegir cuáles ayudan a entender una función o una espera. Sin frenar el trabajo, quietas con «reducir movimiento» y sin gastar cuando no se ven.
+- [ ] **Distintos tamaños:** de la ventana mínima a una pantalla grande, en español e inglés, claro y oscuro, con letra grande y solo con teclado. Corregir de paso la barra que se corta a 900x600 en español (ver «Fallos conocidos»).
+- [ ] **Núcleo y backend:** revisión contra las normas del proyecto, sin cambiar lo que hacen.
+- [ ] Ninguna función se pierde: comparar el inventario de antes con el de después. Una pantalla por PR, probada en la ventana real.
+
+Skills y plugins con los que se cuenta: `impeccable`, `frontend-design`, revisión de accesibilidad y `simplify` / revisión de código.
+
+## 11. Una biblioteca en varios equipos de la red
 
 > **Pedido y definido por Miguel el 2026-12-19.** No se empieza hasta que Miguel lo diga. **Dependencias:** necesita «Exportar / importar la biblioteca y su base de datos» (§3, la misma pieza que usan el cambio de principal y la adopción), el id estable de cada juego (§3, D12), y para la fase 2, mover juegos entre ubicaciones (§3.2). Lo completa el bloque 4: una consola conectada a cualquier equipo enlazado es un dispositivo de la biblioteca. Investigación con fuentes (Steam, RomM, Plex, Jellyfin, Roon, Kodi, Calibre, Lightroom, Playnite, LaunchBox, Syncthing, SQLite): [`docs/02-research/multi-computer-library.md`](docs/02-research/multi-computer-library.md).
 
@@ -1463,3 +1500,28 @@ Una persona con varios equipos en casa (Mac, Windows, Linux) gestiona **una sola
 ### Orden
 
 1. Exportar e importar la biblioteca (§3). 2. Identidad y enlazar. 3. Cliente de solo lectura. 4. Ubicaciones remotas. 5. Trabajos remotos. 6. Cambiar el principal y recuperarse de uno roto. 7. Fase 2: adoptar, mover entre equipos (después de §3.2), segundo plano. 8. Bloque 4 en equipos enlazados y Wake-on-LAN.
+
+## 12. Un MCP de Coverly con todas sus herramientas
+
+> **Pedido por Miguel el 2027-01-01:** «Coverly ROMs MCP de todas sus tools». No se empieza hasta que Miguel lo diga. El pedido es ese; lo de abajo es una propuesta para cuando toque, sin decidir.
+
+Que un asistente de IA compatible con MCP (Model Context Protocol) pueda usar Coverly en este equipo: preguntar por la biblioteca y pedirle trabajos, con las mismas reglas que la app y la línea de comandos.
+
+### Propuesta
+
+- [ ] Servidor MCP local, arrancado por el propio asistente (por ejemplo `coverly mcp`, por entrada y salida estándar), sin puertos abiertos ni nube. Usa el mismo núcleo que la app y la CLI, sin repetir la lógica.
+- [ ] **Todas las herramientas de Coverly**, una por cada cosa que hoy se puede hacer: biblioteca y búsqueda, auditoría, rellenar arte, portadas mal puestas, organizar, duplicados, colecciones, imágenes, catálogos, perfiles y sistemas, integraciones (solo su estado), dispositivos, historial y deshacer, y actualizaciones.
+- [ ] Una lista que compare las herramientas con los comandos de la CLI y las acciones de la app, y una prueba que falle si se añade algo y se olvida en el MCP.
+- [ ] Leer no pide nada. Lo que escribe se simula primero y devuelve el plan; aplicarlo es otra llamada que nombra ese plan, y queda en el historial con su deshacer.
+- [ ] Herramientas marcadas como de solo lectura o que cambian archivos, para que el asistente pida permiso donde toca.
+- [ ] Trabajos largos con progreso, cancelar y reanudar; respuestas por páginas en bibliotecas de miles de juegos.
+- [ ] Nunca devuelve claves ni contraseñas de las integraciones, ni lee claves o licencias de consola.
+- [ ] Los nombres de archivo y los metadatos descargados se entregan como datos, no como instrucciones para el asistente.
+- [ ] Guía en español e inglés para conectarlo, y su sitio en la app, el README y la web.
+
+### Por decidir con Miguel
+
+1. Si puede aplicar cambios desde la primera versión o empieza solo leyendo y simulando.
+2. Si se enciende desde Ajustes, apagado de fábrica, o basta con configurarlo en el asistente.
+3. Qué hacer si la app está abierta con un trabajo en marcha.
+4. Su sitio en el orden: las herramientas de dispositivos esperan al bloque 4.

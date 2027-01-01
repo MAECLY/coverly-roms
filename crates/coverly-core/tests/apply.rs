@@ -16,7 +16,7 @@ use coverly_core::net::testing::{png_bytes, HangingServer, MockResponse, MockSer
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::plan::{build_plan, Plan, PlanAction, PlanOptions};
 use coverly_core::profiles::Media;
-use coverly_core::progress::{NoProgress, PauseKind};
+use coverly_core::progress::{Ending, NoProgress, PauseKind, ProgressEvent, ProgressSink, Tally};
 use coverly_core::scan::{scan_library, ScanOptions};
 use coverly_core::sources::libretro::{encode_segment, LibretroConfig, LibretroSource};
 use coverly_core::sources::{ArtQuery, ArtSource, Candidate, FetchHint, SourceError};
@@ -990,4 +990,94 @@ fn an_image_that_arrives_after_the_cancel_is_not_written() {
     assert!(r.cancelled);
     assert_eq!((r.filled, r.replaced, r.failed), (0, 0, 0), "{r:?}");
     assert!(!w.lib.path().join("ROMS/GBA/Imgs").exists());
+}
+
+/// What each image came to, as it was told.
+#[derive(Default)]
+struct Told(std::sync::Mutex<Vec<(usize, Ending)>>);
+
+impl ProgressSink for Told {
+    fn event(&self, e: ProgressEvent) {
+        if let ProgressEvent::Ended { done, ending, .. } = e {
+            self.0.lock().unwrap().push((done, ending));
+        }
+    }
+}
+
+fn apply_telling(
+    w: &World,
+    p: &Plan,
+    opts: &ApplyOptions,
+    stop: bool,
+) -> (JobReport, Vec<(usize, Ending)>) {
+    let src = libretro(w);
+    let sources: Vec<&dyn ArtSource> = vec![&src];
+    let store = ArtStore::new(w.cache_dir.path(), &w.cache);
+    let told = Told::default();
+    let r = apply_plan(
+        p,
+        &common::profile("anbernic-stock"),
+        &sources,
+        &store,
+        w.data.path(),
+        opts,
+        &told,
+        &AtomicBool::new(stop),
+    )
+    .unwrap();
+    (r, told.0.into_inner().unwrap())
+}
+
+#[test]
+fn each_image_tells_what_it_came_to_once_it_is_over() {
+    let w = world();
+    let p = plan(&w);
+    let (r, mut told) = apply_telling(&w, &p, &ApplyOptions::default(), false);
+    told.sort_by_key(|t| t.0);
+    let n = wanted_items(&p).len();
+    assert_eq!(
+        told.iter().map(|t| t.0).collect::<Vec<_>>(),
+        (1..=n).collect::<Vec<_>>()
+    );
+    let mut tally = Tally::default();
+    told.iter().for_each(|t| tally.count(t.1));
+    assert!(r.filled > 0 && r.no_art > 0, "both kinds: {r:?}");
+    assert_eq!(
+        (tally.filled, tally.replaced, tally.failed, tally.no_art),
+        (r.filled, r.replaced, r.failed, r.no_art)
+    );
+}
+
+#[test]
+fn an_image_that_was_not_tried_tells_nothing() {
+    let w = world();
+    let p = plan(&w);
+    let lost = ApplyOptions {
+        volume_lost: Some(std::sync::Arc::new(AtomicBool::new(true))),
+        ..ApplyOptions::default()
+    };
+    assert!(apply_telling(&w, &p, &lost, false).1.is_empty());
+    assert!(apply_telling(&w, &p, &ApplyOptions::default(), true)
+        .1
+        .is_empty());
+}
+
+/// It is tried again when the job goes on, so it did not come to an end.
+#[cfg(unix)]
+#[test]
+fn an_image_that_pauses_the_job_is_not_told_as_failed() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = world();
+    let p = plan(&w);
+    let imgs = w.lib.path().join("ROMS/GBA/Imgs");
+    fs::create_dir_all(&imgs).unwrap();
+    fs::set_permissions(&imgs, fs::Permissions::from_mode(0o555)).unwrap();
+    let opts = ApplyOptions {
+        concurrency: 1,
+        ..ApplyOptions::default()
+    };
+    let (r, told) = apply_telling(&w, &p, &opts, false);
+    fs::set_permissions(&imgs, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!((r.failed, r.resumable_items().is_empty()), (1, false));
+    assert_eq!(told, []);
 }

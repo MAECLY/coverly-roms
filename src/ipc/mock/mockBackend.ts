@@ -45,6 +45,7 @@ import {
   type MockExtrasPick,
 } from './mockExtras';
 import { createMockSheet } from './mockSheet';
+import { createMockImages, readMockImages, seedImages } from './mockImages';
 import {
   createMockJobs,
   mockTitle,
@@ -1263,7 +1264,20 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     };
   }
 
+  const images = createMockImages({
+    view: (gen) => {
+      if (!current || current.generation !== gen)
+        throw new BackendError('stale-library');
+      return current;
+    },
+    now: () => now,
+    readArt: (gen, id, media) => self.readArt(gen, id, media),
+    remove: (gen, id, media) => jobs.removeEntryArt(gen, id, media),
+    undo: (gen) => jobs.undoLastJob(gen),
+  });
+
   const self: MockBackend = {
+    ...images,
     ...jobs,
     ...settings,
     ...updates,
@@ -1497,10 +1511,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       if (!scanned) throw new BackendError('not-found', path);
       // Like Rust: the revision defaults saved for this root.
       const chosen = revisionChoices.get(scanned.root);
-      const view: LibraryView = misplaced.dress(
-        chosen && Object.keys(chosen).length > 0
-          ? { ...scanned, revision_defaults: { ...chosen } }
-          : scanned,
+      const view: LibraryView = seedImages(
+        misplaced.dress(
+          chosen && Object.keys(chosen).length > 0
+            ? { ...scanned, revision_defaults: { ...chosen } }
+            : scanned,
+        ),
+        readMockImages(),
       );
       let roms = 0;
       for (const [i, s] of view.systems.entries()) {

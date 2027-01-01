@@ -22,6 +22,8 @@ import { useNavStore } from '@/stores/navStore';
 import { useDedupeStore } from '@/stores/dedupeStore';
 import { useOrganizeStore } from '@/stores/organizeStore';
 import type { ItemErrorKind, JobView } from '@/ipc/types';
+import { stageAfter } from '@/components/progress/seatQueue';
+import { NO_TALLY } from '@/test/fill';
 import { stubLayout } from '@/test/layout';
 
 import en from '../../../locales/en/ui.json';
@@ -412,6 +414,35 @@ describe('Jobs panel', () => {
     // The copies are back: the toolbar asks to look again, for this
     // library only.
     expect(useDedupeStore.getState().counts).toEqual({ '/other': 2 });
+  });
+
+  it('jobs_panel_undoes_the_last_job_of_any_location', async () => {
+    const { backend, view } = await running();
+    await waitFor(() => expect(useJobStore.getState().job?.state).toBe('done'));
+    const [real] = await backend.jobHistory();
+    useLibraryStore.setState({
+      view: {
+        ...view,
+        locations: [
+          view.locations[0]!,
+          { ...view.locations[0]!, index: 1, id: 'second', path: '/second' },
+        ],
+      },
+    });
+    vi.spyOn(backend, 'jobHistory').mockResolvedValue([
+      {
+        ...real!,
+        root: '/second',
+        location: { id: 'second', label: 'Second' },
+        undone: false,
+      },
+    ]);
+    const dialog = await openPanel();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: 'Undo last job' }),
+      ).toBeEnabled(),
+    );
   });
 
   it('jobs_panel_lists_copies_the_trash_lost', async () => {
@@ -867,7 +898,7 @@ describe('Jobs panel readout', () => {
     useJobStore.getState().reset();
     await useLibraryStore.getState().open(MOCK_LIBRARIES[1].path);
     const view = useLibraryStore.getState().view!;
-    act(() => useJobStore.setState({ job: JOB, progress: progressAt(0) }));
+    act(() => useJobStore.setState({ job: JOB, ...heard(0) }));
     render(
       <I18nProvider locale={locale}>
         <JobsPanel view={view} onClose={() => {}} />
@@ -882,7 +913,14 @@ describe('Jobs panel readout', () => {
     done,
     total: 120,
     label: 'Snes/Chrono Trigger (USA).sfc',
+    tally: { ...NO_TALLY, filled: done },
   });
+
+  /** What the store holds once that event is heard. */
+  const heard = (done: number) => {
+    const progress = progressAt(done);
+    return { progress, stage: stageAfter(null, progress) };
+  };
 
   /** Elements whose whole text is `text` (numbers sit in their own span). */
   const textIs = (text: string) => (_: string, el: Element | null) =>
@@ -894,9 +932,7 @@ describe('Jobs panel readout', () => {
       act(() => {
         now += 1000;
         vi.advanceTimersByTime(1000);
-        useJobStore.setState({
-          progress: progressAt(from + Math.floor(s / 2)),
-        });
+        useJobStore.setState(heard(from + Math.floor(s / 2)));
       });
     }
   }
@@ -916,7 +952,7 @@ describe('Jobs panel readout', () => {
       act(() => {
         now += 1000;
         vi.advanceTimersByTime(1000);
-        useJobStore.setState({ progress: progressAt(Math.floor(s / 8)) });
+        useJobStore.setState(heard(Math.floor(s / 8)));
       });
     }
     expect(useJobStore.getState().progress?.done).toBe(4);
@@ -944,6 +980,73 @@ describe('Jobs panel readout', () => {
       'aria-valuetext',
       'Writing art: 31 of 120',
     );
+  });
+
+  it('keeps a still picture of what it wrote, and drops that of a search', async () => {
+    const dialog = await panel();
+    const done = { ...JOB, state: 'done' as const };
+    const apply = stageAfter(null, {
+      ...progressAt(120),
+      landed: ['filled', 'filled', 'failed'],
+    })!;
+    act(() =>
+      useJobStore.setState({ job: done, progress: null, stage: apply }),
+    );
+    const picture = within(dialog).getByRole('img', {
+      name: 'The images drop into their slots',
+    });
+    expect(picture).toHaveAttribute('data-still');
+    expect(within(dialog).queryByRole('progressbar')).toBeNull();
+    act(() =>
+      useJobStore.setState({ stage: { ...apply, phase: 'gather' as const } }),
+    );
+    expect(within(dialog).queryByRole('img')).toBeNull();
+  });
+
+  // jsdom has no layout: that it does not move is that nothing that comes and
+  // goes is above it, in a dialog whose height is not that of its content.
+  it('keeps Cancel in its place from the start of a write to its pause', async () => {
+    const dialog = await panel();
+    act(() => useJobStore.setState({ progress: null, stage: null }));
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    const above = () => {
+      const all = [...dialog.querySelectorAll('*')];
+      return all
+        .slice(0, all.indexOf(cancel))
+        .map((el) => `${el.tagName} ${el.className.toString()}`);
+    };
+    const [before, size] = [above(), dialog.className];
+    expect(size).toMatch(/(^| )h-\[/);
+    const same = () => {
+      expect(within(dialog).getAllByRole('button', { name: 'Cancel' })).toEqual(
+        [cancel],
+      );
+      expect(above()).toEqual(before);
+      expect(dialog.className).toBe(size);
+    };
+    act(() => useJobStore.setState(heard(3)));
+    same();
+    const troubles = (['libretro', 'steamgriddb'] as const).map((source) => ({
+      source,
+      kind: 'not-responding' as const,
+    }));
+    const progress = { ...progressAt(4), troubles };
+    act(() =>
+      useJobStore.setState({ progress, stage: stageAfter(null, progress) }),
+    );
+    expect(within(dialog).getAllByText(/not responding/)).toHaveLength(2);
+    same();
+    act(() =>
+      useJobStore.setState({
+        progress: null,
+        job: {
+          ...JOB,
+          state: 'paused',
+          paused: { phase: 'apply', kind: 'rate-limit', detail: 'libretro' },
+        },
+      }),
+    );
+    same();
   });
 
   it('hides the rate and the time left while paused', async () => {

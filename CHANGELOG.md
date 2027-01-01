@@ -10,6 +10,18 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
+- **See all your images.** «Images», in the sidebar, shows the ones you added,
+  or every one in your library.
+  - «Wall» puts them all together, each with its real shape, by day, game or
+    type, and you choose the size. «By game» has a row per game and a column per
+    type; press a gap to look for that image.
+  - Filter by type, system and source, or find a game.
+  - Click one to see it large, with where it came from, when you added it and
+    its size. From there you can change it, see the game or remove it, and
+    bring it back.
+  - Coverly says «Not known» when it does not know where an image came from.
+  - Removing many images keeps a way back to all of them in «Jobs», and does not
+    use up the jobs kept for undo.
 - **Devices.** Add the card of a console and compare it with your library,
   game by game.
   - It recognises Anbernic (Linux and Android), muOS, Knulli, Batocera, ES-DE
@@ -154,6 +166,16 @@ you what it found and what it could not.
     same service is not asked again for a minute.
 - **libretro has its card in Integrations.** You can test it there and with
   `coverly integrations test libretro`.
+
+- **Watch a fill as it happens.** While it searches, each game passes under a
+  line: a cover rises when an image is found, the slot stays empty when nobody
+  has it, and a «?» marks what could not be searched. While it writes, a cover
+  drops into its slot only once its image is on the card; one that failed
+  leaves the slot empty, with a mark.
+  - Beside it, how many games have an image, were not searched or failed, and
+    which source is not responding or asks to wait.
+  - It stays still when the fill is paused or the window is hidden. With
+    reduced motion, the picture changes without moving.
 
 ### Changed
 

@@ -33,6 +33,12 @@ If you choose to replace art (`--overwrite backup`), a copy is kept first in the
 app's data folder, not on the card. Nothing is written outside the folder you
 opened.
 
+**See all your images.** «Images», in the sidebar, shows the ones you added, or
+every one in the library. **Wall** has them together, each with its real shape;
+**By game** has a row per game and a column per type, and pressing a gap looks
+for that image. A click opens an image large, with its source, date and size,
+and from there you change it or remove it. You can bring it back.
+
 **Organise loose ROMs.** Pick a downloads folder full of zips and Coverly
 proposes one folder per system, in the layout you choose (Anbernic stock by
 default: `ROMS/GBA/`, `ROMS/GB/`, `ROMS/SFC/`…). Each file is identified by
@@ -288,7 +294,8 @@ Four steps. The first two write nothing.
    (or pass `--apply`). Before the search you see which sources will be used
    and which one lacks its key. If none can answer, Coverly says which one
    fails and why, and you can search again. If only one of them fails, the
-   search goes on with the others.
+   search goes on with the others. Meanwhile you watch each game come out:
+   with an image, without one, or not searched.
 3. **Decide only the doubtful ones.** They wait in a queue you can clear from
    the keyboard, and each pick says why it was picked.
 4. **Apply it, and undo it if you change your mind.** Images are written one at

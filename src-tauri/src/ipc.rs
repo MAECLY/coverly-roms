@@ -37,6 +37,7 @@ use crate::jobs::view::{
 };
 use crate::jobs::JobEvents;
 use crate::library::art::entry_path;
+use crate::library::images::{LibraryImage, RemovedImage};
 use crate::library::misplaced::{ArtPlacesView, MovedCoversView};
 use crate::library::refresh::EntryArtUpdate;
 use crate::library::view::{LibrarySettingsView, LibraryView, RecentView};
@@ -1977,6 +1978,80 @@ pub async fn remove_entry_art(
     blocking(move || {
         app.state::<AppState>()
             .remove_entry_art(generation, entry_id, media)
+    })
+    .await
+}
+
+/// Every image of the open library («Imágenes»).
+#[tauri::command]
+pub async fn library_images(
+    app: AppHandle,
+    generation: u64,
+) -> Result<Vec<LibraryImage>, IpcError> {
+    blocking(move || app.state::<AppState>().library_images(generation)).await
+}
+
+/// How many of them the user added, for the sidebar.
+#[tauri::command]
+pub async fn count_library_images(app: AppHandle, generation: u64) -> Result<usize, IpcError> {
+    blocking(move || app.state::<AppState>().count_library_images(generation)).await
+}
+
+/// One of them, what is known checked against the file itself.
+#[tauri::command]
+pub async fn library_image(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    media: Media,
+) -> Result<LibraryImage, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .library_image(generation, entry_id, media)
+    })
+    .await
+}
+
+/// A small picture of one: raw bytes, like `read_art`.
+#[tauri::command]
+pub async fn library_image_thumb(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    media: Media,
+) -> Result<tauri::ipc::Response, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .library_image_thumb(generation, entry_id, media)
+            .map(tauri::ipc::Response::new)
+    })
+    .await
+}
+
+/// «Quitar» in «Imágenes»; the ticket brings it back.
+#[tauri::command]
+pub async fn remove_library_image(
+    app: AppHandle,
+    generation: u64,
+    entry_id: u32,
+    media: Media,
+) -> Result<RemovedImage, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .remove_library_image(generation, entry_id, media)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn undo_remove_library_image(
+    app: AppHandle,
+    generation: u64,
+    ticket: u32,
+) -> Result<Vec<EntryArtUpdate>, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .undo_remove_library_image(generation, ticket)
     })
     .await
 }

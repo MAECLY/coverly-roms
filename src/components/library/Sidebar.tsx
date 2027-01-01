@@ -2,6 +2,7 @@ import {
   ChartBar,
   ChevronDown,
   ChevronRight,
+  Image as ImageIcon,
   Star,
   Unplug,
 } from 'lucide-react';
@@ -48,6 +49,7 @@ import {
 import type { CollectionView } from '@/ipc/collectionTypes';
 import type { Membership } from '@/stores/collectionsStore';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
+import { useImagesStore } from '@/stores/imagesStore';
 import { useNavStore } from '@/stores/navStore';
 import { useViewStore } from '@/stores/viewStore';
 
@@ -193,6 +195,8 @@ export function Sidebar({
   const setScope = useViewStore((s) => s.setScope);
   const setSort = useViewStore((s) => s.setSort);
   const [tab, setTab] = useState<Tab>(() => tabOf(scope));
+  const imagesOpen = useImagesStore((s) => s.open);
+  const imageCount = useImagesStore((s) => s.count);
   // The location tab, facet and grouping need two locations (A.2 D46).
   const multi = multiLocation(view);
   const hasCollections = collections !== undefined;
@@ -255,6 +259,7 @@ export function Sidebar({
   function choose(target: Scope) {
     setScope(target);
     useCollectionsUiStore.getState().setGridOpen(false);
+    useImagesStore.getState().setOpen(false);
     if (target.kind === 'date') setSort({ key: 'mtime', dir: 'desc' });
   }
 
@@ -286,7 +291,9 @@ export function Sidebar({
         'aria-[current=true]:bg-cr-primary-subtle aria-[current=true]:font-semibold aria-[current=true]:text-cr-primary-subtle-fg',
         extra?.muted && 'text-cr-text-secondary',
       )}
-      aria-current={sameScope(scope, target) ? 'true' : undefined}
+      aria-current={
+        !imagesOpen && sameScope(scope, target) ? 'true' : undefined
+      }
       aria-description={extra?.description}
       onClick={() => choose(target)}
     >
@@ -572,6 +579,29 @@ export function Sidebar({
           </TabsContent>
         ))}
       </Tabs>
+      <ul className="m-0 grid list-none grid-cols-[minmax(0,1fr)] border-t border-cr-border p-1">
+        <li>
+          <Button
+            variant="ghost"
+            className="h-auto min-h-control-sm w-full min-w-0 justify-between gap-2 px-3 py-1 text-left font-normal aria-[current=true]:bg-cr-primary-subtle aria-[current=true]:font-semibold aria-[current=true]:text-cr-primary-subtle-fg"
+            aria-current={imagesOpen ? 'true' : undefined}
+            onClick={() => {
+              useCollectionsUiStore.getState().setGridOpen(false);
+              useImagesStore.getState().setOpen(true);
+            }}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <ImageIcon aria-hidden className="size-4 shrink-0" />
+              {t('images.title')}
+            </span>
+            {imageCount !== null && (
+              <Badge mono className="bg-transparent px-0">
+                {n.format(imageCount)}
+              </Badge>
+            )}
+          </Button>
+        </li>
+      </ul>
       {orphans > 0 && (
         // Under the views, whatever tab is open (D13): updates and DLC
         // whose game is not in their folder. Gone with the last of them.

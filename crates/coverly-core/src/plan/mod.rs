@@ -17,7 +17,7 @@ use crate::matching::{
     RankContext, RegionPref, StrategyKind,
 };
 use crate::profiles::{Media, Profile};
-use crate::progress::PauseKind;
+use crate::progress::{Ending, PauseKind, Tally};
 use crate::sources::{Candidate, MatchKind, SourceTrouble};
 use crate::systems::SystemDb;
 
@@ -344,6 +344,37 @@ impl Plan {
             item.reason = reason;
         }
         self.recount();
+    }
+
+    /// What each game came to, in order (the images of one game are
+    /// together).
+    pub fn endings(&self) -> impl Iterator<Item = Ending> + '_ {
+        let same = |a: &PlanItem, b: &PlanItem| {
+            a.rel_path == b.rel_path && a.system_dir == b.system_dir && a.folder == b.folder
+        };
+        self.items.chunk_by(same).map(|game| {
+            let some = |f: fn(&PlanAction) -> bool| game.iter().any(|i| f(&i.action));
+            let found = some(|a| !matches!(a, PlanAction::None { .. }));
+            let missed = some(|a| {
+                let PlanAction::None { reason } = a else {
+                    return false;
+                };
+                matches!(reason, NoneReason::NotSearched { .. })
+            });
+            match (found, missed) {
+                (true, false) => Ending::Found,
+                (true, true) => Ending::FoundPartly,
+                (false, true) => Ending::NotSearched,
+                (false, false) => Ending::Nothing,
+            }
+        })
+    }
+
+    /// The counts of [`Plan::endings`].
+    pub fn tally(&self) -> Tally {
+        let mut t = Tally::default();
+        self.endings().for_each(|e| t.count(e));
+        t
     }
 
     /// Says why each item without an image has none, now that

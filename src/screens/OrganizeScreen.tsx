@@ -52,7 +52,7 @@ import { toast } from '@/components/ui/toaster';
 import { SimpleTooltip, TooltipProvider } from '@/components/ui/tooltip';
 import { LocaleContext } from '@/i18n/core';
 import { useRichT, type RichTFunction } from '@/i18n/rich';
-import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { useReducedMotion } from '@/lib/useReducedMotion';
 import { useT, type TFunction } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';

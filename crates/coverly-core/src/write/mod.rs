@@ -32,6 +32,7 @@ use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
 mod beside;
 mod disks;
+mod filled;
 #[cfg(windows)]
 pub(crate) use disks::serial_number;
 mod in_use;
@@ -45,6 +46,7 @@ pub use disks::HeldDisks;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use disks::{set_volume_hook, VolumeHook};
+pub use filled::{filled_files, FilledFile};
 pub(crate) use in_use::any_open;
 use noclobber::is_cross_device;
 pub(crate) use noclobber::{remove_dir, remove_file, rename_noclobber_indexed};
@@ -3674,20 +3676,22 @@ pub fn undo_group_with(
 /// newest `keep`.
 pub const KEEP_ORGANIZE_DAYS: u32 = 90;
 
-/// Prunes journals (and their backups and plans), counting fill, organise,
-/// duplicates and Extras jobs separately: [`prune_jobs_at`] with
+/// Prunes journals (and their backups and plans), counting fill, removal,
+/// organise, duplicates and Extras jobs separately: [`prune_jobs_at`] with
 /// [`KEEP_ORGANIZE_DAYS`] and the current time.
 pub fn prune_jobs(data_dir: &Path, keep: usize) -> Result<(), WriteError> {
     prune_jobs_at(data_dir, keep, KEEP_ORGANIZE_DAYS, SystemTime::now())
 }
 
 /// Keeps the newest `keep` fill journals, the newest `keep` organise
-/// journals and so on for each kind, plus every one that is not a fill and
-/// is younger than `keep_organize_days` at `now` (its id gives its age), and
+/// journals and so on for each kind, plus every one that is not a fill, or
+/// is one that only took images away («Quitar», one job each), and is
+/// younger than `keep_organize_days` at `now` (its id gives its age), and
 /// every copy to a device that is paused; deletes the rest with their `backups/<job>` and
 /// `jobs/<job>.plan.json`. A few fill runs must never destroy the only way
 /// to put hundreds of moved ROMs back, and a burst of tag edits in the
-/// game panel never pushes an organise journal out.
+/// game panel never pushes an organise journal out. What a pruned fill
+/// wrote is still known ([`filled_files`]).
 pub fn prune_jobs_at(
     data_dir: &Path,
     keep: usize,
@@ -3701,7 +3705,7 @@ pub fn prune_jobs_at(
     };
     // A group is one job (A.2 D31): counted once for each kind of it, and
     // kept whole when any of its members is.
-    let mut counts: HashMap<JobKind, usize> = HashMap::new();
+    let mut counts: HashMap<(JobKind, bool), usize> = HashMap::new();
     let mut counted: HashMap<(String, JobKind), bool> = HashMap::new();
     let mut group_kept: HashSet<String> = HashSet::new();
     let mut found = Vec::new();
@@ -3709,9 +3713,10 @@ pub fn prune_jobs_at(
     for journal in journals(data_dir)? {
         let (kind, group) = header_kind_group(&journal.path);
         let mut decide = || {
-            let count = counts.entry(kind).or_default();
+            let removal = kind == JobKind::Fill && filled::only_removes(&journal.path);
+            let count = counts.entry((kind, removal)).or_default();
             *count += 1;
-            *count <= keep || (kind != JobKind::Fill && young(&journal.job))
+            *count <= keep || ((kind != JobKind::Fill || removal) && young(&journal.job))
         };
         let kept = match &group {
             Some(g) => *(counted.entry((g.clone(), kind))).or_insert_with(decide),
@@ -3728,11 +3733,17 @@ pub fn prune_jobs_at(
         }
         found.push((journal, group, kept));
     }
-    for (journal, group, kept) in found {
-        let kept = kept || group.is_some_and(|g| group_kept.contains(&g));
-        if kept || has_unresolved_trash(&journal.path) {
-            continue;
-        }
+    let gone: Vec<Journal> = found
+        .into_iter()
+        .filter(|(journal, group, kept)| {
+            let kept = *kept || group.as_ref().is_some_and(|g| group_kept.contains(g));
+            !kept && !has_unresolved_trash(&journal.path)
+        })
+        .map(|(journal, ..)| journal)
+        .collect();
+    // Best effort: on a full disk pruning is what makes room.
+    let _ = filled::remember(data_dir, &gone.iter().collect::<Vec<_>>());
+    for journal in gone {
         fs::remove_file(&journal.path).map_err(|e| map_io(e, &journal.path))?;
         let plan = plan_path(&data_dir.join("jobs"), &journal.job);
         remove_if_present(&plan, |p| fs::remove_file(p))?;

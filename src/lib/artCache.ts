@@ -23,6 +23,10 @@ export function artKey(
   return `${generation}:${id}:${media}${still ? ':still' : ''}`;
 }
 
+/** The key of a small picture of «Imágenes». */
+export const thumbKey = (generation: number, id: number, media: Media) =>
+  `thumb:${artKey(generation, id, media)}`;
+
 /** The cached URL (marking it recently used), or null. */
 export function peekArtUrl(key: string): string | null {
   const url = urls.get(key);
@@ -120,8 +124,11 @@ export function clearArtCache(): void {
 export function dropArtUrls(generation: number, ids: readonly number[]): void {
   for (const id of ids) {
     for (const media of MEDIA) {
-      for (const still of [false, true]) {
-        const key = artKey(generation, id, media, still);
+      for (const key of [
+        artKey(generation, id, media),
+        artKey(generation, id, media, true),
+        thumbKey(generation, id, media),
+      ]) {
         const url = urls.get(key);
         if (url !== undefined) {
           URL.revokeObjectURL(url);

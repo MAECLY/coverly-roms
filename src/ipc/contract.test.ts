@@ -99,6 +99,7 @@ import {
 } from './deviceCopyTypes';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
+import type { LibraryImage, RemovedImage } from './imageTypes';
 import type {
   PlayApplyView,
   PlayerView,
@@ -237,7 +238,9 @@ import {
   type MisplacedCovers,
   type MovedCovers,
   type JobItemView,
+  type Ending,
   type JobProgressEvent,
+  type Tally,
   type JobView,
   type LibraryView,
   type LocationView,
@@ -553,7 +556,30 @@ const JOB_PROGRESS_KEYS = [
   'total',
   'label',
   'asking',
+  'tally',
+  'landed',
+  'troubles',
 ] as const;
+const TALLY_KEYS = [
+  'found',
+  'not_searched',
+  'filled',
+  'replaced',
+  'no_art',
+  'failed',
+] as const;
+/** Every ending; one missing here or in the union fails to compile. */
+const ENDINGS = {
+  found: true,
+  'found-partly': true,
+  nothing: true,
+  'not-searched': true,
+  filled: true,
+  replaced: true,
+  'no-art': true,
+  failed: true,
+  kept: true,
+} satisfies Record<Ending, true>;
 const PLAN_SUMMARY_KEYS = [
   'totals',
   'per_system',
@@ -1199,6 +1225,11 @@ const checks: [string, readonly string[], object][] = [
       typeof JOB_PROGRESS_KEYS
     >,
     sample.job_progress,
+  ],
+  [
+    'Tally',
+    TALLY_KEYS satisfies AllKeys<Tally, typeof TALLY_KEYS>,
+    sample.job_progress.tally,
   ],
   [
     'EntriesUpdated',
@@ -2236,6 +2267,7 @@ describe('wire contract', () => {
     ]);
     expect(sample.job_item.decision).toEqual({ choice: 'pick', candidate: 0 });
     expect(sample.job_item.outcome.error).toBe('write-denied');
+    expect(sample.job_progress.landed).toEqual(Object.keys(ENDINGS));
     expect(sample.item_error_kinds).toEqual([
       ...(ITEM_ERROR_KINDS satisfies AllMembers<
         ItemErrorKind,
@@ -4184,4 +4216,29 @@ describe('the tanda D sample', () => {
     for (const e of sample.library_d_errors)
       expect(ERROR_CODES).toContain(e.code);
   });
+});
+
+it('an image of the library says only what is known of it', () => {
+  const [known, bare] = sample.library_images as LibraryImage[];
+  const all: Required<Omit<LibraryImage, 'before'>> = {
+    entry: 0,
+    slot: 'cover-wide',
+    mine: true,
+    source: 'steamgriddb',
+    added_at: 1766100200,
+    width: 920,
+    height: 430,
+    bytes: 48213,
+    format: 'png',
+  };
+  expect(known).toEqual(all);
+  expect(bare).toEqual({
+    entry: 2,
+    slot: 'cover',
+    mine: false,
+    before: true,
+  });
+  const removed: RemovedImage = sample.removed_image;
+  expect(removed.ticket).toBe(3);
+  expect(removed.in_jobs).toBe(true);
 });

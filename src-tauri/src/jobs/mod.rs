@@ -14,7 +14,7 @@
 pub mod view;
 
 use coverly_core::write::JournalTag;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -31,7 +31,7 @@ use coverly_core::matching::parse_region_order;
 use coverly_core::net::{NetConfig, PoliteHttp, UreqHttp};
 use coverly_core::plan::{Decision, NoneReason, Plan, PlanAction, PlanItem};
 use coverly_core::profiles::Media;
-use coverly_core::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
+use coverly_core::progress::{Ending, PauseKind, Phase, ProgressEvent, ProgressSink, Tally};
 use coverly_core::settings::Settings;
 use coverly_core::sources::{SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
@@ -196,6 +196,9 @@ struct JobPart {
     report: Option<JobReport>,
     /// The finished journals of its earlier runs.
     earlier: Vec<String>,
+    /// The items this write set out to write: not what the search found
+    /// nothing for, nor what an earlier write of the job did.
+    writing: BTreeSet<usize>,
     state: PartState,
     /// Set when the part's drive left (D56): the core pauses before the
     /// next item.
@@ -423,6 +426,17 @@ impl Job {
     }
 }
 
+/// The most endings one progress event carries: the drawing shows the last
+/// few, and the counts say the rest.
+const LANDED_MAX: usize = 32;
+
+/// The most images written at once.
+const APPLY_WORKERS: usize = 6;
+
+/// The shortest time between two progress events, but for the first and
+/// the last ones.
+const PROGRESS_EVERY: Duration = Duration::from_millis(50);
+
 /// Core progress → job state + throttled events. A job over several
 /// locations shows one progress (D53): each part's count is offset by
 /// what the parts before it counted (`base`), and the total adds what the
@@ -430,75 +444,192 @@ impl Job {
 struct Bridge<'a> {
     job: &'a Job,
     events: &'a dyn JobEvents,
-    last: Mutex<Option<Instant>>,
     base: usize,
     rest: usize,
+    /// What the parts before this one came to, and what this one had
+    /// already written when it was paused.
+    before: Tally,
+    /// The sources in trouble in the parts before this one.
+    troubles: Vec<SourceTrouble>,
+    told: Mutex<Told>,
+}
+
+/// What a [`Bridge`] knows, sent or not yet.
+#[derive(Default)]
+struct Told {
+    last: Option<Instant>,
     /// The core's total for this part, once it started.
-    seen: AtomicU64,
+    started: usize,
+    /// How many images of this part are over: several are written at once,
+    /// and the one that begins says nothing about the others.
+    over: usize,
+    tally: Tally,
+    /// Not sent yet.
+    landed: VecDeque<Ending>,
+    troubles: Vec<SourceTrouble>,
 }
 
 impl<'a> Bridge<'a> {
-    fn spanning(job: &'a Job, events: &'a dyn JobEvents, base: usize, rest: usize) -> Bridge<'a> {
+    fn spanning(
+        job: &'a Job,
+        events: &'a dyn JobEvents,
+        (base, rest): (usize, usize),
+        before: Tally,
+        troubles: Vec<SourceTrouble>,
+    ) -> Bridge<'a> {
         Bridge {
             job,
             events,
-            last: Mutex::new(None),
             base,
             rest,
-            seen: AtomicU64::new(0),
+            before,
+            told: Mutex::new(Told {
+                troubles: troubles.clone(),
+                ..Told::default()
+            }),
+            troubles,
         }
     }
 
     /// The core's total for this part (0 when it never started).
     fn counted(&self) -> usize {
-        self.seen.load(Ordering::SeqCst) as usize
+        lock(&self.told).started
+    }
+
+    /// What the parts up to this one came to.
+    fn tally(&self) -> Tally {
+        self.before + lock(&self.told).tally
+    }
+
+    /// The sources in trouble up to this part.
+    fn troubles(&self) -> Vec<SourceTrouble> {
+        lock(&self.told).troubles.clone()
+    }
+
+    /// Notes where the job is; the webview hears of it when `now`, or when
+    /// it has not heard for [`PROGRESS_EVERY`]. `told` stays locked until it
+    /// is sent, so that several workers are heard in order.
+    fn tell(&self, told: &mut Told, view: JobProgressView, now: bool) {
+        lock(&self.job.data).progress = Some(view.clone());
+        let due = now || told.last.is_none_or(|t| t.elapsed() >= PROGRESS_EVERY);
+        if !due {
+            return;
+        }
+        told.last = Some(Instant::now());
+        let event = JobProgressEvent {
+            job: self.job.id,
+            phase: view.phase,
+            done: view.done,
+            total: view.total,
+            label: view.label,
+            asking: view.asking,
+            tally: self.before + told.tally,
+            landed: told.landed.drain(..).collect(),
+            troubles: told.troubles.clone(),
+        };
+        self.events.progress(event);
+    }
+
+    /// Says again where the job was, with what is new since.
+    fn again(&self, told: &mut Told) {
+        let view = lock(&self.job.data).progress.clone();
+        if let Some(view) = view {
+            self.tell(told, view, true);
+        }
+    }
+
+    fn at(&self, phase: Phase, done: usize, total: usize, label: String) -> JobProgressView {
+        JobProgressView {
+            phase,
+            done: self.base + done,
+            total: self.base + total + self.rest,
+            label,
+            asking: None,
+        }
     }
 }
 
 impl ProgressSink for Bridge<'_> {
     fn event(&self, e: ProgressEvent) {
-        let mut asking = None;
-        let (phase, done, total, label) = match e {
+        let told = &mut *lock(&self.told);
+        match e {
             ProgressEvent::Started { phase, total } => {
-                self.seen.store(total as u64, Ordering::SeqCst);
-                (phase, 0, total, String::new())
+                told.started = total;
+                self.tell(told, self.at(phase, 0, total, String::new()), true);
             }
             ProgressEvent::Asking { source } => {
-                asking = source;
-                (Phase::Gather, 0, 0, String::new())
+                let mut view = self.at(Phase::Gather, 0, 0, String::new());
+                view.asking = source;
+                self.tell(told, view, true);
             }
             ProgressEvent::Item {
                 phase,
                 done,
                 total,
                 label,
-            } => (phase, done, total, label),
-            ProgressEvent::Warning(_) | ProgressEvent::Finished { .. } => return,
-        };
-        let edge = done == 0 || done + 1 >= total;
-        let (done, total) = (self.base + done, self.base + total + self.rest);
-        lock(&self.job.data).progress = Some(JobProgressView {
-            phase,
-            done,
-            total,
-            label: label.clone(),
-            asking: asking.clone(),
-        });
-        let mut last = lock(&self.last);
-        let due = edge || last.is_none_or(|t| t.elapsed() >= Duration::from_millis(50));
-        if due {
-            *last = Some(Instant::now());
-            drop(last);
-            self.events.progress(JobProgressEvent {
-                job: self.job.id,
+            } => {
+                let over = match phase {
+                    Phase::Gather => done,
+                    Phase::Apply => told.over,
+                };
+                let edge = done == 0 || done + 1 >= total;
+                self.tell(told, self.at(phase, over, total, label), edge);
+            }
+            ProgressEvent::Ended {
                 phase,
                 done,
                 total,
-                label,
-                asking,
-            });
+                ending,
+                before,
+            } => {
+                if let Some(before) = before {
+                    told.tally.uncount(before);
+                }
+                told.tally.count(ending);
+                if told.landed.len() == LANDED_MAX {
+                    told.landed.pop_front();
+                }
+                told.landed.push_back(ending);
+                // Workers may say so out of order: those heard are counted.
+                told.over += 1;
+                let done = match phase {
+                    Phase::Gather => done,
+                    Phase::Apply => told.over,
+                };
+                // The next item begins at once and tells it, with its name;
+                // near the end there may be none.
+                let mut d = lock(&self.job.data);
+                if let Some(p) = d.progress.as_mut() {
+                    p.done = self.base + done;
+                }
+                drop(d);
+                let left = total.saturating_sub(done);
+                if phase == Phase::Apply && left < APPLY_WORKERS {
+                    self.again(told);
+                }
+            }
+            ProgressEvent::Troubles(now) => told.troubles = joined(&self.troubles, now),
+            ProgressEvent::Settled(tally) => {
+                let changed = std::mem::replace(&mut told.tally, tally) != tally;
+                if changed {
+                    self.again(told);
+                }
+            }
+            ProgressEvent::Finished { .. } => self.again(told),
+            ProgressEvent::Warning(_) => {}
         }
     }
+}
+
+/// `now`, and the sources in `before` it says nothing of.
+fn joined(before: &[SourceTrouble], now: Vec<SourceTrouble>) -> Vec<SourceTrouble> {
+    let mut all = now;
+    for t in before {
+        if !all.iter().any(|x| x.source == t.source) {
+            all.push(t.clone());
+        }
+    }
+    all
 }
 
 /// How many items a part's gather is expected to count before it starts:
@@ -511,13 +642,15 @@ fn gather_weight(p: &JobPart) -> usize {
     }
 }
 
-/// How many items a part's apply writes: its decided `auto` items.
-fn apply_weight(p: &JobPart) -> usize {
-    p.decided_plan().map_or(0, |plan| {
-        plan.items
-            .iter()
-            .filter(|i| matches!(i.action, PlanAction::Auto { .. }))
-            .count()
+/// The items a part's first write sets out to write: its decided `auto`
+/// ones.
+fn to_write(p: &JobPart) -> BTreeSet<usize> {
+    p.decided_plan().map_or_else(BTreeSet::new, |plan| {
+        let items = plan.items.iter().enumerate();
+        items
+            .filter(|(_, i)| matches!(i.action, PlanAction::Auto { .. }))
+            .map(|(n, _)| n)
+            .collect()
     })
 }
 
@@ -611,6 +744,22 @@ fn add_folder_peers(session: &Session, wanted: &[u32], art: &mut [SystemArt]) {
     }
 }
 
+/// How many of the items this write set out to write are over in part `p`,
+/// and what they came to.
+fn written_by(p: &JobPart) -> (usize, Tally) {
+    let (mut over, mut tally) = (0, Tally::default());
+    for item in p.report.iter().flat_map(|r| {
+        let at = |n: &usize| r.items.get(*n);
+        p.writing.iter().filter_map(at)
+    }) {
+        if let Some(ending) = item.status.ending() {
+            over += 1;
+            tally.count(ending);
+        }
+    }
+    (over, tally)
+}
+
 /// How a part's gather ended.
 enum Gathered {
     Planned,
@@ -624,15 +773,22 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
         let ended = guarded(|| {
             with_env(&job.cfg, |env| {
                 let db = SystemDb::builtin();
-                let (from, n, mut base) = {
+                let (from, n, mut base, mut tally, mut troubles) = {
                     let d = lock(&job.data);
                     // Parts gathered before a pause count as gathered.
-                    let before = d.parts[..d.cursor.min(d.parts.len())]
-                        .iter()
-                        .filter(|p| p.state != PartState::Skipped)
-                        .map(gather_weight)
-                        .sum::<usize>();
-                    (d.cursor, d.parts.len(), before)
+                    let before = || {
+                        d.parts[..d.cursor.min(d.parts.len())]
+                            .iter()
+                            .filter(|p| p.state != PartState::Skipped)
+                    };
+                    let tally = before()
+                        .filter_map(|p| p.plan.as_ref())
+                        .fold(Tally::default(), |t, plan| t + plan.tally());
+                    let base = before().map(gather_weight).sum::<usize>();
+                    let troubles = before()
+                        .filter_map(|p| p.plan.as_ref())
+                        .fold(Vec::new(), |t, plan| joined(&t, plan.troubles.clone()));
+                    (d.cursor, d.parts.len(), base, tally, troubles)
                 };
                 for k in from..n {
                     let (spec, settings, lost, rest) = {
@@ -651,6 +807,7 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         p.decisions.clear();
                         p.report = None;
                         p.earlier.clear();
+                        p.writing.clear();
                         p.entry_ids.clear();
                         p.state = PartState::Pending;
                         d.cursor = k;
@@ -671,7 +828,8 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                     add_folder_peers(session, &wanted, &mut art);
                     let root = std::path::absolute(&session.root)
                         .map_err(|e| IpcError::Io(e.to_string()))?;
-                    let sink = Bridge::spanning(&job, events.as_ref(), base, rest);
+                    let at = (base, rest);
+                    let sink = Bridge::spanning(&job, events.as_ref(), at, tally, troubles);
                     let plan = env.plan(
                         &root,
                         &session.profile,
@@ -682,6 +840,8 @@ fn spawn_gather(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         &job.halt,
                     );
                     base += sink.counted();
+                    tally = sink.tally();
+                    troubles = sink.troubles();
                     // Also of a run that was stopped.
                     job.cfg.saw(&plan);
                     if job.cancel.load(Ordering::SeqCst) {
@@ -766,7 +926,7 @@ enum Applied {
 fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
     std::thread::spawn(move || {
         let ended = loop {
-            let (k, place, todo, resumed, spec, lost, base, rest) = {
+            let (k, place, todo, resumed, spec, lost, base, rest, tally) = {
                 let mut d = lock(&job.data);
                 let k = d.cursor;
                 let round = d.rounds;
@@ -806,17 +966,18 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                     spec.tag.group = group.map(|g| format!("{g}-{round}"));
                 }
                 let p = &d.parts[k];
-                // One progress over every part (D53): the parts before it
-                // and this part's items already written count as done.
-                let live = |q: &&JobPart| q.state != PartState::Skipped;
-                let before: usize = d.parts[..k].iter().filter(live).map(apply_weight).sum();
-                let rest: usize = d.parts[k + 1..].iter().filter(live).map(apply_weight).sum();
-                let here = apply_weight(p);
-                let left = todo
-                    .items
+                // One progress over every part (D53): what is over in this
+                // one and in those before it counts as done, also in a part
+                // left out half way.
+                let (base, tally) = d.parts[..=k]
                     .iter()
-                    .filter(|i| matches!(i.action, PlanAction::Auto { .. }))
-                    .count();
+                    .map(written_by)
+                    .fold((0, Tally::default()), |(n, t), (m, u)| (n + m, t + u));
+                let rest = d.parts[k + 1..]
+                    .iter()
+                    .filter(|q| q.state != PartState::Skipped)
+                    .map(|q| q.writing.len())
+                    .sum::<usize>();
                 (
                     k,
                     p.place(),
@@ -824,8 +985,9 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                     resumed,
                     spec,
                     Arc::clone(&p.lost),
-                    before + here.saturating_sub(left),
+                    base,
                     rest,
+                    tally,
                 )
             };
             if let Some(check) = &job.check {
@@ -854,13 +1016,14 @@ fn spawn_apply(job: Arc<Job>, events: Arc<dyn JobEvents>) {
                         overwrite: job.overwrite,
                         // Only auto items and accepted/picked review items (D20).
                         include_review: false,
-                        concurrency: cfg.net.concurrency.clamp(1, 6),
+                        concurrency: cfg.net.concurrency.clamp(1, APPLY_WORKERS),
                         resume_job: resumed.as_ref().and_then(|(_, journal)| journal.clone()),
                         tag: spec.tag.clone(),
                         volume_lost: Some(Arc::clone(&lost)),
                         ..cfg.settings.apply_options(&root)
                     };
-                    let sink = Bridge::spanning(&job, events.as_ref(), base, rest);
+                    let at = (base, rest);
+                    let sink = Bridge::spanning(&job, events.as_ref(), at, tally, Vec::new());
                     env.apply(&todo, &spec.session.profile, &opts, &sink, &job.cancel)
                         .map_err(IpcError::from)
                 })
@@ -1165,6 +1328,7 @@ impl JobManager {
                     decisions: BTreeMap::new(),
                     report: None,
                     earlier: Vec::new(),
+                    writing: BTreeSet::new(),
                     state: PartState::Pending,
                     lost: Arc::new(AtomicBool::new(false)),
                 }),
@@ -1419,11 +1583,19 @@ impl JobManager {
                 return Err(IpcError::NoJob);
             }
             let left = |p: &JobPart| match again {
-                true => p.ready().len(),
-                false => apply_weight(p),
+                true => p.ready().into_iter().collect(),
+                false => to_write(p),
             };
-            if d.parts.iter().map(left).sum::<usize>() == 0 {
+            let writing: Vec<BTreeSet<usize>> = d.parts.iter().map(left).collect();
+            if writing.iter().all(BTreeSet::is_empty) {
                 return Err(IpcError::NothingToWrite);
+            }
+            for (p, mut items) in d.parts.iter_mut().zip(writing) {
+                if p.state == PartState::Reviewed {
+                    let left = p.report.iter().flat_map(JobReport::resumable_items);
+                    items.extend(left);
+                }
+                p.writing = items;
             }
             d.rounds += u32::from(again);
             d.cursor = 0;
@@ -1690,3 +1862,6 @@ impl JobManager {
             .ok_or_else(|| IpcError::BadRequest("the job has not run yet".into()))
     }
 }
+
+#[cfg(test)]
+mod tests;

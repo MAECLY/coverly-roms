@@ -22,7 +22,7 @@ use crate::image::{process_image, Fit, ImageError, ImageLimits, OutputSpec};
 use crate::library::art_origins::ArtOrigin;
 use crate::plan::{NoneReason, Plan, PlanAction, PlanItem};
 use crate::profiles::{ImageFormat, Media, Profile};
-use crate::progress::{PauseKind, Phase, ProgressEvent, ProgressSink};
+use crate::progress::{Ending, PauseKind, Phase, ProgressEvent, ProgressSink};
 use crate::sources::{ArtSource, Candidate, FetchHint, SourceError};
 use crate::write::{sha1_hex, OverwritePolicy, RemoveOutcome, WriteError, WriteOutcome, Writer};
 
@@ -371,6 +371,47 @@ pub fn write_report_csv<W: Write>(report: &JobReport, mut w: W) -> io::Result<()
     w.flush()
 }
 
+impl ItemStatus {
+    /// Whether a resumed job tries it (again): it was never attempted, or a
+    /// full, read-only or ejected volume stopped it.
+    pub fn resumable(&self) -> bool {
+        matches!(
+            self,
+            ItemStatus::NotAttempted
+                | ItemStatus::Failed {
+                    kind: ItemErrorKind::WriteDenied
+                        | ItemErrorKind::DiskFull
+                        | ItemErrorKind::VolumeGone,
+                    ..
+                }
+        )
+    }
+
+    /// What a written item came to; `None` for one that was not tried, or
+    /// that will be tried again.
+    pub fn ending(&self) -> Option<Ending> {
+        if self.resumable() {
+            return None;
+        }
+        Some(match self {
+            ItemStatus::Filled { .. } => Ending::Filled,
+            ItemStatus::Replaced { .. } => Ending::Replaced,
+            ItemStatus::SkippedExists => Ending::Kept,
+            ItemStatus::NoArt { .. }
+            | ItemStatus::Failed {
+                kind: ItemErrorKind::NoArt,
+                ..
+            } => Ending::NoArt,
+            ItemStatus::Failed { .. } => Ending::Failed,
+            ItemStatus::SkippedReview
+            | ItemStatus::Skipped
+            | ItemStatus::NotSearched { .. }
+            | ItemStatus::NotOffered
+            | ItemStatus::NotAttempted => return None,
+        })
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -432,6 +473,7 @@ pub fn apply_plan(
         let writer = Mutex::new(started);
         report.job_id = Some(lock(&writer).job_id().to_string());
         let next = AtomicUsize::new(0);
+        let over = AtomicUsize::new(0);
         let stop: Mutex<Option<(String, PauseKind)>> = Mutex::new(None);
         let done = Mutex::new(Vec::<(usize, ItemStatus)>::new());
         let written = Mutex::new(Vec::new());
@@ -468,6 +510,15 @@ pub fn apply_plan(
                         label: item.stem.clone(),
                     });
                     let status = ctx.apply_item(item);
+                    if let Some(ending) = status.ending() {
+                        progress.event(ProgressEvent::Ended {
+                            phase: Phase::Apply,
+                            done: over.fetch_add(1, Ordering::SeqCst) + 1,
+                            total,
+                            ending,
+                            before: None,
+                        });
+                    }
                     lock(&done).push((n, status));
                 });
             }
@@ -630,18 +681,7 @@ impl JobReport {
         self.items
             .iter()
             .enumerate()
-            .filter(|(_, i)| {
-                matches!(
-                    i.status,
-                    ItemStatus::NotAttempted
-                        | ItemStatus::Failed {
-                            kind: ItemErrorKind::WriteDenied
-                                | ItemErrorKind::DiskFull
-                                | ItemErrorKind::VolumeGone,
-                            ..
-                        }
-                )
-            })
+            .filter(|(_, i)| i.status.resumable())
             .map(|(n, _)| n)
             .collect()
     }

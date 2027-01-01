@@ -14,16 +14,18 @@ The list comes from the open library, so an image Coverly knows nothing about is
 
 | Known from | Gives | When it counts |
 |---|---|---|
-| `art_origins` | source, author, language, format, size, date | a row of the slot has the bytes and the size in pixels of the file |
+| `art_origins` | source, format, size, date | a row of the slot has the length of the file |
 | `art_assets`, the chosen row | source (`upload` = the user's own file), date | the same, or the slot is `kept` |
 | Journals `jobs/*.jsonl` of kind `fill`, not undone | date; that Coverly wrote it | the last line for that path is a write, and the file was last changed while the job ran |
-| Nothing | nothing | it was already in the folder |
+| `filled.json`, what the pruned fill journals said | the same as a journal | the same |
+| The date of the file | it was already in the folder | the file is older than Coverly (2026-10-15) |
+| Nothing | nothing: «No se sabe» | |
 
 - **Added by you** = any of the first three. **All** = every image.
 - An unknown source reads «No se sabe» and an unknown date «Sin fecha». Neither is ever guessed:
   not from the file's own date, not from the type of image.
-- The list compares lengths, sizes in pixels and times, because hashing thousands of files on a
-  card takes minutes. The viewer hashes the one image it shows. If the digest says otherwise, the
+- The list compares lengths and times, because hashing thousands of files on a card takes
+  minutes. The viewer hashes the one image it shows. If the digest says otherwise, the
   viewer shows the source and the date as unknown. **Chosen.**
 
 ## 2. IPC (part b)
@@ -31,19 +33,28 @@ The list comes from the open library, so an image Coverly knows nothing about is
 | Command | Answer |
 |---|---|
 | `library_images(generation)` | every image: entry, slot, `mine`, and what is known |
+| `count_library_images(generation)` | how many are the user's, for the sidebar; no file is opened |
 | `library_image(generation, entry, slot)` | one image with its digest checked |
 | `library_image_thumb(generation, entry, slot)` | at most 640 × 480, never enlarged; small files as they are |
 | `remove_library_image(generation, entry, slot)` | the new marks, and a ticket to undo |
 | `undo_remove_library_image(generation, ticket)` | the new marks |
 | `set_window_fullscreen(on)`, `window_fullscreen()` (part a) | the app's own window; the webview gets no window permission |
 
-The size in pixels of a file with no row is read from its header, a few at a time, and remembered
-while the app is open. An image that cannot be read is listed without a size.
+The size in pixels of a file with no row is read from its header, eight files at a time, and
+remembered while the app is open. An image that cannot be read is listed without a size.
 
 `undo_last_job` undoes the newest job, whichever it is. The ticket names the job of the removal, so
 «Recuperar» never undoes something else: if there is a newer job it says so and leaves it to
 Trabajos. It also brings back the pin and the library's row, and the image of a slot the layout has
-no folder for. It lasts while the app is open, for the last removal only.
+no folder for. It lasts while the app is open.
+
+Every removal is a job that is kept by age, not among the ten of `undo_depth`, so all of them can be
+undone from «Trabajos». An image only Coverly keeps has no job: its files wait in
+`art-choices/removed` and can be brought back while the app is open. The viewer says so («No queda
+en Trabajos») and keeps «Recuperar» until it closes.
+
+Inside the viewer «Recuperar» is a note over the picture, because a dialog covers the app's own
+messages. When the viewer closes, the message goes on outside. **Chosen.**
 
 ## 3. The viewer (part a)
 
@@ -90,9 +101,13 @@ focus) and what fills it. Extras fills it now, the images of the library in part
 
 ## 5. Speed
 
-With 5000 images: the list in under a second on the internal disk, the layout in under 16 ms, and
-only the rows in sight, plus a few, in the page. Six thumbnails at a time at most, and none for a
-row that is already gone. Measured, with the figures in the PR.
+Only the rows in sight, plus a few, are in the page. Six thumbnails at a time at most, and none for
+a row that is already gone. Measured on 2026-12-27 with 5,000 images, on a Mac under heavy load:
+
+- The list, in a release build, when no size is known: 1.2 s the first time, 0.05 s after that. The
+  number of the sidebar: 0.04 s.
+- The screen, with the mock: Mural opens in 0.24 s (WebKit) and 0.38 s (Chromium), with 45 images
+  in the page. Scrolling draws a frame every 14 to 17 ms.
 
 ## 6. Left out
 
