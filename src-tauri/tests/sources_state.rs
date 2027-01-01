@@ -13,6 +13,9 @@ fn state(server: &MockServer, store: Arc<MemoryStore>) -> (AppState, tempfile::T
     let dir = tempfile::TempDir::new().unwrap();
     let mut base = FillConfig::new(dir.path().join("cache"), dir.path().join("data"));
     base.endpoints.steamgriddb = server.url("/sgdb");
+    // Never the real one: whether it is up is not for a test to say.
+    base.endpoints.libretro = server.url("/libretro");
+    base.endpoints.libretro_raw = server.url("/libretro-raw");
     base.net.retries = 0;
     (
         AppState::new(dir.path().join("config"), base).with_credentials(store),
