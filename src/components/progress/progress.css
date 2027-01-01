@@ -70,6 +70,56 @@
   transform: rotate(-14deg);
 }
 
+/* The scene of a fill: slots, and what each one came to. */
+.ws-slot {
+  fill: none;
+  stroke: var(--cr-slot-missing);
+  stroke-width: var(--cr-border-width-slot);
+  stroke-dasharray: 4 3;
+}
+.ws-slot.is-wait {
+  stroke: var(--cr-border);
+  stroke-dasharray: none;
+}
+.ws-cover {
+  fill: var(--cr-surface-raised);
+  stroke: var(--cr-slot-filled);
+  stroke-width: var(--cr-border-width-slot);
+}
+.ws-lines {
+  fill: none;
+  stroke: var(--cr-slot-missing);
+  stroke-width: 1.5;
+}
+/* Written in this run: it can still be undone. */
+.ws-now {
+  fill: var(--cr-slot-applied-run);
+}
+.ws-reading {
+  stroke: var(--cr-slot-applied);
+  stroke-width: 1.5;
+}
+.ws-dot {
+  fill: var(--cr-surface-raised);
+  stroke: var(--cr-slot-missing);
+  stroke-width: 1;
+}
+.ws-q {
+  fill: var(--cr-text-secondary);
+  font-size: 15px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+.ws-q.is-small {
+  font-size: 11px;
+}
+.ws-alert {
+  fill: none;
+  stroke: var(--cr-warning);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
 /* Track list: the current row's slot dashes on a 7 px period, so the
  * march's -14 offset loops without a jump. */
 .tl-mark.ws-march rect {
@@ -98,7 +148,46 @@
   .ws-slide {
     transition: transform var(--cr-duration-slow) var(--cr-ease-ink);
   }
+  .ws-belt {
+    transition: transform var(--cr-duration-slow) var(--cr-ease-ink);
+  }
+  .ws-seat {
+    animation: ws-seat var(--cr-duration-slower) var(--cr-ease-ink) both;
+  }
+  .ws-peek {
+    animation: ws-peek var(--cr-duration-slow) var(--cr-ease-ink) both;
+  }
+  [data-still] .ws-belt {
+    transition: none;
+  }
+  [data-still] .ws-seat,
+  [data-still] .ws-peek {
+    animation: none;
+  }
 
+  @keyframes ws-seat {
+    from {
+      transform: translateY(-54px);
+      opacity: 0;
+    }
+    30% {
+      opacity: 1;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes ws-peek {
+    from {
+      transform: translateY(10px);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
   @keyframes ws-box-in {
     from {
       transform: translateX(-24px);
@@ -178,5 +267,28 @@
   }
   .ws-plate {
     forced-color-adjust: auto;
+  }
+  .ws-slot,
+  .ws-lines,
+  .ws-dot,
+  .ws-alert {
+    stroke: CanvasText;
+  }
+  .ws-slot.is-wait {
+    stroke: GrayText;
+  }
+  .ws-cover,
+  .ws-dot {
+    fill: Canvas;
+  }
+  .ws-cover,
+  .ws-reading {
+    stroke: Highlight;
+  }
+  .ws-now {
+    fill: Highlight;
+  }
+  .ws-q {
+    fill: CanvasText;
   }
 }

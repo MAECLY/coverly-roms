@@ -5,7 +5,10 @@
 use std::time::Instant;
 
 use super::*;
+use crate::fill::search::Gap;
 use crate::net::NetError;
+use crate::plan::confidence;
+use crate::progress::Ending;
 use crate::sources::TroubleKind;
 
 /// The server of the name catalogues, as a source in trouble. It gives no
@@ -61,6 +64,8 @@ pub(super) struct Run<'a> {
     errors: BTreeMap<(usize, Media), Vec<(String, String)>>,
     /// The target of each item of `out`.
     target_of: Vec<usize>,
+    /// What was said of each item of `out` that is over.
+    endings: Vec<Option<Ending>>,
 }
 
 impl<'a> Run<'a> {
@@ -103,6 +108,7 @@ impl<'a> Run<'a> {
             warned: BTreeSet::new(),
             errors: BTreeMap::new(),
             target_of: Vec::new(),
+            endings: Vec::new(),
         }
     }
 
@@ -135,15 +141,84 @@ impl<'a> Run<'a> {
                 errors: BTreeMap::new(),
             });
             self.target_of.push(n);
+            self.endings.push(None);
             self.item(t, system);
             if self.out.paused.is_some() {
                 break;
             }
+            self.over(self.out.items.len() - 1, n + 1, total);
         }
         if !self.out.cancelled && self.out.paused.is_none() {
             self.ask_again();
         }
         self.finish()
+    }
+
+    /// Says what item `at` came to, now that nobody is left to ask.
+    fn over(&mut self, at: usize, done: usize, total: usize) {
+        let ending = self.ending(at);
+        let before = self.endings[at].replace(ending);
+        self.progress.event(ProgressEvent::Ended {
+            phase: Phase::Gather,
+            done,
+            total,
+            ending,
+            before,
+        });
+    }
+
+    fn ending(&self, at: usize) -> Ending {
+        let item = &self.out.items[at];
+        let (mut found, mut missed) = (false, false);
+        for &media in &item.target.media {
+            let sure = |c: &Candidate| confidence(c) >= self.opts.least;
+            if item
+                .candidates
+                .get(&media)
+                .is_some_and(|c| c.iter().any(sure))
+            {
+                found = true;
+            } else {
+                missed |= self.not_searched(at, media);
+            }
+        }
+        match (found, missed) {
+            (true, false) => Ending::Found,
+            (true, true) => Ending::FoundPartly,
+            (false, true) => Ending::NotSearched,
+            (false, false) => Ending::Nothing,
+        }
+    }
+
+    /// Whether item `at` has no image of `media` because somebody who could
+    /// have it did not answer, by the rule the plan uses.
+    fn not_searched(&self, at: usize, media: Media) -> bool {
+        let t = &self.out.items[at].target;
+        let silent = self.out.unanswered.get(&(t.path.clone(), media));
+        let Some(gaps) = &self.opts.gaps else {
+            return silent.is_some();
+        };
+        let mut all = gaps.off.clone();
+        all.extend(silent.into_iter().flatten().cloned());
+        let nameless = |t: &SourceTrouble| t.source == CATALOGUES_ID;
+        if self.unnamed.contains(&at) && self.out.troubles.iter().any(nameless) {
+            all.insert(CATALOGUES_ID.to_string());
+        }
+        let troubles: Vec<SourceTrouble> = gaps
+            .troubles
+            .iter()
+            .chain(&self.out.troubles)
+            .cloned()
+            .collect();
+        matches!(
+            gaps.facts.gap(&t.system_id, media, &all, &troubles),
+            Gap::NotSearched { .. }
+        )
+    }
+
+    fn tell_troubles(&self) {
+        let now = self.out.troubles.clone();
+        self.progress.event(ProgressEvent::Troubles(now));
     }
 
     /// What `t` is. The name catalogues that do not answer never stop the
@@ -318,10 +393,15 @@ impl<'a> Run<'a> {
             .asked_at
             .entry(id.to_string())
             .or_insert_with(now_unix);
+        let mut other = false;
         for t in &mut self.out.troubles {
             if t.kind == TroubleKind::Offline && t.source != id {
                 t.kind = TroubleKind::NotResponding;
+                other = true;
             }
+        }
+        if other {
+            self.tell_troubles();
         }
     }
 
@@ -381,7 +461,11 @@ impl<'a> Run<'a> {
         match self.out.troubles.iter_mut().find(|t| t.source == id) {
             // Somebody else has answered since.
             Some(t) if t.kind == TroubleKind::NotResponding && kind == TroubleKind::Offline => {}
-            Some(t) => t.kind = kind,
+            Some(t) if t.kind == kind => {}
+            Some(t) => {
+                t.kind = kind;
+                self.tell_troubles();
+            }
             None => {
                 if !held_back {
                     self.warn(why);
@@ -391,6 +475,7 @@ impl<'a> Run<'a> {
                     source: id.to_string(),
                     kind,
                 });
+                self.tell_troubles();
             }
         }
     }
@@ -497,9 +582,10 @@ impl<'a> Run<'a> {
                 }
                 self.ask(at, t, system, media, src);
                 if self.aside.contains_key(id) {
-                    return;
+                    return self.over(at, done, left.len());
                 }
             }
+            self.over(at, done + 1, left.len());
         }
         // It answered for all of them: there is nothing left to say.
         let limited = |t: &SourceTrouble| t.source == id && t.kind == TroubleKind::Limited;
@@ -507,6 +593,7 @@ impl<'a> Run<'a> {
             self.out.troubles.retain(|t| !limited(t));
             let said = format!("{id}: rate limited");
             self.out.warnings.retain(|w| !w.starts_with(&said));
+            self.tell_troubles();
         }
     }
 

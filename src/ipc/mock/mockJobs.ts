@@ -41,6 +41,7 @@ import {
   type ItemErrorKind,
   type JobItemView,
   type JobPartState,
+  type Ending,
   type JobProgressEvent,
   type JobTotals,
   type JobView,
@@ -55,6 +56,7 @@ import {
   type AskedId,
   type SourceId,
   type SourceTrouble,
+  type Tally,
   type Region,
   type StrategyKind,
 } from '../types';
@@ -489,6 +491,37 @@ interface Job {
    * answer to this search. */
   online: readonly SourceId[];
   searched: readonly SourceId[];
+  /** What is over so far, and what no event has said yet. */
+  tally: Tally;
+  landed: Ending[];
+}
+
+/** The count of each ending, as Rust's `Tally`. */
+const TALLIED: Partial<Record<Ending, keyof Tally>> = {
+  found: 'found',
+  'found-partly': 'found',
+  'not-searched': 'not_searched',
+  filled: 'filled',
+  replaced: 'replaced',
+  'no-art': 'no_art',
+  failed: 'failed',
+};
+
+const noTally = (): Tally => ({
+  found: 0,
+  not_searched: 0,
+  filled: 0,
+  replaced: 0,
+  no_art: 0,
+  failed: 0,
+});
+
+/** What the images of one game came to in the search. */
+function endingOf(game: readonly JobItemView[]): Ending {
+  const found = game.some((i) => i.action !== 'none');
+  const missed = game.some((i) => i.none_reason === 'not-searched');
+  if (found) return missed ? 'found-partly' : 'found';
+  return missed ? 'not-searched' : 'nothing';
 }
 
 export function createMockJobs(
@@ -571,7 +604,23 @@ export function createMockJobs(
   ) => {
     const now = { phase, done, total, label, ...(asking && { asking }) };
     j.view.progress = now;
-    progress.forEach((cb) => cb({ job: j.view.id, ...now }));
+    // The ones without a key are no news of this run.
+    const down = j.troubles.filter((t) => PASSING.includes(t.kind));
+    const e: JobProgressEvent = {
+      job: j.view.id,
+      ...now,
+      tally: { ...j.tally },
+      ...(j.landed.length > 0 && { landed: j.landed.slice(-32) }),
+      ...(down.length > 0 && { troubles: down }),
+    };
+    j.landed = [];
+    progress.forEach((cb) => cb(e));
+  };
+  /** One game or image is over: said with the next event, as Rust does. */
+  const ended = (j: Job, ending: Ending) => {
+    j.landed.push(ending);
+    const k = TALLIED[ending];
+    if (k) j.tally[k] += 1;
   };
 
   function library(generation: number): LibraryView {
@@ -842,7 +891,14 @@ export function createMockJobs(
     (i.action === 'auto' || (i.action === 'review' && i.decision !== null));
 
   async function gather(j: Job) {
-    const total = j.items.length;
+    // One step per game, with every image it lacks.
+    const games = new Map<string, JobItemView[]>();
+    for (const i of j.items) {
+      const key = `${j.partOf[i.index]}/${i.entry_id ?? `#${i.index}`}`;
+      games.set(key, [...(games.get(key) ?? []), i]);
+    }
+    const list = [...games.values()];
+    const total = list.length;
     const step = Math.max(25, Math.ceil(total / 40));
     if (j.online.includes('libretro') && total > 0) {
       emitProgress(j, 'gather', 0, 0, '', 'libretro');
@@ -850,9 +906,11 @@ export function createMockJobs(
     }
     emitProgress(j, 'gather', 0, total, '');
     for (let n = 0; n < total && !j.cancel; n += step) {
-      emitProgress(j, 'gather', n, total, j.items[n]?.name ?? '');
+      emitProgress(j, 'gather', n, total, list[n]?.[0]?.name ?? '');
       await host.tick();
+      for (const game of list.slice(n, n + step)) ended(j, endingOf(game));
     }
+    if (!j.cancel) emitProgress(j, 'gather', total, total, '');
     await host.tick();
     j.view.progress = null;
     j.view.plan = {
@@ -897,6 +955,8 @@ export function createMockJobs(
       }
     }
     const work = todo.filter(wanted);
+    // The counts of the search are of games; what a paused run wrote stays.
+    j.tally = { ...j.tally, found: 0, not_searched: 0 };
     const step = Math.max(10, Math.ceil(work.length / 40));
     const updates: (EntryArtUpdate | null)[] = [];
     let ran = 0;
@@ -958,6 +1018,7 @@ export function createMockJobs(
             error: fail,
             message: `mock ${fail}: ${i.name}`,
           };
+          ended(j, fail === 'no-art' ? 'no-art' : 'failed');
           continue;
         }
         if (i.entry_id === null || !p.journal) continue;
@@ -976,6 +1037,7 @@ export function createMockJobs(
           error: null,
           message: null,
         };
+        ended(j, i.replaces_existing ? 'replaced' : 'filled');
       }
       if (j.cancel) break;
       p.state = 'done';
@@ -984,6 +1046,7 @@ export function createMockJobs(
     for (const i of work) {
       i.outcome ??= { status: 'not-attempted', error: null, message: null };
     }
+    if (work.length > 0) emitProgress(j, 'apply', n, work.length, '');
     await host.tick();
     j.view.result = totals(j);
     j.view.progress = null;
@@ -1263,6 +1326,8 @@ export function createMockJobs(
         answered: sgdb && !refusing ? ['steamgriddb'] : [],
         online,
         searched,
+        tally: noTally(),
+        landed: [],
       };
       job = j;
       void gather(j);

@@ -1351,6 +1351,10 @@ Petición de Miguel (2026-11-02): mejorar la parte de «Cuentas» de Fuentes y c
 - [ ] `watch.rs` toma dos direcciones del mismo juego por una caída; `is_fault` pide dos juegos distintos. Usar la misma regla.
 - [ ] Tras negar el llavero, «Probar conexión» no lo vuelve a pedir.
 
+### Pendientes de «Ver el relleno mientras ocurre» (#124)
+
+- [ ] Una fuente que empieza a fallar solo se ve con el siguiente evento que se envía, no en ese momento (`ProgressEvent::Troubles` en `src-tauri/src/jobs/mod.rs`).
+
 > **Nota (macOS):** la CLI pide permiso al llavero después de cada actualización, porque las builds se firman ad hoc y el sistema las trata como una app distinta. Seguirá así hasta firmar con un certificado de Apple.
 
 ## 9. Rediseño del panel derecho (ficha del juego) con varios diseños

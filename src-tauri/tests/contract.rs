@@ -9,7 +9,7 @@ use coverly_core::jobs::ItemErrorKind;
 use coverly_core::matching::{PickReason, StrategyKind};
 use coverly_core::plan::{Counts, Decision, PlanNote};
 use coverly_core::profiles::Media;
-use coverly_core::progress::{PauseKind, Phase};
+use coverly_core::progress::{Ending, PauseKind, Phase, Tally};
 use coverly_core::sources::{KeyCheck, MatchKind, SourceTrouble, TroubleKind, Votes};
 use coverly_core::volumes::Volume;
 use coverly_core::write::OverwritePolicy;
@@ -36,6 +36,36 @@ use coverly_roms_lib::update::{
     UpdateCheckView, UpdateInstallView, UpdateOfferView, UpdateProgressEvent,
 };
 use serde_json::{json, Value};
+
+/// Every ending, in declaration order.
+const ALL_ENDINGS: [Ending; 9] = [
+    Ending::Found,
+    Ending::FoundPartly,
+    Ending::Nothing,
+    Ending::NotSearched,
+    Ending::Filled,
+    Ending::Replaced,
+    Ending::NoArt,
+    Ending::Failed,
+    Ending::Kept,
+];
+
+/// Fails to compile when a new ending is added, so the list above (and the
+/// TypeScript union) gets it too.
+#[allow(dead_code)]
+fn every_ending_is_listed(e: Ending) {
+    match e {
+        Ending::Found
+        | Ending::FoundPartly
+        | Ending::Nothing
+        | Ending::NotSearched
+        | Ending::Filled
+        | Ending::Replaced
+        | Ending::NoArt
+        | Ending::Failed
+        | Ending::Kept => {}
+    }
+}
 
 /// Every item error kind, in declaration order.
 const ALL_ITEM_ERROR_KINDS: [ItemErrorKind; 9] = [
@@ -248,7 +278,11 @@ fn rust_serialises_the_shared_sample() {
             }),
         },
         "source_answer": SourceAnswerView { source: "screenscraper".into(), answers: false, trouble: Some(TroubleKind::Exhausted), asked_at: 1_792_130_640 },
-        "job_progress": JobProgressEvent { job: 4, phase: Phase::Gather, done: 1, total: 5, label: "Zelda (USA)".into(), asking: Some("libretro".into()) },
+        "job_progress": JobProgressEvent { job: 4, phase: Phase::Gather, done: 1, total: 5, label: "Zelda (USA)".into(), asking: Some("libretro".into()),
+            tally: Tally { found: 1, not_searched: 2, filled: 3, replaced: 4, no_art: 5, failed: 6 },
+            landed: ALL_ENDINGS.to_vec(),
+            troubles: vec![SourceTrouble { source: "libretro".into(), kind: TroubleKind::NotResponding }],
+        },
         "entries_updated": EntriesUpdatedEvent {
             generation: 3,
             entries: vec![EntryArtUpdate {
@@ -334,6 +368,9 @@ fn rust_serialises_the_shared_sample() {
         "sgdb_game": coverly_roms_lib::state::SgdbGameView { id: 5248, name: "Golden Sun".into(), year: Some(2001), verified: true, current: true },
         "pick_reasons": [PickReason::Only, PickReason::Consensus { count: 3, next: 1 }, PickReason::SourceOrder { source: "libretro".into() }, PickReason::EmbeddedFirst, PickReason::Region { rom: true }, PickReason::User],
     });
+    if std::env::var_os("COVERLY_PRINT_SAMPLE").is_some() {
+        println!("{}", serde_json::to_string_pretty(&actual).unwrap());
+    }
     let expected: Value =
         serde_json::from_str(include_str!("../../src/ipc/contract.sample.json")).unwrap();
     // The settings samples are checked by `settings_samples_match_rust`.

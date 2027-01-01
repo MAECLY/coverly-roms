@@ -22,7 +22,8 @@ use crate::cache::Cache;
 use crate::credentials::SourceKeys;
 use crate::gamelist::{merge_into, rel_slash, GameArt};
 use crate::gather::{
-    gather, select_targets, GatherOptions, Scope, TargetFilter, CATALOGUES_ID, LIMITED_WAIT,
+    gather, select_targets, GapFacts, GatherOptions, Scope, TargetFilter, CATALOGUES_ID,
+    LIMITED_WAIT,
 };
 use crate::identify::dat::{dat_sources, DatError, DatStatus, DatStore, DATABASE_BASE};
 use crate::identify::overrides::{rom_key, Overrides, OVERRIDES_FILE};
@@ -802,7 +803,20 @@ impl FillEnv<'_> {
                 (!ids.is_empty()).then(|| (t.rom.path.clone(), ids))
             })
             .collect();
+        let (said, known): (Vec<String>, Vec<Option<SourceTrouble>>) =
+            skipped.into_iter().map(|s| (s.warning, s.trouble)).unzip();
+        let known: Vec<SourceTrouble> = known.into_iter().flatten().collect();
+        let mut off: BTreeSet<String> = facts.online.iter().cloned().collect();
+        for s in &sources {
+            off.remove(s.id());
+        }
         let gopts = GatherOptions {
+            least: settings.review_threshold,
+            gaps: Some(GapFacts {
+                facts: facts.clone(),
+                off: off.clone(),
+                troubles: known.clone(),
+            }),
             consensus: settings.strategy == StrategyKind::Popularity,
             refresh: settings.refresh,
             refresh_sources: settings.refresh_sources.clone(),
@@ -848,13 +862,7 @@ impl FillEnv<'_> {
         facts.partial = gathered.partial;
         facts.waits = gathered.waits;
         plan.search = facts;
-        let (said, known): (Vec<String>, Vec<Option<SourceTrouble>>) =
-            skipped.into_iter().map(|s| (s.warning, s.trouble)).unzip();
-        plan.troubles.splice(0..0, known.into_iter().flatten());
-        let mut off: BTreeSet<String> = plan.search.online.iter().cloned().collect();
-        for s in &sources {
-            off.remove(s.id());
-        }
+        plan.troubles.splice(0..0, known);
         plan.explain_gaps(&gathered.unanswered, &off);
         plan.warnings
             .splice(0..0, said.into_iter().chain(lists).chain(bridge_warning));
@@ -882,6 +890,7 @@ impl FillEnv<'_> {
         }
         // Also where the job notes the origin of what it writes.
         plan.library_dir = settings.library_dir.clone();
+        progress.event(ProgressEvent::Settled(plan.tally()));
         plan
     }
 

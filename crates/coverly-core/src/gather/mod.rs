@@ -150,6 +150,20 @@ pub struct GatherOptions {
     pub bezel: BezelRatio,
     /// Exact ids per ROM (absolute path): the user's SteamGridDB game.
     pub ext_ids: std::collections::BTreeMap<std::path::PathBuf, Vec<crate::sources::ExtId>>,
+    /// The surest candidate below this is not proposed: a game with nothing
+    /// better is not told as found.
+    pub least: f32,
+    /// To tell, game by game, «there is none» from «not searched».
+    pub gaps: Option<GapFacts>,
+}
+
+/// What [`GatherOptions::gaps`] needs to say why an image is missing.
+#[derive(Clone, Debug, Default)]
+pub struct GapFacts {
+    pub facts: crate::fill::search::SearchFacts,
+    /// The sources that are on and cannot run, and why when it is known.
+    pub off: BTreeSet<String>,
+    pub troubles: Vec<SourceTrouble>,
 }
 
 impl Default for GatherOptions {
@@ -167,6 +181,8 @@ impl Default for GatherOptions {
             max_assets: DEFAULT_MAX_ASSETS,
             bezel: BezelRatio::default(),
             ext_ids: std::collections::BTreeMap::new(),
+            least: 0.0,
+            gaps: None,
         }
     }
 }

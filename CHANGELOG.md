@@ -143,6 +143,16 @@ you what it found and what it could not.
 - **libretro has its card in Integrations.** You can test it there and with
   `coverly integrations test libretro`.
 
+- **Watch a fill as it happens.** While it searches, each game passes under a
+  line: a cover rises when an image is found, the slot stays empty when nobody
+  has it, and a «?» marks what could not be searched. While it writes, a cover
+  drops into its slot only once its image is on the card; one that failed
+  leaves the slot empty, with a mark.
+  - Beside it, how many games have an image, were not searched or failed, and
+    which source is not responding or asks to wait.
+  - It stays still when the fill is paused or the window is hidden. With
+    reduced motion, the picture changes without moving.
+
 ### Changed
 
 - **The viewer zooms where you point and fills the screen.** The wheel, a

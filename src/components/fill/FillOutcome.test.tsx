@@ -30,6 +30,7 @@ import { useJobStore } from '@/stores/jobStore';
 import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
 import { resetNavStore } from '@/stores/navStore';
 import { resetSettingsStore, useSettingsStore } from '@/stores/settingsStore';
+import { NO_TALLY } from '@/test/fill';
 import { stubLayout } from '@/test/layout';
 import { MemoryStorage } from '@/test/storage';
 
@@ -233,6 +234,7 @@ describe('a fill with nothing to write', () => {
           total: 0,
           label: '',
           asking: 'libretro',
+          tally: NO_TALLY,
         },
       })),
     );

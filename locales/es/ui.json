@@ -1525,6 +1525,34 @@
     "muosSecondCard": "Si esta es la segunda tarjeta, muOS usará sus carátulas en lugar de las de la primera.",
     "asking": "Preguntando a {source}…",
     "askingHint": "Se comprueba si su servidor entrega imágenes.",
+    "scene": {
+      "gather": "Búsqueda de arte, juego a juego",
+      "apply": "Las imágenes caen en sus huecos",
+      "thisWrite": "En esta escritura: {counts}"
+    },
+    "tally": {
+      "found": "{n} con imagen",
+      "foundOne": "1 con imagen",
+      "not_searched": "{n} sin buscar",
+      "not_searchedOne": "1 sin buscar",
+      "filled": "{n} rellenadas",
+      "filledOne": "1 rellenada",
+      "replaced": "{n} sustituidas",
+      "replacedOne": "1 sustituida",
+      "no_art": "{n} no disponibles",
+      "no_artOne": "1 no disponible",
+      "failed": "{n} fallidas",
+      "failedOne": "1 fallida"
+    },
+    "trouble": {
+      "down": "{source}: no responde",
+      "offline": "{source}: sin conexión",
+      "limited": "{source}: pide esperar",
+      "closed": "{source}: cerrado por saturación",
+      "exhausted": "{source}: límite de hoy agotado",
+      "auth": "{source}: no acepta tu clave",
+      "rejected": "{source}: no acepta esta versión de Coverly"
+    },
     "sourceNotInBuild": "Esta versión de Coverly no puede usar {source}, así que no se ha buscado ahí.",
     "searchAgain": "Buscar otra vez",
     "chooseSources": "Elegir fuentes",
