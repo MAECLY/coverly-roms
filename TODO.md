@@ -958,6 +958,10 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 
 - Nada se ha probado en una consola. Para Miguel (diseño §16.2): el punto 13, cambiar la versión de un juego con partida, y el 14, quitar un juego y deshacerlo.
 - Un juego que es una carpeta con un archivo que Coverly no conoce no cambia de versión, y solo se quita con `--only-known`, que deja ese archivo.
+- Para saber si la consola escribió en un juego que es una carpeta, la vista previa lee enteros los archivos cuya fecha no es la que dejó Coverly. Si el juego lo copió el usuario, o cambió la hora de la tarjeta, puede tardar minutos y no enseña el avance.
+- Un juego que es una carpeta, de otra versión y copiado por el usuario, no cambia de versión: no se sabe si lo que hay distinto es de esa versión o de la consola.
+- Si se pierde el diario de un trabajo, se devuelve lo que guarda el ordenador con su lista (`manifest`). Lo que aún estaba apartado en la tarjeta, con un nombre temporal, no se busca.
+- Si al quitar un juego falla algo cuando ya se había empezado a borrar, el trabajo puede darlo por no quitado. Lo que falte está en la biblioteca, en el ordenador o apartado en la tarjeta con un nombre temporal, pero «Deshacer» no lo devuelve solo.
 - Solo se cambia lo que se sabe que es otra versión u otro formato. Dos nombres que solo se distinguen por la región, sin catálogo, son «Puede ser el mismo», y se quedan.
 - Si en la tarjeta hay dos versiones viejas del mismo juego, solo cambia la primera.
 - Los parches y los mods de la versión vieja se quedan en la tarjeta. La vista previa los enseña.
