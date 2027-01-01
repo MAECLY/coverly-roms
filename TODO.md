@@ -38,8 +38,9 @@ Orden de prioridad. Cada bloque se empieza solo cuando Miguel lo diga; la lista 
 7. [Agradecimientos y créditos](#7-agradecimientos-y-créditos)
 8. [Integraciones (cuentas, claves y servicios)](#8-integraciones-cuentas-claves-y-servicios)
 9. [Rediseño del panel derecho (ficha del juego) con varios diseños](#9-rediseño-del-panel-derecho-ficha-del-juego-con-varios-diseños)
-10. [Una biblioteca en varios equipos de la red](#10-una-biblioteca-en-varios-equipos-de-la-red)
-11. [Un MCP de Coverly con todas sus herramientas](#11-un-mcp-de-coverly-con-todas-sus-herramientas)
+10. [Refactor de todas las pantallas](#10-refactor-de-todas-las-pantallas)
+11. [Una biblioteca en varios equipos de la red](#11-una-biblioteca-en-varios-equipos-de-la-red)
+12. [Un MCP de Coverly con todas sus herramientas](#12-un-mcp-de-coverly-con-todas-sus-herramientas)
 
 ## Fallos conocidos
 
@@ -1388,7 +1389,37 @@ El panel derecho (`DetailDrawer`) ya tiene mucha información y va a tener más.
 - [ ] Arreglos que valen para cualquier diseño: no mostrar «.» ni «0 B» en juegos que son carpetas (Type X), y abrir el taller de arte al elegir un hueco en vez de tenerlo siempre abierto.
 - [ ] Revisar diseños y secciones al terminar 3 y 3.1 (los datos cambian), y otra vez con 4, 5 y 6.
 
-## 10. Una biblioteca en varios equipos de la red
+## 10. Refactor de todas las pantallas
+
+> **Pedido por Miguel el 2027-01-01.** No se empieza hasta que Miguel lo diga. Ese día bajó un puesto lo que había detrás: varios equipos pasó de 10 a 11 y el MCP, de 11 a 12.
+
+### Lo que pidió Miguel
+
+1. Refactorizar **cada una de las pantallas**. Por qué: hay muchísimas funciones, muchas aportan valor y varias están desorganizadas.
+2. Sobre todo la **pantalla principal** (la biblioteca) y la **de entrada** (Inicio).
+3. **Configuración** está bien organizada, pero necesita mejoras.
+4. Acercar la app a lo que se ofrece en la landing: las **animaciones** que ya se hicieron y demás quedarían genial dentro de la app, como bonus.
+5. El **núcleo y el backend están bien**; aun así, conviene revisarlos y aplicar los distintos «alignments» que ya tenemos (entendido como las normas y criterios del proyecto; confirmarlo con Miguel al empezar).
+6. Usar **varias skills y plugins** en el refactor, y cuidar que todo **funcione y se vea bien en distintos tamaños**.
+
+### Tareas (propuesta, sin decidir)
+
+- [ ] **Inventario antes de mover nada:** cada función de la app, desde dónde se llega hoy, cuántos pasos cuesta y si se encuentra. Ejemplo real: en la 0.6.6, Miguel no encontró desde dónde ver todas las imágenes de un juego; «Imágenes» está abajo en la barra lateral y la ficha del juego no lleva a ella.
+- [ ] **Organización común:** qué va en la barra de arriba, en la lateral, en los menús y en la ficha, igual en todas las pantallas.
+- [ ] Enseñar maquetas de varias opciones a Miguel y que elija antes de programar, empezando por la biblioteca y por Inicio.
+- [ ] **Biblioteca** (pantalla principal): `LibraryScreen`.
+- [ ] **Inicio** (pantalla de entrada): `StartScreen`.
+- [ ] **Configuración**, mejoras sin cambiar su organización: `SettingsScreen`.
+- [ ] **Organizar**, **Duplicados**, **Almacenamiento** y **Dispositivos**: `OrganizeScreen`, `DuplicatesScreen`, `StorageScreen`, `DeviceScreen`.
+- [ ] **Imágenes**, **Colecciones**, la **ficha del juego** (con el bloque 9, sin hacerlo dos veces) y los diálogos: Rellenar, Trabajos, Integraciones y Comprobar la biblioteca.
+- [ ] **Animaciones de la landing en la app:** elegir cuáles ayudan a entender una función o una espera. Sin frenar el trabajo, quietas con «reducir movimiento» y sin gastar cuando no se ven.
+- [ ] **Distintos tamaños:** de la ventana mínima a una pantalla grande, en español e inglés, claro y oscuro, con letra grande y solo con teclado. Corregir de paso la barra que se corta a 900x600 en español (ver «Fallos conocidos»).
+- [ ] **Núcleo y backend:** revisión contra las normas del proyecto, sin cambiar lo que hacen.
+- [ ] Ninguna función se pierde: comparar el inventario de antes con el de después. Una pantalla por PR, probada en la ventana real.
+
+Skills y plugins con los que se cuenta: `impeccable`, `frontend-design`, revisión de accesibilidad y `simplify` / revisión de código.
+
+## 11. Una biblioteca en varios equipos de la red
 
 > **Pedido y definido por Miguel el 2026-12-19.** No se empieza hasta que Miguel lo diga. **Dependencias:** necesita «Exportar / importar la biblioteca y su base de datos» (§3, la misma pieza que usan el cambio de principal y la adopción), el id estable de cada juego (§3, D12), y para la fase 2, mover juegos entre ubicaciones (§3.2). Lo completa el bloque 4: una consola conectada a cualquier equipo enlazado es un dispositivo de la biblioteca. Investigación con fuentes (Steam, RomM, Plex, Jellyfin, Roon, Kodi, Calibre, Lightroom, Playnite, LaunchBox, Syncthing, SQLite): [`docs/02-research/multi-computer-library.md`](docs/02-research/multi-computer-library.md).
 
@@ -1454,7 +1485,7 @@ Una persona con varios equipos en casa (Mac, Windows, Linux) gestiona **una sola
 
 1. Exportar e importar la biblioteca (§3). 2. Identidad y enlazar. 3. Cliente de solo lectura. 4. Ubicaciones remotas. 5. Trabajos remotos. 6. Cambiar el principal y recuperarse de uno roto. 7. Fase 2: adoptar, mover entre equipos (después de §3.2), segundo plano. 8. Bloque 4 en equipos enlazados y Wake-on-LAN.
 
-## 11. Un MCP de Coverly con todas sus herramientas
+## 12. Un MCP de Coverly con todas sus herramientas
 
 > **Pedido por Miguel el 2027-01-01:** «Coverly ROMs MCP de todas sus tools». No se empieza hasta que Miguel lo diga. El pedido es ese; lo de abajo es una propuesta para cuando toque, sin decidir.
 
