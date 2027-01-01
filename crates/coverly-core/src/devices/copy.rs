@@ -189,6 +189,8 @@ pub enum Step {
     /// A file, or a new folder, got its name.
     Named,
     NamesFlushed,
+    /// Where something with a new name begins is on the card's disk too.
+    Saved,
     Done,
     Stored,
     /// A file of the job was deleted.
@@ -521,6 +523,19 @@ impl Card<'_> {
         for rel in rels {
             let path = self.path(rel).map_err(|e| self.no_way(e))?;
             sync_renamed(&path).map_err(|e| self.broke(e))?;
+            self.at(Step::Saved, &path)?;
+        }
+        Ok(())
+    }
+
+    /// Saves the names of the files `rels`, and the files with them, where
+    /// they are: also the ones that a run that was cut gave and did not save.
+    pub fn save_named(&self, rels: &[&str]) -> Result<(), Stop> {
+        self.save_gone(rels.iter().copied())?;
+        for rel in rels {
+            if self.is_taken(rel)? {
+                self.save_renamed(&[rel])?;
+            }
         }
         Ok(())
     }

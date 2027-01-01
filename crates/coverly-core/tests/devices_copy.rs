@@ -122,6 +122,7 @@ fn the_steps_are_in_order() {
             (Ready, ready),
             (Naming, naming),
             (Named, naming),
+            (Saved, naming),
             (NamesFlushed, naming),
             (Done, done),
             (Stored, done),

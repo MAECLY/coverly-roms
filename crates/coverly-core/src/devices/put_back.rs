@@ -635,7 +635,8 @@ impl Back<'_, '_> {
     }
 
     fn save(&self, open: &OutgoingGame) -> Result<(), Stop> {
-        self.card.save_gone(open.files.iter().map(|f| &*f.aside))?;
+        let rels: Vec<&str> = open.files.iter().map(|f| &*f.rel).collect();
+        self.card.save_named(&rels)?;
         self.card.there()
     }
 
@@ -875,7 +876,7 @@ impl Back<'_, '_> {
         if !self.card.give(&temp, &p.rel, false)? {
             self.card.delete(&path)?;
         }
-        self.card.save_names(&[dir.to_string()])
+        self.card.save_named(&[&p.rel])
     }
 }
 

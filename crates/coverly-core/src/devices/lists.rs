@@ -217,6 +217,7 @@ impl Card<'_> {
             let back = |stop: Stop| {
                 if !matches!(stop, Stop::Kill) {
                     let _ = self.give(aside, names.to, false);
+                    let _ = self.save_named(&[names.to]);
                 }
                 stop
             };
@@ -227,6 +228,7 @@ impl Card<'_> {
             let same = self.list(aside).map_err(back)?.as_deref() == Some(before);
             if !same || !self.give(names.temp, names.to, false).map_err(back)? {
                 self.give(aside, names.to, false)?;
+                self.save_named(&[names.to])?;
                 return Ok(false);
             }
         } else if !self.give(names.temp, names.to, false)? {
@@ -264,7 +266,9 @@ impl Card<'_> {
             } else if temp {
                 // The console found no list and made one. The user's gets a
                 // name that they can find.
-                self.give(aside, &join(dir_of(names.to), OTHER_NAME), false)?;
+                let found = join(dir_of(names.to), OTHER_NAME);
+                self.give(aside, &found, false)?;
+                self.save_named(&[&found])?;
                 other = true;
             } else {
                 self.drop_aside(names)?;
@@ -275,7 +279,7 @@ impl Card<'_> {
             let path = self.path(names.temp).map_err(|e| self.no_way(e))?;
             self.delete(&path)?;
         }
-        self.save_names(&[dir_of(names.to).to_string()])?;
+        self.save_named(&[names.to])?;
         match other {
             true => Err(Stop::Drop(CopyWhy::Changed)),
             false => Ok(!temp && aside.is_none()),

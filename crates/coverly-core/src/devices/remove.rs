@@ -632,7 +632,8 @@ impl Remover<'_, '_> {
                 all &= self.card.give(&f.aside, &f.rel, false)?;
             }
         }
-        self.card.save_names(&dirs_of(open))?;
+        let rels: Vec<&str> = open.files.iter().map(|f| &*f.rel).collect();
+        self.card.save_named(&rels)?;
         match all {
             true => Ok(()),
             false => Err(Halt::Drop(OutWhy::CardRefused)),
@@ -695,6 +696,9 @@ impl Remover<'_, '_> {
             rels.extend(open.pictures.iter().map(|p| &*p.rel));
         }
         self.card.save_gone(rels.iter().copied())?;
+        // A file that stayed was given its name again.
+        let back: Vec<&str> = stayed.iter().map(String::as_str).collect();
+        self.card.save_named(&back)?;
         self.card.delete_empty(&open.dirs)?;
         self.card.save_gone(open.dirs.iter().map(|d| &**d))?;
         self.card.there()?;

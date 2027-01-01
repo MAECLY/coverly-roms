@@ -353,6 +353,29 @@ fn a_file_that_is_still_aside_keeps_the_job_open() {
     is_as_before(&c, &before, false);
 }
 
+/// Each file that has its name again is saved with it, in one go or after a
+/// cut: a pull right after that would leave it empty on Linux.
+#[test]
+fn what_has_its_name_again_is_saved() {
+    for n in 0..4 {
+        for undoes in [true, false] {
+            let (mut c, unsaved) = (full(), copying::Unsaved::default());
+            let (plan, root) = (plan(&c), c.card().canonicalize().unwrap());
+            let watching = unsaved.watch(Some((Step::SetAside, n)));
+            assert!(try_remove(&mut c, &plan).is_err());
+            drop(watching);
+            let watching = unsaved.watch(None);
+            if !undoes {
+                assert!(try_go_on(&mut c).unwrap().paused.is_none());
+            }
+            assert!(undo(&mut c).stays.is_empty());
+            drop(watching);
+            let (left, when) = (unsaved.left(&root), format!("{n}, undoes {undoes}"));
+            assert!(left.is_empty(), "{when}: not saved: {left:#?}");
+        }
+    }
+}
+
 /// «Darlo por terminado» looks at no card: what is aside is not given back,
 /// and the job can still be undone.
 #[test]

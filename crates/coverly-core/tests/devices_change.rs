@@ -357,6 +357,36 @@ fn a_cut_anywhere_loses_nothing_and_going_on_ends_the_same() {
     });
 }
 
+/// Each file that got a name is saved with it: a pull right after that would
+/// leave it empty on Linux.
+#[test]
+fn what_gets_a_name_is_saved() {
+    in_each(&all_ways(), |way, make, _| {
+        for cut in [None, Some((Step::SetAside, 0)), Some((Step::Done, 0))] {
+            for undoes in [true, false] {
+                let (mut c, unsaved) = (make(), copying::Unsaved::default());
+                let (plan, root) = (plan_of(&c), c.card().canonicalize().unwrap());
+                let watching = unsaved.watch(cut);
+                assert_eq!(try_change(&mut c, &plan).is_err(), cut.is_some());
+                drop(watching);
+                let watching = unsaved.watch(None);
+                if cut.is_some() && !undoes {
+                    assert!(go_on(&mut c).paused.is_none());
+                }
+                let when = format!("{way}, {cut:?}, undoes {undoes}");
+                if cut.is_none() || !undoes {
+                    let left = unsaved.left(&root);
+                    assert!(left.is_empty(), "{when}: not saved: {left:#?}");
+                }
+                assert!(undo(&mut c).stays.is_empty());
+                drop(watching);
+                let left = unsaved.left(&root);
+                assert!(left.is_empty(), "{when}, undone: not saved: {left:#?}");
+            }
+        }
+    });
+}
+
 /// The user stops while the old one is read: the new one, whole by then, is
 /// taken back. What has its names later is the old one, also the file that is
 /// the same in both.
