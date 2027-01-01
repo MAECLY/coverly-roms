@@ -31,6 +31,7 @@ use std::process::Command;
 use std::rc::Rc;
 
 use copying::{at_each, each_kind, once_at, png, Copying, File};
+use coverly_core::devices::change::Order;
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyReport, CopyWhy, Paused, Step};
 use coverly_core::devices::leave::ask_to_write;
 use coverly_core::devices::plan::LeftOut;
@@ -125,7 +126,11 @@ impl Card {
 
     /// With the games `more` on it too.
     fn with(name: &str, kind: &str, own: &[File], more: &[File]) -> Card {
-        let (disk, stock) = (Disk::new(&format!("{name}-{kind}"), kind, 64), stock());
+        Card::of_size(64, name, kind, own, more)
+    }
+
+    fn of_size(mb: u32, name: &str, kind: &str, own: &[File], more: &[File]) -> Card {
+        let (disk, stock) = (Disk::new(&format!("{name}-{kind}"), kind, mb), stock());
         let there = [&borrowed(&stock)[..], more].concat();
         let c = Copying::on(own, &there, |at| {
             fs::create_dir_all(at).unwrap();
@@ -749,7 +754,10 @@ fn a_pull_while_a_version_changes_loses_none() {
     ] {
         for kind in KINDS {
             let (new, old) = (noise(120_000), noise(90_000));
-            let mut card = Card::with(way, kind, &[(own, new.clone())], &[(OLD, old.clone())]);
+            // A plan leaves 64 MB free: in a card of that size the two versions
+            // would never be there at once.
+            let (own_files, there) = ([(own, new.clone())], [(OLD, old.clone())]);
+            let mut card = Card::of_size(256, way, kind, &own_files, &there);
             let (before, had) = (card.tree(), contents(&card.at()));
             for step in steps {
                 let what = format!("{way} {kind} {step:?}");
@@ -761,6 +769,7 @@ fn a_pull_while_a_version_changes_loses_none() {
                 assert_eq!(card.c.p.f.db.conn().execute(pair, [OLD]).unwrap(), 1);
                 let plan = changing::plan_of(&card.c);
                 assert_eq!(plan.changes.len(), 1, "{what} {plan:#?}");
+                assert_eq!(plan.changes[0].order, Order::Both, "{what}");
                 let report =
                     card.pulled_at(step, &what, |c| changing::try_change(c, &plan).unwrap());
                 nothing_is_lost(&card.c, &had, &what);
