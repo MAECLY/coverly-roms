@@ -128,6 +128,16 @@ pub(crate) fn parse_compact_utc(text: &str) -> Option<SystemTime> {
     Some(UNIX_EPOCH + std::time::Duration::from_secs(secs))
 }
 
+/// Unix seconds of an [`rfc3339_utc`] string (`2023-11-14T22:13:20Z`);
+/// `None` for any other form.
+pub(crate) fn unix_of_rfc3339(text: &str) -> Option<i64> {
+    let time = parse_compact_utc(&text.replace(['-', ':'], ""))?;
+    (rfc3339_utc(time) == text)
+        .then(|| time.duration_since(UNIX_EPOCH).ok())
+        .flatten()
+        .and_then(|d| i64::try_from(d.as_secs()).ok())
+}
+
 /// Seconds since the Unix epoch, now.
 pub fn now_unix() -> i64 {
     SystemTime::now()
@@ -139,6 +149,20 @@ pub fn now_unix() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_rfc3339_time_is_read_back() {
+        assert_eq!(unix_of_rfc3339("2023-11-14T22:13:20Z"), Some(1_700_000_000));
+        for bad in [
+            "",
+            "2023-11-14",
+            "20231114T221320Z",
+            "2023-02-31T00:00:00Z",
+            "áéíóúáéíóú",
+        ] {
+            assert_eq!(unix_of_rfc3339(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn utc_date_is_the_day() {

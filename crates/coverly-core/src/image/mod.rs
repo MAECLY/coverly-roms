@@ -154,6 +154,15 @@ pub fn probe_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         .ok()
 }
 
+/// [`probe_dimensions`] of a file, reading no more of it than its header.
+pub fn probe_file_dimensions(path: &std::path::Path) -> Option<(u32, u32)> {
+    ImageReader::open(path)
+        .and_then(ImageReader::with_guessed_format)
+        .ok()?
+        .into_dimensions()
+        .ok()
+}
+
 /// Validates, decodes, resizes (never upscales) and re-encodes `bytes`.
 pub fn process_image(
     bytes: &[u8],

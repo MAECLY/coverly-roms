@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { useRef, useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useViewStore } from '@/stores/viewStore';
 
@@ -49,5 +49,52 @@ describe('usePanelSection', () => {
     render(<Panel />);
     act(() => useViewStore.getState().openDrawer());
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('usePanelSection, while the panel loads', () => {
+  const scroll = vi.fn();
+  beforeEach(() => {
+    vi.useFakeTimers();
+    scroll.mockClear();
+    Element.prototype.scrollIntoView = scroll;
+  });
+  afterEach(() => {
+    act(() => useViewStore.getState().closeDrawer());
+    vi.useRealTimers();
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
+
+  function open() {
+    render(<Panel />);
+    act(() => useViewStore.getState().openDrawer('version'));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    return screen.getByText('load');
+  }
+  /** Something above the section arrives late. */
+  const grow = (el: HTMLElement) =>
+    act(async () => {
+      el.append(document.createElement('span'));
+      await Promise.resolve();
+    });
+
+  it('keeps the section in place', async () => {
+    const above = open();
+    await grow(above);
+    expect(scroll).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets go once the person scrolls', async () => {
+    const above = open();
+    above.dispatchEvent(new Event('wheel', { bubbles: true }));
+    await grow(above);
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets go once the panel has settled', async () => {
+    const above = open();
+    act(() => vi.advanceTimersByTime(5000));
+    await grow(above);
+    expect(scroll).toHaveBeenCalledTimes(1);
   });
 });

@@ -836,13 +836,14 @@ Decisiones de Miguel (2026-12-19, todas las opciones por defecto):
 
 Miguel, 2026-12-26: no hay ninguna vista que enseñe todas las imágenes que has añadido. De cinco opciones eligió dos, el **Mural** y **Por juego**, con un visor. Sale en la 0.6.6, sobre la línea de la 0.6.5 (sin Dispositivos y sin cambiar el esquema de la biblioteca).
 
-- [ ] Entrada «Imágenes» en la barra lateral, con su número. Elige entre «Añadidas por ti» y «Todas»; filtra por tipo, sistema y fuente, y busca un juego.
-- [ ] **Mural:** todas juntas, cada una con su proporción real; control de tamaño; se agrupa por día, juego o tipo. Tiene que ir fluido con miles de imágenes (solo se dibuja lo que se ve).
-- [ ] **Por juego:** una fila por juego y una columna por tipo, con el hueco de puntos en lo que falta. Pulsar un hueco busca esa imagen para ese juego.
-- [ ] **Visor en ventana:** un clic abre la imagen en grande, con anterior y siguiente, su fuente, fecha y tamaño, y las acciones Cambiar, Ver el juego y Quitar (se puede deshacer).
+- [x] Entrada «Imágenes» en la barra lateral, con su número. Elige entre «Añadidas por ti» y «Todas»; filtra por tipo, sistema y fuente, y busca un juego.
+- [x] **Mural:** todas juntas, cada una con su proporción real; control de tamaño; se agrupa por día, juego o tipo. Tiene que ir fluido con miles de imágenes (solo se dibuja lo que se ve).
+- [x] **Por juego:** una fila por juego y una columna por tipo, con el hueco de puntos en lo que falta. Pulsar un hueco busca esa imagen para ese juego.
+- [x] **Visor en ventana:** un clic abre la imagen en grande, con anterior y siguiente, su fuente, fecha y tamaño, y las acciones Cambiar, Ver el juego y Quitar (se puede deshacer).
 - [x] **Zoom y pantalla completa en el visor:** ampliar, reducir y ajustar, con botones, teclado, rueda y gesto del trackpad; arrastrar para moverse por la imagen ampliada. Escape sale primero de la pantalla completa y después cierra. Partir de `src/components/media/MediaViewer.tsx`, que ya amplía, reduce y ajusta, y darle también la pantalla completa a los Extras.
+- [x] Comprobar qué se sabe de las imágenes añadidas antes de que se guardara su origen (tabla `art_origins`): salen igual, sin inventar la fecha ni la fuente. Hecho el 2026-12-27: con el diario del relleno (o lo que se apuntó de él al borrarlo) se sabe la fecha y no la fuente; sin nada que lo pruebe dice «No se sabe», y «Ya estaba» solo si el archivo es anterior a Coverly.
 - [ ] Visor, tres detalles pequeños: el botón verde cuando la ventana ya estaba en pantalla completa; el estado de pantalla completa se lee una sola vez, 400 ms después del último cambio de tamaño; al arrastrar más allá del borde de la ventana, WebKit selecciona texto.
-- [ ] Comprobar qué se sabe de las imágenes añadidas antes de que se guardara su origen (tabla `art_origins`): salen igual, sin inventar la fecha ni la fuente.
+- [ ] Mural con el tamaño mínimo en una ventana grande: dibuja hasta 486 imágenes y la memoria de imágenes (`artCache`) guarda 400.
 
 ## 4. Sincronizar con dispositivos
 

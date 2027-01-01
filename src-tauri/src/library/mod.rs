@@ -10,6 +10,7 @@ pub mod extras;
 pub mod extras_media;
 pub mod identify;
 pub mod ids_pass;
+pub mod images;
 pub mod integrity;
 pub mod misplaced;
 pub mod open;

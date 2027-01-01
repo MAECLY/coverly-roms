@@ -2185,6 +2185,10 @@ time {
   min-height: 0;
 }
 
+.library-main[hidden] {
+  display: none;
+}
+
 .library-content {
   flex: 1;
   min-height: 0;
@@ -5962,6 +5966,106 @@ time {
   text-align: center;
 }
 
+/* ---- With a panel (the images of the library): the picture takes the
+ * height, its steps are over it, and what is said of it is at its side. */
+.media-viewer--panel {
+  grid-template-columns: minmax(0, 1fr) 14.5rem;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.media-viewer--panel .media-viewer__head {
+  grid-area: 1 / 2;
+  border-bottom: 0;
+}
+
+.media-viewer--panel .media-viewer__title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.media-viewer--panel .media-viewer__body {
+  grid-area: 1 / 1 / 3 / 2;
+}
+
+.media-viewer--panel .media-viewer__bar {
+  grid-area: 3 / 1;
+  justify-content: center;
+}
+
+.media-viewer__panel {
+  display: flex;
+  grid-area: 2 / 2 / 4 / 3;
+  flex-direction: column;
+  gap: 0.875rem;
+  overflow-y: auto;
+  padding: 0.375rem 1.25rem 1.25rem;
+  background: var(--cr-surface);
+  font-size: var(--cr-text-ui, 0.875rem);
+}
+
+.media-viewer__note {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: max-content;
+  max-width: calc(100% - 7rem);
+  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius-lg);
+  background: var(--cr-surface);
+  box-shadow: var(--cr-shadow-overlay);
+  color: var(--cr-text);
+  font-size: 0.875rem;
+  transform: translateX(-50%);
+}
+
+/* Always there, so a screen reader hears what is put in it. */
+.media-viewer__note:empty {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.media-viewer__side {
+  position: absolute;
+  top: calc(50% - 1rem);
+  left: 0.75rem;
+  z-index: 1;
+  width: 2rem;
+  height: 2rem;
+  background: var(--cr-surface);
+}
+
+.media-viewer__side--next {
+  right: 0.75rem;
+  left: auto;
+}
+
+.images-facts {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+}
+
+.images-facts > div {
+  display: grid;
+  grid-template-columns: 4.25rem minmax(0, 1fr);
+}
+
+.images-facts dt {
+  color: var(--cr-text-secondary);
+}
+
+.images-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A button that cannot go further keeps the focus, so the keys go on. */
 .media-viewer button[aria-disabled='true'] {
   border-color: transparent;
@@ -6010,6 +6114,22 @@ time {
 
 .media-viewer[data-full]:focus-visible {
   outline: none;
+}
+
+.media-viewer--panel[data-full] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.media-viewer--panel[data-full] .media-viewer__body {
+  grid-area: 1 / 1;
+}
+
+.media-viewer--panel[data-full] .media-viewer__bar {
+  grid-area: 2 / 1;
+}
+
+.media-viewer[data-full] .media-viewer__panel {
+  display: none;
 }
 
 .media-viewer[data-full] .media-viewer__head {
@@ -8098,4 +8218,277 @@ time {
 
 .backup-locations__state[data-state='offline'] {
   color: var(--cr-manila-text);
+}
+
+/* ---- «Imágenes» ---------------------------------------------------------- */
+.images-bar__end {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.images-bar__search {
+  position: relative;
+  width: 12rem;
+  min-width: 7rem;
+  flex-shrink: 1;
+}
+
+/* No width of its own: many columns scroll inside it, never the window. */
+.images {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 0;
+  min-width: 100%;
+  min-height: 0;
+}
+
+.images-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.images-filters {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.625rem 1.25rem;
+  border-bottom: 1px solid var(--cr-border);
+}
+
+.images-filters__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.875rem;
+}
+
+.images-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--cr-text-secondary);
+  font-size: 0.875rem;
+}
+
+.images-chip .mono {
+  color: var(--cr-text-secondary);
+}
+
+.images-chip[data-state='on'] .mono {
+  color: inherit;
+}
+
+/* It holds the focus only when what had it is gone. */
+.images:focus-visible {
+  outline: none;
+}
+
+.images-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.images-wall__head,
+.images-wall__row {
+  position: absolute;
+  top: 0;
+  left: 1.25rem;
+  right: 1.25rem;
+}
+
+.images-wall__head {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.images-wall__head span {
+  color: var(--cr-text-secondary);
+  font-weight: 400;
+}
+
+.images-wall__row {
+  display: flex;
+  gap: 8px;
+}
+
+.image-tile {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: var(--cr-radius-sm);
+  background: var(--cr-surface-sunken);
+  cursor: pointer;
+}
+
+.image-tile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* These are mostly transparent: a ground, and room around them. */
+.image-tile--logo,
+.image-tile--marquee {
+  background: var(--cr-active);
+}
+
+.image-tile--logo img {
+  padding: 6%;
+}
+
+.image-tile:focus-visible,
+.images-games__gap:focus-visible,
+.images-games__other:focus-visible {
+  outline: var(--cr-border-width-focus) solid var(--cr-ring);
+  outline-offset: 2px;
+}
+
+.image-tile__caption {
+  position: absolute;
+  inset: auto 0 0;
+  display: grid;
+  padding: 0.375rem 0.5rem;
+  background: rgb(var(--cr-surface-rgb) / 94%);
+  color: var(--cr-text);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  text-align: left;
+  opacity: 0;
+  transition: opacity var(--cr-duration-fast) var(--cr-ease-standard);
+}
+
+.image-tile__caption > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-tile__caption > span {
+  color: var(--cr-text-secondary);
+}
+
+.image-tile:hover .image-tile__caption,
+.image-tile:focus-visible .image-tile__caption {
+  opacity: 1;
+}
+
+.images-games {
+  position: relative;
+  min-width: max-content;
+  margin: 0 1.25rem;
+}
+
+.images-games__row {
+  display: grid;
+  align-items: center;
+  left: 0;
+  right: 0;
+  column-gap: 0.75rem;
+  border-bottom: 1px solid var(--cr-border);
+}
+
+.images-games__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 2.25rem;
+  background: var(--cr-bg);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.images-games__name {
+  display: grid;
+  min-width: 0;
+  padding-right: 0.5rem;
+  font-size: 0.875rem;
+}
+
+/* The game stays in sight while its images scroll under it. */
+.images-games__name,
+.images-games__head > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  align-self: stretch;
+  align-content: center;
+  margin-left: -1.25rem;
+  padding-left: 1.25rem;
+  background: var(--cr-bg);
+}
+
+.images-games__head > :first-child {
+  display: grid;
+}
+
+/* What gets the focus is not left under that column. */
+.images-scroll--games {
+  scroll-padding-left: 13rem;
+}
+
+.images-games__name > span {
+  color: var(--cr-text-secondary);
+}
+
+.images-games__gap {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--cr-slot-missing);
+  border-radius: var(--cr-radius-sm);
+  background: transparent;
+  color: var(--cr-text-secondary);
+  cursor: pointer;
+}
+
+.images-games__gap:hover {
+  border-color: var(--cr-primary);
+  background: var(--cr-hover);
+  color: var(--cr-text);
+}
+
+.images-games__other {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cr-text-secondary);
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.images-games__other[aria-disabled] {
+  cursor: default;
+}
+
+@media (max-width: 1040px) {
+  .images-bar__search {
+    width: 9rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .image-tile__caption {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .image-tile {
+    border: 1px solid CanvasText;
+  }
 }

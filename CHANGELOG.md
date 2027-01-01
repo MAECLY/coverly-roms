@@ -10,6 +10,18 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
 
 ### Added
 
+- **See all your images.** «Images», in the sidebar, shows the ones you added,
+  or every one in your library.
+  - «Wall» puts them all together, each with its real shape, by day, game or
+    type, and you choose the size. «By game» has a row per game and a column per
+    type; press a gap to look for that image.
+  - Filter by type, system and source, or find a game.
+  - Click one to see it large, with where it came from, when you added it and
+    its size. From there you can change it, see the game or remove it, and
+    bring it back.
+  - Coverly says «Not known» when it does not know where an image came from.
+  - Removing many images keeps a way back to all of them in «Jobs», and does not
+    use up the jobs kept for undo.
 - **Devices.** Add the card of a console and compare it with your library,
   game by game.
   - It recognises Anbernic (Linux and Android), muOS, Knulli, Batocera, ES-DE
