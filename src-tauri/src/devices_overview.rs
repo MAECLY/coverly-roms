@@ -3,7 +3,7 @@
 //! library's filter come from it, until the library or a device changes.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use coverly_core::devices::overview::{overview, Column, Line, Overview, OverviewQuery};
@@ -20,13 +20,19 @@ use crate::state::AppState;
 type Mark = [Option<(u64, SystemTime)>; 2];
 
 struct Built {
-    from: (PathBuf, Mark),
+    from: PathBuf,
+    /// `None`: it is only for its own pages, as some device could not be
+    /// compared again with the library.
+    mark: Option<Mark>,
     token: u64,
     table: Arc<Overview>,
 }
 
 #[derive(Default)]
-pub(crate) struct Kept(Mutex<(u64, Option<Built>)>);
+struct State(u64, Option<Built>);
+
+#[derive(Default)]
+pub(crate) struct Kept(Mutex<State>);
 
 /// A device at the head of its column.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -42,6 +48,8 @@ pub struct OverviewDevice {
     pub unsettled: usize,
     /// The links that were not followed: what is in them is not known.
     pub skipped_links: Vec<String>,
+    /// The folders that no system claims: nor is what is in these.
+    pub unknown_folders: Vec<String>,
     /// The systems that the user does not take there.
     pub off: Vec<String>,
 }
@@ -56,6 +64,7 @@ impl From<&Column> for OverviewDevice {
             maybe: c.maybe.len(),
             unsettled: c.unsettled,
             skipped_links: c.skipped_links.clone(),
+            unknown_folders: c.unknown_folders.clone(),
             off: c.off.clone(),
         }
     }
@@ -85,6 +94,8 @@ pub struct OnDevice {
     pub maybe: Vec<String>,
     /// The links that were not followed: what is in them is not known.
     pub skipped_links: Vec<String>,
+    /// The folders that no system claims: nor is what is in these.
+    pub unknown_folders: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -102,16 +113,28 @@ fn mark(library_dir: &Path) -> Mark {
     })
 }
 
+impl State {
+    /// The kept table of the library of `dir`: the one of `token`, or the
+    /// last one if nothing changed since.
+    fn of(&self, dir: &Path, token: Option<u64>) -> Option<(u64, Arc<Overview>)> {
+        let b = self.1.as_ref().filter(|b| b.from == dir)?;
+        let now = token == Some(b.token) || (b.mark.is_some() && b.mark == Some(mark(dir)));
+        now.then(|| (b.token, b.table.clone()))
+    }
+}
+
 impl AppState {
+    fn kept_overview(&self) -> MutexGuard<'_, State> {
+        (self.devices.overview.0.lock()).unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The table as the library and the devices are now. With `token`, the
     /// one of that number if it is still the last.
     fn overview_table(&self, token: Option<u64>) -> Result<(u64, Arc<Overview>), IpcError> {
         let dir = self.library_dir().to_path_buf();
-        let mut kept = (self.devices.overview.0.lock()).unwrap_or_else(PoisonError::into_inner);
-        if let Some(b) = &kept.1 {
-            if b.from.0 == dir && (token == Some(b.token) || b.from.1 == mark(&dir)) {
-                return Ok((b.token, b.table.clone()));
-            }
+        let mut kept = self.kept_overview();
+        if let Some(known) = kept.of(&dir, token) {
+            return Ok(known);
         }
         let (mut db, _) = self.require_library_db()?;
         let mut from = mark(&dir);
@@ -122,12 +145,14 @@ impl AppState {
             .filter(|id| !reading(id))
             .cloned()
             .collect();
+        let mut all_compared = old.len() == table.outdated.len();
         if !old.is_empty() {
             self.with_dats(|dats| {
                 for id in &old {
                     if let Err(e) = pair_games(&mut db, id, dats) {
                         // Its cells say only what still holds.
                         log::warn!("device {id} not compared again: {}", code(&e.into()));
+                        all_compared = false;
                     }
                 }
             });
@@ -139,7 +164,8 @@ impl AppState {
         }
         kept.0 += 1;
         let built = Built {
-            from: (dir, from),
+            from: dir,
+            mark: all_compared.then_some(from),
             token: kept.0,
             table: Arc::new(table),
         };
@@ -171,14 +197,20 @@ impl AppState {
     /// Which games of the library each device has, for its filter and its
     /// sheets. Without a library, no device.
     pub fn games_on_devices(&self) -> Result<OnDevicesView, IpcError> {
-        let none = match self.library_db()? {
-            Some(db) => db.library()?.is_none() || db.devices()?.is_empty(),
-            None => true,
+        let known = self.kept_overview().of(self.library_dir(), None);
+        let (_, table) = match known {
+            Some(known) => known,
+            None => {
+                let none = match self.library_db()? {
+                    Some(db) => db.library()?.is_none() || db.devices()?.is_empty(),
+                    None => true,
+                };
+                if none {
+                    return Ok(OnDevicesView::default());
+                }
+                self.overview_table(None)?
+            }
         };
-        if none {
-            return Ok(OnDevicesView::default());
-        }
-        let (_, table) = self.overview_table(None)?;
         let of = |c: &Column| OnDevice {
             id: c.id.clone(),
             nickname: c.nickname.clone(),
@@ -187,6 +219,7 @@ impl AppState {
             on: c.on.clone(),
             maybe: c.maybe.clone(),
             skipped_links: c.skipped_links.clone(),
+            unknown_folders: c.unknown_folders.clone(),
         };
         Ok(OnDevicesView {
             devices: table.devices.iter().map(of).collect(),
