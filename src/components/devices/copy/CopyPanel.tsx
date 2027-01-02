@@ -91,9 +91,13 @@ export function CopyPanel({
       title.current?.focus({ preventScroll: true });
   }, [busy, said, ejected, token]);
 
-  const waits = shown === 'none' && !busy ? device.job : null;
+  const waits = shown === 'none' && !busy ? device.job?.task : null;
   const task =
-    view?.task ?? ask?.question?.ask.task ?? out?.task ?? waits?.task ?? asked;
+    view?.task ??
+    ask?.question?.ask.task ??
+    out?.task ??
+    (waits === 'bring' ? null : waits) ??
+    asked;
   const heading =
     task === 'copy'
       ? t('devices.copy.title', { name: device.nickname })

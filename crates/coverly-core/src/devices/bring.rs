@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::compare::{contents, read_whole, same_file, title, SideFile, SideGame};
 use super::evidence::Evidence;
@@ -158,7 +158,7 @@ pub struct NotBroughtGame {
 }
 
 /// Files of the games that stay on the card, told by their names.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stays {
     pub saves: usize,
     pub licences: usize,
@@ -180,7 +180,7 @@ impl Stays {
 }
 
 /// A game that comes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BroughtGame {
     /// Of the game of the card.
     pub id: String,

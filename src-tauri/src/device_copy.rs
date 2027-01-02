@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use coverly_core::devices::bring_job::how_far as how_far_brought;
 use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::change::{
     change_games, resume_change, ChangePlan, ChangeReport, ChangeWhy,
@@ -17,7 +18,7 @@ use coverly_core::devices::copy::{copy_games, CopyEnv, CopyProgress, CopyReport,
 use coverly_core::devices::detect::device_profiles;
 use coverly_core::devices::finish::{finish_job, look_again, look_waits, FinishEnv, SecondLook};
 use coverly_core::devices::journal::{
-    device_job, paused_job, DeviceJob, GameState, JobGame, JobOut, OutState,
+    device_job, paused_of, DeviceJob, GameState, JobGame, JobOut, OutState,
 };
 use coverly_core::devices::leave::{ask_to_write, Asked, CardFace, WriteLeave, WriteProof};
 use coverly_core::devices::plan::{plan_sync, ArtQuery, DevicePlan, ItemOf, PlanQuery};
@@ -38,7 +39,7 @@ use coverly_core::profiles::Media;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::eject::{eject, EjectError};
 use coverly_core::volumes::physical::{disks_of, is_apart, system_root, Disks, Shared};
-use coverly_core::write::JobSummary;
+use coverly_core::write::{JobKind, JobSummary};
 use serde::{Deserialize, Serialize};
 
 use crate::devices::{code, start, storage, tell, DeviceEvents, DevicesView, NotKept, Work, EVERY};
@@ -60,6 +61,8 @@ pub enum Task {
     Remove,
     /// It changes games for the version of the library.
     Change,
+    /// It brings games to the library, and writes nothing on the card.
+    Bring,
 }
 
 impl Task {
@@ -380,9 +383,22 @@ impl AppState {
             return Ok(None);
         }
         let data_dir = self.base_dirs().1;
-        let Some(job) = paused_job(data_dir, storage)? else {
+        let Some(paused) = paused_of(data_dir, storage)? else {
             return Ok(None);
         };
+        let job = paused.job;
+        if paused.kind == JobKind::Bring {
+            let far = how_far_brought(data_dir, &job);
+            return Ok(Some(DeviceJobCard {
+                job,
+                task: Task::Bring,
+                done: far.map_or(0, |f| f.done),
+                of: far.map_or(0, |f| f.of),
+                undoing: far.is_some_and(|f| f.undoing),
+                pictures: false,
+                pictures_left: 0,
+            }));
+        }
         // One whose list cannot be read is still there, to be undone or
         // closed.
         let read = device_job(data_dir, &job).ok();
@@ -551,8 +567,21 @@ impl AppState {
     /// Of a job of the history, the device that it copied to.
     pub(crate) fn copied_to(&self, db: &LibraryDb, job: &JobSummary) -> Option<DeviceHistoryView> {
         let tag = job.device.as_ref()?;
-        let read = device_job(self.base_dirs().1, &job.job).ok();
         let id = storage_of(db, tag).ok().map(|(device, _)| device.id);
+        if job.kind == JobKind::Bring {
+            let far = how_far_brought(self.base_dirs().1, &job.job);
+            return Some(DeviceHistoryView {
+                nickname: tag.nickname.clone(),
+                not_kept: false,
+                id,
+                games: far.map_or(0, |f| f.done),
+                of: far.map_or(0, |f| f.of),
+                undoing: far.is_some_and(|f| f.undoing),
+                pictures: false,
+                task: Task::Bring,
+            });
+        }
+        let read = device_job(self.base_dirs().1, &job.job).ok();
         let task = read.as_ref().map_or(Task::Copy, Task::of);
         let (undoing, games, of) = match &read {
             Some(j) if j.is_undoing() || task != Task::Copy => how_far(j),
@@ -722,8 +751,11 @@ impl AppState {
     fn last_job(&self, storage: &str) -> Option<DeviceJob> {
         let data_dir = self.base_dirs().1;
         let jobs = coverly_core::write::list_jobs(data_dir).ok()?;
-        let of =
-            |j: &&JobSummary| j.device.as_ref().is_some_and(|d| d.storage == storage) && !j.undone;
+        let of = |j: &&JobSummary| {
+            let here = j.device.as_ref().is_some_and(|d| d.storage == storage);
+            // An import wrote nothing on the card.
+            here && !j.undone && j.kind == JobKind::Device
+        };
         let last = jobs.iter().filter(of).max_by(|a, b| a.job.cmp(&b.job))?;
         device_job(data_dir, &last.job).ok()
     }
@@ -1154,6 +1186,8 @@ fn perform(
             Task::Copy => Done::Copy(resume_copy(&mut db, leave, job, &env)?),
             Task::Remove => Done::Removed(resume_removal(&mut db, leave, job, &env)?),
             Task::Change => Done::Changed(resume_change(&mut db, leave, job, &env)?),
+            // It writes nothing on a card.
+            Task::Bring => return Err(DeviceError::NotTheSame.into()),
         },
         Job::Back { job, only } => {
             // How it was, to name its games when nothing of it is left.

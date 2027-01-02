@@ -118,6 +118,10 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             // it is only undone by its name.
             let last = (jobs.iter()).find(|j| !j.undone && j.kind != JobKind::Device);
             let last = last.ok_or_else(|| fail(WriteError::NothingToUndo))?;
+            // Nor is it passed over, to undo an older one in silence.
+            if last.kind == JobKind::Bring {
+                return Err(fail(WriteError::NeedsDevice(last.job.clone())));
+            }
             vec![last.job.clone()]
         }
     };
@@ -154,7 +158,7 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             JobKind::Structure => structure_text(r),
             JobKind::Covers => covers_text(r),
             // Its own undo tells it.
-            JobKind::Device => String::new(),
+            JobKind::Device | JobKind::Bring => String::new(),
         })
         .collect();
     print_stdout(&text)?;
@@ -209,6 +213,7 @@ fn kind_name(kind: JobKind) -> &'static str {
         JobKind::Structure => "structure",
         JobKind::Covers => "covers",
         JobKind::Device => "device",
+        JobKind::Bring => "bring",
     }
 }
 

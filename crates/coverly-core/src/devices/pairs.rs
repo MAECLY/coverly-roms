@@ -369,17 +369,30 @@ pub(super) fn read_and_keep(
     if !still_there(db, storage_id, env, path)? {
         return Err(DeviceError::Changed);
     }
+    let crc32 = match crc {
+        Evidence::Full { crc32, .. } => crc32,
+        _ => 0,
+    };
+    keep_evidence(db, storage_id, system, t, crc)?;
+    Ok(crc32)
+}
+
+/// Stores the checksum `full` of a file in every row that has it. Nothing of
+/// it is read if what its kind says was known.
+pub(super) fn keep_evidence(
+    db: &LibraryDb,
+    storage_id: &str,
+    system: &str,
+    t: ToRead,
+    full: Evidence,
+) -> Result<(), DeviceError> {
     let mut known = match t.known.filter(FileEvidence::is_read) {
         Some(known) => known,
         None => learn_file(&t.at, system, t.size, t.mtime_ns, t.only_track)?
             .ok_or(DeviceError::Changed)?,
     };
     known.items.retain(|e| !matches!(e, Evidence::Full { .. }));
-    let crc32 = match crc {
-        Evidence::Full { crc32, .. } => crc32,
-        _ => 0,
-    };
-    known.items.push(crc);
+    known.items.push(full);
     let json = evidence_json(&Some(known))?;
     let size = i64::try_from(t.size).unwrap_or(i64::MAX);
     match t.root {
@@ -398,7 +411,7 @@ pub(super) fn read_and_keep(
             params![json, t.rel_path, size, t.mtime_ns, root],
         )?,
     };
-    Ok(crc32)
+    Ok(())
 }
 
 /// The files of a game of the library whose location is connected.

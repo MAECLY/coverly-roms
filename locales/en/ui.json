@@ -1826,7 +1826,11 @@
     "changed": "{n} games with another version on {name}",
     "changedOne": "1 game with another version on {name}",
     "changedPartly": "{done} of {of} games with another version on {name}",
-    "outUndoing": "Undoing on {name} was left halfway: {done} of {of} games"
+    "outUndoing": "Undoing on {name} was left halfway: {done} of {of} games",
+    "brought": "{n} games brought from {name}",
+    "broughtOne": "1 game brought from {name}",
+    "broughtPartly": "{done} of {of} games brought from {name}",
+    "broughtUndoing": "Undoing what came from {name} was left halfway: {done} of {of} games"
   },
   "review": {
     "title": "Review doubtful matches",
@@ -4994,6 +4998,12 @@
       },
       "ra": "Prefer the version that works with RetroAchievements",
       "raHint": "If a game has several versions, the one that is known to work with its achievements goes."
+    },
+    "bring": {
+      "waiting": "Bringing games to the library was left halfway: {done} of {of}.",
+      "waitingUndo": "Undoing what you brought was left halfway: {done} of {of} games.",
+      "waitingUnread": "Bringing games to the library was left halfway, and its list cannot be read.",
+      "waitingUndoUnread": "Undoing what you brought was left halfway, and its list cannot be read."
     },
     "copy": {
       "open": "Review and copy",

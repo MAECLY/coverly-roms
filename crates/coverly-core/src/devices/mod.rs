@@ -4,6 +4,7 @@
 
 pub mod answers;
 pub mod bring;
+pub mod bring_job;
 pub mod card_file;
 pub mod card_format;
 mod card_io;
@@ -31,6 +32,7 @@ pub mod lease;
 pub mod leave;
 pub mod listing;
 mod lists;
+mod may_go;
 mod mods;
 mod packed;
 pub mod pairs;
@@ -388,6 +390,13 @@ pub enum DeviceError {
     /// A copy to it stopped halfway: it goes on, is undone or is closed first.
     #[error("the copy {job} to that card did not end")]
     Busy { job: String },
+    /// A location has no room for what would come.
+    #[error("not enough free space: {needed} bytes needed, {free} free")]
+    NoSpace {
+        root_id: String,
+        needed: u64,
+        free: u64,
+    },
     /// Few of the files that the job left are on it.
     #[error("that copy was not made on this card: {there} of {of} files are there")]
     NotDoneHere { there: usize, of: usize },

@@ -86,6 +86,35 @@ fn open_held(
     path: PathBuf,
     hold: CardHold,
 ) -> Result<OpenCard, DeviceError> {
+    let card = identified(db, storage, env, path, hold)?;
+    if env.resolver.read_only(&card.path) == Some(true) {
+        return Err(DeviceError::ReadOnly);
+    }
+    Ok(card)
+}
+
+/// The card at the path of a storage, held, to be read for as long as a job
+/// takes: nothing is written on it, so it may be locked. It is no
+/// [`WriteLeave`].
+pub(super) fn hold_to_read(
+    db: &LibraryDb,
+    storage: &str,
+    env: &WriteEnv<'_>,
+) -> Result<OpenCard, DeviceError> {
+    let (path, _) = place(db, storage, env)?;
+    let hold = CardHold::of(env.resolver, &path).ok_or(DeviceError::NotConnected)?;
+    identified(db, storage, env, path, hold)
+}
+
+/// The card held at `path` is the one of `storage`, and is none of the
+/// library nor what a console starts from.
+fn identified(
+    db: &LibraryDb,
+    storage: &str,
+    env: &WriteEnv<'_>,
+    path: PathBuf,
+    hold: CardHold,
+) -> Result<OpenCard, DeviceError> {
     let (again, answered) = place(db, storage, env)?;
     if again != path {
         return Err(DeviceError::NotConnected);
@@ -98,9 +127,6 @@ fn open_held(
     }
     if found?.boot {
         return Err(DeviceError::NotAllowed(NotAllowedWhy::Boot));
-    }
-    if env.resolver.read_only(&path) == Some(true) {
-        return Err(DeviceError::ReadOnly);
     }
     Ok(OpenCard {
         path,

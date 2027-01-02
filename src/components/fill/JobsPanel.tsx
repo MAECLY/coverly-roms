@@ -824,6 +824,7 @@ export function JobsPanel({
                         h.kind !== 'extras' &&
                         h.kind !== 'covers' &&
                         h.kind !== 'device' &&
+                        h.kind !== 'bring' &&
                         !h.complete &&
                         !h.undone &&
                         h.undoable && (
@@ -839,6 +840,7 @@ export function JobsPanel({
                       {h.kind !== 'fill' &&
                         h.kind !== 'structure' &&
                         h.kind !== 'device' &&
+                        h.kind !== 'bring' &&
                         !h.undone &&
                         h.undoable && (
                           <AlertDialog

@@ -8847,7 +8847,7 @@
       "token": "1",
       "tried": false
     },
-    "tasks": ["copy", "remove", "change"],
+    "tasks": ["copy", "remove", "change", "bring"],
     "views": [
       {
         "bytes": 1000,

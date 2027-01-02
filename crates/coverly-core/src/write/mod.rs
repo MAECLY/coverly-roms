@@ -31,6 +31,7 @@ use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
 mod beside;
+pub(crate) mod bring;
 mod disks;
 mod filled;
 #[cfg(windows)]
@@ -61,7 +62,7 @@ pub(crate) use transfer::crc_of;
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
 pub(crate) use transfer::{is_junk_name, mtime_ns, put_asides_back, same_entry, same_file};
-pub(crate) use transfer::{remove_known, Known};
+pub(crate) use transfer::{remove_known, same_folder, Known};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_log::{half_undone_jobs, half_undone_seen, Back, MoveTrace, There};
 pub(crate) use undo_organize::file_matches_fp;
@@ -137,6 +138,10 @@ pub enum WriteError {
     /// nothing else. It names the job.
     #[error("{0} copied games to a device: it is undone from that device")]
     DeviceJob(String),
+    /// What was brought from a device goes on and is undone with that device
+    /// looked at, and by nothing else. It names the job.
+    #[error("{0} brought games from a device: that device says what can be undone")]
+    NeedsDevice(String),
     /// A program has the file open, and what it writes in it would be lost.
     #[error("{0} is open in another program: close it")]
     InUse(PathBuf),
@@ -364,6 +369,11 @@ pub enum JobKind {
     /// Games copied to a device (block 4, C1a). Only its own undo touches
     /// the card ([`crate::devices::journal`]).
     Device,
+    /// Games brought from a device to the library (block 4, D1). Only with
+    /// that card identified can it go on or be undone
+    /// ([`crate::devices::bring_job`]): its copies may be the only ones by
+    /// now. Older builds refuse it whole.
+    Bring,
 }
 
 /// The library location a journal's root is (library A.2 D45).
@@ -1785,6 +1795,7 @@ impl Writer {
         fp: Option<Fingerprint>,
         item: Option<usize>,
     ) -> Result<(), WriteError> {
+        let op = self.as_journaled(op);
         let ino = match &op {
             Op::Moved {
                 from,
@@ -3081,14 +3092,8 @@ fn undo_journal(
     trash: &dyn trash::TrashBackend,
 ) -> Result<UndoReport, WriteError> {
     let (header, entries, _) = parse(&journal.path)?;
-    if matches!(
-        header,
-        Line::Header {
-            kind: JobKind::Device,
-            ..
-        }
-    ) {
-        return Err(WriteError::DeviceJob(journal.job.clone()));
+    if let Line::Header { kind, .. } = &header {
+        not_of_a_card(*kind, &journal.job)?;
     }
     if (entries.iter()).any(|l| matches!(l, Line::Entry { op, .. } if op.is_of_device())) {
         let why = format!("{}: a line is of a device", journal.path.display());
@@ -3524,12 +3529,18 @@ fn undo_order<'j>(data_dir: &Path, jobs: &'j [String]) -> Result<Vec<&'j str>, W
         return Err(WriteError::NothingToUndo);
     }
     // Nothing of the others is undone either.
-    let of_device = |j: &&Journal| {
-        !j.undone && ids.contains(&&*j.job) && header_kind_group(&j.path).0 == JobKind::Device
-    };
-    match known.iter().find(of_device) {
-        Some(j) => Err(WriteError::DeviceJob(j.job.clone())),
-        None => Ok(ids),
+    for j in known.iter().filter(|j| !j.undone && ids.contains(&&*j.job)) {
+        not_of_a_card(header_kind_group(&j.path).0, &j.job)?;
+    }
+    Ok(ids)
+}
+
+/// What a card has to be asked about is not undone without it.
+fn not_of_a_card(kind: JobKind, job: &str) -> Result<(), WriteError> {
+    match kind {
+        JobKind::Device => Err(WriteError::DeviceJob(job.to_string())),
+        JobKind::Bring => Err(WriteError::NeedsDevice(job.to_string())),
+        _ => Ok(()),
     }
 }
 
@@ -3681,8 +3692,8 @@ pub fn undo_group_with(
     trash: &dyn trash::TrashBackend,
 ) -> Result<Vec<UndoReport>, WriteError> {
     let members = group_members(data_dir, job)?;
-    if let Some(m) = members.iter().find(|m| m.kind == JobKind::Device) {
-        return Err(WriteError::DeviceJob(m.job.clone()));
+    for m in &members {
+        not_of_a_card(m.kind, &m.job)?;
     }
     if let Some(missing) = members.iter().find(|m| !m.root.is_dir()) {
         return Err(WriteError::Denied(missing.root.clone()));
@@ -3742,8 +3753,9 @@ pub fn prune_jobs_at(
             None => decide(),
         };
         // A copy that did not end is the only one that knows what it left
-        // half written on a card.
-        let paused = || kind == JobKind::Device && !journal.undone && !is_complete(&journal.path);
+        // half written on a card, and so is an import from one.
+        let of_card = matches!(kind, JobKind::Device | JobKind::Bring);
+        let paused = || of_card && !journal.undone && !is_complete(&journal.path);
         // Nor is what a card had, and is kept on the computer, without the
         // journal that says all of it.
         let kept = kept || paused() || with_files.contains(&journal.job);

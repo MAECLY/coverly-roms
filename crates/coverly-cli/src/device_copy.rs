@@ -218,6 +218,13 @@ pub(crate) fn copy(
 
 fn job_of(w: &Writing, job: &str) -> Result<DeviceJob, Failure> {
     let jobs = list_jobs(w.data_dir).map_err(|e| fail(e.to_string()))?;
+    if (jobs.iter()).any(|j| j.job == job && j.kind == JobKind::Bring) {
+        return Err(Failure::usage(format!(
+            "{} brought games from the device, and is no copy to it: go on with \
+             `coverly device import ID --apply --resume {0}`",
+            one_line(job)
+        )));
+    }
     if !(jobs.iter()).any(|j| j.job == job && j.kind == JobKind::Device) {
         return Err(Failure::usage(format!(
             "no copy to a device {}; see `coverly undo --list`",

@@ -49,7 +49,12 @@ pub fn run(args: &CoversArgs) -> Result<(), Failure> {
     let db = SystemDb::builtin();
     let chosen = choose_profile(&root, args.profile.as_deref(), &cli)?;
     let profile = s.art_profile(&fit_to_root(&chosen.profile, &root, &db));
-    let scan = scan_library(&root, &profile, &db, &s.scan_options());
+    let scan = scan_library(
+        &root,
+        &profile,
+        &db,
+        &crate::settings::scan_options(s, args.data_dir.as_deref()),
+    );
     let plan = plan_covers(&root, &resolve_art(&scan, &profile, &db, &Media::ALL));
     let done = if args.apply && !plan.moves.is_empty() {
         let data = crate::settings::data_dir(args.data_dir.as_deref(), s);

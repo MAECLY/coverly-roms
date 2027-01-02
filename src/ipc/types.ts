@@ -1183,7 +1183,8 @@ export type JobKind =
   /** Pictures moved to the folder their frontend reads. */
   | 'covers'
   /** Games copied to a console's card. */
-  | 'device';
+  | 'device'
+  | 'bring';
 
 export type ExportFormat = 'csv' | 'json';
 

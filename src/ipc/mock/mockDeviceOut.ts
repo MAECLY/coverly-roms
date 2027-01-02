@@ -10,7 +10,7 @@ import type {
   DeviceCopyQuestion,
   DeviceCopyView,
   DeviceJobRequest,
-  DeviceTask,
+  CardTask,
 } from '../deviceCopyTypes';
 import type {
   BackWhy,
@@ -73,13 +73,13 @@ export interface MockOutHost extends MockCopyHost {
     id: string,
     undo: number | null,
     pictures: number,
-    task: DeviceTask,
+    task: CardTask,
   ): DeviceCopyQuestion;
   blank(
     id: string,
     kind: DeviceCopyView['kind'],
     games: number,
-    task: DeviceTask,
+    task: CardTask,
   ): DeviceCopyView;
   noEnd: DeviceCopyEnd;
 }

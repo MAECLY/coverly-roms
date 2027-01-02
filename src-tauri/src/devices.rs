@@ -421,6 +421,9 @@ impl From<DeviceError> for IpcError {
             DeviceError::NotFound => IpcError::BadRequest("unknown device or game".into()),
             DeviceError::NotConnected => IpcError::DeviceNotConnected,
             DeviceError::ListLost => IpcError::DeviceListLost,
+            DeviceError::NoSpace { needed, free, .. } => {
+                IpcError::NoSpace(format!("{needed}/{free}"))
+            }
             DeviceError::WasUndoing { .. } => IpcError::DeviceWasUndoing,
             DeviceError::NeedsAnswer(_) | DeviceError::AskAgain => IpcError::DeviceNeedsAnswer,
             DeviceError::NotTheSame | DeviceError::Changed | DeviceError::NotDoneHere { .. } => {

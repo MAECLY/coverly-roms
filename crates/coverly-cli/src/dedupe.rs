@@ -439,7 +439,7 @@ pub fn run(args: &DedupeArgs) -> Result<(), Failure> {
     let cancel = AtomicBool::new(false);
     let looks = ScanOptions {
         archive_notes: Some(dirs.cache.join(CACHE_FILE)),
-        ..s.scan_options()
+        ..crate::settings::scan_options(s, args.data_dir.as_deref())
     };
     let scans: Vec<(Profile, LibraryScan)> = roots
         .iter()
@@ -600,7 +600,7 @@ fn apply_library(
         paused = paused_failure(&report);
         let aside = set_aside_rels(part, &report);
         jobs.push(report);
-        whole.rescan(root_id, &aside)?;
+        whole.rescan(root_id, &aside, env.data_dir)?;
         if paused.is_some() {
             break;
         }
@@ -664,8 +664,11 @@ fn resume(
     };
     let report = resume_dedupe(job, &env).map_err(|e| apply_failure(e, Some(&plan)))?;
     if let (None, Some(location)) = (root, plan.locations.first()) {
-        crate::library::whole_library(args.library_dir.as_deref())?
-            .rescan(&location.root_id, &set_aside_rels(&plan, &report))?;
+        crate::library::whole_library(args.library_dir.as_deref())?.rescan(
+            &location.root_id,
+            &set_aside_rels(&plan, &report),
+            &dirs.data,
+        )?;
     }
     finish(args, Mode::Resume, &plan, &report, db)
 }

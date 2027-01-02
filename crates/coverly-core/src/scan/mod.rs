@@ -15,7 +15,7 @@ pub(crate) mod packed;
 pub use classify::not_a_game;
 pub use packed::Packed;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, FileType};
 use std::path::{Path, PathBuf};
@@ -36,6 +36,7 @@ use crate::organize::walk::{
 };
 use crate::profiles::{builtin_art_dir_names, Profile};
 use crate::systems::{System, SystemDb};
+use crate::write::name_key;
 
 use packed::Archives;
 
@@ -238,6 +239,30 @@ pub struct ScanOptions {
     /// disc systems hold, so that the next one opens only the ones that
     /// changed. Without it, each scan reads the list of every one.
     pub archive_notes: Option<PathBuf>,
+    /// What an import from a device has not finished to bring, or to take
+    /// back: it is not seen until it is whole.
+    pub not_yet: NotYet,
+}
+
+/// Files and folders that a scan does as if they were not there.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NotYet(HashSet<String>);
+
+impl NotYet {
+    fn has(&self, path: &Path) -> bool {
+        !self.0.is_empty() && self.0.contains(&name_key(&path.to_string_lossy()))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl FromIterator<PathBuf> for NotYet {
+    fn from_iter<I: IntoIterator<Item = PathBuf>>(paths: I) -> NotYet {
+        let key = |p: PathBuf| name_key(&p.to_string_lossy());
+        NotYet(paths.into_iter().map(key).collect())
+    }
 }
 
 /// The quarantine folder names every scan skips by default: the two names
@@ -260,6 +285,7 @@ impl Default for ScanOptions {
             confine_references: false,
             only_folders: None,
             archive_notes: None,
+            not_yet: NotYet::default(),
         }
     }
 }
@@ -526,7 +552,7 @@ fn scan_system(
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy();
-            if is_skipped_entry(&name, opts) {
+            if is_skipped_entry(&name, opts) || opts.not_yet.has(e.path()) {
                 return false;
             }
             if !e.file_type().is_dir() {
@@ -566,7 +592,7 @@ fn scan_system(
                     }
                 }
             }
-            let listed = list_dir(e.path()).unwrap_or_default();
+            let listed = list_seen(e.path(), opts);
             let suffixed = suffix.filter(|s| strip_suffix_ignoring_case(&name, s).is_some());
             let folder_game = suffixed.is_some() || is_console_folder(e.path(), &listed, memory);
             let shape = game_folder_shape(&listed, system, opts, folder_game);
@@ -804,6 +830,13 @@ fn attach_children(
     roms.extend(orphans);
 }
 
+/// What is in `dir`, without what is not to be seen yet.
+fn list_seen(dir: &Path, opts: &ScanOptions) -> Vec<(String, PathBuf, bool)> {
+    let mut listed = list_dir(dir).unwrap_or_default();
+    listed.retain(|(_, path, _)| !opts.not_yet.has(path));
+    listed
+}
+
 /// The `(path, is_dir)` of the entry a game folder's base produces.
 fn base_key(game_dir: &Path, base: &GameBase) -> (PathBuf, bool) {
     match base {
@@ -946,7 +979,7 @@ fn list_children(
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy();
-            if is_skipped_entry(&name, opts) {
+            if is_skipped_entry(&name, opts) || opts.not_yet.has(e.path()) {
                 return false;
             }
             if !e.file_type().is_dir() || e.depth() == 0 {
@@ -955,7 +988,7 @@ fn list_children(
             if is_skipped_dir(&name, &profile.art_dir_names, opts) || is_quarantine(&name, opts) {
                 return false;
             }
-            let listed = list_dir(e.path()).unwrap_or_default();
+            let listed = list_seen(e.path(), opts);
             if is_console_folder(e.path(), &listed, memory) {
                 folders.push(e.path().to_path_buf());
                 return false;

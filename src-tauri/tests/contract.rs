@@ -5822,7 +5822,7 @@ fn device_copy_samples() -> Value {
         error: None,
     };
     json!({
-        "tasks": [Task::Copy, Task::Remove, Task::Change],
+        "tasks": [Task::Copy, Task::Remove, Task::Change, Task::Bring],
         "plan": plan,
         "answers": [
             CopyAnswer::<CopyPlan>::Started,

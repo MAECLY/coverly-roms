@@ -16,6 +16,7 @@ use clap::{Args, Subcommand, ValueEnum};
 use coverly_core::art::choices::{ArtChoices, CHOICES_FILE};
 use coverly_core::cache::{Cache, CACHE_FILE};
 use coverly_core::dedupe::DedupePlan;
+use coverly_core::devices::bring_job::not_yet;
 use coverly_core::identify::dat::{DatStore, DATABASE_BASE};
 use coverly_core::identify::overrides::{Overrides, OVERRIDES_FILE};
 use coverly_core::library::import::{
@@ -37,7 +38,7 @@ use coverly_core::organize::{
 use coverly_core::paths::AppDirs;
 use coverly_core::profiles::custom::all_profiles;
 use coverly_core::profiles::{games_folder, Profile, LIBRARY_PROFILE_ID};
-use coverly_core::scan::ScanOptions;
+use coverly_core::scan::{NotYet, ScanOptions};
 use coverly_core::settings::OrganizeDedupeMode;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
@@ -724,12 +725,23 @@ impl WholeLibrary {
 
     /// Reads the location `id` again after a job set `aside` files of it,
     /// which are not missing.
-    pub(crate) fn rescan(&mut self, id: &str, aside: &[String]) -> Result<(), Failure> {
+    pub(crate) fn rescan(
+        &mut self,
+        id: &str,
+        aside: &[String],
+        data_dir: &Path,
+    ) -> Result<(), Failure> {
         let root = self
             .db
             .resolve_root(id, &OsVolumeResolver)
             .map_err(library_failure)?;
-        sync_root(&mut self.db, &root, &self.layout, &SystemDb::builtin())?;
+        sync_root(
+            &mut self.db,
+            &root,
+            &self.layout,
+            &SystemDb::builtin(),
+            Some(data_dir),
+        )?;
         self.db
             .forget_set_aside(id, aside)
             .map_err(library_failure)?;
@@ -762,17 +774,24 @@ fn update_path(dir: &Path, args: &UpdatePathArgs) -> Result<(), Failure> {
     print_stdout(&roots_table(&[root]))
 }
 
-/// Scans an online root and saves its snapshot; `None` when skipped.
+/// Scans an online root and saves its snapshot; `None` when skipped. What an
+/// import from a device, whose journal is in `data_dir`, did not finish to
+/// bring is not seen.
 pub(crate) fn sync_root(
     db: &mut LibraryDb,
     root: &RootStatus,
     layout: &Profile,
     systems: &SystemDb,
+    data_dir: Option<&Path>,
 ) -> Result<SyncOutcome, Failure> {
     let Some(path) = &root.path else {
         return Ok(SyncOutcome::Skipped);
     };
-    let scanned = snapshot::scan_root(path, layout, systems, &ScanOptions::default());
+    let opts = ScanOptions {
+        not_yet: data_dir.map_or_else(NotYet::default, |data| not_yet(data, &root.id, path)),
+        ..ScanOptions::default()
+    };
+    let scanned = snapshot::scan_root(path, layout, systems, &opts);
     // Re-checked after the scan: a drive unplugged mid-scan marks nothing
     // missing (library A.2 D36).
     snapshot::sync_checked(db, root, &scanned, &OsVolumeResolver, now_unix())
@@ -803,8 +822,9 @@ fn scan(dir: &Path, args: &ScanArgs) -> Result<(), Failure> {
         .map_err(library_failure)?;
     // Before any scan: a moved game a scan finds first would look new.
     let cli = crate::settings::load_cli_settings();
-    if let Some(data) = crate::settings::data_dir(args.data_dir.as_deref(), &cli.settings) {
-        let waiting = settle(&mut db, dir, &data)?.waiting;
+    let data = crate::settings::data_dir(args.data_dir.as_deref(), &cli.settings);
+    if let Some(data) = &data {
+        let waiting = settle(&mut db, dir, data)?.waiting;
         if waiting > 0 {
             eprintln!(
                 "note: {} of an unfinished move; connect both locations to finish it",
@@ -820,7 +840,7 @@ fn scan(dir: &Path, args: &ScanArgs) -> Result<(), Failure> {
     {
         found = true;
         let shown = root.path.as_ref().unwrap_or(&root.last_path);
-        let line = match sync_root(&mut db, root, &layout, &systems)? {
+        let line = match sync_root(&mut db, root, &layout, &systems, data.as_deref())? {
             SyncOutcome::Synced {
                 inserted,
                 updated,
@@ -1065,7 +1085,7 @@ fn import_cmd(dir: &Path, args: &ImportArgs) -> Result<(), Failure> {
     // The root changed: its snapshot follows (read-only on disk).
     let layout = layout_of(&library)?;
     if let Ok(fresh) = db.resolve_root(&root.id, &OsVolumeResolver) {
-        sync_root(&mut db, &fresh, &layout, &systems)?;
+        sync_root(&mut db, &fresh, &layout, &systems, Some(&dirs.data))?;
     }
     text.push_str(&render_report(&plan, &report));
     if let Some(job) = &report.job {
@@ -1216,7 +1236,13 @@ impl ResumedImport {
             settle(&mut self.db, &self.dir, data_dir)?;
             let layout = layout_of(&self.library)?;
             if let Ok(fresh) = self.db.resolve_root(&self.root_id, &OsVolumeResolver) {
-                sync_root(&mut self.db, &fresh, &layout, &SystemDb::builtin())?;
+                sync_root(
+                    &mut self.db,
+                    &fresh,
+                    &layout,
+                    &SystemDb::builtin(),
+                    Some(data_dir),
+                )?;
             }
             Ok(())
         })();

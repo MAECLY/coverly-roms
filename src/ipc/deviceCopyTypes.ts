@@ -6,9 +6,12 @@ import type { BackWhy, ChangeWhy } from './deviceOutTypes';
 import type { DeviceSpace, WireError } from './deviceTypes';
 
 /** What a job does on the card: it copies games, removes them, or changes
- * them for the library's version. */
-export const DEVICE_TASKS = ['copy', 'remove', 'change'] as const;
+ * them for the library's version. `bring` writes nothing on it: it brings
+ * games to the library. */
+export const DEVICE_TASKS = ['copy', 'remove', 'change', 'bring'] as const;
 export type DeviceTask = (typeof DEVICE_TASKS)[number];
+/** The ones that write on the card. */
+export type CardTask = Exclude<DeviceTask, 'bring'>;
 
 /** A copy that stopped before its end. */
 export interface DeviceJob {
@@ -27,7 +30,7 @@ export interface DeviceJob {
 
 /** «Is it this card?», with what is on it now. */
 export interface DeviceCopyQuestion {
-  task: DeviceTask;
+  task: CardTask;
   nickname: string;
   face: {
     name: string | null;
@@ -215,7 +218,7 @@ export type CopyWhy = (typeof COPY_WHYS)[number];
 /** How it ended, by the titles of the games. */
 export interface DeviceCopyEnd {
   job: string;
-  task: DeviceTask;
+  task: CardTask;
   of: number;
   /** Copied, or undone. */
   done: string[];
@@ -271,7 +274,7 @@ export interface DeviceCopyView {
   nickname: string;
   /** `copy`: it does its task, whichever it is. */
   kind: 'copy' | 'undo';
-  task: DeviceTask;
+  task: CardTask;
   /** `finishing`: all is copied, and it is being checked. */
   state: 'running' | 'finishing' | 'ended';
   /** From 1; 0 before the first one. */

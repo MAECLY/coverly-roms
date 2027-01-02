@@ -42,9 +42,9 @@ use crate::progress::PauseKind;
 use crate::volumes::{disk_space, existing_ancestor};
 use crate::write::trash::TrashBackend;
 use crate::write::{
-    file_matches_fp, is_disk_gone, job_archive_steps, job_transfers, put_asides_back, same_volume,
-    ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint, JobKind, JobMeta, MoveOutcome,
-    TransferRecord, WriteError, Writer,
+    bring::job_kind, file_matches_fp, is_disk_gone, job_archive_steps, job_transfers,
+    put_asides_back, same_volume, ArchiveRecord, ArchiveStep, Collision, DirOutcome, Fingerprint,
+    JobKind, JobMeta, MoveOutcome, TransferRecord, WriteError, Writer,
 };
 
 /// What happened to one item.
@@ -383,6 +383,10 @@ pub fn apply_organize(plan: &OrganizePlan, env: &ApplyEnv) -> Result<OrganizeRep
 /// items the journal shows as done are counted, the rest are re-validated
 /// and applied into the same journal.
 pub fn resume_organize(job: &str, env: &ApplyEnv) -> Result<OrganizeReport, ApplyError> {
+    // Before anything is read: the path of its card may be of another one.
+    if job_kind(env.data_dir, job) == Some(JobKind::Bring) {
+        return Err(WriteError::NeedsDevice(job.to_string()).into());
+    }
     let plan = load_plan(env.data_dir, job)?;
     let mut report = OrganizeReport::default();
     not_decided(&plan, &mut report);

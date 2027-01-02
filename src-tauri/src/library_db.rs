@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use coverly_core::devices::bring_job::not_yet;
 use coverly_core::identify::names::parse_name;
 use coverly_core::library::import::{ImportCounts, ImportMode, ImportRow, ImportStatus};
 use coverly_core::library::snapshot::{self, ScannedRoot, SyncOutcome};
@@ -278,6 +279,7 @@ impl ImportHook {
                     root,
                     &self.layout,
                     &self.lib.scan,
+                    &self.lib.data_dir,
                     &*self.lib.resolver,
                 ) {
                     log::warn!("import {}: {root} not read again: {e}", self.import_id);
@@ -300,6 +302,7 @@ pub(crate) fn rescan_root(
     root_id: &str,
     layout: &Profile,
     scan: &ScanOptions,
+    data_dir: &Path,
     resolver: &dyn VolumeResolver,
 ) -> Result<SyncOutcome, LibraryDbError> {
     // An offline location is never synced: that would mark its games
@@ -308,7 +311,12 @@ pub(crate) fn rescan_root(
     let Some(path) = root.path.as_deref() else {
         return Ok(SyncOutcome::Skipped);
     };
-    let scanned = snapshot::scan_root(path, layout, &SystemDb::builtin(), scan);
+    // What an import from a device did not finish to bring is not a game yet.
+    let scan = ScanOptions {
+        not_yet: not_yet(data_dir, root_id, path),
+        ..scan.clone()
+    };
+    let scanned = snapshot::scan_root(path, layout, &SystemDb::builtin(), &scan);
     // Re-checked after the scan: a drive unplugged mid-scan marks nothing.
     snapshot::sync_checked(db, &root, &scanned, resolver, now_unix())
 }
@@ -1345,7 +1353,7 @@ impl AppState {
         self.settle_imports(&mut db);
         // The rest of an undo that one file did not let end went back.
         let tagged = jobs.iter().filter(|j| {
-            matches!(j.kind, JobKind::Organize | JobKind::Dedupe)
+            matches!(j.kind, JobKind::Organize | JobKind::Dedupe | JobKind::Bring)
                 && !matches!(
                     coverly_core::write::job_import(&self.fill_config().data_dir, &j.job),
                     Ok(Some(_))
@@ -1373,7 +1381,7 @@ impl AppState {
         // Files set aside in a location (storage spec S29) carry its tag.
         let tagged = jobs
             .iter()
-            .filter(|j| matches!(j.kind, JobKind::Organize | JobKind::Dedupe))
+            .filter(|j| matches!(j.kind, JobKind::Organize | JobKind::Dedupe | JobKind::Bring))
             .filter_map(|j| j.location.as_ref());
         let mut roots: BTreeSet<String> = tagged.map(|l| l.root_id.clone()).collect();
         if imports.is_empty() && roots.is_empty() {
@@ -1407,8 +1415,9 @@ impl AppState {
             return;
         };
         let scan = self.scan_options();
+        let data_dir = self.fill_config().data_dir.clone();
         for root in roots {
-            match rescan_root(db, &root, &layout, &scan, &*self.resolver()) {
+            match rescan_root(db, &root, &layout, &scan, &data_dir, &*self.resolver()) {
                 Ok(outcome) => {
                     if let Ok(status) = db.resolve_root(&root, &*self.resolver()) {
                         self.reconcile_after_sync(db, &status, &outcome);

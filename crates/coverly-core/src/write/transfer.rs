@@ -2144,7 +2144,7 @@ pub(crate) fn same_entry(a: &Path, b: &Path) -> bool {
 }
 
 /// Whether two existing paths lead to the same folder, links followed.
-fn same_folder(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y || same_file(&x, &y),
         _ => false,

@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
+use super::bring::is_left_as_save;
 use super::evidence::Evidence;
 use super::whole::extension;
 use super::{is_aside, is_left_out};
@@ -160,6 +161,14 @@ struct Side<'a> {
     name: String,
 }
 
+/// A save inside a game that is a folder. It does not come with its game, and
+/// playing it does not make it another one: only a comparison leaves it out,
+/// never a removal. No system with folder games opens one as a game.
+fn is_kept_save(game: &SideGame, f: &SideFile) -> bool {
+    let inner = f.rel_path.strip_prefix(&game.rel_path);
+    inner.is_some_and(|inner| !inner.is_empty() && is_left_as_save(None, inner))
+}
+
 impl<'a> Side<'a> {
     fn new(game: &'a SideGame) -> Side<'a> {
         let part = |f: &SideFile| {
@@ -171,7 +180,7 @@ impl<'a> Side<'a> {
             folder && inner.is_some_and(|inner| is_aside(&game.system_id, inner))
         };
         let content = (game.files.iter())
-            .filter(|f| !part(f) && !aside(f))
+            .filter(|f| !part(f) && !aside(f) && !is_kept_save(game, f))
             .filter(|f| !is_list_extension(&extension(&f.rel_path)))
             .filter(|f| !is_left_out(&f.rel_path))
             .collect();
@@ -243,6 +252,7 @@ impl<'a> Side<'a> {
         }
         let files = (self.game.files.iter())
             .filter(|f| !is_list_extension(&extension(&f.rel_path)) && !is_left_out(&f.rel_path))
+            .filter(|f| !is_kept_save(self.game, f))
             .map(says_whole);
         let mut all = Whole::Yes;
         let mut any = false;

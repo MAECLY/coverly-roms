@@ -132,7 +132,7 @@ pub fn run(args: &AuditArgs) -> Result<(), Failure> {
         root,
         &chosen.profile,
         &SystemDb::builtin(),
-        &cli.settings.scan_options(),
+        &crate::settings::scan_options(&cli.settings, None),
         &media,
     );
     print_warnings(&report);
@@ -193,7 +193,13 @@ fn run_library(args: &AuditArgs) -> Result<(), Failure> {
                     id: l.id.clone(),
                     label: l.name.clone(),
                     path: l.path.clone(),
-                    report: build_report(&l.path, &here, &db, &cli.settings.scan_options(), &media),
+                    report: build_report(
+                        &l.path,
+                        &here,
+                        &db,
+                        &crate::settings::scan_options(&cli.settings, None),
+                        &media,
+                    ),
                 }
             })
             .collect(),

@@ -5,9 +5,11 @@
 
 use std::path::{Path, PathBuf};
 
+use coverly_core::devices::bring_job::not_yet_anywhere;
 use coverly_core::paths::{config_dir, AppDirs};
 use coverly_core::profiles::builtin_profiles;
 use coverly_core::profiles::custom::{ProfileFile, ProfileStore, PROFILES_DIR};
+use coverly_core::scan::ScanOptions;
 use coverly_core::settings::{
     read_settings_checked_with_renames, ReadProblem, Settings, SETTINGS_FILE,
 };
@@ -85,6 +87,16 @@ pub fn load_cli_settings() -> CliSettings {
         );
     }
     CliSettings { settings, custom }
+}
+
+/// How a folder is scanned: without what an import from a device, whose
+/// journal is in the job data folder, did not finish to bring.
+pub fn scan_options(s: &Settings, data_flag: Option<&Path>) -> ScanOptions {
+    let data = data_dir(data_flag, s);
+    ScanOptions {
+        not_yet: data.map_or_else(Default::default, |data| not_yet_anywhere(&data)),
+        ..s.scan_options()
+    }
 }
 
 /// The job data folder: `--data-dir`, else `safety.backup_dir`, else the

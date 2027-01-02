@@ -1826,7 +1826,11 @@
     "changed": "{n} juegos cambiados de versión en {name}",
     "changedOne": "1 juego cambiado de versión en {name}",
     "changedPartly": "{done} de {of} juegos cambiados de versión en {name}",
-    "outUndoing": "Deshacer en {name} se quedó a medias: {done} de {of} juegos"
+    "outUndoing": "Deshacer en {name} se quedó a medias: {done} de {of} juegos",
+    "brought": "{n} juegos traídos de {name}",
+    "broughtOne": "1 juego traído de {name}",
+    "broughtPartly": "{done} de {of} juegos traídos de {name}",
+    "broughtUndoing": "Deshacer lo traído de {name} se quedó a medias: {done} de {of} juegos"
   },
   "review": {
     "title": "Revisar coincidencias dudosas",
@@ -4994,6 +4998,12 @@
       },
       "ra": "Preferir la versión compatible con RetroAchievements",
       "raHint": "Si de un juego hay varias versiones, va la que se sabe que funciona con sus logros."
+    },
+    "bring": {
+      "waiting": "Falta terminar de traer juegos a la biblioteca: {done} de {of}.",
+      "waitingUndo": "Deshacer lo que trajiste se quedó a medias: {done} de {of} juegos.",
+      "waitingUnread": "Traer juegos a la biblioteca se quedó a medias, y su lista no se puede leer.",
+      "waitingUndoUnread": "Deshacer lo que trajiste se quedó a medias, y su lista no se puede leer."
     },
     "copy": {
       "open": "Ver y copiar",

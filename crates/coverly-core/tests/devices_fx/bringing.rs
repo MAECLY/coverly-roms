@@ -7,14 +7,20 @@ use std::path::{Path, PathBuf};
 use coverly_core::consoles::testing::ps3_sfo;
 use coverly_core::dedupe::source::NoDats;
 use coverly_core::devices::bring::{plan_bring, BringPlan, BringQuery, BroughtGame, NotBrought};
+use coverly_core::devices::bring_job::{bring_games, not_yet, BringEnv, BringOrder, BringReport};
+use coverly_core::devices::card_file::WriteEnv;
+use coverly_core::devices::copy::{Act, Step};
 use coverly_core::devices::gather::Again;
 use coverly_core::devices::pairs::check_game;
 use coverly_core::devices::read::ReadEnv;
 use coverly_core::devices::DeviceError;
+use coverly_core::library::snapshot::{scan_root, sync};
 use coverly_core::library::ForbiddenDirs;
 use coverly_core::profiles::{builtin_profiles, Profile};
+use coverly_core::scan::ScanOptions;
+use coverly_core::write::{list_jobs, set_journal_fault, JobSummary};
 
-use crate::copying::{Copying, File};
+use crate::copying::{borrowed, Copying, File, CUE};
 use crate::devices_fx::{noise, put, tree, T};
 
 pub fn library_layout() -> Profile {
@@ -173,4 +179,184 @@ pub fn check_all(c: &mut Copying) {
         };
         check_game(&mut c.p.f.db, &id, &env, &NoDats, &mut |_, _| {}).unwrap();
     }
+}
+
+/// What bringing does, with the scan that the app would do.
+pub fn bring_env<R>(
+    c: &mut Copying,
+    f: impl FnOnce(&mut coverly_core::library::LibraryDb, &BringEnv) -> R,
+) -> R {
+    let (data, library_dir) = (c.data(), c.p.path("db"));
+    let env = BringEnv {
+        write: WriteEnv {
+            resolver: &c.p.f.fake,
+            answers: &c.p.answers,
+            forbidden: &c.forbidden,
+        },
+        library_dir: &library_dir,
+        data_dir: &data,
+        systems: &c.p.systems,
+        layout: &library_layout(),
+        scan: &ScanOptions::default(),
+        dats: &NoDats,
+        cancel: &c.p.cancel,
+        progress: &|_| {},
+    };
+    f(&mut c.p.f.db, &env)
+}
+
+/// Brings `plan`, as it was shown.
+pub fn bring_plan(
+    c: &mut Copying,
+    plan: &BringPlan,
+    games: &[String],
+    asked: &Asked,
+) -> Result<BringReport, DeviceError> {
+    let (device, stamp) = (c.d.id.clone(), plan.stamp.clone());
+    bring_env(c, |db, env| {
+        let order = BringOrder {
+            device: &device,
+            games,
+            also_incomplete: &asked.also_incomplete,
+            other_name: &asked.other_name,
+            stamp: &stamp,
+        };
+        bring_games(db, &order, env)
+    })
+}
+
+/// Brings all that the card has.
+pub fn try_bring(c: &mut Copying) -> Result<BringReport, DeviceError> {
+    let ids: Vec<String> = there(c).into_values().collect();
+    let plan = plan_as(c, &ids, &Asked::default());
+    bring_plan(c, &plan, &ids, &Asked::default())
+}
+
+/// The same, all of it and with nothing written on the card.
+pub fn bring(c: &mut Copying) -> BringReport {
+    let before = tree(&c.card());
+    let report = try_bring(c).unwrap();
+    assert_eq!(report.paused, None, "{report:?}");
+    assert!(report.only_copies.is_empty(), "{report:?}");
+    assert!(tree(&c.card()) == before, "something changed on the card");
+    report
+}
+
+/// The only job of the import.
+pub fn job_of(report: &BringReport) -> String {
+    let jobs: Vec<_> = report.legs.iter().filter_map(|l| l.job.clone()).collect();
+    assert_eq!(jobs.len(), 1, "{report:?}");
+    jobs[0].clone()
+}
+
+/// The last job of the computer, when nothing told which one it is.
+pub fn last_job(c: &Copying) -> JobSummary {
+    list_jobs(&c.data()).unwrap().remove(0)
+}
+
+/// The games that the library lists, by their places.
+pub fn listed(c: &Copying) -> Vec<String> {
+    let conn = c.p.f.db.conn();
+    let mut query = conn
+        .prepare("SELECT rel_path FROM games WHERE missing_since IS NULL ORDER BY rel_path")
+        .unwrap();
+    let all = query.query_map([], |r| r.get(0)).unwrap();
+    all.map(Result::unwrap).collect()
+}
+
+/// A scan of the first location that the user asks for.
+pub fn rescan_by_hand(c: &mut Copying) {
+    let (root, path) = (c.p.f.root.clone(), c.p.root());
+    rescan_hidden(c, &root, &path);
+}
+
+pub fn rescan_hidden(c: &mut Copying, root: &str, path: &Path) {
+    let opts = ScanOptions {
+        not_yet: not_yet(&c.data(), root, path),
+        ..ScanOptions::default()
+    };
+    let scanned = scan_root(path, &library_layout(), &c.p.systems, &opts);
+    sync(&mut c.p.f.db, root, &scanned, 9).unwrap();
+}
+
+/// The files of the location, without what a system leaves.
+pub fn own_files(root: &Path) -> Vec<String> {
+    let all = crate::copying::files_of(root).into_keys();
+    all.filter(|n| !n.contains(".DS_Store")).collect()
+}
+
+/// The card goes to another folder, as in another computer.
+pub fn card_moves(c: &Copying, from: &str, to: &str) {
+    let (from, to) = (c.p.path(from), c.p.path(to));
+    std::fs::rename(&from, &to).unwrap();
+    c.p.f.fake.unmount(&from);
+    c.p.f.fake.mount(&to, "uuid:console");
+}
+
+thread_local! {
+    static LINES: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// The journal takes `n` more lines, and no other until this is dropped.
+pub struct FullJournal;
+
+pub fn journal_full_after(n: usize) -> FullJournal {
+    LINES.with(|l| l.set(Some(n)));
+    set_journal_fault(Some(|| {
+        LINES.with(|l| match l.get() {
+            Some(0) => Some(std::io::ErrorKind::StorageFull.into()),
+            Some(n) => {
+                l.set(Some(n - 1));
+                None
+            }
+            None => None,
+        })
+    }));
+    FullJournal
+}
+
+impl Drop for FullJournal {
+    fn drop(&mut self) {
+        set_journal_fault(None);
+    }
+}
+
+pub fn disc() -> Vec<File<'static>> {
+    vec![
+        ("roms/psx/Disc/Disc.cue", CUE.into()),
+        ("roms/psx/Disc/Disc (Track 1).bin", noise(4704)),
+        ("roms/psx/Disc/Disc (Track 2).bin", noise(2352)),
+    ]
+}
+
+/// A game of one file, a disc and a folder game.
+pub fn each() -> Vec<(String, Vec<u8>)> {
+    let mut all = ps3_game("Big.ps3");
+    all.extend(disc().into_iter().map(|(r, b)| (r.to_string(), b)));
+    all.push(("roms/nes/Only.nes".into(), noise(700)));
+    all
+}
+
+pub fn all_of_it() -> Copying {
+    with(&[], &borrowed(&each()))
+}
+
+pub fn bodies(root: &Path) -> Vec<Vec<u8>> {
+    let mut all: Vec<Vec<u8>> = (own_files(root).iter())
+        .map(|f| std::fs::read(root.join(f)).unwrap())
+        .collect();
+    all.sort();
+    all
+}
+
+/// Stops at the time `n` of `step`, with the card out.
+pub fn pulled(c: &mut Copying, step: Step, n: usize) -> BringReport {
+    let (card, away) = (c.card(), c.p.path("away"));
+    let w = crate::copying::once_at(step, n, move |_| {
+        std::fs::rename(&card, &away).unwrap();
+        Act::Go
+    });
+    let report = try_bring(c).unwrap();
+    drop(w);
+    report
 }

@@ -92,6 +92,7 @@ impl PartEnd {
                 &self.root_id,
                 &self.layout,
                 &self.lib.scan,
+                &self.lib.data_dir,
                 &*self.lib.resolver,
             )?;
             db.forget_set_aside(&self.root_id, &set_aside_rels(plan, report))

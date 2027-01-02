@@ -577,12 +577,29 @@ fn out_step(outs: &mut Vec<JobOut>, item: usize, step: OutStep) {
     };
 }
 
-/// The copy to `storage` that stopped before its end, if there is one.
-pub fn paused_job(data_dir: &Path, storage: &str) -> Result<Option<String>, WriteError> {
+/// A job of a card that stopped before its end.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PausedJob {
+    pub job: String,
+    /// [`JobKind::Bring`]: games were coming from it.
+    pub kind: JobKind,
+}
+
+/// The job with `storage`, of any kind, that stopped before its end, if there
+/// is one.
+pub fn paused_of(data_dir: &Path, storage: &str) -> Result<Option<PausedJob>, WriteError> {
     let paused = (list_jobs(data_dir)?.into_iter()).find(|j| {
         !j.undone && !j.complete && j.device.as_ref().is_some_and(|d| d.storage == storage)
     });
-    Ok(paused.map(|j| j.job))
+    Ok(paused.map(|j| PausedJob {
+        job: j.job,
+        kind: j.kind,
+    }))
+}
+
+/// [`paused_of`], whatever it was doing.
+pub fn paused_job(data_dir: &Path, storage: &str) -> Result<Option<String>, WriteError> {
+    Ok(paused_of(data_dir, storage)?.map(|paused| paused.job))
 }
 
 /// The places of the card that jobs after `job` have, or were about to have,
@@ -604,7 +621,9 @@ pub(super) fn later_places(
     let mut places = HashSet::new();
     let newest_first = list_jobs(data_dir)?.into_iter();
     for later in newest_first.take_while(|j| j.job != job.job) {
-        if later.undone || !later.device.as_ref().is_some_and(same_card) {
+        // An import takes nothing off the card, and writes nothing on it.
+        let writes = later.kind == JobKind::Device;
+        if later.undone || !writes || !later.device.as_ref().is_some_and(same_card) {
             continue;
         }
         let has = |g: &&JobGame| {
