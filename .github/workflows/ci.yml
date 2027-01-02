@@ -246,10 +246,8 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Build the tests
-        run: cargo nextest run --config scripts/ci/cargo.toml --workspace --no-run
-
-      - name: Run the tests
+      # One step: with two, Cargo compiled src-tauri again in the second one.
+      - name: Build and run the tests
         run: cargo nextest run --config scripts/ci/cargo.toml --workspace
 
       - name: Leave only the crates of others
@@ -423,6 +421,13 @@ jobs:
         with:
           name: windows-tests
           path: ${{ runner.temp }}/windows-tests
+
+      # Only in a pull request. The full set keeps the folder of the system, on
+      # C:, which is where most of our users have theirs.
+      - name: Temporary folder on the fast disk
+        if: needs.plan.outputs.profile == 'pr'
+        shell: pwsh
+        run: scripts/ci/windows-temp.ps1
 
       - name: Run the tests
         shell: bash
