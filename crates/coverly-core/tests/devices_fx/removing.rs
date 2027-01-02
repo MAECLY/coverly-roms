@@ -118,7 +118,7 @@ const OF_THE_SYSTEM: [&str; 5] = [
     "lost+found",
 ];
 
-/// The bytes of all the files of a folder, without the ones that macOS keeps
+/// The bytes of all the files of a folder, without the ones that a system keeps
 /// at the top of a disk: it writes them again when the disk comes back.
 pub fn contents(dir: &Path) -> HashSet<Vec<u8>> {
     if !dir.is_dir() {
