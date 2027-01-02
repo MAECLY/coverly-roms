@@ -4309,7 +4309,9 @@
       "offline": "Sin conectar",
       "reading": "Leyendo",
       "needs-answer": "Conectado, sin confirmar",
-      "copying": "Copiando"
+      "copying": "Copiando",
+      "removing": "Quitando",
+      "changing": "Cambiando"
     },
     "readOn": "Leído el {date}",
     "neverRead": "Sin leer todavía",
@@ -4468,7 +4470,7 @@
       "cardFileStays": "La ficha se queda en la tarjeta. Puedes borrar a mano su carpeta .coverly.",
       "kept": "En este ordenador guardamos copias de {n} juegos que quitaste de {name}. No se borran.",
       "keptOne": "En este ordenador guardamos la copia de 1 juego que quitaste de {name}. No se borra.",
-      "keptWhere": "Están en Ajustes, en «Seguridad»."
+      "keptWhere": "Están en Configuración, en «Seguridad»."
     },
     "back": "Inicio",
     "compareNow": "Comparar ahora",
@@ -5509,7 +5511,7 @@
       "gamesOne": "1 juego, {size}",
       "filesOnly": "{n} archivos, {size}",
       "filesOnlyOne": "1 archivo, {size}",
-      "on": "Quitados el {date}",
+      "on": "Del {date}",
       "onUnknown": "Sin fecha",
       "only": "{n} no tienen otra copia que conozcamos.",
       "onlyOne": "1 no tiene otra copia que conozcamos.",

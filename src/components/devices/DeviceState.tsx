@@ -14,17 +14,18 @@ const ICONS = {
 /** The state, always written; its glyph only goes with it. */
 export function DeviceState({
   state,
-  copying = false,
+  doing = null,
 }: {
   state: State;
-  copying?: boolean;
+  /** What is being done on its card now. */
+  doing?: 'copying' | 'removing' | 'changing' | null;
 }): JSX.Element {
   const t = useT();
-  const Icon = copying || state === 'reading' ? null : ICONS[state];
+  const Icon = doing !== null || state === 'reading' ? null : ICONS[state];
   return (
     <span className="device-state">
       {Icon ? <Icon aria-hidden /> : <Spinner size="sm" decorative />}
-      {t(`devices.state.${copying ? 'copying' : state}`)}
+      {t(`devices.state.${doing ?? state}`)}
     </span>
   );
 }

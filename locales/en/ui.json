@@ -4309,7 +4309,9 @@
       "offline": "Not connected",
       "reading": "Reading",
       "needs-answer": "Connected, not confirmed",
-      "copying": "Copying"
+      "copying": "Copying",
+      "removing": "Removing",
+      "changing": "Changing"
     },
     "readOn": "Read on {date}",
     "neverRead": "Not read yet",
@@ -5509,7 +5511,7 @@
       "gamesOne": "1 game, {size}",
       "filesOnly": "{n} files, {size}",
       "filesOnlyOne": "1 file, {size}",
-      "on": "Removed on {date}",
+      "on": "From {date}",
       "onUnknown": "No date",
       "only": "{n} have no other copy that we know of.",
       "onlyOne": "1 has no other copy that we know of.",

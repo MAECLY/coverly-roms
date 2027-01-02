@@ -229,6 +229,7 @@ export function CompareTable({
         role="row"
         aria-rowindex={1}
         className="games-row games-row--head device-row"
+        data-there={there || undefined}
       >
         <div role="columnheader">
           <Checkbox
@@ -251,7 +252,9 @@ export function CompareTable({
           {t('devices.table.device', { name })}
         </div>
         <div role="columnheader">{t('devices.table.state')}</div>
-        <div role="columnheader">{t('devices.choice.will.title')}</div>
+        {!there && (
+          <div role="columnheader">{t('devices.choice.will.title')}</div>
+        )}
         <SortHead
           as="div"
           end
@@ -274,7 +277,8 @@ export function CompareTable({
           const state = statusWords(t, r, device.connected_since, name, locale);
           const system = names[r.system_id] ?? r.system_id;
           const will = willText(t, r, locale);
-          const doing = r.will !== 'nothing';
+          // What a copy would do is not said of the ones to remove.
+          const doing = !there && r.will !== 'nothing';
           const on = isRowTicked(ticks, r, there);
           return (
             <div
@@ -296,7 +300,11 @@ export function CompareTable({
                 transform: `translateY(${item.start - margin}px)`,
               }}
             >
-              <div role="none" className="games-row device-row">
+              <div
+                role="none"
+                className="games-row device-row"
+                data-there={there || undefined}
+              >
                 <div role="gridcell">
                   {tickId(r, there) && (
                     <Checkbox
@@ -345,13 +353,15 @@ export function CompareTable({
                     {state}
                   </span>
                 </div>
-                <div
-                  role="gridcell"
-                  className="device-row__will"
-                  data-doing={doing || undefined}
-                >
-                  <span title={will}>{will}</span>
-                </div>
+                {!there && (
+                  <div
+                    role="gridcell"
+                    className="device-row__will"
+                    data-doing={doing || undefined}
+                  >
+                    <span title={will}>{will}</span>
+                  </div>
+                )}
                 <div role="gridcell" className="is-end is-size">
                   {formatDecimalSize((r.device ?? r.library)!.bytes, locale)}
                 </div>

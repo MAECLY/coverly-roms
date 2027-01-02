@@ -123,6 +123,12 @@ export function DeviceScreen(): JSX.Element {
     (s) => s.view !== null && s.view.state !== 'ended',
   );
   const copying = useDeviceCopyStore((s) => s.view?.id === id) && running;
+  // What is undone is written on the card again.
+  const task = useDeviceCopyStore((s) =>
+    s.view?.kind === 'undo' ? 'copy' : s.view?.task,
+  );
+  const doing =
+    task === 'remove' ? 'removing' : task === 'change' ? 'changing' : 'copying';
   const copyView = useDeviceCopyStore((s) => s.view !== null);
   const asking = useDeviceCopyStore((s) => s.busy);
   const copyPanel = copyOpen && device !== undefined && !panel;
@@ -196,7 +202,10 @@ export function DeviceScreen(): JSX.Element {
                 {profileName(t, device.profile_id)}
               </span>
               <span className="flex items-center text-ui">
-                <DeviceState state={device.state} copying={copying} />
+                <DeviceState
+                  state={device.state}
+                  doing={copying ? doing : null}
+                />
               </span>
               <span className="ml-auto flex items-center gap-2">
                 {!says && !panel && !copyPanel && !picking && (

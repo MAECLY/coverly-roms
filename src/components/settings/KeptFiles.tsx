@@ -220,8 +220,8 @@ function Kept({
       <Listed
         title={
           <>
-            {what}{' '}
-            <span className="copy-list__why">
+            {what}
+            <span className="copy-list__why ml-3">
               {k.created_at ? say('on', { date }) : date}
             </span>
           </>
@@ -262,7 +262,6 @@ function Kept({
           )}
           <Button
             size="sm"
-            variant="ghost"
             disabled={running}
             aria-label={say('emptyOf', { name, date })}
             onClick={onEmpty}

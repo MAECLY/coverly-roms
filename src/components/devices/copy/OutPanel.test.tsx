@@ -98,6 +98,10 @@ describe('choosing what to remove', () => {
     );
     await screen.findByRole('heading', { name: /^Elige los juegos/ });
     await waitFor(() => expect(rows().every((r) => r.device)).toBe(true));
+    // What a copy would do is not said of what goes away.
+    expect(
+      screen.queryByRole('columnheader', { name: 'Qué pasará' }),
+    ).toBeNull();
   };
 
   it('only what is there is shown, also what the library does not have', async () => {
@@ -193,9 +197,7 @@ describe('the list of a removal', () => {
     expect(p).toHaveTextContent(
       'Lo que Coverly no reconoce se queda en la tarjeta. Pueden ser partidas.',
     );
-    await user.click(
-      within(p).getByRole('button', { name: /se queda en la tarjeta/ }),
-    );
+    // The save that stays is seen without asking.
     expect(within(p).getByText('Partida')).toBeVisible();
   });
 
@@ -283,6 +285,7 @@ describe('how a removal ends', () => {
   it('it stops when it is asked to, and waits', async () => {
     await remove('out-slow');
     await said('Quitando juegos de Mi Anbernic');
+    expect(screen.getByText('Quitando')).toBeVisible();
     await waitFor(() => expect(store().view!.game).toBe(3));
     await press('Parar');
     await said('Paraste antes de terminar. Se quitaron 2 de 4 juegos.');

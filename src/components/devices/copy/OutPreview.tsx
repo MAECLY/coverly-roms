@@ -200,6 +200,8 @@ function Stays({ files }: { files: readonly OutStays[] }): JSX.Element | null {
     <Listed
       title={count('stays', files.length)}
       label={count('stays', files.length)}
+      // A save that stays is worth seeing at once.
+      open={files.length <= 3}
       items={files}
       row={(f) => (
         <>

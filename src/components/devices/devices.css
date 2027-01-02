@@ -219,6 +219,11 @@
     1rem minmax(0, 1.5fr) minmax(0, 0.6fr) minmax(0, 0.6fr)
     minmax(0, 1.1fr) minmax(0, 1.1fr) 5.5rem;
 }
+.games-row.device-row[data-there] {
+  grid-template-columns:
+    1rem minmax(0, 1.5fr) minmax(0, 0.6fr) minmax(0, 0.6fr)
+    minmax(0, 1.2fr) 5.5rem;
+}
 .device-row__will {
   min-width: 0;
   overflow: hidden;
@@ -477,6 +482,9 @@
 }
 .goes h2 {
   font: var(--cr-type-app-title);
+}
+.goes [role='group'] > .device-check {
+  margin-top: 0.75rem;
 }
 .goes__head {
   display: flex;
@@ -786,6 +794,9 @@ p.on-device__item {
       1rem minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)
       5.5rem;
   }
+  .games-row.device-row[data-there] {
+    grid-template-columns: 1rem minmax(0, 1.2fr) minmax(0, 1fr) 5.5rem;
+  }
 }
 
 /* Copying to a device. */
@@ -838,6 +849,9 @@ p.on-device__item {
   align-items: center;
   gap: 0 0.75rem;
   min-height: 36px;
+}
+.copy-list__head > span:first-child {
+  padding: 0.25rem 0;
 }
 .copy-list__head > button {
   grid-column: 3;
