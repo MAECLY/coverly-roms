@@ -185,7 +185,7 @@ impl From<&ImportRow> for ImportView {
             status: r.status,
             job: r.job_id.clone(),
             root_id: r.root_id.clone(),
-            source: shown_path(&r.source_path),
+            source: r.source_path.display().to_string(),
             counts: r.counts.clone(),
             started_at: r.started_at,
             finished_at: r.finished_at,
@@ -198,13 +198,17 @@ fn root_view(r: &RootStatus) -> RootView {
     RootView {
         id: r.id.clone(),
         label: r.label.as_deref().map(|l| shown_path(Path::new(l))),
-        path: shown_path(path),
+        path: path.display().to_string(),
         state: r.state,
         main: r.main,
         games: r.games,
         bytes: r.bytes,
         last_scan_at: r.last_scan_at,
-        candidates: r.candidates.iter().map(|c| shown_path(c)).collect(),
+        candidates: r
+            .candidates
+            .iter()
+            .map(|c| c.display().to_string())
+            .collect(),
         writable: r.state == RootState::Online
             && r.path
                 .as_deref()
@@ -864,8 +868,8 @@ impl AppState {
             found: c.found,
             sampled: c.sampled,
             accepted: c.accepted,
-            old_path: shown_path(&c.old_path),
-            new_path: shown_path(&c.new_path),
+            old_path: c.old_path.display().to_string(),
+            new_path: c.new_path.display().to_string(),
             same_volume: c.same_volume,
             volume_label: c.volume_label,
         })

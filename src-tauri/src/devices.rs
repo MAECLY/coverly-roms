@@ -669,7 +669,7 @@ impl AppState {
             icon: device.icon.clone(),
             profile_id: device.profile_id.clone(),
             state,
-            path: path.as_deref().map(shown_path),
+            path: path.as_ref().map(|p| p.display().to_string()),
             games: db.device_game_count(&device.id)?,
             free: storage.disk_free,
             total: storage.disk_total,
@@ -1218,7 +1218,7 @@ fn question_view(db: &LibraryDb, q: &Question) -> Result<QuestionView, IpcError>
     }
     Ok(QuestionView {
         why: why.into(),
-        path: shown_path(&q.path),
+        path: q.path.display().to_string(),
         found,
         sample,
         options,
@@ -1236,7 +1236,7 @@ fn volume(r: &dyn VolumeResolver, m: &MountedVolume) -> Option<DeviceVolume> {
     };
     let roms = (probe.places.iter()).any(|p| p.role == PlaceRole::Roms && !p.rel_path.is_empty());
     Some(DeviceVolume {
-        path: shown_path(&m.mount),
+        path: m.mount.display().to_string(),
         label: label.unwrap_or_else(|| shown_path(&m.mount)),
         total: r.space(&m.mount).map(|s| s.total),
         games_first: !probe.boot && (roms || profile_id.is_some()),

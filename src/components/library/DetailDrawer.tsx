@@ -19,6 +19,7 @@ import type {
 import { formatDate, formatSize } from '@/lib/format';
 import type { Game } from '@/lib/games';
 import { revealLabelKey } from '@/lib/reveal';
+import { shownPath } from '@/lib/shownPath';
 import {
   identityKey,
   useIdentityStore,
@@ -389,7 +390,7 @@ export function DetailDrawer({
                   )}
                 </span>
                 <span className="break-all text-cr-text-secondary">
-                  {location.path}
+                  {shownPath(location.path)}
                 </span>
               </dd>
             </>

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { SimpleTooltip } from '@/components/ui/tooltip';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
+import { shownPath } from '@/lib/shownPath';
 import { useLibraryStore } from '@/stores/libraryStore';
 
 import { shortPath } from './home';
@@ -84,7 +85,7 @@ export function OtherFolders({ onPick, opening, children }: OtherFoldersProps) {
                     </span>
                     <span
                       className="min-w-0 truncate font-mono text-caption text-cr-text-secondary"
-                      title={r.path}
+                      title={shownPath(r.path)}
                     >
                       {shortPath(r.path)}
                     </span>

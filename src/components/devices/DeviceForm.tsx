@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/toggle-group';
 import { useT } from '@/i18n/useT';
 import { ANDROID, DEVICE_PROFILES, LINUX, profileName } from '@/lib/devices';
+import { shownPath } from '@/lib/shownPath';
 
 import { IconPicker } from './IconPicker';
 
@@ -174,8 +175,8 @@ export function FolderField({
   return (
     <div className="device-field">
       <span>{label}</span>
-      <span className="device-field__path" title={path}>
-        {path}
+      <span className="device-field__path" title={shownPath(path)}>
+        {shownPath(path)}
       </span>
       {onChange ? (
         <Button size="sm" aria-label={changeLabel} onClick={onChange}>

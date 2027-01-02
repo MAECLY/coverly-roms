@@ -22,6 +22,7 @@ import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import type { PathCheck } from '@/ipc/types';
+import { shownPath } from '@/lib/shownPath';
 import { cn } from '@/lib/utils';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
@@ -220,18 +221,18 @@ export function UpdatePathDialog({
                 </dt>
                 <dd
                   className="m-0 truncate font-mono text-caption text-cr-text"
-                  title={location.path}
+                  title={shownPath(location.path)}
                 >
-                  {location.path}
+                  {shownPath(location.path)}
                 </dd>
                 <dt className="text-ui text-cr-text-secondary">
                   {t('updatePath.after')}
                 </dt>
                 <dd
                   className="m-0 truncate font-mono text-caption text-cr-text"
-                  title={path}
+                  title={shownPath(path)}
                 >
-                  {path || '—'}
+                  {shownPath(path) || '—'}
                 </dd>
               </dl>
             </AlertDialogDescription>

@@ -22,6 +22,7 @@ import {
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { LocationStorage, RootState } from '@/ipc/types';
+import { shownPath } from '@/lib/shownPath';
 import { counted } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 
@@ -134,7 +135,7 @@ function LocationRow({
       </div>
       <p
         className="m-0 truncate font-mono text-caption text-cr-text-secondary"
-        title={path}
+        title={shownPath(path)}
       >
         {shortPath(path)}
       </p>

@@ -86,6 +86,7 @@ import {
   type OrganizeDupGroup,
 } from '@/lib/organize';
 import { organizeStamp } from '@/lib/settingsStamp';
+import { shownPath } from '@/lib/shownPath';
 import { useNavStore } from '@/stores/navStore';
 import { useOrganizeStore, type OrganizeRefresh } from '@/stores/organizeStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -438,7 +439,7 @@ export function OrganizeScreen() {
                     aria-label={t('organize.target.label')}
                     className="mx-2 inline size-3.5 align-[-2px]"
                   />
-                  {importing.rootPath}
+                  {shownPath(importing.rootPath)}
                 </>
               ) : (
                 shownSource

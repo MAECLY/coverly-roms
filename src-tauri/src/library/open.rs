@@ -324,7 +324,7 @@ impl OpenLibrary {
                 index: k16,
                 id: part.location.id.clone(),
                 label: shown_path(Path::new(&part.location.label)),
-                path: shown_path(&part.location.path),
+                path: part.location.path.display().to_string(),
                 main: part.location.main,
                 state: part.state_now(),
                 read_at: match &part.kind {
@@ -477,7 +477,7 @@ impl OpenLibrary {
                 index: u16::try_from(k).unwrap_or(u16::MAX),
                 id: s.part.location.id.clone(),
                 label: shown_path(Path::new(&s.part.location.label)),
-                path: shown_path(&s.part.location.path),
+                path: s.part.location.path.display().to_string(),
                 main: s.part.location.main,
                 state: s.part.state_now(),
                 read_at: match &s.part.kind {

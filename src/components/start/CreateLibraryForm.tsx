@@ -10,6 +10,7 @@ import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey } from '@/ipc/errors';
 import type { ProfileInfo } from '@/ipc/types';
+import { shownPath } from '@/lib/shownPath';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 import { folderName, MASTER_LAYOUT, shortPath } from './home';
@@ -139,7 +140,7 @@ export function CreateLibraryForm({
                 </span>
                 <span
                   className="min-w-0 flex-1 truncate font-mono text-caption text-cr-text-secondary"
-                  title={path}
+                  title={shownPath(path)}
                 >
                   {shortPath(path)}
                 </span>
