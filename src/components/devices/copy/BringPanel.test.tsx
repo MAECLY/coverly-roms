@@ -325,11 +325,12 @@ describe('how it ends', () => {
     ).toHaveLength(1);
     await waitFor(() =>
       expect(
-        rows().filter((r) => r.device && games.includes(r.device.id)),
-      ).toSatisfy((of: ReturnType<typeof rows>) =>
-        of.every((r) => r.library !== null),
-      ),
+        rows()
+          .filter((r) => r.library !== null)
+          .map((r) => r.device?.id),
+      ).toEqual(expect.arrayContaining(games)),
     );
+    expect(games).toHaveLength(3);
   });
 
   it('what did not come has its why', async () => {

@@ -280,8 +280,11 @@ export function BringNot({
   // The ones that the library has are no failure, and go last.
   const has = ({ why }: NotBroughtGame) =>
     why.kind === 'in-library' || why.kind === 'other-format';
-  for (const l of [...left.filter((l) => !has(l)), ...left.filter(has)])
-    groups.set(l.why.kind, [...(groups.get(l.why.kind) ?? []), l]);
+  for (const l of [...left.filter((l) => !has(l)), ...left.filter(has)]) {
+    const group = groups.get(l.why.kind);
+    if (group) group.push(l);
+    else groups.set(l.why.kind, [l]);
+  }
   const title = count('left', left.length);
   return (
     <section aria-label={title}>
