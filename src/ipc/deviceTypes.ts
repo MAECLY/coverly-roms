@@ -673,6 +673,8 @@ export interface OnDevice {
   on: string[];
   /** The ones that it may have. */
   maybe: string[];
+  /** The links that were not followed: what is in them is not known. */
+  skipped_links: string[];
 }
 export interface OnDevicesView {
   devices: OnDevice[];
@@ -684,6 +686,7 @@ export const OVERVIEW_CELLS = [
   'changed',
   'other-format',
   'other-version',
+  'by-user',
   'incomplete',
   'only-device',
   'unsure',
@@ -703,6 +706,12 @@ export interface OverviewDevice {
   last_read_at: number | null;
   /** How many games of the library it may have. */
   maybe: number;
+  /** How many of its games have no pair, and may be of the library. */
+  unsettled: number;
+  /** The links that were not followed: what is in them is not known. */
+  skipped_links: string[];
+  /** The systems that the user does not take there. */
+  off: string[];
 }
 
 export interface OverviewLine {

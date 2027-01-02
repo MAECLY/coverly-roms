@@ -8310,7 +8310,8 @@
         "icon": "handheld",
         "read": true,
         "on": ["g1"],
-        "maybe": ["g2"]
+        "maybe": ["g2"],
+        "skipped_links": ["roms/gba"]
       }
     ]
   },
@@ -8322,7 +8323,10 @@
         "nickname": "Mi Anbernic",
         "icon": "handheld",
         "last_read_at": null,
-        "maybe": 1
+        "maybe": 1,
+        "unsettled": 2,
+        "skipped_links": ["roms/gba"],
+        "off": ["nes"]
       }
     ],
     "rows": [
@@ -8341,6 +8345,7 @@
     "changed",
     "other-format",
     "other-version",
+    "by-user",
     "incomplete",
     "only-device",
     "unsure",

@@ -38,6 +38,12 @@ pub struct OverviewDevice {
     pub last_read_at: Option<i64>,
     /// How many games of the library it may have.
     pub maybe: usize,
+    /// How many of its games have no pair, and may be of the library.
+    pub unsettled: usize,
+    /// The links that were not followed: what is in them is not known.
+    pub skipped_links: Vec<String>,
+    /// The systems that the user does not take there.
+    pub off: Vec<String>,
 }
 
 impl From<&Column> for OverviewDevice {
@@ -48,6 +54,9 @@ impl From<&Column> for OverviewDevice {
             icon: c.icon.clone(),
             last_read_at: c.last_read_at,
             maybe: c.maybe.len(),
+            unsettled: c.unsettled,
+            skipped_links: c.skipped_links.clone(),
+            off: c.off.clone(),
         }
     }
 }
@@ -74,6 +83,8 @@ pub struct OnDevice {
     pub on: Vec<String>,
     /// The ones that it may have.
     pub maybe: Vec<String>,
+    /// The links that were not followed: what is in them is not known.
+    pub skipped_links: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -175,6 +186,7 @@ impl AppState {
             read: c.last_read_at.is_some(),
             on: c.on.clone(),
             maybe: c.maybe.clone(),
+            skipped_links: c.skipped_links.clone(),
         };
         Ok(OnDevicesView {
             devices: table.devices.iter().map(of).collect(),

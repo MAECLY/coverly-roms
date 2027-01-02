@@ -5301,6 +5301,7 @@ fn device_samples() -> Value {
                 read: true,
                 on: vec!["g1".into()],
                 maybe: vec!["g2".into()],
+                skipped_links: vec!["roms/gba".into()],
             }],
         },
         "devices_overview": OverviewView {
@@ -5311,6 +5312,9 @@ fn device_samples() -> Value {
                 icon: "handheld".into(),
                 last_read_at: None,
                 maybe: 1,
+                unsettled: 2,
+                skipped_links: vec!["roms/gba".into()],
+                off: vec!["nes".into()],
             }],
             rows: vec![Line::new(
                 Some("g1".into()),

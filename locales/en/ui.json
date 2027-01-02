@@ -1338,7 +1338,8 @@
     "noDevice": "On no device",
     "deviceNeverRead": "Not read",
     "maybe": "{n} games may be there: compare them on their device.",
-    "maybeOne": "1 game may be there: compare it on its device."
+    "maybeOne": "1 game may be there: compare it on its device.",
+    "deviceLinks": "{name} has links that were not read: their games may be missing here."
   },
   "regions": {
     "world": "World",
@@ -5825,6 +5826,10 @@
       "noneRead": "No device has been read yet.",
       "maybe": "{n} games may be on {name}.",
       "maybeOne": "1 game may be on {name}.",
+      "unsettled": "{n} games of {name} may be in the library.",
+      "unsettledOne": "1 game of {name} may be in the library.",
+      "links": "{name} has {n} links that were not read ({names}): their games may show as “Not there”.",
+      "linksOne": "{name} has a link that was not read ({names}): its games may show as “Not there”.",
       "only": {
         "all": "All",
         "in": "On {name}",
@@ -5838,6 +5843,7 @@
         "changed": "Changed",
         "other-format": "Different format",
         "other-version": "Different version",
+        "by-user": "You paired them",
         "incomplete": "Seems incomplete",
         "only-device": "Not in the library",
         "unsure": "May be the same game",

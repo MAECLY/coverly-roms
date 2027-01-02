@@ -438,6 +438,7 @@ const THERE: readonly OverviewCell[] = [
   'changed',
   'other-format',
   'other-version',
+  'by-user',
   'incomplete',
   'only-device',
 ];
@@ -1417,7 +1418,11 @@ export function createMockDevices(
 
   const cellOf = (d: DeviceCard, r: DeviceRow): OverviewCell => {
     if (d.last_read_at === null) return 'never-read';
+    if (r.by_user && ['unsure', 'unchecked'].includes(r.status))
+      return 'by-user';
     if (r.status === 'unchecked') return 'compare-again';
+    // The cut of the library is not told of the device.
+    if (r.status === 'incomplete' && !r.device?.incomplete) return 'unsure';
     if (r.status !== 'only-library') return r.status;
     return isOff(d.id, r) ? 'system-off' : 'not-there';
   };
@@ -1439,7 +1444,7 @@ export function createMockDevices(
         if (!r.library) {
           const line = empty('blank');
           line.cells = devices.map(() => 'blank');
-          line.cells[i] = 'only-device';
+          line.cells[i] = cellOf(d, r);
           alone.push(line);
           continue;
         }
@@ -1871,6 +1876,7 @@ export function createMockDevices(
             read,
             on: of((c) => THERE.includes(c)),
             maybe: of((c) => MAYBE.includes(c)),
+            skipped_links: [...d.skipped_links],
           };
         }),
       };
@@ -1886,8 +1892,12 @@ export function createMockDevices(
           : -1;
       const named = lines.filter((l) => {
         if (!l.title.toLowerCase().includes(text)) return false;
-        if (typeof only === 'object') return THERE.includes(l.cells[column]!);
-        if (only === 'only-on-devices') return l.game === null;
+        if (typeof only === 'object')
+          return l.game === null
+            ? l.cells[column] !== 'blank'
+            : THERE.includes(l.cells[column]!);
+        if (only === 'only-on-devices')
+          return l.game === null && l.cells.some((c) => THERE.includes(c));
         if (only === 'nowhere')
           return (
             l.game !== null &&
@@ -1895,10 +1905,11 @@ export function createMockDevices(
             !l.cells.some((c) => THERE.includes(c) || MAYBE.includes(c))
           );
         if (only === 'different') {
-          const known = l.cells.filter(
-            (c) => THERE.includes(c) || c === 'not-there',
-          );
-          return l.game !== null && new Set(known).size > 1;
+          const there = l.cells.filter((c) => THERE.includes(c));
+          const lacks = there.length > 0 && l.cells.includes('not-there');
+          // Of one paired by hand nobody knows whether it is another.
+          const known = new Set(there.filter((c) => c !== 'by-user'));
+          return l.game !== null && (lacks || known.size > 1);
         }
         return true;
       });
@@ -1913,7 +1924,16 @@ export function createMockDevices(
           nickname: d.nickname,
           icon: d.icon,
           last_read_at: d.last_read_at,
-          maybe: lines.filter((l) => MAYBE.includes(l.cells[i]!)).length,
+          maybe: lines.filter(
+            (l) => l.game !== null && MAYBE.includes(l.cells[i]!),
+          ).length,
+          unsettled: lines.filter(
+            (l) => l.game === null && MAYBE.includes(l.cells[i]!),
+          ).length,
+          skipped_links: [...d.skipped_links],
+          off: d.systems
+            .filter((s) => s.accepted === false)
+            .map((s) => s.system_id),
         })),
         rows: shown.slice(offset, offset + limit),
         total: shown.length,

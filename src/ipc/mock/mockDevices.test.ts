@@ -114,5 +114,7 @@ describe('mock devices', () => {
     expect(next.rows[0]).not.toEqual(all.rows[0]);
     const sheet = await b.gameOnDevices('any');
     expect(sheet[unread]!.there).toBe(false);
+    const links = await make('links').devicesOverview(ALL, 0, 1, null);
+    expect(links.devices[0]!.skipped_links).toHaveLength(2);
   });
 });
