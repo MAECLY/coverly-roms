@@ -138,6 +138,10 @@ device kept` shows what this computer keeps.
   for the systems where they do not list it, like Neo Geo CD.
 - Several PS2, Xbox or Xbox 360 discs in one archive no longer get an `.m3u`, as
   already happened with loose discs.
+- On Windows, drives and folders are shown with their usual name (`E:`) and not
+  with the one the system uses inside (`\\?\E:`), and a card that you already
+  added is no longer listed again as another drive. The folder of the games of
+  a card can be chosen too.
 
 ## [0.6.6] - 2027-01-01
 

@@ -30,6 +30,7 @@ import type {
   OrganizePlan,
   OrganizeUndoView,
 } from '@/ipc/types';
+import { shownPath } from '@/lib/shownPath';
 
 import {
   chevron,
@@ -352,7 +353,7 @@ export function OrganizeResult({
           <ul className="m-0 grid list-none gap-0.5 p-0">
             {dirsKept.map((path) => (
               <li key={path} className={pathText}>
-                {path}
+                {shownPath(path)}
               </li>
             ))}
           </ul>

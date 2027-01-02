@@ -69,7 +69,7 @@ export function useAddLocation(onChanged?: () => void): {
         }
         if (refused?.code !== 'location-matches') return;
         const root = store().home?.roots.find(
-          (r) => r.state !== 'online' && (r.label ?? r.path) === refused.detail,
+          (r) => r.state !== 'online' && r.id === refused.locationId,
         );
         if (!root) return;
         store().clearError();

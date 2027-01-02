@@ -86,6 +86,7 @@ import {
   type OrganizeDupGroup,
 } from '@/lib/organize';
 import { organizeStamp } from '@/lib/settingsStamp';
+import { shownPath } from '@/lib/shownPath';
 import { useNavStore } from '@/stores/navStore';
 import { useOrganizeStore, type OrganizeRefresh } from '@/stores/organizeStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -428,20 +429,20 @@ export function OrganizeScreen() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <p
               className="m-0 min-w-0 flex-1 truncate font-mono text-caption text-cr-text-secondary"
-              title={shownSource}
+              title={shownPath(shownSource)}
             >
               {importing ? (
                 // From the source into the library root (spec §8.4).
                 <>
-                  {shownSource}
+                  {shownPath(shownSource)}
                   <ArrowRight
                     aria-label={t('organize.target.label')}
                     className="mx-2 inline size-3.5 align-[-2px]"
                   />
-                  {importing.rootPath}
+                  {shownPath(importing.rootPath)}
                 </>
               ) : (
-                shownSource
+                shownPath(shownSource)
               )}
             </p>
             {canRefresh && (

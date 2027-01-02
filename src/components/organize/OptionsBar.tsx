@@ -12,6 +12,7 @@ import {
   type ProfileInfo,
   type TransferMode,
 } from '@/ipc/types';
+import { shownPath } from '@/lib/shownPath';
 
 /** One labelled picker of the bar. */
 function Picker({ label, children }: { label: string; children: ReactNode }) {
@@ -101,7 +102,9 @@ export function OptionsBar({
         >
           <option value={HERE}>{t('organize.target.here')}</option>
           {elsewhere && (
-            <option value={plan.target_root}>{plan.target_root}</option>
+            <option value={plan.target_root}>
+              {shownPath(plan.target_root)}
+            </option>
           )}
           <option value={OTHER}>{t('organize.target.other')}</option>
         </NativeSelect>

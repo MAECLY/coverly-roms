@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LibraryHome, LibraryRoot } from '@/ipc/types';
 
-import { importBlocked, importRoot } from './home';
+import { holdsLibrary, importBlocked, importRoot } from './home';
 
 function root(over: Partial<LibraryRoot>): LibraryRoot {
   return {
@@ -54,5 +54,18 @@ describe('importBlocked', () => {
   it('asks to pick between two identical drives', () => {
     const h = home([root({ state: 'ambiguous', label: 'SD' })]);
     expect(importBlocked(h).key).toBe('importAmbiguous');
+  });
+});
+
+describe('holdsLibrary', () => {
+  it.each([
+    ['/Volumes/TinyExt', '/Volumes/TinyExt/ROMS', true],
+    ['/Volumes/Tiny', '/Volumes/TinyExt/ROMS', false],
+    // Windows lists a drive without the prefix of a folder's real path.
+    ['E:\\', '\\\\?\\E:\\ROMS', true],
+    ['E:\\', '\\\\?\\C:\\ROMS', false],
+  ])('%s with the library in %s: %s', (drive, path, held) => {
+    const volume = { path: drive, name: 'SD' };
+    expect(holdsLibrary(volume, home([root({ path })]))).toBe(held);
   });
 });

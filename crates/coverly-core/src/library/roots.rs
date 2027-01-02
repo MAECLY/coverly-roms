@@ -9,7 +9,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::{new_id, LibraryDb, LibraryDbError, RootInvalid};
-use crate::volumes::{VolumeIdentity, VolumeResolver};
+use crate::volumes::{shown_path, VolumeIdentity, VolumeResolver};
 
 /// Longest library name, in characters.
 pub const MAX_NAME_CHARS: usize = 80;
@@ -124,6 +124,12 @@ pub fn location_names(roots: &[RootStatus]) -> Vec<String> {
         .collect()
 }
 
+/// The name of a drive that was saved: the ones without a name were saved as
+/// `\\\\?\\E:` on Windows.
+fn named(label: &str) -> String {
+    shown_path(Path::new(label))
+}
+
 fn label_of(label: Option<&str>, path: &Path) -> String {
     if let Some(label) = label.filter(|l| !l.trim().is_empty()) {
         return label.to_string();
@@ -174,7 +180,7 @@ fn root_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RootRow> {
         weak: r.get::<_, i64>(3)? != 0,
         rel_path: r.get(4)?,
         last_path: PathBuf::from(r.get::<_, String>(5)?),
-        label: r.get(6)?,
+        label: r.get::<_, Option<String>>(6)?.map(|l| named(&l)),
         games: r.get::<_, i64>(7)?.max(0) as u64,
         bytes: r.get::<_, i64>(8)?.max(0) as u64,
         last_scan_at: r.get(9)?,

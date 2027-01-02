@@ -13,6 +13,7 @@ import { extractView, middleTruncate } from '@/lib/extractProgress';
 import { formatDecimalSize } from '@/lib/format';
 import { etaKey, etaSeconds, formatRate } from '@/lib/rate';
 import { useElementSize } from '@/hooks/useElementSize';
+import { shownPath } from '@/lib/shownPath';
 
 import { hintText } from './styles';
 
@@ -78,7 +79,10 @@ export function ApplyProgress({
   else if (view?.targetDir)
     sentence = tr(
       'organize.progress.extracting',
-      { name: view.name, folder: middleTruncate(view.targetDir, FOLDER_MAX) },
+      {
+        name: view.name,
+        folder: middleTruncate(shownPath(view.targetDir), FOLDER_MAX),
+      },
       undefined,
       { folder: view.targetDir },
     );

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { NativeSelect } from '@/components/ui/select';
 import { useT } from '@/i18n/useT';
+import { shownPath } from '@/lib/shownPath';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 
@@ -166,9 +167,9 @@ export function LibrarySection() {
                 </span>
                 <span
                   className="truncate font-mono text-caption text-cr-text-secondary"
-                  title={r.path}
+                  title={shownPath(r.path)}
                 >
-                  {r.path}
+                  {shownPath(r.path)}
                 </span>
               </span>
               <Button

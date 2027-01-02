@@ -12,6 +12,7 @@ import { errorKey } from '@/ipc/errors';
 import type { DeviceVolume, LibraryHome, Volume } from '@/ipc/types';
 import { profileName } from '@/lib/devices';
 import { formatDecimalSize } from '@/lib/format';
+import { shownPath } from '@/lib/shownPath';
 import { useDevicesStore } from '@/stores/devicesStore';
 import { useNavStore } from '@/stores/navStore';
 
@@ -72,14 +73,14 @@ export function DevicesSection({
   }, [hasLibrary]);
 
   const devices = view?.devices ?? [];
-  const own = new Set(devices.map((d) => d.path));
+  const own = new Set(devices.map((d) => d.path && shownPath(d.path)));
   const seen = view?.volumes ?? [];
   const cards: Card[] = [
     ...seen.map((v) => ({ path: v.path, name: v.label, seen: v })),
     ...volumes
-      .filter((v) => !seen.some((s) => s.path === v.path))
+      .filter((v) => !seen.some((s) => shownPath(s.path) === shownPath(v.path)))
       .map((v) => ({ ...v, seen: null })),
-  ].filter((v) => !own.has(v.path));
+  ].filter((v) => !own.has(shownPath(v.path)));
   const asked = new Set<string>();
 
   function toLibrary() {
@@ -164,7 +165,7 @@ export function DevicesSection({
                 <span className="device-line__icon">
                   <HardDrive aria-hidden className="size-4" />
                 </span>
-                <span className="device-line__name" title={v.path}>
+                <span className="device-line__name" title={shownPath(v.path)}>
                   {v.name}
                 </span>
                 <span className="device-line__facts device-line__facts--volume">

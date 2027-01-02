@@ -268,13 +268,50 @@ fn boot_volume_name() -> Option<String> {
         .map(|e| e.file_name().to_string_lossy().into_owned())
 }
 
+/// `path` as the user knows it. On Windows a canonical path begins with
+/// `\\\\?\\` (`\\\\?\\E:\\roms`, `\\\\?\\UNC\\server\\share`), and the lists of drives
+/// do not have it: the same drive would be two. What only works with it, as
+/// a very long path, stays as it is. Nothing is changed on other systems.
+pub fn shown_path(path: &Path) -> String {
+    let text = path.display().to_string();
+    match cfg!(windows) {
+        true => without_verbatim(&text).unwrap_or(text),
+        false => text,
+    }
+}
+
+/// [`shown_path`] of a text, as the name of a drive that was saved. `None`:
+/// it stays. Pure, so it is tested on every OS.
+fn without_verbatim(text: &str) -> Option<String> {
+    /// `MAX_PATH`, with its NUL.
+    const LONGEST: usize = 259;
+    let rest = text.strip_prefix(r"\\?\")?;
+    let (out, names) = match rest.strip_prefix(r"UNC\") {
+        Some(share) => (format!(r"\\{share}"), share),
+        None => {
+            let drive = rest.as_bytes();
+            let is_drive = drive.first().is_some_and(u8::is_ascii_alphabetic)
+                && drive.get(1) == Some(&b':')
+                && drive.get(2).is_none_or(|c| *c == b'\\');
+            (is_drive).then(|| (rest.to_string(), &rest[2..]))?
+        }
+    };
+    // Windows would read these in another way without the prefix.
+    let same = |name: &str| {
+        !name.ends_with(['.', ' '])
+            && !name.contains('/')
+            && !crate::write::is_dos_device_name(name)
+    };
+    (out.encode_utf16().count() <= LONGEST && names.split('\\').all(same)).then_some(out)
+}
+
 /// The display name of a mount: its last component (`/Volumes/Card` →
 /// `Card`, `E:\` → `E:`); `None` for `/`.
 fn mount_label(mount: &Path) -> Option<String> {
     match mount.file_name() {
         Some(name) => Some(name.to_string_lossy().into_owned()),
         None => {
-            let text = mount.to_string_lossy();
+            let text = shown_path(mount);
             let trimmed = text.trim_end_matches(['\\', '/']);
             (!trimmed.is_empty()).then(|| trimmed.to_string())
         }
@@ -829,6 +866,44 @@ fn format_uuid(uuid: &[u8; 16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_path_is_shown_without_its_prefix() {
+        let shown = |p: &str| without_verbatim(p);
+        for (path, as_known) in [
+            (r"\\?\V:\", r"V:\"),
+            (r"\\?\C:", "C:"),
+            (r"\\?\C:\Mis juegos\gba", r"C:\Mis juegos\gba"),
+            (r"\\?\UNC\nas\roms\", r"\\nas\roms\"),
+        ] {
+            assert_eq!(shown(path).as_deref(), Some(as_known), "{path}");
+        }
+        // They are right as they are, or would be other files without it.
+        for path in [
+            r"V:\",
+            "/Volumes/Card",
+            "Card",
+            r"\\?\Volume{0a1b}\",
+            r"\\?\C:\roms\con.gba",
+            r"\\?\C:\roms\Pack.",
+            r"\\?\C:\roms\Pack \a.gba",
+        ] {
+            assert_eq!(shown(path), None, "{path}");
+        }
+        let long = format!(r"\\?\C:\{}", "a".repeat(300));
+        assert_eq!(shown(&long), None);
+    }
+
+    /// The list of drives and the drive of a folder name it the same.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_has_one_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = volume_identity(dir.path()).unwrap();
+        let drive = dir.path().to_string_lossy()[..3].to_string();
+        assert_eq!(shown_path(&id.mount).to_uppercase(), drive.to_uppercase());
+        assert!(!id.label.unwrap().starts_with(r"\\?\"));
+    }
 
     #[test]
     fn a_fuse_mount_may_be_a_card_or_the_network() {

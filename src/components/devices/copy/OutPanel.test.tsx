@@ -513,7 +513,9 @@ describe('changing a version', () => {
     expect(p).toHaveTextContent(
       /Guardamos una copia del de ahora en este ordenador/,
     );
-    expect(p).toHaveTextContent('Tu partida se queda en la tarjeta.');
+    expect(p).toHaveTextContent(
+      'El nuevo se llama de otra forma, y la consola puede no encontrar tu partida.',
+    );
     await press('Sí, es esta');
     await press('Cambiar el juego');
     await said(/^1 juego cambiado\./, /^Cambiar la versión/);

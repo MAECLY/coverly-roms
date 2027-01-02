@@ -84,6 +84,7 @@ import { useLibraryStore } from '@/stores/libraryStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore, WHOLE_LIBRARY } from '@/stores/navStore';
 import { useSettingsStore } from '@/stores/settingsStore';
+import { shownPath } from '@/lib/shownPath';
 
 import '@/components/dedupe/dedupe.css';
 
@@ -287,9 +288,9 @@ export function DuplicatesScreen({ launch }: DuplicatesScreenProps) {
               ) : (
                 <p
                   className="m-0 min-w-0 flex-1 truncate font-mono text-caption text-cr-text-secondary"
-                  title={root}
+                  title={shownPath(root)}
                 >
-                  {root}
+                  {shownPath(root)}
                 </p>
               )}
               {canReplan && (
@@ -1084,7 +1085,7 @@ function Undone({ t, plan, report, undone, onBack, onReplan }: UndoneProps) {
               <ul className="dup-result__left">
                 {left.map((path) => (
                   <li key={path} className="dup-mono">
-                    {path}
+                    {shownPath(path)}
                   </li>
                 ))}
               </ul>
