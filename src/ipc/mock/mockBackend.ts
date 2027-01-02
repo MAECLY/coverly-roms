@@ -1203,6 +1203,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       now,
       tick: () => new Promise<void>((r) => setTimeout(r, delayMs)),
       roots: libraryDb.roots,
+      games: () =>
+        current?.library ? current.entries.flatMap((e) => e.game_id ?? []) : [],
     },
     opts.devices ?? readMockDevices(),
   );
@@ -1401,6 +1403,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     takeDeviceDraft: devices.takeDeviceDraft,
     deviceAnswers: devices.deviceAnswers,
     setDeviceItem: devices.setDeviceItem,
+    gamesOnDevices: devices.gamesOnDevices,
+    devicesOverview: devices.devicesOverview,
     gameOnDevices: devices.gameOnDevices,
     setDeviceRule: devices.setDeviceRule,
     setDeviceSystemRule: devices.setDeviceSystemRule,

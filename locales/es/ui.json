@@ -1333,7 +1333,12 @@
       "unchecked": "Sin comprobar",
       "missing": "Faltan archivos",
       "changed": "Cambiados"
-    }
+    },
+    "devices": "Dispositivos",
+    "noDevice": "En ningún dispositivo",
+    "deviceNeverRead": "Sin leer",
+    "maybe": "{n} juegos pueden estar: compáralos en su dispositivo.",
+    "maybeOne": "1 juego puede estar: compáralo en su dispositivo."
   },
   "regions": {
     "world": "Mundo",
@@ -3684,7 +3689,8 @@
       "query": "la búsqueda",
       "dates": "las fechas",
       "size": "el tamaño",
-      "content": "el contenido"
+      "content": "el contenido",
+      "devices": "los dispositivos"
     },
     "newTitle": "Nueva colección inteligente",
     "editTitle": "Reglas de {name}",
@@ -5428,6 +5434,7 @@
       "insteadOf": "en lugar de {title}"
     },
     "sheet": {
+      "isOn": "Está en {names}.",
       "title": "En {name}",
       "take": {
         "latest": "La última",

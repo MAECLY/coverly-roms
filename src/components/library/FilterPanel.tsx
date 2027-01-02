@@ -1,5 +1,6 @@
 import { useContext, useId, useMemo, useState, type ReactNode } from 'react';
 
+import { DeviceIcon } from '@/components/devices/DeviceIcon';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -23,6 +24,7 @@ import {
   dayStart,
   toDateInput,
   type ArtFilter,
+  type DeviceFacets,
   type Facets,
 } from '@/lib/filters';
 import { filtersToRule } from '@/lib/collectionRule';
@@ -30,6 +32,7 @@ import { PLAY_STATUSES, VARIANTS } from '@/ipc/playerTypes';
 import { useCollectionsUiStore } from '@/stores/collectionsUiStore';
 import { useTagsStore } from '@/stores/tagsStore';
 import { useFilterStore } from '@/stores/filterStore';
+import { useOnDevicesStore } from '@/stores/onDevicesStore';
 
 import { useShownArt } from './useShownArt';
 import { multiLocation, viewOffline } from '@/lib/locations';
@@ -142,6 +145,72 @@ function Option({
   );
 }
 
+/** Where a game is (devices spec §9.3). What nobody knows is said apart, and
+ * is not «En ningún dispositivo». */
+function DeviceGroup({
+  counts,
+  id,
+  n,
+}: {
+  counts: DeviceFacets;
+  id(kind: string, value: string): string;
+  n: Intl.NumberFormat;
+}) {
+  const t = useT();
+  const devices = useOnDevicesStore((s) => s.devices);
+  const chosen = useFilterStore((s) => s.filters.devices);
+  const onNone = useFilterStore((s) => s.filters.onNone);
+  const { toggleDevice, setOnNone } = useFilterStore.getState();
+  return (
+    <Group legend={t('filters.devices')}>
+      {devices.map((d) => (
+        <Option
+          key={d.id}
+          id={id('device', d.id)}
+          control={
+            <Checkbox
+              id={id('device', d.id)}
+              name="device"
+              value={d.id}
+              checked={chosen.includes(d.id)}
+              onCheckedChange={() => toggleDevice(d.id)}
+            />
+          }
+          icon={<DeviceIcon icon={d.icon} size={16} />}
+          label={d.nickname}
+          count={
+            d.read
+              ? n.format(counts.on.get(d.id) ?? 0)
+              : t('filters.deviceNeverRead')
+          }
+        />
+      ))}
+      {devices.some((d) => d.read) && (
+        <Option
+          id={id('device', 'none')}
+          control={
+            <Checkbox
+              id={id('device', 'none')}
+              name="on-no-device"
+              checked={onNone}
+              onCheckedChange={(on) => setOnNone(on === true)}
+            />
+          }
+          label={t('filters.noDevice')}
+          count={n.format(counts.none)}
+        />
+      )}
+      {counts.maybe > 0 && (
+        <p className="m-0 max-w-56 pl-2 text-caption text-cr-text-secondary">
+          {t(counts.maybe === 1 ? 'filters.maybeOne' : 'filters.maybe', {
+            n: n.format(counts.maybe),
+          })}
+        </p>
+      )}
+    </Group>
+  );
+}
+
 /** Art filters for the types on that this layout can store, and the one in
  * use even when its type is no longer one of them. */
 function artOptions(
@@ -162,9 +231,12 @@ function artOptions(
 export function FilterPanel({
   view,
   facets,
+  devices = null,
 }: {
   view: LibraryView;
   facets: Facets;
+  /** null: no device was added. */
+  devices?: DeviceFacets | null;
 }) {
   const offline = viewOffline(view);
   const shownArt = useShownArt(view);
@@ -318,6 +390,7 @@ export function FilterPanel({
             })}
           </Group>
         )}
+        {library && devices && <DeviceGroup counts={devices} id={id} n={n} />}
         {library && (
           <Group legend={t('filters.tags')}>
             {tags.length > 8 && (

@@ -69,6 +69,10 @@ export interface Filters {
   achievements: readonly RuleAchievementValue[];
   /** Tanda D: integrity values (the rule's); empty = any. */
   integrity: readonly RuleIntegrityValue[];
+  /** Ids of the user's devices; empty = any. Asked of the game. */
+  devices: readonly string[];
+  /** «En ningún dispositivo»; never with one of `devices`. */
+  onNone: boolean;
 }
 
 /** An entry's library facts (tanda C filters), absent in folder mode. */
@@ -99,6 +103,8 @@ export const EMPTY_FILTERS: Filters = {
   statuses: [],
   achievements: [],
   integrity: [],
+  devices: [],
+  onNone: false,
 };
 
 export type FacetField =
@@ -309,6 +315,63 @@ export function applyGameFilters(
   return games.filter((g) => on.every((k) => matchesContentKey(g, k, behind)));
 }
 
+/** A device, as its filter asks for it. */
+export interface DeviceGames {
+  id: string;
+  /** It was read whole once. */
+  read: boolean;
+  on: ReadonlySet<string>;
+  maybe: ReadonlySet<string>;
+}
+
+const has = (game: Game, ids: ReadonlySet<string>): boolean =>
+  (game.entry.game_id !== undefined && ids.has(game.entry.game_id)) ||
+  game.revisions.some((r) => r.game_id !== undefined && ids.has(r.game_id));
+
+/** On no device that was read, for certain. One may still be on a device
+ * that never was. */
+const onNone = (game: Game, devices: readonly DeviceGames[]): boolean =>
+  devices.some((d) => d.read) &&
+  !devices.some((d) => has(game, d.on) || has(game, d.maybe));
+
+/**
+ * The games that are on any of the chosen devices, or on none. A game is on
+ * one when any of its revisions is, so it is not asked of the entry that
+ * shows it. Returns `games` itself when nothing was chosen.
+ */
+export function applyDeviceFilter(
+  games: readonly Game[],
+  f: Pick<Filters, 'devices' | 'onNone'>,
+  devices: readonly DeviceGames[],
+): readonly Game[] {
+  if (f.onNone) return games.filter((g) => onNone(g, devices));
+  const ids = f.devices;
+  if (ids.length === 0) return games;
+  const chosen = devices.filter((d) => ids.includes(d.id));
+  return games.filter((g) => chosen.some((d) => has(g, d.on)));
+}
+
+export interface DeviceFacets {
+  /** Games on each device, by its id. */
+  on: ReadonlyMap<string, number>;
+  none: number;
+  /** Games that may be on some device. */
+  maybe: number;
+}
+
+export function deviceFacets(
+  games: readonly Game[],
+  devices: readonly DeviceGames[],
+): DeviceFacets {
+  const count = (is: (g: Game) => boolean) =>
+    games.reduce((n, g) => n + (is(g) ? 1 : 0), 0);
+  return {
+    on: new Map(devices.map((d) => [d.id, count((g) => has(g, d.on))])),
+    none: count((g) => onNone(g, devices)),
+    maybe: count((g) => devices.some((d) => has(g, d.maybe))),
+  };
+}
+
 /** How many of `games` each chip would keep on its own; orphans never. */
 export function contentFacets(
   games: readonly Game[],
@@ -429,6 +492,7 @@ export function activeFilterCount(f: Filters): number {
     (f.statuses?.length ?? 0) > 0,
     (f.achievements?.length ?? 0) > 0,
     (f.integrity?.length ?? 0) > 0,
+    f.devices.length > 0 || f.onNone,
     f.modifiedFrom !== null || f.modifiedTo !== null,
     f.sizeMin !== null || f.sizeMax !== null,
   ].filter(Boolean).length;

@@ -12,6 +12,7 @@ import { useCollectionsStore } from './collectionsStore';
 import { useFilterStore } from './filterStore';
 import { useJobStore } from './jobStore';
 import { resetLibraryStore, useLibraryStore } from './libraryStore';
+import { useOnDevicesStore } from './onDevicesStore';
 import { useVisibleEntries } from './useVisibleEntries';
 import { DEFAULT_SORT } from '@/lib/sort';
 import { useViewStore } from './viewStore';
@@ -415,5 +416,65 @@ describe('useVisibleEntries with collections (tanda 3.3)', () => {
     const { result } = renderHook(() => useVisibleEntries());
     act(() => useViewStore.getState().setScope({ kind: 'recent' }));
     expect(result.current.visible).toHaveLength(5);
+  });
+});
+
+describe('the devices of a game', () => {
+  beforeEach(async () => {
+    setBackend(createMockBackend({ delayMs: 0, now: FIXTURE_NOW }));
+    resetLibraryStore();
+    await useLibraryStore.getState().open(MOCK_ADDONS);
+    const view = useLibraryStore.getState().view!;
+    useLibraryStore.setState({
+      view: {
+        ...view,
+        entries: view.entries.map((e) => ({ ...e, game_id: `g-${e.id}` })),
+      },
+    });
+  });
+  afterEach(() => {
+    act(() => {
+      useOnDevicesStore.getState().reset();
+      useCollectionsStore.getState().reset();
+      useFilterStore.getState().reset();
+    });
+    setBackend(null);
+  });
+
+  it('a revision that is not the shown one is the game all the same', () => {
+    const { result } = renderHook(() => useVisibleEntries());
+    const all = result.current.visibleGames;
+    const game = all.find((g) => g.revisions.length > 1)!;
+    const old = game.revisions.find((r) => r.id !== game.entry.id)!;
+    act(() => {
+      useOnDevicesStore.setState({
+        devices: [
+          {
+            id: 'd',
+            nickname: 'Uno',
+            icon: '',
+            read: true,
+            on: new Set([old.game_id!]),
+            maybe: new Set<string>(),
+          },
+        ],
+      });
+      useFilterStore.getState().toggleDevice('d');
+    });
+    // In folder mode there are no devices to ask.
+    expect(result.current.visible).toHaveLength(all.length);
+    expect(result.current.deviceCounts).toBeNull();
+    act(() => useCollectionsStore.setState({ library: 'lib' }));
+    expect(result.current.visibleGames.map((g) => g.entry.id)).toEqual([
+      game.entry.id,
+    ]);
+    act(() => useFilterStore.getState().setOnNone(true));
+    expect(result.current.visible).toHaveLength(all.length - 1);
+    // Each number is of the other filters, and not of this one.
+    expect(result.current.deviceCounts).toEqual({
+      on: new Map([['d', 1]]),
+      none: all.length - 1,
+      maybe: 0,
+    });
   });
 });

@@ -68,6 +68,7 @@ import {
   useCollectionsStore,
   useCollectionsSync,
 } from '@/stores/collectionsStore';
+import { useOnDevicesSync } from '@/stores/onDevicesStore';
 import { useTagsSync } from '@/stores/tagsStore';
 import { CollectionHeader } from '@/components/library/collections/CollectionHeader';
 import { CollectionsGrid } from '@/components/library/collections/CollectionsGrid';
@@ -100,6 +101,7 @@ export function LibraryScreen() {
     visibleGames,
     sections,
     facets,
+    deviceCounts,
     contentCounts,
     now,
     games,
@@ -129,6 +131,7 @@ export function LibraryScreen() {
   const marks = useMarks(view, byEntry, membership);
   useCollectionsSync(view);
   useTagsSync(view?.library?.id ?? null);
+  useOnDevicesSync(view?.library?.id ?? null);
   const scope = useViewStore((s) => s.scope);
   // «Complementos sin juego base» is a list, whatever the view mode (D13).
   const orphansOpen = scope.kind === 'orphans' && orphans.length > 0;
@@ -559,7 +562,9 @@ export function LibraryScreen() {
                 shown={visibleGames.length}
               />
             )}
-            {filtersOpen && <FilterPanel view={view} facets={facets} />}
+            {filtersOpen && (
+              <FilterPanel view={view} facets={facets} devices={deviceCounts} />
+            )}
             {openCollection && !gridOpen && (
               <CollectionHeader
                 collection={openCollection}

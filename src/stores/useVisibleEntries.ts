@@ -3,11 +3,14 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { LEGACY_MEDIA, REGIONS, type EntryView } from '@/ipc/types';
 import { shownArtTypes } from '@/lib/artGroups';
 import {
+  applyDeviceFilter,
   applyFilters,
   applyGameFilters,
   computeFacets,
   contentFacets,
+  deviceFacets,
   type ContentKey,
+  type DeviceFacets,
   type Facets,
 } from '@/lib/filters';
 import {
@@ -37,6 +40,7 @@ import { useT } from '@/i18n/useT';
 import { collectionName, COLLECTION_GROUP_VIEWS } from '@/lib/collectionName';
 import { isRunning, useJobStore } from './jobStore';
 import { useLibraryStore } from './libraryStore';
+import { useOnDevicesStore, type DeviceOn } from './onDevicesStore';
 import { useSettingsStore } from './settingsStore';
 import { useViewStore } from './viewStore';
 import { multiLocation, viewOffline } from '@/lib/locations';
@@ -54,6 +58,8 @@ export interface VisibleEntries {
   scoped: EntryView[];
   /** Facet counts within the scope (filter panel), one per game. */
   facets: Facets;
+  /** Games on each device, with every other filter; null: no device. */
+  deviceCounts: DeviceFacets | null;
   /** How many games of the scope each content chip keeps (D14). */
   contentCounts: Readonly<Record<ContentKey, number>>;
   /** Every game of the library that is not an orphan, in library order;
@@ -77,6 +83,7 @@ export interface VisibleEntries {
 }
 
 const NO_ENTRIES: EntryView[] = [];
+const NO_DEVICES: readonly DeviceOn[] = [];
 
 interface FrozenArt {
   map: ReadonlyMap<number, ArtGroup>;
@@ -198,11 +205,40 @@ export function useVisibleEntries(): VisibleEntries {
   // pressed on the games never empties it; it holds again on the way back.
   const content = filters.content;
   const orphansScope = scope.kind === 'orphans';
+  const contentGames = useMemo(
+    () =>
+      orphansScope ? scopedGames : applyGameFilters(scopedGames, { content }),
+    [orphansScope, scopedGames, content],
+  );
+  // The devices too: a game is on one with any of its revisions. Without a
+  // library there are none, and a filter that was left on does nothing.
+  const onDevices = useOnDevicesStore((s) => s.devices);
+  const devices = library === null ? NO_DEVICES : onDevices;
+  const { devices: chosen, onNone } = filters;
   const contentPassed = useMemo(() => {
-    if (orphansScope) return scoped;
-    const kept = applyGameFilters(scopedGames, { content });
+    const kept =
+      orphansScope || devices.length === 0
+        ? contentGames
+        : applyDeviceFilter(contentGames, { devices: chosen, onNone }, devices);
     return kept === scopedGames ? scoped : kept.map((g) => g.entry);
-  }, [orphansScope, scopedGames, scoped, content]);
+  }, [
+    orphansScope,
+    contentGames,
+    scopedGames,
+    scoped,
+    chosen,
+    onNone,
+    devices,
+  ]);
+  const deviceCounts = useMemo(() => {
+    if (devices.length === 0) return null;
+    const entries = contentGames.map((g) => g.entry);
+    const kept = applyFilters(entries, keys, filters, factsOf);
+    return deviceFacets(
+      kept.map((e) => byEntry.get(e.id)!),
+      devices,
+    );
+  }, [contentGames, keys, filters, factsOf, byEntry, devices]);
   const systemNames = useMemo(
     () => view?.systems.map((s) => s.name) ?? [],
     [view],
@@ -357,6 +393,7 @@ export function useVisibleEntries(): VisibleEntries {
     scoped,
     facets,
     contentCounts,
+    deviceCounts,
     games,
     allGames,
     membership,

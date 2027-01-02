@@ -8309,12 +8309,8 @@
         "nickname": "Mi Anbernic",
         "icon": "handheld",
         "read": true,
-        "on": [
-          "g1"
-        ],
-        "maybe": [
-          "g2"
-        ]
+        "on": ["g1"],
+        "maybe": ["g2"]
       }
     ]
   },
@@ -8334,18 +8330,11 @@
         "game": "g1",
         "system_id": "gba",
         "title": "A",
-        "cells": [
-          "never-read"
-        ]
+        "cells": ["never-read"]
       }
     ],
     "total": 1,
-    "systems": [
-      [
-        "gba",
-        1
-      ]
-    ]
+    "systems": [["gba", 1]]
   },
   "overview_cells": [
     "same",

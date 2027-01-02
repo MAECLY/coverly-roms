@@ -23,6 +23,7 @@ import { collectionName, itemName, partText } from '@/lib/deviceChoice';
 import { formatDecimalSize } from '@/lib/format';
 
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
+import { useOnDevicesStore } from '@/stores/onDevicesStore';
 
 import '@/components/devices/devices.css';
 
@@ -76,6 +77,7 @@ export function DevicesBlock({
   if (all.length === 0) return null;
   return (
     <>
+      <OnLine gameId={gameId} />
       {error && (
         <Alert variant="danger">
           {t(errorKey(error.code), { detail: error.detail ?? '' })}
@@ -85,6 +87,21 @@ export function DevicesBlock({
         <OnDevice key={on.device_id} gameId={gameId} on={on} act={act} />
       ))}
     </>
+  );
+}
+
+/** «Está en Mi Anbernic y Mi Ayaneo», as they were last read. */
+function OnLine({ gameId }: { gameId: string }): JSX.Element | null {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const devices = useOnDevicesStore((s) => s.devices);
+  const on = devices.filter((d) => d.on.has(gameId)).map((d) => d.nickname);
+  if (on.length === 0) return null;
+  const names = new Intl.ListFormat(locale, { type: 'conjunction' }).format(on);
+  return (
+    <p className="m-0 text-ui font-medium text-cr-text">
+      {t('devices.sheet.isOn', { names })}
+    </p>
   );
 }
 

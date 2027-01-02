@@ -11,6 +11,8 @@ import type {
   CardState,
   DeviceAnswers,
   GameOnDevice,
+  OverviewCell,
+  OverviewLine,
   DeviceCard,
   DeviceChoiceOf,
   DeviceDraft,
@@ -71,6 +73,9 @@ import { MOCK_DEVICE } from './mockLibraryDb';
 export const MOCK_DEVICES_SCENARIOS = [
   'none',
   'two',
+  // Of all of them in one table.
+  'three',
+  'six',
   'reading',
   'offline',
   'alike',
@@ -131,6 +136,8 @@ export interface MockDevicesHost {
   tick(): Promise<void>;
   /** The library's roots; empty without a library. */
   roots(): LibraryRoot[];
+  /** The ids of the games of the open library. */
+  games(): string[];
 }
 
 export type MockDevicesApi = Pick<
@@ -155,6 +162,8 @@ export type MockDevicesApi = Pick<
   | 'deviceAnswers'
   | 'setDeviceItem'
   | 'gameOnDevices'
+  | 'gamesOnDevices'
+  | 'devicesOverview'
   | 'setDeviceRule'
   | 'setDeviceSystemRule'
   | 'setDeviceSystemGoes'
@@ -274,10 +283,13 @@ function makeRows(
   scenario: MockDevicesScenario,
   now: number,
   count: number,
+  /** So that two devices do not have the same. */
+  shift = 0,
 ): DeviceRow[] {
   const proofs: DeviceProof[] = ['prefix', 'declared', 'title', 'full'];
   const chosen = scenario === 'chosen' || scenario === 'space-unknown';
   return Array.from({ length: count }, (_, i): DeviceRow => {
+    const s = i + shift;
     // An update whose game is not in the library.
     const alone = scenario === 'chosen' && i === 13;
     const status: DeviceStatus =
@@ -287,23 +299,23 @@ function makeRows(
           ? 'same'
           : alone
             ? 'only-library'
-            : scenario === 'cut-games' && i % 9 === 0
+            : scenario === 'cut-games' && s % 9 === 0
               ? 'incomplete'
-              : i % 3 === 0
+              : s % 3 === 0
                 ? 'only-library'
-                : i % 23 === 1
+                : s % 23 === 1
                   ? 'only-device'
-                  : i % 41 === 2
+                  : s % 41 === 2
                     ? 'other-format'
-                    : i % 43 === 4
+                    : s % 43 === 4
                       ? 'other-version'
-                      : i % 97 === 22
+                      : s % 97 === 22
                         ? 'changed'
-                        : i % 59 === 5
+                        : s % 59 === 5
                           ? 'unsure'
-                          : i % 61 === 7
+                          : s % 61 === 7
                             ? 'incomplete'
-                            : i % 97 === 8
+                            : s % 97 === 8
                               ? 'unchecked'
                               : 'same';
     const both = status !== 'only-library' && status !== 'only-device';
@@ -419,6 +431,16 @@ function goesAtFirst(status: DeviceStatus): DeviceRow['goes'] {
     ? 'as-is'
     : 'no';
 }
+
+const THERE: readonly OverviewCell[] = [
+  'same',
+  'changed',
+  'other-format',
+  'other-version',
+  'incomplete',
+  'only-device',
+];
+const MAYBE: readonly OverviewCell[] = ['unsure', 'compare-again'];
 
 /** What goes because the user said so. */
 const WANTED: readonly DeviceRow['goes'][] = [
@@ -731,6 +753,33 @@ export function createMockDevices(
         return [card(ask('changed-a-lot', { found: 12, sample: 64 }))];
       case 'empty':
         return [card({}), ayaneo];
+      case 'three':
+      case 'six': {
+        const more = (n: number, nickname: string, icon: string) =>
+          card({
+            ...ayaneo,
+            id: `dev-${n}`,
+            nickname,
+            icon,
+            last_read_at: n === 3 ? null : now - n * DAY,
+          });
+        return [
+          card({}),
+          ayaneo,
+          more(3, 'RG Rotate', 'gba'),
+          ...(scenario === 'three'
+            ? []
+            : [
+                more(4, 'Miyoo del viaje', 'gb'),
+                more(5, 'Steam Deck', 'psp'),
+                more(
+                  6,
+                  'La consola de la sala con la tarjeta grande de mi hermana',
+                  'snes',
+                ),
+              ]),
+        ];
+      }
       case 'incomplete':
         return [
           card({
@@ -826,6 +875,7 @@ export function createMockDevices(
     }
   }
 
+  const many = scenario === 'three' || scenario === 'six';
   let devices = initial();
   for (const d of devices) {
     const count =
@@ -838,7 +888,12 @@ export function createMockDevices(
             : 320;
     rows.set(
       d.id,
-      makeRows(scenario, now, count).map((r, i) => {
+      makeRows(
+        scenario,
+        now,
+        d.last_read_at === null ? 0 : count,
+        many ? devices.indexOf(d) * 7 : 0,
+      ).map((r, i) => {
         if (r.library) {
           brought.set(`${d.id}|${r.library.id}`, itemsOf(r, i));
           systems.set(r.library.id, r.system_id);
@@ -1349,6 +1404,44 @@ export function createMockDevices(
     return seen;
   }
 
+  const cellOf = (d: DeviceCard, r: DeviceRow): OverviewCell => {
+    if (d.last_read_at === null) return 'never-read';
+    if (r.status === 'unchecked') return 'compare-again';
+    if (r.status !== 'only-library') return r.status;
+    return isOff(d.id, r) ? 'system-off' : 'not-there';
+  };
+  /** A line for each game of the library, and then the ones of a device. */
+  function allLines(): OverviewLine[] {
+    const of = new Map<string, OverviewLine>();
+    const alone: OverviewLine[] = [];
+    devices.forEach((d, i) => {
+      for (const r of rows.get(d.id) ?? []) {
+        const side = (r.library ?? r.device)!;
+        const empty = (c: OverviewCell): OverviewLine => ({
+          game: r.library?.id ?? null,
+          system_id: r.system_id,
+          title: side.title,
+          cells: devices.map((x) =>
+            x.last_read_at === null ? 'never-read' : c,
+          ),
+        });
+        if (!r.library) {
+          const line = empty('blank');
+          line.cells = devices.map(() => 'blank');
+          line.cells[i] = 'only-device';
+          alone.push(line);
+          continue;
+        }
+        const line = of.get(r.library.id) ?? empty('not-there');
+        line.cells[i] = cellOf(d, r);
+        of.set(r.library.id, line);
+      }
+    });
+    const byTitle = (a: OverviewLine, b: OverviewLine) =>
+      a.title.localeCompare(b.title, 'en', { numeric: true });
+    return [...[...of.values()].sort(byTitle), ...alone.sort(byTitle)];
+  }
+
   function matching(id: string, q: DeviceRowsQuery) {
     const text = q.text.trim().toLowerCase();
     const title = (r: DeviceRow) => (r.library ?? r.device)!.title;
@@ -1751,6 +1844,70 @@ export function createMockDevices(
       else if (ticked.get(`${id}|${mine}`) === item)
         ticked.delete(`${id}|${mine}`);
       settleAll(id);
+    },
+    async gamesOnDevices() {
+      await host.tick();
+      const games = host.games();
+      return {
+        devices: devices.map((d) => {
+          const read = d.last_read_at !== null;
+          const of = (is: (c: OverviewCell) => boolean) =>
+            read ? games.filter((g) => is(cellOf(d, rowOf(d.id, g)))) : [];
+          return {
+            id: d.id,
+            nickname: d.nickname,
+            icon: d.icon,
+            read,
+            on: of((c) => THERE.includes(c)),
+            maybe: of((c) => MAYBE.includes(c)),
+          };
+        }),
+      };
+    },
+    async devicesOverview(q, offset, limit) {
+      await host.tick();
+      const lines = allLines();
+      const text = q.text.trim().toLowerCase();
+      const only = q.only;
+      const column =
+        typeof only === 'object'
+          ? devices.findIndex((d) => d.id === only.in)
+          : -1;
+      const named = lines.filter((l) => {
+        if (!l.title.toLowerCase().includes(text)) return false;
+        if (typeof only === 'object') return THERE.includes(l.cells[column]!);
+        if (only === 'only-on-devices') return l.game === null;
+        if (only === 'nowhere')
+          return (
+            l.game !== null &&
+            l.cells.some((c) => c !== 'never-read') &&
+            !l.cells.some((c) => THERE.includes(c) || MAYBE.includes(c))
+          );
+        if (only === 'different') {
+          const known = l.cells.filter(
+            (c) => THERE.includes(c) || c === 'not-there',
+          );
+          return l.game !== null && new Set(known).size > 1;
+        }
+        return true;
+      });
+      const systems = new Map<string, number>();
+      for (const l of named)
+        systems.set(l.system_id, (systems.get(l.system_id) ?? 0) + 1);
+      const shown = named.filter((l) => !q.system || l.system_id === q.system);
+      return {
+        token: 1,
+        devices: devices.map((d, i) => ({
+          id: d.id,
+          nickname: d.nickname,
+          icon: d.icon,
+          last_read_at: d.last_read_at,
+          maybe: lines.filter((l) => MAYBE.includes(l.cells[i]!)).length,
+        })),
+        rows: shown.slice(offset, offset + limit),
+        total: shown.length,
+        systems: [...systems].sort(([a], [b]) => a.localeCompare(b)),
+      };
     },
     async gameOnDevices(game) {
       await host.tick();

@@ -5,6 +5,7 @@ import type { ArtMark, ChildView, EntryView } from '@/ipc/types';
 
 import {
   activeFilterCount,
+  applyDeviceFilter,
   applyFilters,
   applyGameFilters,
   computeFacets,
@@ -12,9 +13,11 @@ import {
   contentFacets,
   dayEnd,
   dayStart,
+  deviceFacets,
   EMPTY_FILTERS,
   matchesArt,
   toDateInput,
+  type DeviceGames,
   type Filters,
 } from './filters';
 import type { Game } from './games';
@@ -330,5 +333,67 @@ describe('location facet (library A.2 D46)', () => {
     ]);
     expect(activeFilterCount(only1)).toBe(1);
     expect(activeFilterCount(EMPTY_FILTERS)).toBe(0);
+  });
+});
+
+describe('the devices a game is on', () => {
+  const game = (...ids: string[]): Game =>
+    ({
+      entry: { ...e(0), game_id: ids[0]! },
+      revisions: ids.map((game_id, i) => ({ ...e(i), game_id })),
+    }) as unknown as Game;
+  const device = (
+    id: string,
+    on: string[],
+    maybe: string[] = [],
+    read = true,
+  ): DeviceGames => ({ id, read, on: new Set(on), maybe: new Set(maybe) });
+  // `old` is an older revision of the one that the library shows.
+  const a = game('new', 'old');
+  const c = game('c');
+  const d = game('d');
+  const games = [a, c, d];
+  const pick = (
+    devices: DeviceGames[],
+    f: Partial<Pick<Filters, 'devices' | 'onNone'>>,
+  ) => applyDeviceFilter(games, { devices: [], onNone: false, ...f }, devices);
+
+  it('any revision counts, the shown one or not', () => {
+    for (const there of ['new', 'old']) {
+      const on = [device('x', [there])];
+      expect(pick(on, { devices: ['x'] })).toEqual([a]);
+      expect(pick(on, { onNone: true })).toEqual([c, d]);
+    }
+  });
+
+  it('several devices add up', () => {
+    const on = [device('x', ['new']), device('y', ['c']), device('z', ['d'])];
+    expect(pick(on, { devices: ['x', 'y'] })).toEqual([a, c]);
+    expect(pick(on, {})).toBe(games);
+  });
+
+  it('what may be there is in neither', () => {
+    const on = [device('x', ['new'], ['c'])];
+    expect(pick(on, { devices: ['x'] })).toEqual([a]);
+    expect(pick(on, { onNone: true })).toEqual([d]);
+    expect(deviceFacets(games, on)).toEqual({
+      on: new Map([['x', 1]]),
+      none: 1,
+      maybe: 1,
+    });
+  });
+
+  it('nothing is nowhere while no device was read', () => {
+    const never = device('x', [], [], false);
+    expect(pick([never], { onNone: true })).toEqual([]);
+    expect(deviceFacets(games, [never]).none).toBe(0);
+    expect(pick([never, device('y', ['c'])], { onNone: true })).toEqual([a, d]);
+  });
+
+  it('it is one active filter', () => {
+    expect(activeFilterCount({ ...EMPTY_FILTERS, devices: ['x', 'y'] })).toBe(
+      1,
+    );
+    expect(activeFilterCount({ ...EMPTY_FILTERS, onNone: true })).toBe(1);
   });
 });
