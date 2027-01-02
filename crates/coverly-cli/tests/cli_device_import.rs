@@ -398,6 +398,8 @@ fn a_game_without_its_data_is_told() {
     assert_eq!(size_of(&c.library(), "QUAKE"), 0);
 }
 
+/// Windows does not let a file have such a name.
+#[cfg(unix)]
 #[test]
 fn titles_are_one_line() {
     let c = Cards::new();
