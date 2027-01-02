@@ -1373,7 +1373,8 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Hecho:** «Ver todos», con una columna por dispositivo; el filtro «Dispositivos» de la biblioteca; la línea «Está en…» de la ficha; `coverly device all`. `coverly device forget` no olvida un dispositivo con un trabajo a medias.
 - **«No está» solo sale después de una lectura completa.** Lo que no se ha leído o comparado lo dice.
 - **Después de una revisión independiente:** una pareja en duda no cuenta como que está porque un archivo esté cortado; un juego sin pareja está en su dispositivo, y «Solo en dispositivos» solo muestra los seguros y cuenta el resto; lo que emparejó el usuario cuenta como que está; los enlaces sin leer se avisan; el filtro por dispositivo no sale en «Complementos sin juego base»; `coverly device forget` propone `coverly undo` si había un deshacer a medias.
-- **Esquema 14:** `device_storages.folders_json` guarda las carpetas que Coverly no reconoce en cada lectura. Migración aditiva, probada desde la 13 y desde las anteriores.
+- **Esquema 14:** `device_storages.folders_json` guarda las carpetas que Coverly no reconoce en cada lectura. Migración aditiva, probada desde la 13 y desde las anteriores. Un dispositivo leído antes no las tiene: lo que le falta sale «Por comparar» hasta su próxima lectura.
+- **Después de la revisión de CodeRabbit:** «Ver todos», el filtro y la línea de comandos avisan de esas carpetas; una página que falla no mezcla filas de dos filtros; «Quitar filtros» cancela lo que se estaba escribiendo; la ficha dice dónde hay solo otra versión; `--different` y `not_known` dicen todo lo que no se sabe; `device forget` propone órdenes con las carpetas que recibió.
 - **Ventana real de macOS** (versión release, `HOME` aislado, 11.760 juegos en la biblioteca y seis dispositivos, uno sin leer; cinco son copias del primero hechas en la base de datos):
 
   | Qué | Tiempo | Objetivo |

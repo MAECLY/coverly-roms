@@ -1179,10 +1179,9 @@ Cada juego de la biblioteca tiene sus carpetas fijas (2.1): el juego base, `Upda
 - [ ] Sincronizar varios dispositivos con la misma biblioteca y ver de un vistazo qué tiene cada uno. **Verlo de un vistazo, hecho (D2-1, 2027-01-02):** «Ver todos», el filtro de la biblioteca, la ficha y `coverly device all`. Falta el resto de la tanda D2 ([plan](docs/superpowers/plans/2027-01-02-devices-d2.md)). Límites:
   - La primera vez que se abre después de cambiar la biblioteca tarda más: antes se comparan otra vez los dispositivos (1,4 s con cinco de 12.000 juegos).
   - La tabla va por título y no se puede ordenar de otra forma.
-  - Las carpetas de sistema desconocido no se avisan en «Ver todos» ni en el filtro: sus juegos salen como «No está». La pantalla del dispositivo sí lo dice.
   - Un complemento sin su juego base sale «Por comparar» si el dispositivo tiene juegos de ese sistema: no se compara con lo que hay junto a cada juego.
   - Con un sistema quitado, un juego en duda sigue «Por comparar»: la lectura que lo aclara no mira los sistemas quitados.
-  - La ficha y «Ver todos» van por revisión, y el filtro de la biblioteca por juego.
+  - La ficha y «Ver todos» van por revisión, y el filtro de la biblioteca por juego. La ficha dice aparte dónde hay solo otra versión; «Ver todos» no.
   - Lo que se buscó en «Ver todos» se pierde al ir a Ajustes y volver.
   - `coverly library game show` construye la tabla entera para un solo juego.
   - El primer filtro después de bajar unas 1.900 filas y parar un par de segundos tarda de 152 a 185 ms; el objetivo es 100. Medio segundo después de bajar son 46 ms. Causa sin averiguar.
