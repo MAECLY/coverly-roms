@@ -6,6 +6,8 @@
 //!  --test devices_copy_scale -- --ignored --nocapture --test-threads=1`
 #![cfg(unix)]
 
+#[path = "devices_fx/bringing.rs"]
+mod bringing;
 #[path = "devices_fx/copying.rs"]
 mod copying;
 #[path = "devices_fx/mod.rs"]
@@ -226,4 +228,20 @@ fn twelve_thousand_rows_with_what_changed() {
     }
     let (_, took) = timed("the plan of a copy", || c.plan());
     assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+#[test]
+#[ignore = "figures"]
+fn a_thousand_games_brought() {
+    const N: usize = 1_000;
+    let there: Vec<(String, Vec<u8>)> = (small(N).into_iter())
+        .map(|(name, bytes)| (format!("roms/{name}"), bytes))
+        .collect();
+    let mut c = Copying::new(&[], &borrowed(&there));
+    let (plan, _) = timed("the plan of the import", || bringing::plan(&c));
+    assert_eq!(plan.games().count(), N);
+    let (report, _) = timed("bringing 1,000 files", || bringing::bring(&mut c));
+    assert_eq!(report.games.len(), N);
+    let (undone, _) = timed("undoing it", || bringing::undo(&mut c));
+    assert!(undone.waits.is_empty() && undone.kept.is_empty());
 }

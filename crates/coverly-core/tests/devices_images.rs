@@ -10,6 +10,8 @@
 //! tried with is in docs/04-architecture/devices.md.
 #![cfg(any(unix, windows))]
 
+#[path = "devices_fx/bringing.rs"]
+mod bringing;
 #[path = "devices_fx/changing.rs"]
 mod changing;
 #[path = "devices_fx/copying.rs"]
@@ -36,6 +38,7 @@ use std::process::Command;
 use std::rc::Rc;
 
 use copying::{at_each, each_kind, once_at, png, Copying, File};
+use coverly_core::devices::bring_job::BringPaused;
 use coverly_core::devices::change::Order;
 use coverly_core::devices::copy::{set_copy_cut, Act, CopyReport, CopyWhy, Paused, Step};
 use coverly_core::devices::leave::ask_to_write;
@@ -894,6 +897,42 @@ fn a_pull_while_a_version_changes_loses_none() {
                 );
                 assert_eq!(card.tree(), before, "{what}");
             }
+        }
+    }
+}
+
+/// The card is pulled while its games come to the library, and while that is
+/// undone. Nothing is ever written on it, and the library keeps no half.
+#[test]
+#[ignore = "needs disk images"]
+fn games_come_to_the_library_and_go_back() {
+    for kind in kinds() {
+        let each = bringing::each();
+        let mut card = Card::with("bring", kind, &[], &borrowed(&each));
+        let before = card.tree();
+        let mut came: Vec<Vec<u8>> = before.values().flatten().cloned().collect();
+        came.sort();
+        let root = card.c.p.root();
+        for step in [Step::Opened, Step::Written, Step::Done] {
+            let what = format!("{kind} {step:?}");
+            let report = card.pulled_at(step, &what, |c| bringing::try_bring(c).unwrap());
+            assert_eq!(report.paused, Some(BringPaused::Card), "{what} {report:?}");
+            assert!(card.tree() == before, "{what}");
+            bringing::resume(&mut card.c);
+            assert!(bringing::bodies(&root) == came, "{what}");
+            assert!(card.tree() == before, "{what}");
+
+            // Without the card the games stay, and with it they all go.
+            let undone = card.pulled_at(Step::LookedAgain, &what, bringing::undo);
+            assert!(!undone.waits.is_empty(), "{what} {undone:?}");
+            let undone = bringing::undo(&mut card.c);
+            assert!(
+                undone.waits.is_empty() && undone.kept.is_empty(),
+                "{what} {undone:?}"
+            );
+            assert!(bringing::bodies(&root).is_empty(), "{what}");
+            assert!(card.tree() == before, "{what}");
+            look(&mut card.c);
         }
     }
 }
