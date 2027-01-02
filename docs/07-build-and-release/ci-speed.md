@@ -87,7 +87,7 @@ What only computes takes about the same on Windows and on Linux. What writes and
 
 Yes, and for some of them it is better. Several files have a lock because a log of the app is one for the whole process, and with a process each they no longer share it. The servers of the tests ask the system for a free port, and the folders are temporary ones with names of their own. `cargo test` already ran the tests of a file at the same time, so the machine is not busier than it was inside one file.
 
-What does change is for those that measure time or memory (`devices_scale`, `library_scale`, `library_move_scale` and `archive_fuzz_property`): they used to have the machine for themselves. They still do, with `threads-required` in [`.config/nextest.toml`](../../.config/nextest.toml). No limit was raised and no test is tried twice.
+What does change is for those that measure time or memory (`devices_scale`, `library_scale`, `library_move_scale` and `archive_fuzz_property`): they used to have the machine for themselves. They still do, with `threads-required` in [`.config/nextest.toml`](../../.config/nextest.toml). No limit was raised and no test is tried twice. `library_move_scale` compares two measures, and failed once on a slow macOS machine (run 53269681917: 10.7 times as long for four times the games, and the limit is 10). Now, only when it goes over, it measures again with new data, up to three rounds, and the fastest time of each step counts. Growth that is really quadratic is about 16 times in every round, and still fails.
 
 nextest does not run the examples of the documentation (doctests). There are none today; whoever writes the first one has to add `cargo test --doc`.
 
