@@ -9,11 +9,12 @@
 //! never sees a global id.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use coverly_core::library::RootState;
+use coverly_core::volumes::shown_path;
 
 use super::refresh::EntryArtUpdate;
 use super::view::{
@@ -322,8 +323,8 @@ impl OpenLibrary {
             locations.push(LocationView {
                 index: k16,
                 id: part.location.id.clone(),
-                label: part.location.label.clone(),
-                path: part.location.path.display().to_string(),
+                label: shown_path(Path::new(&part.location.label)),
+                path: shown_path(&part.location.path),
                 main: part.location.main,
                 state: part.state_now(),
                 read_at: match &part.kind {
@@ -475,8 +476,8 @@ impl OpenLibrary {
             .map(|(k, s)| LocationView {
                 index: u16::try_from(k).unwrap_or(u16::MAX),
                 id: s.part.location.id.clone(),
-                label: s.part.location.label.clone(),
-                path: s.part.location.path.display().to_string(),
+                label: shown_path(Path::new(&s.part.location.label)),
+                path: shown_path(&s.part.location.path),
                 main: s.part.location.main,
                 state: s.part.state_now(),
                 read_at: match &s.part.kind {
