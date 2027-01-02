@@ -152,8 +152,8 @@ export interface DeviceConflict {
 export interface BothAnswers {
   of_kind: Partial<Record<ConflictKind, ConflictAnswer>>;
   of_game: Record<string, ConflictAnswer>;
-  /** What was on screen when a whole kind was answered; null: all. */
-  seen: string[] | null;
+  /** What was on screen under each kind when it was answered; null: all. */
+  seen: Partial<Record<ConflictKind, string[]>> | null;
 }
 
 /** Both directions, in the order they are done. */

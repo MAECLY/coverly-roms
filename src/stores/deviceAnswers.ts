@@ -81,25 +81,19 @@ export const keptCount = (
     ),
   ).length;
 
-/** The same, as the backend takes it. `shown`: what was on screen. */
-export function answersFor(
-  said: Said,
-  shown: readonly DeviceConflict[],
-): BothAnswers {
+/** The same, as the backend takes it: each kind with the games that it was
+ * said of. */
+export function answersFor({ kinds, games }: Said): BothAnswers {
   const of_kind: BothAnswers['of_kind'] = {};
-  const of_game: BothAnswers['of_game'] = { ...said.games };
-  const kinds = Object.entries(said.kinds) as [ConflictKind, SaidOfKind][];
-  for (const [kind, { answer }] of kinds) of_kind[kind] = answer;
-  for (const c of shown) {
-    const all = said.kinds[c.conflict];
-    if (all && !all.seen.has(c.id)) of_game[c.id] ??= 'leave';
+  const seen: NonNullable<BothAnswers['seen']> = {};
+  for (const [kind, said] of Object.entries(kinds) as [
+    ConflictKind,
+    SaidOfKind,
+  ][]) {
+    of_kind[kind] = said.answer;
+    seen[kind] = [...said.seen];
   }
-  if (kinds.length === 0) return { of_kind, of_game, seen: null };
-  const seen = new Set(shown.map((c) => c.id));
-  // Before the first list, only what was said tells which ones they were.
-  if (shown.length === 0)
-    for (const [, all] of kinds) for (const id of all.seen) seen.add(id);
-  return { of_kind, of_game, seen: [...seen] };
+  return { of_kind, of_game: { ...games }, seen };
 }
 
 /** How many answers of `before` do not count in `now`. */
@@ -135,8 +129,9 @@ interface DeviceAnswersState {
   ): void;
   /** That game has no answer of its own any more. */
   unsay(id: string, game: string): void;
-  /** The games that are gone take their answers with them. One that cannot
-   * have its own any more has none: nobody said of it the one of its kind. */
+  /** The games that are gone, or of another kind now, take their answers
+   * with them. One that cannot have its own any more has none: nobody said
+   * of it the one of its kind. */
   keepOnly(id: string, now: readonly DeviceConflict[]): void;
   /** Its list ran: what is left is what has its own confirmation. */
   ran(id: string, conflicts: readonly DeviceConflict[]): void;
@@ -181,9 +176,20 @@ export const useDeviceAnswers = create<DeviceAnswersState>()((set, get) => {
         for (const [game, answer] of Object.entries(s.games)) {
           const c = by.get(game);
           if (c?.offers.includes(answer)) games[game] = answer;
-          else if (c && s.kinds[c.conflict]) games[game] = 'leave';
+          else if (c && s.kinds[c.conflict]?.seen.has(game))
+            games[game] = 'leave';
         }
-        return { ...s, games };
+        const kinds: Said['kinds'] = {};
+        for (const [kind, all] of Object.entries(s.kinds) as [
+          ConflictKind,
+          SaidOfKind,
+        ][]) {
+          const seen = new Set(
+            [...all.seen].filter((g) => by.get(g)?.conflict === kind),
+          );
+          if (seen.size > 0) kinds[kind] = { ...all, seen };
+        }
+        return { kinds, games };
       }),
     ran(id, conflicts) {
       const { said, after, before } = get();

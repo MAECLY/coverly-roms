@@ -341,7 +341,6 @@ export function createMockDeviceBring(host: MockBringHost) {
       const conflict = conflictOf(r);
       return conflict ? [{ r, conflict }] : [];
     });
-    const seen = said.seen && new Set(said.seen);
     const offered = new Map<string, ConflictAnswer[]>();
     const conflicts = found.map(({ r, conflict }): DeviceConflict => {
       const side = (r.device ?? r.library)!;
@@ -349,7 +348,7 @@ export function createMockDeviceBring(host: MockBringHost) {
       offered.set(side.id, offers);
       const own = said.of_game[side.id];
       const all = said.of_kind[conflict];
-      const counts = !seen || seen.has(side.id);
+      const counts = said.seen?.[conflict]?.includes(side.id) ?? !said.seen;
       const answer =
         own && offers.includes(own)
           ? own

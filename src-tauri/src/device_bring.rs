@@ -73,8 +73,8 @@ pub(crate) struct Picked {
 pub struct BothAnswers {
     pub of_kind: BTreeMap<Conflict, Answer>,
     pub of_game: HashMap<String, Answer>,
-    /// What was on screen when a whole kind was answered. `None`: all.
-    pub seen: Option<HashSet<String>>,
+    /// What was on screen under each kind when it was answered. `None`: all.
+    pub seen: Option<BTreeMap<Conflict, HashSet<String>>>,
 }
 
 /// A game that would come.
@@ -431,14 +431,8 @@ impl AppState {
                 cancel: copy.cancel,
             };
             let query = BothQuery { copy, bring };
-            let plan = |said: &BothAnswers| {
-                let answers = Answers {
-                    of_kind: said.of_kind.clone(),
-                    of_game: said.of_game.clone(),
-                    seen: said.seen.clone(),
-                };
-                plan_both(db, device, &card, &answers, &query)
-            };
+            let plan =
+                |said: &BothAnswers| plan_both(db, device, &card, &said.as_answers(), &query);
             match plan(&said) {
                 Ok(plan) => return Ok((plan, said, Vec::new())),
                 Err(DeviceError::NotOffered { .. }) => {}
@@ -726,8 +720,10 @@ impl BothAnswers {
             .into_iter()
             .partition(|(id, a)| offers(id, a));
         self.of_game = kept;
+        // Only the games that it was said of count.
+        let said = self.as_answers();
         self.of_kind.retain(|kind, a| {
-            let mut of = now.iter().filter(|s| s.conflict == *kind);
+            let mut of = (now.iter()).filter(|s| s.conflict == *kind && said.was_seen(s));
             of.any(|s| s.offers.contains(a))
         });
         let mut dropped: Vec<String> = others.into_keys().collect();
@@ -1117,6 +1113,13 @@ pub(crate) fn both(
         None => None,
     };
     let of = plan.bring.games().count();
+    let data_dir = state.data_dir();
+    let imports = || -> Vec<String> {
+        let jobs = list_jobs(&data_dir).unwrap_or_default();
+        let of_cards = jobs.into_iter().filter(|j| j.kind == JobKind::Bring);
+        of_cards.map(|j| j.job).collect()
+    };
+    let before = imports();
     let second = bring_after(state, device, &plan, copied.as_ref(), events);
     let bring = match second {
         Ok(Some(end)) => Some(end),

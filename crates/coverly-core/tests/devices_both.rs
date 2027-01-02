@@ -16,7 +16,7 @@ mod pair;
 #[path = "devices_fx/removing.rs"]
 mod removing;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use both::{both_while, kind, one, pairs, picks, run, run_with, shown, state, try_both};
@@ -417,7 +417,10 @@ fn one_that_appears_later_has_no_answer() {
     let mut c = many(3);
     let first = both::both(&c, &Answers::default());
     let said = Answers {
-        seen: Some(first.conflicts.iter().map(|s| s.id.clone()).collect()),
+        seen: Some(BTreeMap::from([(
+            Conflict::OnlyDevice,
+            first.conflicts.iter().map(|s| s.id.clone()).collect(),
+        )])),
         ..kind(Conflict::OnlyDevice, Answer::Bring)
     };
     let before = both::both(&c, &said);

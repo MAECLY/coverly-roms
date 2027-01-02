@@ -704,6 +704,8 @@
     "of_game": {
       "dg1": "bring-other-name"
     },
-    "seen": ["dg1"]
+    "seen": {
+      "only-device": ["dg1"]
+    }
   }
 }

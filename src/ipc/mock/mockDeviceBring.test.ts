@@ -173,7 +173,7 @@ it('the answer of a game counts more than the one of its kind', async () => {
   const some = await b.planDeviceBoth('dev-1', {
     of_kind: { 'only-device': 'bring' },
     of_game: {},
-    seen: [mine[0]!.id],
+    seen: { 'only-device': [mine[0]!.id] },
   });
   expect(some.bring.games.map((g) => g.id)).toEqual([mine[0]!.id]);
 });

@@ -253,7 +253,6 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
   const sinceOf = (id: string | null) =>
     useDevicesStore.getState().view?.devices.find((d) => d.id === id)
       ?.connected_since ?? null;
-  const shownBoth = () => get().both?.view.conflicts ?? [];
 
   /** Shows both directions, and what is not as it was. */
   function showBoth(id: string, view: DeviceBothWays, expired = false) {
@@ -288,7 +287,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     });
   }
   const listBoth = (id: string) => {
-    const answers = answersFor(saidOf(id), shownBoth());
+    const answers = answersFor(saidOf(id));
     return run(
       (b) => b.planDeviceBoth(id, answers),
       (view) => showBoth(id, view),

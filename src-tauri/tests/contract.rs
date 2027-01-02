@@ -6242,5 +6242,5 @@ fn rust_reads_the_shared_device_requests() {
     let said: BothAnswers = serde_json::from_value(req["device_both_answers"].clone()).unwrap();
     assert_eq!(said.of_kind[&Conflict::OnlyDevice], Said::Bring);
     assert_eq!(said.of_game["dg1"], Said::BringOtherName);
-    assert!(said.seen.unwrap().contains("dg1"));
+    assert!(said.seen.unwrap()[&Conflict::OnlyDevice].contains("dg1"));
 }
