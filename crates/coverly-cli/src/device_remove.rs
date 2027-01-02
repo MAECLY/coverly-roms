@@ -28,11 +28,12 @@ use coverly_core::devices::removal::{
 };
 use coverly_core::devices::remove::{remove_games_from, OutWhy, RemovalReport};
 use coverly_core::devices::resume::storage_of;
-use coverly_core::devices::view::RowsQuery;
+use coverly_core::devices::view::{DeviceRow, RowsQuery, Status};
 use coverly_core::devices::{Device, DeviceError};
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
+use coverly_core::write::same_written;
 use serde_json::json;
 
 use crate::device::{
@@ -151,7 +152,31 @@ struct Ready {
     card: PathBuf,
     answers: Answers,
     games: Vec<String>,
+    /// Why each of them would not change its version.
+    not_another: HashMap<String, &'static str>,
     data: PathBuf,
+}
+
+/// What is known of a game whose version does not change.
+fn not_another(row: &DeviceRow) -> &'static str {
+    match row.status {
+        _ if row.library.is_none() => "no game of the library is known to be it",
+        Status::Same => "it is the same one as in the library",
+        Status::OtherVersion | Status::OtherFormat => {
+            "another copy of it there already changes for the one of the library"
+        }
+        Status::Incomplete => "it, or the one of the library, seems incomplete",
+        _ if row.library_offline => {
+            "it is not known to be another version, and its disk of the library is not connected"
+        }
+        _ if row.all_read => {
+            "both were read whole, and nothing says that they are two versions of one game"
+        }
+        _ => {
+            "it is not known to be another version of a game of the library; `coverly device \
+             compare --check` reads both whole"
+        }
+    }
 }
 
 fn every_row() -> RowsQuery {
@@ -180,18 +205,35 @@ fn ready(db: &mut LibraryDb, cache: &Cache, args: &OnCard) -> Result<Ready, Fail
     };
     let rows = rows_now(db, cache, &target.id, &every_row())?.rows;
     let mut games: Vec<String> = Vec::new();
+    let mut not_another_of = HashMap::new();
     for said in &args.games {
         let mut found = false;
+        let mut of_path: Vec<&str> = Vec::new();
         for row in &rows {
             let Some(there) = &row.device else { continue };
             let of_library = row.library.as_ref().is_some_and(|l| l.id == *said);
-            if there.id != *said && there.rel_path != *said && !of_library {
+            let is_path = same_written(&there.rel_path, said);
+            if there.id != *said && !is_path && !of_library {
                 continue;
             }
             found = true;
+            if is_path && !of_path.contains(&&*there.id) {
+                of_path.push(&there.id);
+            }
+            not_another_of.insert(there.id.clone(), not_another(row));
             if !games.contains(&there.id) {
                 games.push(there.id.clone());
             }
+        }
+        // A Linux card can have both, and they are seen as one.
+        if of_path.len() > 1 {
+            return Err(Failure::usage(format!(
+                "{} games of the device have the path {}, with its accents written in another \
+                 way; say which one by its id: {}",
+                of_path.len(),
+                one_line(said),
+                of_path.join(", ")
+            )));
         }
         if !found {
             return Err(Failure::usage(format!(
@@ -206,6 +248,7 @@ fn ready(db: &mut LibraryDb, cache: &Cache, args: &OnCard) -> Result<Ready, Fail
         card,
         answers,
         games,
+        not_another: not_another_of,
         data,
     })
 }
@@ -302,7 +345,7 @@ pub fn change(
         let leave = leave(db, &r.target, &id, &w, |_| Ok(true))?;
         let report = with_env(db, &w, |db, env| change_games(db, leave, &plan, env))?;
         let left = Left {
-            text: change_left(&plan),
+            text: change_left(&plan, &r.not_another),
             games: plan.left.len(),
             json: json!(plan.left),
         };
@@ -316,7 +359,11 @@ pub fn change(
             "written": false,
         }))?;
     } else {
-        print_stdout(&change_text(&one_line(&r.target.nickname), &plan))?;
+        print_stdout(&change_text(
+            &one_line(&r.target.nickname),
+            &plan,
+            &r.not_another,
+        ))?;
     }
     match args.on.apply {
         true => Err(not_done(plan.left.len(), "changed")),
@@ -458,9 +505,12 @@ fn removal_left(plan: &RemovalPlan) -> String {
     out
 }
 
-fn change_left(plan: &ChangePlan) -> String {
-    let left = plan.left.iter();
-    listed_left(left.map(|l| (&*l.title, &*l.system, not_changed(&l.why))))
+fn change_left(plan: &ChangePlan, not_another: &HashMap<String, &'static str>) -> String {
+    let left = plan.left.iter().map(|l| {
+        let not_another = not_another.get(&l.id).copied().unwrap_or_default();
+        (&*l.title, &*l.system, not_changed(&l.why, not_another))
+    });
+    listed_left(left)
 }
 
 fn listed_left<'a>(left: impl Iterator<Item = (&'a str, &'a str, String)>) -> String {
@@ -495,13 +545,9 @@ fn not_out(why: &NotOut) -> String {
     }
 }
 
-fn not_changed(why: &NotChanged) -> String {
+fn not_changed(why: &NotChanged, not_another: &str) -> String {
     match why {
-        NotChanged::NotAnother => {
-            "it is not known to be another version of a game of the library; `coverly device \
-             compare --check` reads both whole"
-                .into()
-        }
+        NotChanged::NotAnother => not_another.into(),
         NotChanged::Out { why } => not_out(why),
         NotChanged::New { why } => left_out_why(why),
         NotChanged::NoRoom { needs, free } => format!(
@@ -512,7 +558,11 @@ fn not_changed(why: &NotChanged) -> String {
     }
 }
 
-fn change_text(name: &str, plan: &ChangePlan) -> String {
+fn change_text(
+    name: &str,
+    plan: &ChangePlan,
+    not_another: &HashMap<String, &'static str>,
+) -> String {
     let mut out = String::new();
     if plan.changes.is_empty() {
         let _ = writeln!(out, "No game of {name} would change its version.");
@@ -564,7 +614,7 @@ fn change_text(name: &str, plan: &ChangePlan) -> String {
             out.push_str(&stays_text(&c.out));
         }
     }
-    out.push_str(&change_left(plan));
+    out.push_str(&change_left(plan, not_another));
     out.push_str("\nNothing was changed on the device");
     out.push_str(if plan.changes.is_empty() {
         ".\n"
