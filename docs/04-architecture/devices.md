@@ -204,7 +204,7 @@ change_back.rs  the undo of a change
 
 «All» is: copy, take off, change for another version, put back; killed at each step; pulled out at each step and gone on; another disk in its place; full; locked; a file of more than 4 GB; names with accents written in both ways, in other capitals, or that Windows refuses; dates; and the room that is left. A pull in Windows is `Dismount-DiskImage` with its files open, which may flush more than a card that is taken out by hand.
 
-- **Names are compared without capitals and however their accents are written** (`name_key`), also where the disk would take two: nothing is written beside a name that looks the same. To take a game off, two names are one file unless the card has both with those very letters.
+- **Names are compared without capitals and however their accents are written** (`name_key`), also where the disk would take two: a plan writes nothing beside a name that looks the same. To take a game off, two names are one file unless the card has both with those very letters.
 - **What the library calls with `: * ? " < > |` gets `_`** on every format, so that the card can be read anywhere. A disc whose sheet names its tracks so stays in the library (`BadName`).
 - **Only FAT32 has a limit for a file**, 4 GB less one byte. The plan leaves it out (`TooBig`).
 - **A date is the same within two seconds**, which is what FAT keeps.

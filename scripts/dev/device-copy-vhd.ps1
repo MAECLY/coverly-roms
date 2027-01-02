@@ -61,16 +61,17 @@ function Invoke-Disk([string]$Do, [string]$Name, [string[]]$More) {
         $parts = Get-Partition -DiskNumber $number
         $parts.AccessPaths | Where-Object { $_ -like '\\?\Volume{*' } | Select-Object -First 1
       }
-      # The folder may still lead to the disk that was there before.
-      if ((Get-Item -LiteralPath $at -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-        [IO.Directory]::Delete($at)
-        New-Item -ItemType Directory -Path $at | Out-Null
-      }
       $said = mountvol $at $volume
       if ($LASTEXITCODE -ne 0) { throw "mountvol: $said" }
       Wait-For -Name "the folder of $Name" -What { [IO.Directory]::GetFileSystemEntries($at) | Out-Null; $true } | Out-Null
+      Set-Content -Path "$img.at" -Value $at
     }
     'pull' {
+      # Its folder is an empty one again, as a letter that is free. Else
+      # Windows would know the disk by every folder where it ever was.
+      $at = Get-Content "$img.at"
+      $said = mountvol $at /D
+      if ($LASTEXITCODE -ne 0) { throw "mountvol: $said" }
       # Its files may be open: they fail from now on.
       Dismount-DiskImage -ImagePath $img | Out-Null
       Wait-For -Name "the pull of $Name" -What { -not (Get-DiskImage -ImagePath $img).Attached } | Out-Null

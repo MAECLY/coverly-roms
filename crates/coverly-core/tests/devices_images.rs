@@ -76,6 +76,11 @@ fn kinds() -> Vec<&'static str> {
     kinds.collect()
 }
 
+/// `Two` and `TWO` are two files.
+fn tells_capitals(kind: &str) -> bool {
+    !matches!(kind, "fat32" | "exfat" | "ntfs" | "hfs+" | "apfs")
+}
+
 /// It keeps who a file is of, and who may write on it.
 fn has_owners(kind: &str) -> bool {
     !matches!(kind, "fat32" | "exfat") && !kind.starts_with("ntfs")
@@ -304,12 +309,9 @@ fn flush(card: &Path) {
     }
 }
 
-/// Of the folder where a disk was. In Windows it leads to the disk that left.
+/// Of the folder where a disk was.
 fn is_empty(at: &Path) -> bool {
-    match fs::read_dir(at) {
-        Ok(mut there) => there.next().is_none(),
-        Err(_) => cfg!(windows),
-    }
+    fs::read_dir(at).unwrap().next().is_none()
 }
 
 /// The program is killed at each of these, the disk stays.
@@ -559,7 +561,17 @@ fn errors_of_the_disk_pause_it() {
             let report = card.c.copy();
             drop(w);
             let what = format!("{kind} {step:?} {report:?}");
-            assert_eq!(report.paused, Some(Paused::CardFailed), "{what}");
+            // Two of them close themselves: btrfs takes no more writes, and XFS
+            // does not even answer, as a disk that left.
+            let why = match kind {
+                "btrfs" => vec![Paused::CardFailed, Paused::ReadOnly],
+                "xfs" => vec![Paused::CardFailed, Paused::Card],
+                _ => vec![Paused::CardFailed],
+            };
+            assert!(
+                why.iter().any(|w| report.paused.as_ref() == Some(w)),
+                "{what}"
+            );
             card.disk.pull();
             card.disk.put(&at);
             let report = card.resume();
@@ -720,15 +732,22 @@ fn names_and_case() {
         });
         let report = card.c.copy();
         drop(w);
-        assert_eq!(report.done.len(), 4, "{kind} {report:?}");
-        assert_eq!(report.failed.len(), 1, "{kind} {report:?}");
-        assert_eq!(report.failed[0].1, CopyWhy::NameTaken);
+        // Where they are two files, both fit.
+        let beside = tells_capitals(kind);
+        let done = 4 + usize::from(beside);
+        assert_eq!(report.done.len(), done, "{kind} {report:?}");
+        assert_eq!(report.failed.len(), 5 - done, "{kind} {report:?}");
+        if !beside {
+            assert_eq!(report.failed[0].1, CopyWhy::NameTaken);
+        }
         assert_eq!(fs::read(&theirs).unwrap(), b"theirs");
         let ours: Vec<_> = (wanted.into_iter())
-            .filter(|(from, _)| !from.ends_with("Taken.sfc"))
+            .filter(|(from, _)| beside || !from.ends_with("Taken.sfc"))
             .collect();
+        card.doubles
+            .extend(doubles_of(&at).into_iter().filter(|d| d.contains("TAKEN")));
         card.has(&ours);
-        assert_eq!(card.undo().undone.len(), 4);
+        assert_eq!(card.undo().undone.len(), done);
         assert_eq!(fs::read(&theirs).unwrap(), b"theirs");
     }
 }

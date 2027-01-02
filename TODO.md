@@ -969,6 +969,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Si la versión nueva ya tenía su propia línea en la lista de la consola, se queda con ella, sin lo que decía la vieja.
 - Si se cambia de tarjeta con un trabajo a medias, el trabajo espera a la suya hasta «Continuar» o «Deshacer».
 - En una tarjeta ext4, btrfs, XFS o F2FS, lo que vuelve al deshacer es del usuario que tiene abierto Coverly, con sus permisos, y no del dueño que tenía.
+- En Linux, btrfs deja de aceptar escrituras cuando el disco da errores, y XFS deja de responder. Coverly dice entonces «No se puede escribir» o «Se desconectó», y no que da errores. No se pierde nada, y se puede continuar.
 - Un NTFS sacado de un Linux sin expulsarlo queda marcado, y el controlador `ntfs3` no deja escribir en él hasta que lo revisan Windows o `ntfsfix`. Coverly solo dice que no se puede escribir.
 - «Compatible con RetroAchievements» es la versión que la biblioteca sabe que tiene logros, o la que RetroAchievements nombra en otra versión del mismo juego. Sin esos datos no cambia nada.
 

@@ -98,10 +98,7 @@ fn names_that_look_alike() {
             all.filter(|n| name_key(n) == name_key(rel)).collect()
         };
         let (case, accents) = (like(CASE[0]), like(ACCENTS[0]));
-        let two = match kind {
-            "fat32" | "exfat" | "ntfs" | "hfs+" | "apfs" => 1,
-            _ => 2,
-        };
+        let two = 1 + usize::from(tells_capitals(kind));
         assert_eq!(case.len(), two, "{kind} {case:?}");
         if cfg!(not(target_os = "macos")) {
             assert_eq!(accents.len(), 2, "{kind} {accents:?}");
