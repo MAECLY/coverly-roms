@@ -438,3 +438,58 @@ fn an_update_beside_its_game_on_the_card() {
     );
     assert!(titles(&o, Only::Nowhere).is_empty());
 }
+
+/// What is in a folder that no system claims was not read.
+#[test]
+fn the_folders_of_no_system_are_told() {
+    let mut p = Pair::new(&[("gba/A.gba", &noise(500))]);
+    put(&p.path("One"), "roms/gba/A.gba", &noise(500), T);
+    put(&p.path("One"), "roms/Mis juegos/B.gba", &noise(600), T);
+    let one = p.compared("One");
+    let folders = |p: &Pair| column(&of(p), "unknown_folders");
+    assert_eq!(folders(&p), serde_json::json!(["Mis juegos"]));
+    // The next read says what there is then.
+    std::fs::remove_dir_all(p.path("One/roms/Mis juegos")).unwrap();
+    p.read(&one);
+    assert_eq!(folders(&p), serde_json::json!([]));
+}
+
+/// A read of before did not keep them: what it lacks may be in one of them.
+#[test]
+fn without_its_folders_nothing_is_said_to_be_missing() {
+    let mut p = Pair::new(&[("gba/A.gba", &noise(500)), ("nes/B.nes", &noise(600))]);
+    put(&p.path("One"), "roms/gba/A.gba", &noise(500), T);
+    let one = p.compared("One");
+    let sql = "UPDATE device_storages SET folders_json = NULL";
+    p.f.db.conn().execute(sql, []).unwrap();
+    let o = of(&p);
+    assert_eq!(
+        cells(&o),
+        [("A", vec![Cell::Same]), ("B", vec![Cell::CompareAgain])]
+    );
+    assert!(titles(&o, Only::Nowhere).is_empty());
+    assert_eq!(o.devices[0].maybe.len(), 1);
+    p.read(&one);
+    assert_eq!(titles(&of(&p), Only::Nowhere), ["B"]);
+}
+
+/// Two games with one title and one system, on one device.
+#[test]
+fn the_lines_of_a_device_have_an_id_that_stays() {
+    let mut p = Pair::new(&[("gba/A.gba", &noise(500))]);
+    put(&p.path("One"), "roms/gba/x/Hack.gba", &noise(700), T);
+    put(&p.path("One"), "roms/gba/y/Hack.gba", &noise(800), T);
+    let one = p.compared("One");
+    let ids = |p: &Pair| -> Vec<Option<String>> {
+        let rows = serde_json::to_value(of(p).rows).unwrap();
+        (rows.as_array().unwrap().iter())
+            .map(|r| r["device_game"].as_str().map(str::to_string))
+            .collect()
+    };
+    let before = ids(&p);
+    assert_eq!(before.len(), 3);
+    assert!(before[0].is_none() && before[1].is_some() && before[2].is_some());
+    assert_ne!(before[1], before[2]);
+    p.read(&one);
+    assert_eq!(ids(&p), before);
+}

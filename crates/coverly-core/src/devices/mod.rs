@@ -146,6 +146,9 @@ pub struct DeviceStorage {
     pub last_read_at: Option<i64>,
     /// Links it went past, from the storage: games may be behind them.
     pub skipped_links: Vec<String>,
+    /// Folders beside the ones of the systems that no system claims: what is
+    /// in them was not read. `None`: that read did not keep them.
+    pub unknown_folders: Option<Vec<String>>,
     /// Whether the user wants Coverly's own file on it.
     pub card_want: CardWant,
     /// The id in that file, the last time.

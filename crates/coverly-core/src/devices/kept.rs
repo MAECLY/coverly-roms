@@ -77,6 +77,8 @@ struct Before {
     last_read_at: Option<i64>,
     #[serde(default)]
     skipped_links: Vec<String>,
+    #[serde(default)]
+    unknown_folders: Option<Vec<String>>,
     /// Who the card of the answer says it is, for when the user confirms it.
     #[serde(default)]
     card: Option<(String, Option<Lineage>)>,
@@ -253,6 +255,7 @@ pub fn store_read(
                 games: kept.clone(),
                 last_read_at: storage.last_read_at,
                 skipped_links: storage.skipped_links.clone(),
+                unknown_folders: storage.unknown_folders.clone(),
                 card: None,
             }),
         };
@@ -351,7 +354,8 @@ pub fn store_read(
            disk_free = COALESCE(?4, disk_free), fat32 = COALESCE(?5, fat32),
            last_seen_at = ?6, last_read_at = ?6, links_json = COALESCE(?7, links_json),
            cluster = COALESCE(?8, cluster), art_place = COALESCE(?9, art_place),
-           android = max(COALESCE(android, 0), ?10) WHERE id = ?1",
+           android = max(COALESCE(android, 0), ?10),
+           folders_json = COALESCE(?11, folders_json) WHERE id = ?1",
         params![
             read.storage_id,
             read.path.to_string_lossy(),
@@ -366,6 +370,9 @@ pub fn store_read(
             read.cluster.map(bytes),
             read.art_place.map(ArtPlace::as_str),
             read.android,
+            (read.only.is_none())
+                .then(|| to_json(&read.unknown_folders))
+                .transpose()?,
         ],
     )?;
     if let Some((id, line)) = card.filter(|_| own) {
@@ -778,12 +785,13 @@ fn go_back(tx: &Transaction<'_>, storage_id: &str) -> Result<(), DeviceError> {
     }
     tx.execute(
         "UPDATE device_storages SET before_json = NULL, sample_json = ?2, last_read_at = ?3,
-           links_json = ?4 WHERE id = ?1",
+           links_json = ?4, folders_json = ?5 WHERE id = ?1",
         params![
             storage_id,
             to_json(&before.sample)?,
             before.last_read_at,
-            to_json(&before.skipped_links)?
+            to_json(&before.skipped_links)?,
+            (before.unknown_folders.as_ref()).map(to_json).transpose()?
         ],
     )?;
     Ok(())

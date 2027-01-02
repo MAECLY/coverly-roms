@@ -119,6 +119,8 @@ pub struct Column {
     pub unsettled: usize,
     /// The links that were not followed: what is in them is not known.
     pub skipped_links: Vec<String>,
+    /// The folders that no system claims: nor is what is in these.
+    pub unknown_folders: Vec<String>,
     /// The systems that the user does not take there.
     pub off: Vec<String>,
 }
@@ -127,6 +129,8 @@ pub struct Column {
 pub struct Line {
     /// Of the library; `None`: it is only on a device.
     pub game: Option<String>,
+    /// Without one, the game of the device: its title may be of two.
+    pub device_game: Option<String>,
     pub system_id: String,
     pub title: String,
     /// One for each column.
@@ -141,6 +145,7 @@ impl Line {
         Line {
             key: fold(&title),
             game,
+            device_game: None,
             system_id,
             title,
             cells,
@@ -226,10 +231,13 @@ pub fn overview(db: &LibraryDb) -> Result<Overview, DeviceError> {
             .filter(|s| s.accepted == Some(false))
             .map(|s| s.system_id)
             .collect();
+        // A read from before Coverly kept them: a game may be in one.
+        let folders_known = (device.storages.iter()).all(|s| s.unknown_folders.is_some());
         // Of a game without a copy there.
         let away = |system: &str| match last_read_at {
             None => Cell::NeverRead,
             Some(_) if off.contains(system) => Cell::SystemOff,
+            Some(_) if !folders_known => Cell::CompareAgain,
             Some(_) => Cell::NotThere,
         };
         for line in lines.values_mut() {
@@ -248,7 +256,10 @@ pub fn overview(db: &LibraryDb) -> Result<Overview, DeviceError> {
                 let mut cells = vec![Cell::Blank; devices.len()];
                 cells[i] = there;
                 unsettled += usize::from(there.may_be_there());
-                alone.push(Line::new(None, row.system_id, side.title, cells));
+                alone.push(Line {
+                    device_game: Some(side.id),
+                    ..Line::new(None, row.system_id, side.title, cells)
+                });
                 continue;
             };
             let Some(cell) = (lines.get_mut(&*game.id)).and_then(|l| l.cells.last_mut()) else {
@@ -281,6 +292,9 @@ pub fn overview(db: &LibraryDb) -> Result<Overview, DeviceError> {
             unsettled,
             skipped_links: (device.storages.iter())
                 .flat_map(|s| s.skipped_links.iter().cloned())
+                .collect(),
+            unknown_folders: (device.storages.iter())
+                .flat_map(|s| s.unknown_folders.iter().flatten().cloned())
                 .collect(),
             off: off
                 .into_iter()
