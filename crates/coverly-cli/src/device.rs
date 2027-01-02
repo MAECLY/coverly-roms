@@ -700,18 +700,24 @@ fn forget(db: &mut LibraryDb, args: &ForgetArgs) -> Result<(), Failure> {
     let data = device_remove::data_dir(args.data_dir.as_deref())?;
     for storage in &device.storages {
         let paused = paused_of(&data, &storage.id).map_err(|e| failure(e.into()))?;
-        let Some(PausedJob { job, kind }) = paused else {
+        let Some(PausedJob { job, kind, undoing }) = paused else {
             continue;
         };
+        let name = one_line(&device.nickname);
+        if undoing {
+            return Err(fail(format!(
+                "the undo of a job of {name} is not finished: finish it with \
+                 `coverly undo --job {job}`"
+            )));
+        }
         let how = match kind {
             JobKind::Bring => "import",
             _ => "sync",
         };
         return Err(fail(format!(
-            "a job of {}, or its undo, is not finished: go on with it with \
+            "a job of {name} is not finished: go on with it with \
              `coverly device {how} {} --apply --resume {job}`, or undo it with \
              `coverly undo --job {job}`",
-            one_line(&device.nickname),
             device.id,
         )));
     }

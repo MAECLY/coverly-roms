@@ -1896,6 +1896,9 @@ fn an_undo_that_stopped_is_only_undone() {
     let on = ["--resume", &job, "--yes-this-card"];
     (c.apply(&id, &on).assert().code(1)).stderr(contains(format!("coverly undo --job {job}")));
     assert_eq!(tree(&c.path("Uno 1")), there);
+    // To forget it, the way that does not go on is not told.
+    let forget = (c.writes(&["device", "forget", &id]).assert()).code(1);
+    forget.stderr(contains(format!("coverly undo --job {job}")).and(contains("--resume").not()));
     let undo = ["undo", "--job", &job, "--yes-this-card"];
     c.writes(&undo).assert().success();
     let names = |card| others(&c, card).into_keys().collect::<Vec<_>>();
