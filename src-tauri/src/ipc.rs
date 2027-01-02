@@ -26,6 +26,8 @@ use crate::dedupe::DedupeEvents;
 use crate::device_choice::{ChoiceOf, GameOnDevice};
 use crate::device_copy::{self, CopyAnswer, CopyPlan, DeviceCopyView, JobGoes, JobRequest};
 use crate::device_follow::{follow_collections, look_again};
+use crate::device_kept::KeptCard;
+use crate::device_out::{self, ChangeView, OutGames, RemovalView};
 use crate::devices::{
     self, AddDevice, Answer, CardFileAction, DecideGames, DeviceChange, DeviceEvents,
     DeviceReadEvent, DevicesView, PickGames, PlaceView, ProbeView,
@@ -60,6 +62,7 @@ use crate::AppHost;
 use coverly_core::devices::answers::Answers;
 use coverly_core::devices::choice::{ChoicePart, Picked, Take};
 use coverly_core::devices::draft::{Choice, Draft, DraftSpace};
+use coverly_core::devices::keep::Emptied;
 use coverly_core::devices::space::Space;
 use coverly_core::devices::store::SystemPatch;
 use coverly_core::devices::template::Offers;
@@ -676,6 +679,83 @@ pub async fn apply_device_sync(
         device_copy::apply_device_sync(&host, &id, &token, said_yes, large, &events)
     })
     .await
+}
+
+/// What removing games of a device would do, and what stays. Nothing is
+/// written.
+#[tauri::command]
+pub async fn plan_device_removal(
+    app: AppHandle,
+    id: String,
+    of: OutGames,
+) -> Result<RemovalView, IpcError> {
+    blocking(move || app.state::<AppState>().plan_device_removal(&id, of)).await
+}
+
+/// Removes the games of the list `token`, telling `device-copy`.
+#[tauri::command]
+pub async fn apply_device_removal(
+    app: AppHandle,
+    id: String,
+    token: String,
+    said_yes: bool,
+) -> Result<CopyAnswer<RemovalView>, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        device_out::apply_device_removal(&host, &id, &token, said_yes, &events)
+    })
+    .await
+}
+
+/// What changing games of a device for the version of the library would do.
+#[tauri::command]
+pub async fn plan_device_change(
+    app: AppHandle,
+    id: String,
+    games: Vec<String>,
+) -> Result<ChangeView, IpcError> {
+    blocking(move || app.state::<AppState>().plan_device_change(&id, &games)).await
+}
+
+/// Changes the versions of the list `token`, telling `device-copy`.
+#[tauri::command]
+pub async fn apply_device_change(
+    app: AppHandle,
+    id: String,
+    token: String,
+    said_yes: bool,
+) -> Result<CopyAnswer<ChangeView>, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        device_out::apply_device_change(&host, &id, &token, said_yes, &events)
+    })
+    .await
+}
+
+/// What this computer keeps of the games that left a card.
+#[tauri::command]
+pub async fn kept_files(app: AppHandle) -> Result<Vec<KeptCard>, IpcError> {
+    blocking(move || app.state::<AppState>().kept_files()).await
+}
+
+/// Deletes for good what those jobs keep.
+#[tauri::command]
+pub async fn empty_kept_files(
+    app: AppHandle,
+    jobs: Vec<String>,
+    also_only_copies: bool,
+) -> Result<Emptied, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .empty_kept_files(&jobs, also_only_copies)
+    })
+    .await
+}
+
+/// Whether the version compatible with RetroAchievements goes to a device.
+#[tauri::command]
+pub async fn prefer_device_ra(app: AppHandle, id: String, on: bool) -> Result<(), IpcError> {
+    blocking(move || app.state::<AppState>().prefer_device_ra(&id, on)).await
 }
 
 /// The question or the list of a device is closed: its card is let go.

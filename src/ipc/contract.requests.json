@@ -527,6 +527,7 @@
     "status": "only-library",
     "todo": null,
     "chosen": false,
+    "there": false,
     "system": null,
     "text": "",
     "by_size": true,
@@ -549,6 +550,7 @@
         "status": null,
         "todo": "to-copy",
         "chosen": false,
+        "there": false,
         "system": null,
         "text": "",
         "by_size": false,
@@ -567,6 +569,7 @@
         "status": null,
         "todo": "to-decide",
         "chosen": false,
+        "there": false,
         "system": null,
         "text": "",
         "by_size": false,
@@ -583,6 +586,7 @@
         "status": null,
         "todo": "to-decide",
         "chosen": false,
+        "there": false,
         "system": null,
         "text": "",
         "by_size": false,
@@ -611,6 +615,7 @@
         "status": null,
         "todo": "to-copy",
         "chosen": false,
+        "there": false,
         "system": null,
         "text": "",
         "by_size": false,
@@ -649,5 +654,23 @@
     "job": "20261225-101500-000000000",
     "token": "2",
     "only_what_matches": true
+  },
+  "device_out_games": {
+    "games": ["dg1"],
+    "only_known": true
+  },
+  "device_out_filter": {
+    "filter": {
+      "status": null,
+      "todo": null,
+      "chosen": false,
+      "there": true,
+      "system": "snes",
+      "text": "",
+      "by_size": false,
+      "offset": 0,
+      "limit": 200
+    },
+    "except": ["dg2"]
   }
 }

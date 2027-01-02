@@ -4,6 +4,8 @@ pub mod dedupe;
 pub mod device_choice;
 pub mod device_copy;
 pub mod device_follow;
+pub mod device_kept;
+pub mod device_out;
 pub mod devices;
 pub mod error;
 mod fullscreen;
@@ -178,6 +180,13 @@ pub fn run() {
             ipc::game_on_devices,
             ipc::plan_device_sync,
             ipc::apply_device_sync,
+            ipc::plan_device_removal,
+            ipc::apply_device_removal,
+            ipc::plan_device_change,
+            ipc::apply_device_change,
+            ipc::kept_files,
+            ipc::empty_kept_files,
+            ipc::prefer_device_ra,
             ipc::close_device_sync,
             ipc::stop_device_sync,
             ipc::resume_device_sync,

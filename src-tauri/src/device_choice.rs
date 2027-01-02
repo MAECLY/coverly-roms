@@ -6,8 +6,8 @@ use std::collections::HashSet;
 
 use coverly_core::devices::answers::{answers, forget_answers, whole_space, Answers};
 use coverly_core::devices::choice::{
-    forget_system, set_item, set_rule, set_system_goes, set_system_rule, take_all, ChoicePart,
-    Picked, Take,
+    forget_system, prefer_ra, set_item, set_rule, set_system_goes, set_system_rule, take_all,
+    ChoicePart, Picked, Take,
 };
 use coverly_core::devices::draft::{
     choice, draft_space, on_device, take_draft, Choice, Draft, DraftSpace, GameOn, Which,
@@ -240,5 +240,12 @@ impl AppState {
     pub fn take_whole_library(&self, id: &str, on: bool) -> Result<(), IpcError> {
         let (mut db, _) = self.require_library_db()?;
         Ok(take_all(&mut db, id, on)?)
+    }
+
+    /// Of several versions of a game, the one compatible with
+    /// RetroAchievements goes.
+    pub fn prefer_device_ra(&self, id: &str, on: bool) -> Result<(), IpcError> {
+        let (mut db, _) = self.require_library_db()?;
+        Ok(prefer_ra(&mut db, id, on)?)
     }
 }

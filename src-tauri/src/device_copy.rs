@@ -1,6 +1,7 @@
-//! Copying to a device (devices spec §11.4): the list, the question of which
-//! card it is, the copy in its own thread, going on with one that stopped,
-//! undoing it, and ejecting the card. One at a time.
+//! What is written on the card of a device (devices spec §11.4 and §11.6):
+//! the list, the question of which card it is, the work in its own thread,
+//! going on with one that stopped, undoing it, and ejecting the card. One at
+//! a time. What takes games off a card is listed in `device_out.rs`.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -9,13 +10,23 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use coverly_core::devices::card_file::WriteEnv;
+use coverly_core::devices::change::{
+    change_games, resume_change, ChangePlan, ChangeReport, ChangeWhy,
+};
 use coverly_core::devices::copy::{copy_games, CopyEnv, CopyProgress, CopyReport, CopyWhy, Paused};
 use coverly_core::devices::detect::device_profiles;
 use coverly_core::devices::finish::{finish_job, look_again, look_waits, FinishEnv, SecondLook};
-use coverly_core::devices::journal::{device_job, paused_job, DeviceJob, GameState, JobGame};
+use coverly_core::devices::journal::{
+    device_job, paused_job, DeviceJob, GameState, JobGame, JobOut, OutState,
+};
 use coverly_core::devices::leave::{ask_to_write, Asked, CardFace, WriteLeave, WriteProof};
 use coverly_core::devices::plan::{plan_sync, ArtQuery, DevicePlan, ItemOf, PlanQuery};
+use coverly_core::devices::put_back::{
+    put_back_kept, resume_removal, undo_removal, RemovalUndo, StaysOff,
+};
 use coverly_core::devices::read::ReadEnv;
+use coverly_core::devices::removal::RemovalPlan;
+use coverly_core::devices::remove::{remove_games_from, RemovalReport};
 use coverly_core::devices::resume::{left_of, looks_as_left, resume_copy, storage_of, LeftSays};
 use coverly_core::devices::store::{DevicePatch, SystemPatch};
 use coverly_core::devices::undo::{close_job, undo_copy, DeviceUndo};
@@ -39,11 +50,34 @@ use crate::state::AppState;
 
 const WAIT: Duration = Duration::from_millis(50);
 
-/// A copy that stopped, on the card of its device.
+/// What a job does on a card.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Task {
+    #[default]
+    Copy,
+    /// It takes games off.
+    Remove,
+    /// It changes games for the version of the library.
+    Change,
+}
+
+impl Task {
+    pub(crate) fn of(job: &DeviceJob) -> Task {
+        match (job.is_change(), job.is_removal()) {
+            (true, _) => Task::Change,
+            (_, true) => Task::Remove,
+            _ => Task::Copy,
+        }
+    }
+}
+
+/// A job that stopped, on the card of its device.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DeviceJobCard {
     pub job: String,
-    /// Games copied; or undone, of an undo that stopped.
+    pub task: Task,
+    /// Games copied, removed or changed; or undone, of an undo that stopped.
     pub done: usize,
     pub of: usize,
     pub undoing: bool,
@@ -58,7 +92,9 @@ pub struct DeviceJobCard {
 pub struct CopyQuestion {
     pub nickname: String,
     pub face: CardFace,
-    /// How many games an undo would take out; `None`: it is not one.
+    pub task: Task,
+    /// How many games an undo would take out, or put back if the job took
+    /// them off; `None`: it is not one.
     pub undo: Option<usize>,
     /// And how many pictures.
     pub pictures: usize,
@@ -84,11 +120,11 @@ pub struct CopyPlan {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum CopyAnswer {
+pub enum CopyAnswer<P = CopyPlan> {
     Started,
     /// Something changed since the list: this is the one of now.
     Expired {
-        plan: Box<CopyPlan>,
+        plan: Box<P>,
     },
     /// Which card it is has to be said, with this `token`.
     Ask {
@@ -141,13 +177,31 @@ pub struct NotCopied {
     pub why: CopyWhy,
 }
 
-/// How a copy or an undo ended, by the titles of its games.
+/// A game that stays on the card as it was.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct NotTaken {
+    pub title: String,
+    pub why: ChangeWhy,
+}
+
+/// How a job or an undo ended, by the titles of its games.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct CopyEnd {
     pub job: String,
+    pub task: Task,
     pub of: usize,
-    /// Copied, or undone.
+    /// Copied, removed, changed or undone.
     pub done: Vec<String>,
+    /// The ones that were not removed, or not changed.
+    pub not_taken: Vec<NotTaken>,
+    /// How many of the ones that left the card have a copy on this computer.
+    pub kept: usize,
+    /// The files that could not be deleted: they are on the card.
+    pub stayed: Vec<String>,
+    /// The ones that an undo did not put back. It can be undone again.
+    pub not_back: Vec<StaysOff>,
+    /// The pictures of the new versions that were not copied.
+    pub change_pictures_failed: usize,
     pub failed: Vec<NotCopied>,
     /// They were not on the card any more.
     pub gone: Vec<String>,
@@ -194,6 +248,7 @@ pub struct DeviceCopyView {
     pub id: String,
     pub nickname: String,
     pub kind: CopyKind,
+    pub task: Task,
     pub state: CopyState,
     /// From 1; 0 before the first one.
     pub game: usize,
@@ -206,30 +261,35 @@ pub struct DeviceCopyView {
 }
 
 /// The card that is held while a question about it is on screen.
-struct Question {
-    token: String,
-    of: Of,
-    asked: Asked,
+pub(crate) struct Question {
+    pub token: String,
+    pub of: Of,
+    pub asked: Asked,
 }
 
 /// The list on screen.
-struct List {
-    token: String,
-    device: String,
-    stamp: String,
-    all_covers: bool,
+pub(crate) struct List {
+    pub token: String,
+    pub device: String,
+    pub stamp: String,
+    pub what: ListOf,
+}
+
+pub(crate) enum ListOf {
+    Copy { all_covers: bool },
+    Out(crate::device_out::Out),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Of {
+pub(crate) enum Of {
     Device(String),
     Job(String),
 }
 
 #[derive(Default)]
-struct Slot {
-    question: Option<Question>,
-    list: Option<List>,
+pub(crate) struct Slot {
+    pub question: Option<Question>,
+    pub list: Option<List>,
     view: Option<DeviceCopyView>,
     cancel: Arc<AtomicBool>,
 }
@@ -242,7 +302,7 @@ pub(crate) struct Copying {
 }
 
 impl Copying {
-    fn lock(&self) -> MutexGuard<'_, Slot> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Slot> {
         self.slot.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -250,13 +310,13 @@ impl Copying {
         self.running.load(Ordering::SeqCst)
     }
 
-    fn token(&self) -> String {
+    pub(crate) fn token(&self) -> String {
         self.tokens.fetch_add(1, Ordering::Relaxed).to_string()
     }
 }
 
 /// Marks that a copy runs until it drops, also when its thread panics.
-struct Running<H: StateHost> {
+pub(crate) struct Running<H: StateHost> {
     host: H,
     _library: OwnedManualWrite,
 }
@@ -273,20 +333,33 @@ impl<H: StateHost> Drop for Running<H> {
     }
 }
 
-enum Job {
+pub(crate) enum Job {
     Copy(Box<DevicePlan>),
+    Remove(Box<RemovalPlan>),
+    Change(Box<ChangePlan>),
     On(String),
-    Back { job: String, only: bool },
+    Back {
+        job: String,
+        only: bool,
+    },
+    /// Only what this computer keeps of it is left.
+    Kept(String),
 }
 
 enum Done {
     Copy(CopyReport),
+    Removed(RemovalReport),
+    Changed(ChangeReport),
     Undo(DeviceUndo),
+    PutBack(RemovalUndo),
 }
 
 impl AppState {
     /// The locations that are connected, by id.
-    fn connected_roots(&self, db: &LibraryDb) -> Result<HashMap<String, PathBuf>, IpcError> {
+    pub(crate) fn connected_roots(
+        &self,
+        db: &LibraryDb,
+    ) -> Result<HashMap<String, PathBuf>, IpcError> {
         let roots = db.roots(&*self.resolver())?.into_iter();
         Ok(roots.filter_map(|r| Some((r.id, r.path?))).collect())
     }
@@ -314,13 +387,15 @@ impl AppState {
         // closed.
         let read = device_job(data_dir, &job).ok();
         let (undoing, done, of) = read.as_ref().map_or((false, 0, 0), how_far);
-        let pictures = read.as_ref().is_some_and(|j| j.is_of_pictures());
+        let task = read.as_ref().map_or(Task::Copy, Task::of);
+        let pictures = task == Task::Copy && read.as_ref().is_some_and(|j| j.is_of_pictures());
         let pictures_left = match read.as_ref().map(left_of) {
-            Some((0, left)) if !pictures && !undoing => left,
+            Some((0, left)) if task == Task::Copy && !pictures && !undoing => left,
             _ => 0,
         };
         Ok(Some(DeviceJobCard {
             pictures,
+            task,
             job,
             done,
             of,
@@ -349,6 +424,38 @@ impl AppState {
     /// while it has to be asked
     /// which one it is.
     pub fn plan_device_sync(&self, id: &str, all_covers: bool) -> Result<CopyPlan, IpcError> {
+        let (db, device, asked) = self.may_list(id)?;
+        let plan = self.plan_of(&db, &device, &asked, all_covers)?;
+        let tried = (device_profiles().iter())
+            .any(|p| p.profile.id == device.profile_id && p.tried.is_some());
+        let token = self.devices.copying.token();
+        let proven = asked.proof() == WriteProof::Proven;
+        let shown = CopyPlan {
+            token: token.clone(),
+            question: which_card(&device, &asked, Task::Copy),
+            large: plan.space.adds >= large_transfer_threshold(),
+            tried,
+            plan,
+        };
+        let mut slot = self.devices.copying.lock();
+        slot.list = Some(List {
+            token: token.clone(),
+            device: id.to_string(),
+            stamp: shown.plan.stamp.clone(),
+            what: ListOf::Copy { all_covers },
+        });
+        // One that proves itself is held from the button on.
+        slot.question = (!proven).then(|| Question {
+            token,
+            of: Of::Device(id.to_string()),
+            asked,
+        });
+        Ok(shown)
+    }
+
+    /// The device and its card, if a list of what would be written on it can
+    /// be made now. The one that was on screen is closed.
+    pub(crate) fn may_list(&self, id: &str) -> Result<(LibraryDb, Device, Asked), IpcError> {
         if self.devices.copying.is_running() {
             return Err(IpcError::JobRunning);
         }
@@ -372,42 +479,10 @@ impl AppState {
             return Err(IpcError::BadRequest("the device was never read".into()));
         }
         let asked = self.ask(&db, &stored.id)?;
-        let plan = self.plan_of(&db, &device, &asked, all_covers)?;
-        let tried = (device_profiles().iter())
-            .any(|p| p.profile.id == device.profile_id && p.tried.is_some());
-        let token = self.devices.copying.token();
-        let proven = asked.proof() == WriteProof::Proven;
-        let shown = CopyPlan {
-            token: token.clone(),
-            question: (!proven).then(|| CopyQuestion {
-                nickname: device.nickname.clone(),
-                face: asked.face().clone(),
-                undo: None,
-                pictures: 0,
-                only_covers: true,
-                sure: false,
-            }),
-            large: plan.space.adds >= large_transfer_threshold(),
-            tried,
-            plan,
-        };
-        let mut slot = self.devices.copying.lock();
-        slot.list = Some(List {
-            token: token.clone(),
-            device: id.to_string(),
-            stamp: shown.plan.stamp.clone(),
-            all_covers,
-        });
-        // One that proves itself is held from the button on.
-        slot.question = (!proven).then(|| Question {
-            token,
-            of: Of::Device(id.to_string()),
-            asked,
-        });
-        Ok(shown)
+        Ok((db, device, asked))
     }
 
-    fn ask(&self, db: &LibraryDb, storage: &str) -> Result<Asked, IpcError> {
+    pub(crate) fn ask(&self, db: &LibraryDb, storage: &str) -> Result<Asked, IpcError> {
         let env = WriteEnv {
             resolver: &*self.resolver(),
             answers: &self.devices.answers(),
@@ -423,11 +498,23 @@ impl AppState {
         asked: &Asked,
         all_covers: bool,
     ) -> Result<DevicePlan, IpcError> {
+        self.with_plan_query(db, device, all_covers, |query| {
+            plan_sync(db, device, asked.path(), &query)
+        })
+    }
+
+    pub(crate) fn with_plan_query<T>(
+        &self,
+        db: &LibraryDb,
+        device: &Device,
+        all_covers: bool,
+        f: impl FnOnce(PlanQuery) -> Result<T, DeviceError>,
+    ) -> Result<T, IpcError> {
         let library = db.library()?;
         let library = library.ok_or_else(|| IpcError::BadRequest("no library".into()))?;
         let layout = self.library_layout(&library)?;
         let (_, base) = self.query_for_device(db, &device.id)?;
-        let query = PlanQuery {
+        Ok(f(PlanQuery {
             systems: &SystemDb::builtin(),
             resolver: &*self.resolver(),
             roots: &self.connected_roots(db)?,
@@ -438,11 +525,10 @@ impl AppState {
                 of_all: all_covers,
             }),
             cancel: &AtomicBool::new(false),
-        };
-        Ok(plan_sync(db, device, asked.path(), &query)?)
+        })?)
     }
 
-    fn accept(
+    pub(crate) fn accept(
         &self,
         db: &mut LibraryDb,
         asked: Asked,
@@ -467,8 +553,9 @@ impl AppState {
         let tag = job.device.as_ref()?;
         let read = device_job(self.base_dirs().1, &job.job).ok();
         let id = storage_of(db, tag).ok().map(|(device, _)| device.id);
+        let task = read.as_ref().map_or(Task::Copy, Task::of);
         let (undoing, games, of) = match &read {
-            Some(j) if j.is_undoing() => how_far(j),
+            Some(j) if j.is_undoing() || task != Task::Copy => how_far(j),
             Some(j) => (false, job.entries, count(j)),
             None => (false, job.entries, 0),
         };
@@ -481,7 +568,8 @@ impl AppState {
             games,
             of,
             undoing,
-            pictures: read.is_some_and(|j| j.is_of_pictures()),
+            pictures: task == Task::Copy && read.is_some_and(|j| j.is_of_pictures()),
+            task,
         })
     }
 
@@ -678,9 +766,43 @@ impl AppState {
     }
 }
 
-/// Whether it is an undo that stopped; how many of its games are copied, or
-/// undone; and of how many.
+/// «Is it this card?», of a list. `None`: the card says it by itself.
+pub(crate) fn which_card(device: &Device, asked: &Asked, task: Task) -> Option<CopyQuestion> {
+    (asked.proof() != WriteProof::Proven).then(|| CopyQuestion {
+        nickname: device.nickname.clone(),
+        face: asked.face().clone(),
+        task,
+        undo: None,
+        pictures: 0,
+        only_covers: true,
+        sure: false,
+    })
+}
+
+/// The games that the job took off the card, also only in part, and the ones
+/// that are there again.
+fn outs_of(job: &DeviceJob) -> (usize, usize) {
+    let count = |of: fn(&JobOut) -> bool| job.outs.iter().filter(|o| of(o)).count();
+    (
+        count(|o| {
+            use OutState::{Done, Going, Open, Undoing};
+            matches!(o.state, Done | Going | Open | Undoing)
+        }),
+        count(|o| o.state == OutState::Undone),
+    )
+}
+
+/// Whether it is an undo that stopped; how many of its games are copied,
+/// removed, changed or undone; and of how many.
 fn how_far(job: &DeviceJob) -> (bool, usize, usize) {
+    if Task::of(job) != Task::Copy {
+        let (out, back) = outs_of(job);
+        if job.is_undoing() {
+            return (true, back, out + back);
+        }
+        let done = job.outs.iter().filter(|o| o.state == OutState::Done);
+        return (false, done.count(), count(job));
+    }
     if job.is_undoing() {
         let (undone, of) = job.undone();
         return (true, undone, of);
@@ -708,9 +830,10 @@ fn only_covers(job: &DeviceJob) -> bool {
 
 /// 0: its list cannot be read.
 fn count(job: &DeviceJob) -> usize {
-    match job.is_list_lost() {
-        true => 0,
-        false => job.count(),
+    match (job.is_list_lost(), Task::of(job)) {
+        (true, _) => 0,
+        (_, Task::Copy) => job.count(),
+        _ => job.planned_outs.len(),
     }
 }
 
@@ -739,12 +862,14 @@ pub fn apply_device_sync<H: StateHost + Clone>(
         let mut slot = state.devices.copying.lock();
         (slot.list.take(), slot.question.take())
     };
-    let all_covers = list.as_ref().is_some_and(|l| l.all_covers);
+    let covers = |l: &List| matches!(l.what, ListOf::Copy { all_covers: true });
+    let is_copy = |l: &List| matches!(l.what, ListOf::Copy { .. });
+    let all_covers = list.as_ref().is_some_and(covers);
     let expired = || {
         let plan = Box::new(state.plan_device_sync(id, all_covers)?);
         Ok(CopyAnswer::Expired { plan })
     };
-    let Some(list) = list.filter(|l| l.token == token && l.device == id) else {
+    let Some(list) = list.filter(|l| l.token == token && l.device == id && is_copy(l)) else {
         return expired();
     };
     let (mut db, _) = state.require_library_db()?;
@@ -774,7 +899,7 @@ pub fn apply_device_sync<H: StateHost + Clone>(
     let mut items = plan.items();
     items.retain(|g| g.of != ItemOf::List);
     let games = items.chunk_by(|a, b| a.game == b.game).count();
-    let running = begin(host, &device, CopyKind::Copy, games)?;
+    let running = begin(host, &device, CopyKind::Copy, Task::Copy, games)?;
     let leave = state.accept(&mut db, asked, &stored, said_yes);
     let leave = leave.inspect_err(|_| forget_view(state))?;
     run(running, device, leave, Job::Copy(Box::new(plan)), events);
@@ -801,7 +926,15 @@ pub fn go_on<H: StateHost + Clone>(
     };
     let of = Of::Job(request.job.clone());
     let said = question.filter(|q| request.token.as_ref() == Some(&q.token) && q.of == of);
-    let job = device_job(state.base_dirs().1, &request.job)?;
+    let job = match device_job(state.base_dirs().1, &request.job) {
+        Ok(job) => job,
+        // What this computer keeps of it says by itself where it was.
+        Err(e) if goes == JobGoes::Back => {
+            return crate::device_kept::put_back(host, request, said, e.into(), events);
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let task = Task::of(&job);
     if goes == JobGoes::On && job.is_list_lost() {
         return Err(IpcError::DeviceListLost);
     }
@@ -831,15 +964,24 @@ pub fn go_on<H: StateHost + Clone>(
     let sure = asked.proof() == WriteProof::Proven
         && says == LeftSays::Same
         && storage_id == job.tag.storage;
-    let (undone, whole) = job.undone();
-    let to_undo = whole - undone;
+    let (games_there, to_undo) = match task {
+        Task::Copy => {
+            let (undone, whole) = job.undone();
+            (there(&job, false), whole - undone)
+        }
+        _ => (outs_of(&job).0, outs_of(&job).0),
+    };
     if !answered && (goes == JobGoes::Back || !sure) {
         let token = state.devices.copying.token();
         let question = CopyQuestion {
             nickname: device.nickname.clone(),
             face: asked.face().clone(),
-            undo: (goes == JobGoes::Back).then(|| there(&job, false)),
-            pictures: there(&job, true),
+            task,
+            undo: back.then_some(games_there),
+            pictures: match task {
+                Task::Copy => there(&job, true),
+                _ => 0,
+            },
             only_covers: only_covers(&job),
             sure,
         };
@@ -853,28 +995,29 @@ pub fn go_on<H: StateHost + Clone>(
     // A yes to deleting them says nothing of the card, that said it itself.
     let said_yes = answered && !sure;
     let (kind, games, what) = match goes {
-        JobGoes::On => (CopyKind::Copy, job.count(), Job::On(request.job.clone())),
+        JobGoes::On => (CopyKind::Copy, count(&job), Job::On(request.job.clone())),
         JobGoes::Back => {
             let (job, only) = (request.job.clone(), request.only_what_matches);
             (CopyKind::Undo, to_undo, Job::Back { job, only })
         }
     };
-    let running = begin(host, &device, kind, games)?;
+    let running = begin(host, &device, kind, task, games)?;
     let leave = state.accept(&mut db, asked, &stored, said_yes);
     let leave = leave.inspect_err(|_| forget_view(state))?;
     run(running, device, leave, what, events);
     Ok(CopyAnswer::Started)
 }
 
-fn forget_view(state: &AppState) {
+pub(crate) fn forget_view(state: &AppState) {
     state.devices.copying.lock().view = None;
 }
 
 /// Nobody else writes from here on, and the next reads wait.
-fn begin<H: StateHost + Clone>(
+pub(crate) fn begin<H: StateHost + Clone>(
     host: &H,
     device: &Device,
     kind: CopyKind,
+    task: Task,
     games: usize,
 ) -> Result<Running<H>, IpcError> {
     let state = host.state();
@@ -889,6 +1032,7 @@ fn begin<H: StateHost + Clone>(
         id: device.id.clone(),
         nickname: device.nickname.clone(),
         kind,
+        task,
         state: CopyState::Running,
         game: 0,
         games,
@@ -905,7 +1049,7 @@ fn begin<H: StateHost + Clone>(
     })
 }
 
-fn run<H: StateHost + Clone>(
+pub(crate) fn run<H: StateHost + Clone>(
     running: Running<H>,
     device: Device,
     leave: WriteLeave,
@@ -918,7 +1062,9 @@ fn run<H: StateHost + Clone>(
         .spawn(move || {
             let host = running.host.clone();
             let state = host.state();
-            let had_read = state.wait_for_reads(&device.id);
+            // Of one without its journal, nothing says what has to be read.
+            let read_it = matches!(job, Job::Kept(_));
+            let had_read = state.wait_for_reads(&device.id) || read_it;
             say(state, &*events, |_| {});
             tell(state, &*events);
             let ended = perform(state, &device, leave, job, &*events);
@@ -999,29 +1145,63 @@ fn perform(
         progress: &progress,
     };
     let stored = leave.storage().to_string();
+    let data_dir = state.base_dirs().1;
     let done = match &job {
         Job::Copy(plan) => Done::Copy(copy_games(&mut db, leave, plan, &env)?),
-        Job::On(job) => Done::Copy(resume_copy(&mut db, leave, job, &env)?),
+        Job::Remove(plan) => Done::Removed(remove_games_from(&mut db, leave, plan, &env)?),
+        Job::Change(plan) => Done::Changed(change_games(&mut db, leave, plan, &env)?),
+        Job::On(job) => match Task::of(&device_job(data_dir, job)?) {
+            Task::Copy => Done::Copy(resume_copy(&mut db, leave, job, &env)?),
+            Task::Remove => Done::Removed(resume_removal(&mut db, leave, job, &env)?),
+            Task::Change => Done::Changed(resume_change(&mut db, leave, job, &env)?),
+        },
         Job::Back { job, only } => {
             // How it was, to name its games when nothing of it is left.
-            let before = device_job(state.base_dirs().1, job)?;
-            let undone = undo_copy(&mut db, leave, job, *only, &env)?;
+            let before = device_job(data_dir, job)?;
+            let done = match Task::of(&before) {
+                Task::Copy => Done::Undo(undo_copy(&mut db, leave, job, *only, &env)?),
+                _ => Done::PutBack(undo_removal(&mut db, leave, job, *only, &env)?),
+            };
             return Ok(finish(
-                state,
-                device,
-                &mut db,
-                &stored,
-                before,
-                Done::Undo(undone),
-                events,
+                state, device, &mut db, &stored, before, done, events,
             ));
         }
+        Job::Kept(job) => {
+            let undone = put_back_kept(&mut db, leave, job, &env)?;
+            let mut end = CopyEnd {
+                job: job.clone(),
+                task: Task::Remove,
+                of: undone.back.len() + undone.stays.len(),
+                ..CopyEnd::default()
+            };
+            put_back_end(&mut end, &undone);
+            return Ok(end);
+        }
     };
-    let Done::Copy(report) = &done else {
-        unreachable!("an undo has returned")
+    let job = match &done {
+        Done::Copy(r) => &r.job,
+        Done::Removed(r) => &r.job,
+        Done::Changed(r) => &r.job,
+        Done::Undo(_) | Done::PutBack(_) => unreachable!("an undo has returned"),
     };
-    let after = device_job(state.base_dirs().1, &report.job)?;
+    let after = device_job(data_dir, job)?;
     Ok(finish(state, device, &mut db, &stored, after, done, events))
+}
+
+fn not_copied(named: &[(String, CopyWhy)], title: impl Fn(&String) -> String) -> Vec<NotCopied> {
+    let one = |(id, why): &(String, CopyWhy)| NotCopied {
+        title: title(id),
+        why: *why,
+    };
+    named.iter().map(one).collect()
+}
+
+/// What an undo of a job that took games off says.
+fn put_back_end(end: &mut CopyEnd, u: &RemovalUndo) {
+    log::info!("job {} undone: {} games are back", u.job, u.back.len());
+    (end.done, end.not_back) = (u.back.clone(), u.stays.clone());
+    end.lists_kept = not_copied(&u.lists_kept, String::clone);
+    end.paused = u.paused.clone();
 }
 
 /// Checks and reads what the job touched. What it did is told all the same
@@ -1039,36 +1219,77 @@ fn finish(
     let cancel = Arc::new(AtomicBool::new(false));
     state.devices.copying.lock().cancel = Arc::clone(&cancel);
     say(state, events, |v| v.state = CopyState::Finishing);
-    let titles = job.titles();
+    let task = Task::of(&job);
+    let mut titles = job.titles();
+    titles.extend(job.planned_outs.iter().map(|o| (&*o.id, &*o.title)));
     let title = |id: &String| titles.get(&**id).map_or(id.clone(), |t| t.to_string());
     let named = |ids: &[String]| ids.iter().map(title).collect::<Vec<String>>();
     let mut end = CopyEnd {
         job: job.job.clone(),
-        of: job.count(),
-        only_pictures: job.is_of_pictures(),
+        task,
+        of: count(&job),
+        only_pictures: task == Task::Copy && job.is_of_pictures(),
         only_covers: only_covers(&job),
         ..CopyEnd::default()
-    };
-    let not_copied = |failed: &[(String, CopyWhy)]| {
-        let one = |(id, why): &(String, CopyWhy)| NotCopied {
-            title: title(id),
-            why: *why,
-        };
-        failed.iter().map(one).collect::<Vec<_>>()
     };
     match &done {
         Done::Copy(r) => {
             (end.pictures, end.pictures_left) = (r.pictures.len(), r.pictures_left);
-            end.pictures_failed = not_copied(&r.pictures_failed);
-            end.lists_failed = not_copied(&r.lists_failed);
+            end.pictures_failed = not_copied(&r.pictures_failed, title);
+            end.lists_failed = not_copied(&r.lists_failed, title);
             log::info!("copy {}: {} games, {} left", r.job, r.done.len(), r.left);
             (end.done, end.gone) = (named(&r.done), named(&r.gone));
-            end.failed = not_copied(&r.failed);
+            end.failed = not_copied(&r.failed, title);
             (end.left, end.paused) = (r.left, r.paused.clone());
+        }
+        Done::Removed(r) => {
+            log::info!(
+                "job {}: {} games removed, {} left",
+                r.job,
+                r.removed.len(),
+                r.left
+            );
+            for g in &r.removed {
+                end.done.push(g.title.clone());
+                end.stayed.extend_from_slice(&g.stayed);
+            }
+            end.kept = r.removed.iter().filter(|g| g.kept).count();
+            let not = |(id, why): &(String, _)| NotTaken {
+                title: title(id),
+                why: ChangeWhy::Out { why: *why },
+            };
+            end.not_taken = r.failed.iter().map(not).collect();
+            end.lists_failed = not_copied(&r.lists_failed, title);
+            (end.left, end.paused) = (r.left, r.paused.clone());
+        }
+        Done::Changed(r) => {
+            log::info!(
+                "job {}: {} games changed, {} left",
+                r.job,
+                r.changed.len(),
+                r.left
+            );
+            for g in &r.changed {
+                end.done.push(g.title.clone());
+                end.stayed.extend_from_slice(&g.stayed);
+            }
+            end.kept = r.changed.iter().filter(|g| g.kept).count();
+            let not = |(id, why): &(String, _)| NotTaken {
+                title: title(id),
+                why: *why,
+            };
+            end.not_taken = r.failed.iter().map(not).collect();
+            end.change_pictures_failed = r.pictures_failed;
+            end.lists_failed = not_copied(&r.lists_failed, title);
+            (end.left, end.paused) = (r.left, r.paused.clone());
+        }
+        Done::PutBack(u) => {
+            put_back_end(&mut end, u);
+            end.of = outs_of(&job).0;
         }
         Done::Undo(u) => {
             (end.pictures, end.pictures_kept) = (u.pictures.len(), named(&u.pictures_kept));
-            end.lists_kept = not_copied(&u.lists_kept);
+            end.lists_kept = not_copied(&u.lists_kept, title);
             log::info!("copy {} undone: {} games", u.job, u.undone.len());
             (end.done, end.gone) = (named(&u.undone), named(&u.gone));
             let (undone, whole) = job.undone();
@@ -1091,7 +1312,7 @@ fn finish(
         }
     }
     end.not_kept |= end.paused == Some(Paused::CardFailed);
-    let is_undo = matches!(done, Done::Undo(_));
+    let is_undo = matches!(done, Done::Undo(_) | Done::PutBack(_));
     let still = match is_undo {
         // One that was undone whole has no journal any more.
         true => device_job(state.base_dirs().1, &job.job).map_or(vec![], |j| copied(&j)),
@@ -1103,7 +1324,7 @@ fn finish(
     }
     if end.not_kept || (is_undo && known && !still.is_empty()) {
         state.not_kept(&device.id, &job.job, still.clone());
-    } else if !is_undo || known {
+    } else if (!is_undo && task != Task::Remove) || known {
         state.devices.lock().not_kept.remove(&device.id);
     }
     if end.not_kept {

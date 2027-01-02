@@ -685,9 +685,11 @@ pub struct JobHistoryView {
 pub struct DeviceHistoryView {
     /// Its name when they were copied.
     pub nickname: String,
+    pub task: crate::device_copy::Task,
     /// The device that has that card now; `None` for a forgotten one.
     pub id: Option<String>,
-    /// The ones that were copied; of an undo that stopped, undone.
+    /// The ones that were copied, removed or changed; of an undo that
+    /// stopped, undone.
     pub games: usize,
     /// 0: its list cannot be read, and it cannot go on.
     pub of: usize,
