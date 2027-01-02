@@ -3,6 +3,7 @@ import type {
   DeviceCopyEnd,
   DeviceCopyView,
   DeviceHistory,
+  DeviceTask,
   PictureTally,
 } from '@/ipc/types';
 import { undoneOf } from '@/lib/deviceCopy';
@@ -30,9 +31,15 @@ export const endedWell = ({ end }: DeviceCopyView): boolean =>
   end !== null &&
   !end.paused &&
   !end.not_kept &&
-  [end.failed, end.waiting, end.in_use, end.partly].every(
-    (games) => games.length === 0,
-  );
+  [
+    end.failed,
+    end.waiting,
+    end.in_use,
+    end.partly,
+    end.not_taken,
+    end.not_back,
+    end.stayed,
+  ].every((games) => games.length === 0);
 
 /** «36 carátulas y 72 imágenes más». */
 export function picturesText(
@@ -79,6 +86,7 @@ export function copyText(
   locale: string,
   { boxed = false, ejected = false } = {},
 ): string {
+  if (view.task !== 'copy') return outText(t, view, locale, { ejected });
   const { nickname: name, kind, state, end } = view;
   const undoing = kind === 'undo';
   const n = (v: number) => new Intl.NumberFormat(locale).format(v);
@@ -115,13 +123,84 @@ export function copyText(
   return undoing || ejected ? how : `${how} ${say('canEject')}`;
 }
 
+/** The same, of games that were removed or changed. */
+function outText(
+  t: TFunction,
+  view: DeviceCopyView,
+  locale: string,
+  { ejected }: { ejected: boolean },
+): string {
+  const { nickname: name, kind, task, state, end } = view;
+  const undoing = kind === 'undo';
+  const say = (key: string, vars = {}) => t(`devices.out.${key}`, vars);
+  if (state === 'finishing') return say('finishing');
+  if (view.error)
+    return undoing
+      ? t('devices.copy.brokeUndo')
+      : say(`broke.${task}`, { name });
+  if (state === 'running' || !end)
+    return say(`${undoing ? 'undoing' : 'running'}.${task}`, { name });
+  const done = end.done.length;
+  const n = (v: number) => new Intl.NumberFormat(locale).format(v);
+  // Undone again, only for the lists of games that waited.
+  const again = undoing && !end.paused && end.of === 0;
+  const how = again
+    ? t(
+        `devices.copy.${end.lists_kept.length > 0 ? 'undoneNoList' : 'undoneList'}`,
+      )
+    : done < end.of
+      ? undoing
+        ? t('devices.copy.undonePartly', { done: n(done), of: n(end.of) })
+        : say(`partly.${task}`, { done: n(done), of: n(end.of) })
+      : counted(
+          t,
+          `devices.out.${undoing ? 'undone' : 'done'}.${task}`,
+          done,
+          locale,
+          { name },
+        );
+  if (end.paused)
+    return `${pausedText(t, end, name, undoing || end.paused.kind === 'stopped')} ${how}`;
+  return undoing || ejected || end.not_kept
+    ? how
+    : `${how} ${t('devices.copy.canEject')}`;
+}
+
+/** What the panel is about; `n` of its list, when there is one. */
+export function outTitle(
+  t: TFunction,
+  task: Exclude<DeviceTask, 'copy'>,
+  name: string,
+  locale: string,
+  { back = false, n = 0 } = {},
+): string {
+  const key = 'devices.out.title.';
+  if (back)
+    return t(`${key}${task === 'remove' ? 'backRemove' : 'backChange'}`, {
+      name,
+    });
+  return n > 0
+    ? counted(t, `${key}${task}`, n, locale, { name })
+    : t(`${key}${task}Any`, { name });
+}
+
 /** «12 juegos a Mi Anbernic»; of an undo that stopped, how far it got. */
 export function copiedText(
   t: TFunction,
-  { nickname: name, games, of, undoing, pictures }: DeviceHistory,
+  { task, nickname: name, games, of, undoing, pictures }: DeviceHistory,
   locale: string,
 ): string {
   const n = new Intl.NumberFormat(locale);
+  if (task !== 'copy') {
+    const key = task === 'remove' ? 'removed' : 'changed';
+    return undoing || games < of
+      ? t(`jobs.${undoing ? 'outUndoing' : `${key}Partly`}`, {
+          name,
+          done: n.format(games),
+          of: n.format(of),
+        })
+      : counted(t, `jobs.${key}`, games, locale, { name });
+  }
   const what = pictures ? 'Pictures' : '';
   return undoing || games < of
     ? t(`jobs.${undoing ? 'copiedUndoing' : 'copiedPartly'}${what}`, {
@@ -139,3 +218,11 @@ export const systemsText = (
   locale: string,
 ): string =>
   new Intl.ListFormat(locale).format(ids.map((id) => names[id] ?? id));
+
+/** What «Darlo por terminado» leaves as it is. */
+export const closeHint = (t: TFunction, task: DeviceTask) =>
+  t(
+    task === 'copy'
+      ? 'devices.copy.closeHint'
+      : `devices.out.closeHint.${task}`,
+  );

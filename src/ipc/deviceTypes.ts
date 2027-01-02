@@ -424,6 +424,8 @@ export interface DeviceRowsQuery {
   todo: DeviceTodo | null;
   /** Only the ones that go. */
   chosen: boolean;
+  /** Only the ones that are on the device. */
+  there: boolean;
   system: string | null;
   text: string;
   by_size: boolean;

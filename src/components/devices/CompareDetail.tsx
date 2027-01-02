@@ -13,6 +13,7 @@ import { bringNotes, bringOf, collectionName } from '@/lib/deviceChoice';
 import { cutWhere } from '@/lib/deviceStatus';
 import { formatOf } from '@/lib/devices';
 import { formatDate, formatDecimalSize } from '@/lib/format';
+import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
 import { onlyGame, useDevicesStore } from '@/stores/devicesStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
@@ -24,9 +25,15 @@ export function CompareDetail({
   onSplit,
   onPair,
   onDone,
+  canWrite = false,
+  choosing = false,
 }: {
   row: DeviceRow;
   device: DeviceCard;
+  /** The card is there, and nothing else is going on with it. */
+  canWrite?: boolean;
+  /** The ones to remove are being chosen: nothing else is done here. */
+  choosing?: boolean;
   onSplit(): void;
   onPair(): void;
   /** Something was said of it, and its buttons may go. */
@@ -128,7 +135,8 @@ export function CompareDetail({
     );
     if (row.both !== null && row.both !== 'yes' && row.both !== why)
       notes.push(t(`devices.choice.detail.both.${row.both}`));
-    if (row.both !== null) notes.push(t('devices.choice.detail.noChange'));
+    if (row.both !== null && own && !known)
+      notes.push(t('devices.choice.detail.noChange'));
   }
   if (row.will === 'held')
     notes.push(
@@ -147,6 +155,8 @@ export function CompareDetail({
         { name, title: row.instead },
       ),
     );
+  if (row.for_ra !== null)
+    notes.push(t('devices.choice.detail.forRa', { title: row.for_ra }));
   const by = followed.find((c) => c.id === row.collection);
   if (by)
     notes.push(
@@ -181,6 +191,13 @@ export function CompareDetail({
     (row.proof !== 'full' || row.from_card) &&
     !row.library_offline;
   const connected = device.state === 'connected';
+  /** It is another version of the one of the library, and can be that one. */
+  const replaceable =
+    own !== null &&
+    lib !== null &&
+    !lib.incomplete &&
+    !row.library_offline &&
+    (row.status === 'other-version' || row.status === 'other-format');
 
   const line = (label: string, side: DeviceRowSide | null) => (
     <>
@@ -206,7 +223,7 @@ export function CompareDetail({
         {line(t('devices.table.device', { name }), own)}
       </dl>
       {notes.length > 0 && <p>{notes.join(' ')}</p>}
-      {lib && (row.both !== null || row.will === 'held') && (
+      {!choosing && lib && (row.both !== null || row.will === 'held') && (
         <div className="flex flex-wrap items-center gap-2">
           {row.will === 'held' ? (
             <>
@@ -239,8 +256,19 @@ export function CompareDetail({
           )}
         </div>
       )}
-      {own && (
+      {!choosing && own && (
         <div className="flex flex-wrap items-center gap-2">
+          {replaceable && (
+            <Button
+              size="sm"
+              disabled={!canWrite}
+              onClick={() =>
+                void useDeviceCopyStore.getState().change(device.id, [own.id])
+              }
+            >
+              {t('devices.out.replace')}
+            </Button>
+          )}
           {checkable &&
             (connected ? (
               <Button
@@ -267,6 +295,18 @@ export function CompareDetail({
               {t('devices.detail.pair')}
             </Button>
           )}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={!canWrite}
+            onClick={() =>
+              void useDeviceCopyStore
+                .getState()
+                .remove(device.id, { games: [own.id] })
+            }
+          >
+            {t('devices.out.from', { name })}
+          </Button>
         </div>
       )}
     </div>

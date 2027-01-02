@@ -461,7 +461,7 @@ impl AppState {
         }
     }
 
-    fn library_db(&self) -> Result<Option<LibraryDb>, IpcError> {
+    pub(crate) fn library_db(&self) -> Result<Option<LibraryDb>, IpcError> {
         Ok(LibraryDb::open_existing(self.library_dir())?)
     }
 

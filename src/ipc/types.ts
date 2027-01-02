@@ -12,6 +12,7 @@ import type { MovedHistory } from './storageTypes';
 
 export * from './dedupeTypes';
 export * from './deviceCopyTypes';
+export * from './deviceOutTypes';
 export * from './deviceTypes';
 export * from './storageTypes';
 

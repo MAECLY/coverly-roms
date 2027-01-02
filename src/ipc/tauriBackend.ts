@@ -68,6 +68,13 @@ import type {
   DeviceCopyView,
 } from './deviceCopyTypes';
 import type {
+  DeviceOutAnswer,
+  DeviceRemoval,
+  DeviceVersionChange,
+  EmptiedKept,
+  KeptCard,
+} from './deviceOutTypes';
+import type {
   AddFinishedEvent,
   AddFinishedEventWire,
   AddPlanView,
@@ -344,6 +351,26 @@ export function createTauriBackend(): Backend {
         saidYes,
         large,
       }),
+    planDeviceRemoval: (id, of) =>
+      call<DeviceRemoval>('plan_device_removal', { id, of }),
+    applyDeviceRemoval: (id, token, saidYes) =>
+      call<DeviceOutAnswer<DeviceRemoval>>('apply_device_removal', {
+        id,
+        token,
+        saidYes,
+      }),
+    planDeviceChange: (id, games) =>
+      call<DeviceVersionChange>('plan_device_change', { id, games }),
+    applyDeviceChange: (id, token, saidYes) =>
+      call<DeviceOutAnswer<DeviceVersionChange>>('apply_device_change', {
+        id,
+        token,
+        saidYes,
+      }),
+    keptFiles: () => call<KeptCard[]>('kept_files'),
+    emptyKeptFiles: (jobs, alsoOnlyCopies) =>
+      call<EmptiedKept>('empty_kept_files', { jobs, alsoOnlyCopies }),
+    preferDeviceRa: (id, on) => call<void>('prefer_device_ra', { id, on }),
     closeDeviceSync: () => call<void>('close_device_sync'),
     stopDeviceSync: () => call<void>('stop_device_sync'),
     resumeDeviceSync: (request) =>

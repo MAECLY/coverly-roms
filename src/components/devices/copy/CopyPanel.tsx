@@ -1,5 +1,6 @@
 /**
- * «Copiar a Mi Anbernic» (devices spec §11.4): the list, how the copy goes
+ * «Copiar a Mi Anbernic» (devices spec §11.4), and «Quitar 5 juegos de Mi
+ * Anbernic» and the change of a version (§11.6): the list, how the copy goes
  * and how it ended, in the place of the table. Closing it stops nothing.
  */
 import {
@@ -30,7 +31,12 @@ import type { DeviceCard, DeviceCopyPlan } from '@/ipc/types';
 import { profileName } from '@/lib/devices';
 import { formatDecimalSize } from '@/lib/format';
 import { counted } from '@/lib/storage';
-import { useDeviceCopyStore, type JobAsk } from '@/stores/deviceCopyStore';
+import {
+  outIds,
+  useDeviceCopyStore,
+  type JobAsk,
+  type OutList,
+} from '@/stores/deviceCopyStore';
 import { useDevicesStore } from '@/stores/devicesStore';
 
 import { SpaceBar } from '../SpaceBar';
@@ -39,7 +45,8 @@ import { CopyEnd, CopyRefusal, JobWaits } from './CopyEnd';
 import { CopyList } from './CopyList';
 import { CopyProgress } from './CopyProgress';
 import { CopyQuestion } from './CopyQuestion';
-import { copyText, picturesText } from './copyText';
+import { OutPreview } from './OutPreview';
+import { closeHint, copyText, outTitle, picturesText } from './copyText';
 
 const store = () => useDeviceCopyStore.getState();
 
@@ -54,6 +61,8 @@ export function CopyPanel({
   const locale = useContext(LocaleContext);
   const title = useRef<HTMLHeadingElement>(null);
   const plan = useDeviceCopyStore((s) => s.plan);
+  const out = useDeviceCopyStore((s) => s.out);
+  const asked = useDeviceCopyStore((s) => s.task);
   const ask = useDeviceCopyStore((s) => s.ask);
   const busy = useDeviceCopyStore((s) => s.busy);
   const error = useDeviceCopyStore((s) => s.error);
@@ -63,7 +72,8 @@ export function CopyPanel({
   const ejected = useDeviceCopyStore((s) => s.ejected === device.id);
   const going = view !== null && view.state !== 'ended';
   // A question comes before how the last one ended.
-  const shown = ask && !going ? 'ask' : view ? 'view' : plan ? 'plan' : 'none';
+  const shown =
+    ask && !going ? 'ask' : view ? 'view' : plan || out ? 'plan' : 'none';
   const phase = `${shown}${shown === 'view' ? going : ''}`;
 
   // What had the focus is gone, and none of the answers is to have it.
@@ -81,7 +91,16 @@ export function CopyPanel({
       title.current?.focus({ preventScroll: true });
   }, [busy, said, ejected, token]);
 
-  const heading = t('devices.copy.title', { name: device.nickname });
+  const waits = shown === 'none' && !busy ? device.job : null;
+  const task =
+    view?.task ?? ask?.question?.ask.task ?? out?.task ?? waits?.task ?? asked;
+  const heading =
+    task === 'copy'
+      ? t('devices.copy.title', { name: device.nickname })
+      : outTitle(t, task, device.nickname, locale, {
+          back: shown === 'ask' ? ask!.goes === 'back' : view?.kind === 'undo',
+          n: shown === 'plan' ? outIds(out!).length : 0,
+        });
   return (
     <section
       aria-label={heading}
@@ -96,7 +115,7 @@ export function CopyPanel({
         {shown === 'view'
           ? copyText(t, view!, locale, { boxed: true, ejected })
           : shown === 'none' && busy
-            ? t('devices.copy.loading')
+            ? t(`devices.${task === 'copy' ? 'copy' : 'out'}.loading`)
             : ''}
       </p>
       {shown === 'ask' && <Ask ask={ask!} device={device} />}
@@ -106,7 +125,12 @@ export function CopyPanel({
         ) : (
           <CopyEnd view={view!} device={device} />
         ))}
-      {shown === 'plan' && <Preview plan={plan!} device={device} />}
+      {shown === 'plan' &&
+        (plan ? (
+          <Preview plan={plan} device={device} />
+        ) : (
+          <Out out={out!} device={device} />
+        ))}
       {shown === 'none' && !busy && device.job && <JobWaits device={device} />}
       {error && !(shown === 'view' && view?.end) && (
         <CopyRefusal error={error} />
@@ -156,7 +180,12 @@ function Ask({
           <Button
             size="sm"
             disabled={busy}
-            onClick={() => void store().go(device.id, 'back', ask.job, true)}
+            onClick={() =>
+              void store().go(device.id, 'back', ask.job, {
+                onlyWhatMatches: true,
+                task: store().task,
+              })
+            }
           >
             {t('devices.copy.onlyMatches')}
           </Button>
@@ -169,7 +198,7 @@ function Ask({
           {t('devices.copy.close')}
         </Button>
       </div>
-      <p className="device-note">{t('devices.copy.closeHint')}</p>
+      <p className="device-note">{closeHint(t, store().task)}</p>
     </div>
   );
 }
@@ -182,6 +211,49 @@ function itIsNot(device: DeviceCard, sure = false): void {
     void useDevicesStore.getState().answer(device.id, 'it-was-not');
 }
 
+/** The list changed since it was shown, and how. */
+function Changed({ name }: { name: string }): JSX.Element | null {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const changed = useDeviceCopyStore((s) => s.changed);
+  if (!changed) return null;
+  return (
+    <Alert variant="warning" role="alert">
+      {t('devices.copy.expired', { name })}{' '}
+      {changed.removed > 0 &&
+        counted(t, 'devices.copy.removed', changed.removed, locale)}
+    </Alert>
+  );
+}
+
+/** What would leave the card, or change, once it is known which card it is. */
+function Out({
+  out,
+  device,
+}: {
+  out: OutList;
+  device: DeviceCard;
+}): JSX.Element {
+  const said = useDeviceCopyStore((s) => s.saidYes);
+  const busy = useDeviceCopyStore((s) => s.busy);
+  const { question } = out.view;
+  return (
+    <>
+      <Changed name={device.nickname} />
+      {question && outIds(out).length > 0 && (
+        <CopyQuestion
+          ask={question}
+          said={said}
+          busy={busy}
+          onYes={() => store().sayYes()}
+          onNo={() => itIsNot(device)}
+        />
+      )}
+      <OutPreview out={out} />
+    </>
+  );
+}
+
 function Preview({
   plan,
   device,
@@ -191,7 +263,6 @@ function Preview({
 }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
-  const changed = useDeviceCopyStore((s) => s.changed);
   const said = useDeviceCopyStore((s) => s.saidYes);
   const busy = useDeviceCopyStore((s) => s.busy);
   const { games, space, art, lists } = plan.plan;
@@ -202,13 +273,7 @@ function Preview({
   const none = games.length + pictures === 0;
   return (
     <>
-      {changed && (
-        <Alert variant="warning" role="alert">
-          {say('expired', { name })}{' '}
-          {changed.removed > 0 &&
-            counted(t, 'devices.copy.removed', changed.removed, locale)}
-        </Alert>
-      )}
+      <Changed name={name} />
       {plan.question && !none && (
         <CopyQuestion
           ask={plan.question}
@@ -265,12 +330,14 @@ export function CopyPanelFoot({
   const t = useT();
   const locale = useContext(LocaleContext);
   const plan = useDeviceCopyStore((s) => s.plan);
+  const out = useDeviceCopyStore((s) => s.out);
   const ask = useDeviceCopyStore((s) => s.ask);
   const said = useDeviceCopyStore((s) => s.saidYes);
   const busy = useDeviceCopyStore((s) => s.busy);
   const view = useDeviceCopyStore((s) => s.view?.id === device.id);
   const [large, setLarge] = useState(false);
   const say = (key: string, vars = {}) => t(`devices.copy.${key}`, vars);
+  if (out && !view && !ask) return <OutFoot out={out} />;
   if (!plan || view || ask)
     return (
       <div className="device-foot">
@@ -341,6 +408,44 @@ export function CopyPanelFoot({
           </AlertDialogContent>
         </AlertDialog>
       )}
+    </div>
+  );
+}
+
+/** «Cancelar» and the button that removes or changes them. */
+function OutFoot({ out }: { out: OutList }): JSX.Element {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const said = useDeviceCopyStore((s) => s.saidYes);
+  const busy = useDeviceCopyStore((s) => s.busy);
+  const n = outIds(out).length;
+  const unsaid = out.view.question !== null && !said;
+  return (
+    <div className="device-foot">
+      <div className="choice-foot__buttons ml-auto flex-wrap justify-end">
+        {unsaid && n > 0 && (
+          <span id="out-first" className="device-note self-center">
+            {t('devices.copy.ask.first')}
+          </span>
+        )}
+        {/* Once it was sent, nothing here would stop it. */}
+        <Button disabled={busy} onClick={closeOnce}>
+          {t(`devices.copy.${n > 0 ? 'cancel' : 'closePanel'}`)}
+        </Button>
+        {n > 0 && (
+          <Button
+            variant={out.task === 'remove' ? 'destructive' : 'primary'}
+            disabled={busy || unsaid}
+            aria-describedby={unsaid ? 'out-first' : undefined}
+            // The second click of the one that opened the list falls here.
+            onClick={(e) => {
+              if (e.detail < 2) void store().apply(false);
+            }}
+          >
+            {counted(t, `devices.out.do.${out.task}`, n, locale)}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

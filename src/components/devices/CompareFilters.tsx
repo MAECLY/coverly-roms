@@ -109,7 +109,8 @@ export function CompareFilters({
   };
   /** These two are shown only when there is one. */
   const isShown = (s: (typeof TODO)[number]) =>
-    (s !== 'to-decide' && s !== 'held') || toDo[s] > 0 || query.todo === s;
+    !query.there &&
+    ((s !== 'to-decide' && s !== 'held') || toDo[s] > 0 || query.todo === s);
   const more =
     query.status && MORE.includes(query.status) ? query.status : null;
 
@@ -129,7 +130,7 @@ export function CompareFilters({
             <span className="font-mono text-caption">{n.format(toDo[s])}</span>
           </ToggleGroupItem>
         ))}
-        {FIRST.map((s) => (
+        {FIRST.filter((s) => !query.there || s !== 'only-library').map((s) => (
           <ToggleGroupItem key={s} value={s}>
             {label(s)} {count(s)}
           </ToggleGroupItem>

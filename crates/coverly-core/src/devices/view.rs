@@ -157,6 +157,8 @@ pub struct RowsQuery {
     pub todo: Option<Todo>,
     /// Only the ones that go.
     pub chosen: bool,
+    /// Only the ones that are on the device.
+    pub there: bool,
     pub system: Option<String>,
     /// Part of a title, in any case and without accents.
     pub text: String,
@@ -727,7 +729,7 @@ pub(super) fn matching(
     let mut counts = BTreeMap::new();
     let mut systems: BTreeMap<String, usize> = BTreeMap::new();
     rows.retain(|r| {
-        if off.contains(&r.system_id) {
+        if off.contains(&r.system_id) || (q.there && r.device.is_none()) {
             return false;
         }
         let goes = matches!(r.goes, Goes::Picked | Goes::Collection | Goes::Everything);

@@ -4946,6 +4946,7 @@ fn device_samples() -> Value {
                 skipped_links: vec!["Roms/GB".into()],
                 job: Some(coverly_roms_lib::device_copy::DeviceJobCard {
                     job: "20261225-101500-000000000".into(),
+                    task: coverly_roms_lib::device_copy::Task::Copy,
                     done: 7,
                     of: 12,
                     undoing: false,
@@ -5425,6 +5426,7 @@ fn device_samples() -> Value {
         "device_decisions": [Decision::KeepTheirs, Decision::Both, Decision::Anyway],
         "history_device": coverly_roms_lib::jobs::view::DeviceHistoryView {
             nickname: "RG Rotate".into(),
+            task: coverly_roms_lib::device_copy::Task::Remove,
             id: Some("d1".into()),
             games: 7,
             of: 12,
@@ -5433,20 +5435,242 @@ fn device_samples() -> Value {
             not_kept: false,
         },
         "device_copy": device_copy_samples(),
+        "device_out": device_out_samples(),
+    })
+}
+
+/// Taking games off a device and changing their version (devices spec
+/// §11.6), and what the computer keeps of them (§11.7).
+fn device_out_samples() -> Value {
+    use coverly_core::devices::change::{
+        ApartWhy, ChangePlan, NotChanged, NotChangedGame, Order, PlannedChange,
+    };
+    use coverly_core::devices::copy::CopyWhy;
+    use coverly_core::devices::keep::Emptied;
+    use coverly_core::devices::plan::{LeftOut, PlannedFile, PlannedGame};
+    use coverly_core::devices::put_back::{BackWhy, NewWhy};
+    use coverly_core::devices::removal::{
+        KeepWhy, NotOut, NotOutGame, OutCounts, OutFile, PlannedOut, RemovalPlan, Stays, StaysWhy,
+        Sure,
+    };
+    use coverly_core::devices::remove::OutWhy;
+    use coverly_roms_lib::device_copy::CopyAnswer;
+    use coverly_roms_lib::device_kept::{KeptCard, KeptGame};
+    use coverly_roms_lib::device_out::{ChangeView, RemovalView};
+
+    let out = PlannedOut {
+        id: "dg1".into(),
+        game: Some("g1".into()),
+        title: "Copper Fields".into(),
+        system: "snes".into(),
+        rel: "roms/snes/Copper Fields.sfc".into(),
+        is_folder: false,
+        files: vec![OutFile {
+            rel: "roms/snes/Copper Fields.sfc".into(),
+            size: 2_097_152,
+            mtime_ns: 1_700_000_000_000_000_000,
+        }],
+        dirs: Vec::new(),
+        pictures: Vec::new(),
+        stays: [
+            StaysWhy::Save,
+            StaysWhy::Licence,
+            StaysWhy::Bios,
+            StaysWhy::Shared {
+                title: "Aurora Tales".into(),
+            },
+            StaysWhy::Unknown,
+        ]
+        .into_iter()
+        .map(|why| Stays {
+            rel: "roms/snes/Copper Fields.srm".into(),
+            why,
+        })
+        .collect(),
+        in_list: None,
+        sure: Sure::Same,
+        library_cut: false,
+    };
+    let not_out = [
+        NotOut::NotThere,
+        NotOut::UnknownFiles {
+            count: 3,
+            names: vec!["mine.dat".into()],
+        },
+        NotOut::Nothing,
+        NotOut::Unreadable,
+        NotOut::MayBeLibrary,
+        NotOut::NoRoomToKeep { bytes: 900 },
+    ];
+    let not_changed = [
+        NotChanged::NotAnother,
+        NotChanged::Out {
+            why: NotOut::Unreadable,
+        },
+        NotChanged::New {
+            why: LeftOut::Offline {
+                root_id: "r1".into(),
+            },
+        },
+        NotChanged::NoRoom { needs: 9, free: 4 },
+    ];
+    let removal = RemovalView {
+        token: "3".into(),
+        plan: RemovalPlan {
+            storage: "s1".into(),
+            games: vec![
+                out.clone(),
+                PlannedOut {
+                    sure: Sure::Compare,
+                    stays: Vec::new(),
+                    ..out.clone()
+                },
+                PlannedOut {
+                    sure: Sure::Keep {
+                        why: KeepWhy::NotInLibrary,
+                    },
+                    stays: Vec::new(),
+                    ..out.clone()
+                },
+            ],
+            left: (not_out.into_iter())
+                .map(|why| NotOutGame {
+                    id: "dg2".into(),
+                    title: "Aurora Tales".into(),
+                    system: "ps3".into(),
+                    why,
+                })
+                .collect(),
+            counts: OutCounts {
+                same: 1,
+                compare: 1,
+                keep: 1,
+                only: 1,
+            },
+            frees: 6_291_456,
+            keeps: 2_097_152,
+            may_keep: 2_097_152,
+            computer_free: Some(64_000_000_000),
+            lists_stay: vec![("snes".into(), CopyWhy::UnsavedList)],
+            stamp: "41".into(),
+        },
+        question: None,
+    };
+    let change = ChangeView {
+        token: "4".into(),
+        plan: ChangePlan {
+            storage: "s1".into(),
+            changes: [
+                Order::Both,
+                Order::OldFirst {
+                    why: ApartWhy::NoRoom,
+                },
+                Order::OldFirst {
+                    why: ApartWhy::SameFolder,
+                },
+            ]
+            .into_iter()
+            .map(|order| PlannedChange {
+                out: PlannedOut {
+                    stays: Vec::new(),
+                    ..out.clone()
+                },
+                new: PlannedGame {
+                    in_list: None,
+                    of: Default::default(),
+                    game: "g1".into(),
+                    title: "Copper Fields".into(),
+                    system: "snes".into(),
+                    files: vec![PlannedFile {
+                        root_id: "r1".into(),
+                        from: "SNES/Copper Fields (Rev 1).sfc".into(),
+                        to: "roms/snes/Copper Fields (Rev 1).sfc".into(),
+                        size: 2_097_152,
+                        mtime_ns: 1_700_000_000_000_000_000,
+                        entry: None,
+                    }],
+                    new_folder: None,
+                    renamed: None,
+                    warn: Vec::new(),
+                },
+                pictures: Vec::new(),
+                order,
+                other_format: false,
+                listed: None,
+            })
+            .collect(),
+            left: (not_changed.into_iter())
+                .map(|why| NotChangedGame {
+                    id: "dg2".into(),
+                    title: "Aurora Tales".into(),
+                    system: "ps3".into(),
+                    why,
+                })
+                .collect(),
+            lists_stay: Vec::new(),
+            stamp: "42".into(),
+        },
+        question: None,
+    };
+    json!({
+        "removal": removal,
+        "removal_answers": [
+            CopyAnswer::<RemovalView>::Started,
+            CopyAnswer::Expired { plan: Box::new(removal.clone()) },
+        ],
+        "change": change,
+        "keep_whys": [
+            KeepWhy::NotInLibrary, KeepWhy::Offline, KeepWhy::Differs, KeepWhy::Incomplete,
+            KeepWhy::NotApart,
+        ],
+        "out_whys": [
+            OutWhy::Changed, OutWhy::InUse, OutWhy::MayBeLibrary, OutWhy::LibraryChanged,
+            OutWhy::NoRoomToKeep, OutWhy::NotKept, OutWhy::CardRefused,
+        ],
+        "back_whys": [
+            BackWhy::NameTaken, BackWhy::Nowhere, BackWhy::Away { root_id: "r1".into() },
+            BackWhy::CardRefused, BackWhy::NewStays { why: NewWhy::Changed },
+            BackWhy::NewStays { why: NewWhy::OnlyCopy },
+            BackWhy::NewStays { why: NewWhy::Waiting },
+            BackWhy::NewStays { why: NewWhy::InUse },
+        ],
+        "kept": [KeptCard {
+            job: "20261225T101500Z-9e72-0011".into(),
+            device: Some("d1".into()),
+            nickname: Some("RG Rotate".into()),
+            games: vec![KeptGame {
+                title: "Copper Fields".into(),
+                system: "snes".into(),
+                bytes: 2_097_152,
+                only_copy: true,
+            }],
+            bytes: 2_097_160,
+            only_bytes: 2_097_160,
+            lost: 1,
+            unnamed: 1,
+            paused: false,
+            undone: false,
+            created_at: Some("2026-12-25T10:15:00Z".into()),
+        }],
+        "emptied": Emptied { files: 2, bytes: 900 },
     })
 }
 
 /// Copying to a device (devices spec §11.4).
 fn device_copy_samples() -> Value {
+    use coverly_core::devices::change::ChangeWhy;
     use coverly_core::devices::copy::{CopyWhy, Paused};
     use coverly_core::devices::leave::CardFace;
     use coverly_core::devices::plan::{
         ByRa, DevicePlan, LeftGame, LeftOut, NeverTally, NoPictures, PackedEntry, PictureTally,
         PlannedFile, PlannedGame, Warn,
     };
+    use coverly_core::devices::put_back::{BackWhy, NewWhy, StaysOff};
+    use coverly_core::devices::remove::OutWhy;
     use coverly_core::devices::space::Space;
     use coverly_roms_lib::device_copy::{
-        CopyAnswer, CopyEnd, CopyKind, CopyPlan, CopyQuestion, CopyState, DeviceCopyView, NotCopied,
+        CopyAnswer, CopyEnd, CopyKind, CopyPlan, CopyQuestion, CopyState, DeviceCopyView,
+        NotCopied, NotTaken, Task,
     };
 
     let question = CopyQuestion {
@@ -5457,6 +5681,7 @@ fn device_copy_samples() -> Value {
             free: Some(18_200_000_000),
             games: vec!["Aurora Tales".into()],
         },
+        task: Task::Copy,
         undo: None,
         pictures: 0,
         only_covers: true,
@@ -5577,6 +5802,7 @@ fn device_copy_samples() -> Value {
         id: "d1".into(),
         nickname: "RG Rotate".into(),
         kind: CopyKind::Copy,
+        task: Task::Copy,
         state: CopyState::Running,
         game: 3,
         games: 12,
@@ -5587,15 +5813,16 @@ fn device_copy_samples() -> Value {
         error: None,
     };
     json!({
+        "tasks": [Task::Copy, Task::Remove, Task::Change],
         "plan": plan,
         "answers": [
-            CopyAnswer::Started,
+            CopyAnswer::<CopyPlan>::Started,
             CopyAnswer::Expired { plan: Box::new(plan.clone()) },
-            CopyAnswer::Ask {
+            CopyAnswer::<CopyPlan>::Ask {
                 token: "2".into(),
                 question: CopyQuestion { undo: Some(7), pictures: 5, sure: true, ..question },
             },
-            CopyAnswer::NotDoneHere { there: 1, of: 6 },
+            CopyAnswer::<CopyPlan>::NotDoneHere { there: 1, of: 6 },
         ],
         "views": [
             view.clone(),
@@ -5607,6 +5834,27 @@ fn device_copy_samples() -> Value {
                     job: "20261225-101500-000000000".into(),
                     of: 12,
                     done: vec!["Copper Fields".into()],
+                    not_taken: vec![
+                        NotTaken {
+                            title: "Lunar Harbor".into(),
+                            why: ChangeWhy::Out { why: OutWhy::InUse },
+                        },
+                        NotTaken {
+                            title: "Copper Fields".into(),
+                            why: ChangeWhy::Copy { why: CopyWhy::Missing },
+                        },
+                        NotTaken {
+                            title: "Aurora Tales".into(),
+                            why: ChangeWhy::NoRoom,
+                        },
+                    ],
+                    kept: 1,
+                    stayed: vec!["Roms/GBA/A.gba".into()],
+                    not_back: vec![StaysOff {
+                        title: "Lunar Harbor".into(),
+                        system: "gba".into(),
+                        why: BackWhy::NewStays { why: NewWhy::OnlyCopy },
+                    }],
                     failed: vec![NotCopied {
                         title: "Aurora Tales".into(),
                         why: CopyWhy::ReadBack,
@@ -5748,4 +5996,13 @@ fn rust_reads_the_shared_device_requests() {
     let job: coverly_roms_lib::device_copy::JobRequest =
         serde_json::from_value(req["device_job"].clone()).unwrap();
     assert!(job.only_what_matches && job.token.as_deref() == Some("2"));
+    let out = |key: &str| -> coverly_roms_lib::device_out::OutGames {
+        serde_json::from_value(req[key].clone()).unwrap()
+    };
+    let named = out("device_out_games");
+    assert_eq!(named.games, ["dg1"]);
+    assert!(named.only_known && named.filter.is_none());
+    let all = out("device_out_filter");
+    assert_eq!(all.except, ["dg2"]);
+    assert!(!all.only_known && all.filter.unwrap().there);
 }

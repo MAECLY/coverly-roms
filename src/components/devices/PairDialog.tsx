@@ -66,6 +66,7 @@ export function PairDialog({
           status: null,
           todo: null,
           chosen: false,
+          there: false,
           system,
           text: words,
           by_size: false,

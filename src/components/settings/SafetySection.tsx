@@ -16,6 +16,7 @@ import {
   SwitchSetting,
   useFieldError,
 } from './Field';
+import { KeptFiles } from './KeptFiles';
 
 export function SafetySection() {
   const t = useT();
@@ -103,6 +104,7 @@ export function SafetySection() {
         value={s.undo_depth}
         toPatch={(v) => ({ safety: { undo_depth: v } })}
       />
+      <KeptFiles />
     </div>
   );
 }

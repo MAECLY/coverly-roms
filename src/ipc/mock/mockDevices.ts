@@ -64,6 +64,7 @@ import {
   MOCK_COPY_SCENARIOS,
   type MockDeviceCopyApi,
 } from './mockDeviceCopy';
+import { MOCK_OUT_SCENARIOS } from './mockDeviceOut';
 import { MOCK_DEVICE } from './mockLibraryDb';
 
 export const MOCK_DEVICES_SCENARIOS = [
@@ -109,6 +110,7 @@ export const MOCK_DEVICES_SCENARIOS = [
   'anbernic-android',
   'two-cards',
   ...MOCK_COPY_SCENARIOS,
+  ...MOCK_OUT_SCENARIOS,
 ] as const;
 export type MockDevicesScenario = (typeof MOCK_DEVICES_SCENARIOS)[number];
 
@@ -158,6 +160,7 @@ export type MockDevicesApi = Pick<
   | 'forgetDeviceAnswers'
   | 'wholeLibrarySpace'
   | 'takeWholeLibrary'
+  | 'preferDeviceRa'
   | 'deviceTemplates'
   | 'applyDeviceTemplate'
   | 'saveDeviceTemplate'
@@ -956,7 +959,7 @@ export function createMockDevices(
     const said = d.systems.find((s) => s.system_id === 'switch')?.emulator;
     return {
       take_all: rules.all,
-      prefer_ra: false,
+      prefer_ra: rules.ra,
       parts: [...PARTS, ...extras].map((p) => [p, resolve(rules, null, p)]),
       systems: systemsOf(id),
       own: own.sort((a, b) => a.title.localeCompare(b.title)),
@@ -1337,7 +1340,10 @@ export function createMockDevices(
         .map((x) => x.system_id),
     );
     const named = (rows.get(id) ?? []).filter(
-      (r) => !off.has(r.system_id) && title(r).toLowerCase().includes(text),
+      (r) =>
+        !off.has(r.system_id) &&
+        (!q.there || r.device !== null) &&
+        title(r).toLowerCase().includes(text),
     );
     const systems = new Map<string, number>();
     for (const r of named)
@@ -1380,6 +1386,7 @@ export function createMockDevices(
       rows: (id) => rows.get(id) ?? [],
       setRows: (id, now) => void rows.set(id, now),
       space,
+      matching: (id, q) => matching(id, q).shown,
     }),
     listDevices: () => Promise.resolve(view()),
     async probeDevice(path, choice) {
@@ -1776,6 +1783,10 @@ export function createMockDevices(
       await host.tick();
       rulesOf(id).all = on;
       settleAll(id);
+    },
+    async preferDeviceRa(id, on) {
+      await host.tick();
+      rulesOf(id).ra = on;
     },
     async followDeviceCollections(id, collections) {
       await host.tick();

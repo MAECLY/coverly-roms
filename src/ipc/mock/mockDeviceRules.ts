@@ -29,6 +29,8 @@ interface OfGame {
 export interface MockRules {
   /** The whole library goes. */
   all: boolean;
+  /** Of two versions, the one of RetroAchievements goes. */
+  ra: boolean;
   device: Map<string, DeviceTake>;
   systems: Map<string, Map<string, DeviceTake>>;
   /** The systems whose games do not go. */
@@ -39,6 +41,7 @@ export interface MockRules {
 
 export const noRules = (systemOf: MockRules['systemOf']): MockRules => ({
   all: false,
+  ra: false,
   device: new Map(),
   systems: new Map(),
   off: new Set(),
@@ -243,6 +246,7 @@ export function wouldChange(
 
 export const cloneRules = (r: MockRules): MockRules => ({
   all: r.all,
+  ra: r.ra,
   device: new Map(r.device),
   systems: new Map([...r.systems].map(([id, own]) => [id, new Map(own)])),
   off: new Set(r.off),

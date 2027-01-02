@@ -85,6 +85,7 @@ import {
 import {
   COPY_PAUSES,
   COPY_WHYS,
+  DEVICE_TASKS,
   LEFT_OUT,
   type DeviceCopyAnswer,
   type DeviceCopyEnd,
@@ -97,6 +98,23 @@ import {
   type DeviceJobRequest,
   type PlannedGame,
 } from './deviceCopyTypes';
+import {
+  BACK_WHYS,
+  KEEP_WHYS,
+  NOT_OUT,
+  OUT_WHYS,
+  STAYS,
+  type BackWhy,
+  type ChangeOrder,
+  type DeviceChangePlan,
+  type DeviceOutAnswer,
+  type DeviceOutGames,
+  type DeviceRemoval,
+  type DeviceRemovalPlan,
+  type DeviceVersionChange,
+  type EmptiedKept,
+  type KeptCard,
+} from './deviceOutTypes';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
 import type { LibraryImage, RemovedImage } from './imageTypes';
@@ -1650,7 +1668,9 @@ describe('wire contract', () => {
       views: DeviceCopyView[];
       pauses: { kind: string }[];
       whys: string[];
+      tasks: string[];
     };
+    expect(copy.tasks).toEqual([...DEVICE_TASKS]);
     expect(keys(copy.plan)).toEqual([
       'large',
       'plan',
@@ -1715,6 +1735,7 @@ describe('wire contract', () => {
       'only_covers',
       'pictures',
       'sure',
+      'task',
       'undo',
     ] satisfies (keyof DeviceCopyQuestion)[]);
     expect(keys(sample.devices_view.devices[0]!.job!)).toEqual([
@@ -1723,6 +1744,7 @@ describe('wire contract', () => {
       'of',
       'pictures',
       'pictures_left',
+      'task',
       'undoing',
     ] satisfies (keyof DeviceJob)[]);
     expect(keys(sample.history_device)).toEqual([
@@ -1732,6 +1754,7 @@ describe('wire contract', () => {
       'not_kept',
       'of',
       'pictures',
+      'task',
       'undoing',
     ] satisfies (keyof DeviceHistory)[]);
     expect(copy.answers.map((a) => a.kind)).toEqual([
@@ -1756,22 +1779,27 @@ describe('wire contract', () => {
       'kind',
       'nickname',
       'state',
+      'task',
       'title',
       'total',
     ] satisfies (keyof DeviceCopyView)[]);
     expect(keys(copy.views[2]!.end!)).toEqual([
+      'change_pictures_failed',
       'changed',
       'done',
       'failed',
       'gone',
       'in_use',
       'job',
+      'kept',
       'left',
       'library',
       'lists_failed',
       'lists_kept',
+      'not_back',
       'not_kept',
       'not_kept_games',
+      'not_taken',
       'of',
       'only_copy',
       'only_covers',
@@ -1782,12 +1810,102 @@ describe('wire contract', () => {
       'pictures_failed',
       'pictures_kept',
       'pictures_left',
+      'stayed',
+      'task',
       'waiting',
     ] satisfies (keyof DeviceCopyEnd)[]);
     expect(copy.pauses.map((p) => p.kind)).toEqual([...COPY_PAUSES]);
     expect(copy.whys).toEqual([...COPY_WHYS]);
     const go = requests.device_job satisfies DeviceJobRequest;
     expect(keys(go)).toEqual(['job', 'only_what_matches', 'token']);
+  });
+
+  it('taking games off a device uses the Rust spellings (devices spec §11.6)', () => {
+    const keys = (v: object) => Object.keys(v).sort();
+    const out = sample.device_out as unknown as {
+      removal: DeviceRemoval;
+      removal_answers: DeviceOutAnswer<DeviceRemoval>[];
+      change: DeviceVersionChange;
+      keep_whys: string[];
+      out_whys: string[];
+      back_whys: BackWhy[];
+      kept: KeptCard[];
+      emptied: EmptiedKept;
+    };
+    const { plan } = out.removal;
+    expect(keys(out.removal)).toEqual(['plan', 'question', 'token']);
+    expect(keys(plan)).toEqual([
+      'computer_free',
+      'counts',
+      'frees',
+      'games',
+      'keeps',
+      'left',
+      'lists_stay',
+      'may_keep',
+      'stamp',
+      'storage',
+    ] satisfies (keyof DeviceRemovalPlan)[]);
+    expect(keys(plan.counts)).toEqual(['compare', 'keep', 'only', 'same']);
+    expect(plan.games.map((g) => g.sure.kind)).toEqual([
+      'same',
+      'compare',
+      'keep',
+    ]);
+    expect(plan.games[0]!.stays.map((s) => s.kind)).toEqual([...STAYS]);
+    expect(plan.left.map((l) => l.why.kind)).toEqual([...NOT_OUT]);
+    expect(keys(plan.left[1]!.why)).toEqual(['count', 'kind', 'names']);
+    expect(keys(plan.left[5]!.why)).toEqual(['bytes', 'kind']);
+    expect(plan.lists_stay[0]).toEqual(['snes', 'unsaved-list']);
+    expect(out.removal_answers.map((a) => a.kind)).toEqual([
+      'started',
+      'expired',
+    ]);
+
+    const change = out.change.plan;
+    expect(keys(change)).toEqual([
+      'changes',
+      'left',
+      'lists_stay',
+      'stamp',
+      'storage',
+    ] satisfies (keyof DeviceChangePlan)[]);
+    expect(change.changes.map((c) => c.order)).toEqual([
+      { kind: 'both' },
+      { kind: 'old-first', why: 'no-room' },
+      { kind: 'old-first', why: 'same-folder' },
+    ] satisfies ChangeOrder[]);
+    expect(change.changes[0]!.other_format).toBe(false);
+    expect(change.changes[0]!.new.files[0]!.to).toMatch(/Rev 1/);
+    expect(change.left.map((l) => l.why.kind)).toEqual([
+      'not-another',
+      'out',
+      'new',
+      'no-room',
+    ]);
+
+    expect(out.keep_whys).toEqual([...KEEP_WHYS]);
+    expect(out.out_whys).toEqual([...OUT_WHYS]);
+    expect(
+      out.back_whys.map((w) => (w.kind === 'new-stays' ? w.why : w.kind)),
+    ).toEqual([...BACK_WHYS]);
+    expect(keys(out.kept[0]!)).toEqual([
+      'bytes',
+      'created_at',
+      'device',
+      'games',
+      'job',
+      'lost',
+      'nickname',
+      'only_bytes',
+      'paused',
+      'undone',
+      'unnamed',
+    ] satisfies (keyof KeptCard)[]);
+    expect(out.kept[0]!.games[0]!.only_copy).toBe(true);
+    expect(keys(out.emptied)).toEqual(['bytes', 'files']);
+    expect(requests.device_out_games satisfies DeviceOutGames).toBeTruthy();
+    expect(keys(requests.device_out_filter)).toEqual(['except', 'filter']);
   });
 
   it('«Dispositivos» uses the Rust spellings (devices spec §13)', () => {

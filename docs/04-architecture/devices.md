@@ -184,6 +184,7 @@ change_back.rs  the undo of a change
 - **An undo** deletes only the new version that the job wrote, if it is still the same and the library has it, and never writes over a name that is taken. What it cannot put back is told with its reason, and stays kept.
 - **What is kept is not emptied by itself.** `empty_kept` leaves the only copies unless it is told, and refuses while their job did not end.
 - **`resume_copy` and `undo_copy` refuse these jobs**, and the other way round.
+- **In the app** ([`device_out.rs`](../../src-tauri/src/device_out.rs), [`device_kept.rs`](../../src-tauri/src/device_kept.rs)) a removal and a change use the slot, the question about the card and the panel of a copy; `task` says which one it is. A list is applied by its token, and one that is no longer true comes back instead (`expired`). The games to remove are chosen in the same table with `RowsQuery::there`, and ticked by their ids on the device, so that one that the library does not have can go too.
 
 ## The formats of a disk
 

@@ -20,6 +20,7 @@ import type {
   DeviceRowsQuery,
   DecidedGames,
   DeviceDecision,
+  DeviceOutGames,
   DevicesView,
   PickedGames,
 } from '@/ipc/types';
@@ -61,6 +62,7 @@ export const NO_FILTER: DeviceFilter = {
   status: null,
   todo: null,
   chosen: false,
+  there: false,
   system: null,
   text: '',
   by_size: false,
@@ -168,6 +170,15 @@ export const tickedGames = ({
           except: [...ids],
         },
       }
+    : { games: [...ids] };
+
+/** The same, of the ones to remove: they are ticked by their ids there. */
+export const gamesToRemove = ({
+  ticks: { all, ids },
+  query,
+}: Asked): DeviceOutGames =>
+  all
+    ? { filter: { ...query, offset: 0, limit: 0 }, except: [...ids] }
     : { games: [...ids] };
 
 /** One game, whatever is ticked. */
@@ -438,7 +449,9 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
     tickAll: (on) =>
       set((s) => ({
         ticks:
-          on && s.rows ? tickAll(s.rows, s.query.todo === 'held') : NO_TICKS,
+          on && s.rows
+            ? tickAll(s.rows, s.query.todo === 'held', s.query.there)
+            : NO_TICKS,
         ...NOTHING_SAID,
       })),
     take: (on, asked = get()) =>

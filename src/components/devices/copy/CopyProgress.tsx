@@ -19,8 +19,9 @@ export function CopyProgress({ view }: { view: DeviceCopyView }): JSX.Element {
   const say = (key: string, vars = {}) => t(`devices.copy.${key}`, vars);
   const size = (n: number) => formatDecimalSize(n, locale);
   const running = view.state === 'running';
-  // An undo reads, and has no bytes to go by.
-  const sized = view.kind === 'copy' && view.total > 0;
+  // An undo reads, and one that removes goes game by game.
+  const sized =
+    view.kind === 'copy' && view.task !== 'remove' && view.total > 0;
   const rate = useRate(running && sized ? view.id : null, view.bytes);
   const left = etaSeconds(view.total - view.bytes, rate);
   const eta = left === null ? null : etaKey(left);
@@ -37,7 +38,7 @@ export function CopyProgress({ view }: { view: DeviceCopyView }): JSX.Element {
       <WorkReadout
         label={say('progress')}
         bar={
-          !running
+          !running || (!sized && view.games < 2)
             ? { value: null, max: 1 }
             : sized
               ? { value: view.bytes, max: view.total }

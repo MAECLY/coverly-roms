@@ -32,14 +32,30 @@ export const NO_TICKS: Ticks = { all: null, ids: new Set() };
 export const isTicked = ({ all, ids }: Ticks, id: string) =>
   (all !== null) !== ids.has(id);
 
+/** What a tick names: a game of the library; or one of the device, while the
+ * ones to remove are chosen (`there`). */
+export const tickId = (row: DeviceRow, there = false): string | undefined =>
+  (there ? row.device : row.library)?.id;
+
 /** A whole filter does not take an update without its game, nor what was
  * removed there unless that is what it shows. */
-export const canTick = ({ all }: Ticks, row: DeviceRow) =>
-  row.library !== null &&
-  (all === null || (!row.alone && (row.will !== 'held' || all.held)));
+export const canTick = ({ all }: Ticks, row: DeviceRow, there = false) =>
+  there
+    ? row.device !== null
+    : row.library !== null &&
+      (all === null || (!row.alone && (row.will !== 'held' || all.held)));
 
-export const isRowTicked = (ticks: Ticks, row: DeviceRow) =>
-  canTick(ticks, row) && isTicked(ticks, row.library!.id);
+export const isRowTicked = (ticks: Ticks, row: DeviceRow, there = false) =>
+  canTick(ticks, row, there) && isTicked(ticks, tickId(row, there)!);
+
+/** The ticked games that are on the device, by their ids there. Null: some
+ * ticked ones were not read yet, so nobody knows which they are. */
+export function tickedThere(ticks: Ticks, rows: DeviceRows): string[] | null {
+  const known = rows.rows.filter((r) => isRowTicked(ticks, r));
+  return known.length < tickCount(ticks)
+    ? null
+    : known.flatMap((r) => r.device?.id ?? []);
+}
 
 export const tickCount = ({ all, ids }: Ticks) =>
   all ? all.games - ids.size : ids.size;
@@ -72,8 +88,16 @@ export function ticksSince(now: Ticks, then: Ticks): Ticks {
   return setTicks(now, [...then.ids], false);
 }
 
-export const tickAll = (rows: DeviceRows, held = false): Ticks => ({
-  all: { stamp: rows.stamp, games: rows.takeable, held },
+export const tickAll = (
+  rows: DeviceRows,
+  held = false,
+  there = false,
+): Ticks => ({
+  all: {
+    stamp: rows.stamp,
+    games: there ? rows.total : rows.takeable,
+    held,
+  },
   ids: new Set(),
 });
 

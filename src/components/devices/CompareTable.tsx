@@ -17,7 +17,13 @@ import { SlotMark, type SlotState } from '@/components/ui/slot-mark';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { DeviceCard, DeviceRow, DeviceRowSide } from '@/ipc/types';
-import { canTick, isRowTicked, tickCount, willText } from '@/lib/deviceChoice';
+import {
+  canTick,
+  isRowTicked,
+  tickCount,
+  tickId,
+  willText,
+} from '@/lib/deviceChoice';
 import { formatOf } from '@/lib/devices';
 import { statusWords } from '@/lib/deviceStatus';
 import { formatDecimalSize } from '@/lib/format';
@@ -52,18 +58,22 @@ function SlotPair({ row }: { row: DeviceRow }): JSX.Element {
 /**
  * Every game of the two sides, one line each. One tab stop: the arrows
  * move, Space ticks and Shift extends the range, Enter opens the row in
- * place and Escape closes it. Only what is in the library can be ticked.
+ * place and Escape closes it. Only what is in the library can be ticked; or only what is
+ * on the device, while the ones to remove are chosen.
  */
 export function CompareTable({
   rows,
   device,
   scroller,
   onPair,
+  canWrite = false,
 }: {
   rows: OpenRows;
   device: DeviceCard;
   scroller: HTMLElement | null;
   onPair(row: DeviceRow): void;
+  /** The card is there, and nothing else is going on with it. */
+  canWrite?: boolean;
 }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
@@ -71,6 +81,8 @@ export function CompareTable({
   const names = useMyLibraryStore((s) => s.systemNames);
   const query = useDevicesStore((s) => s.query);
   const bySize = query.by_size;
+  // The ones to remove are being chosen.
+  const there = query.there;
   const ticks = useDevicesStore((s) => s.ticks);
   const { more, setQuery, pair, tick, tickAll } = useDevicesStore.getState();
   const grid = useRef<HTMLDivElement>(null);
@@ -142,12 +154,13 @@ export function CompareTable({
       const [a, b] = [Math.min(from, index), Math.max(from, index)];
       const ids = games
         .slice(a, b + 1)
-        .flatMap((r) => (canTick(ticks, r) ? r.library!.id : []));
+        .flatMap((r) => (canTick(ticks, r, there) ? tickId(r, there)! : []));
       if (ids.length > 0) tick(ids, true);
       return;
     }
     anchor.current = keyOf(at);
-    if (canTick(ticks, at)) tick([at.library!.id], !isRowTicked(ticks, at));
+    if (canTick(ticks, at, there))
+      tick([tickId(at, there)!], !isRowTicked(ticks, at, there));
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -216,11 +229,12 @@ export function CompareTable({
         role="row"
         aria-rowindex={1}
         className="games-row games-row--head device-row"
+        data-there={there || undefined}
       >
         <div role="columnheader">
           <Checkbox
             aria-label={t('devices.choice.pickAll')}
-            disabled={rows.takeable === 0}
+            disabled={(there ? rows.total : rows.takeable) === 0}
             checked={everyOne ? true : ticked > 0 ? 'indeterminate' : false}
             onCheckedChange={() => tickAll(!everyOne)}
           />
@@ -238,7 +252,9 @@ export function CompareTable({
           {t('devices.table.device', { name })}
         </div>
         <div role="columnheader">{t('devices.table.state')}</div>
-        <div role="columnheader">{t('devices.choice.will.title')}</div>
+        {!there && (
+          <div role="columnheader">{t('devices.choice.will.title')}</div>
+        )}
         <SortHead
           as="div"
           end
@@ -261,8 +277,9 @@ export function CompareTable({
           const state = statusWords(t, r, device.connected_since, name, locale);
           const system = names[r.system_id] ?? r.system_id;
           const will = willText(t, r, locale);
-          const doing = r.will !== 'nothing';
-          const on = isRowTicked(ticks, r);
+          // What a copy would do is not said of the ones to remove.
+          const doing = !there && r.will !== 'nothing';
+          const on = isRowTicked(ticks, r, there);
           return (
             <div
               key={key}
@@ -275,7 +292,7 @@ export function CompareTable({
                 title: side.title,
                 state: doing ? `${state}, ${will}` : state,
               })}
-              aria-selected={r.library ? on : undefined}
+              aria-selected={tickId(r, there) ? on : undefined}
               data-active={item.index === active || undefined}
               className="games-row-box"
               style={{
@@ -283,16 +300,20 @@ export function CompareTable({
                 transform: `translateY(${item.start - margin}px)`,
               }}
             >
-              <div role="none" className="games-row device-row">
+              <div
+                role="none"
+                className="games-row device-row"
+                data-there={there || undefined}
+              >
                 <div role="gridcell">
-                  {r.library && (
+                  {tickId(r, there) && (
                     <Checkbox
                       tabIndex={-1}
                       aria-label={t('devices.choice.pick', {
                         title: side.title,
                       })}
                       checked={on}
-                      disabled={!canTick(ticks, r)}
+                      disabled={!canTick(ticks, r, there)}
                       onClick={(e) => pick(item.index, e.shiftKey)}
                     />
                   )}
@@ -332,13 +353,15 @@ export function CompareTable({
                     {state}
                   </span>
                 </div>
-                <div
-                  role="gridcell"
-                  className="device-row__will"
-                  data-doing={doing || undefined}
-                >
-                  <span title={will}>{will}</span>
-                </div>
+                {!there && (
+                  <div
+                    role="gridcell"
+                    className="device-row__will"
+                    data-doing={doing || undefined}
+                  >
+                    <span title={will}>{will}</span>
+                  </div>
+                )}
                 <div role="gridcell" className="is-end is-size">
                   {formatDecimalSize((r.device ?? r.library)!.bytes, locale)}
                 </div>
@@ -348,6 +371,8 @@ export function CompareTable({
                   <CompareDetail
                     row={r}
                     device={device}
+                    canWrite={canWrite}
+                    choosing={there}
                     onPair={() => onPair(r)}
                     onDone={() => grid.current?.focus({ preventScroll: true })}
                     onSplit={() => {

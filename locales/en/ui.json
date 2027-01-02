@@ -788,9 +788,9 @@
     "device-bad-folder": "That folder does not work: {detail}. It has to be inside the card.",
     "device-card-file": "The card's file could not be deleted. Your games are fine.",
     "device-read-only": "The card cannot be written to. Nothing was changed. If it is damaged, repair it first.",
-    "device-job-waiting": "A copy was left halfway on this device. Continue it, undo it or consider it finished.",
-    "device-list-lost": "The list of that copy cannot be read, so it cannot continue. Undo it or consider it finished.",
-    "device-was-undoing": "That copy was being undone. Finish undoing it or consider it finished.",
+    "device-job-waiting": "A job on this device was left halfway. Continue it, undo it or consider it finished.",
+    "device-list-lost": "The list of that job cannot be read, so it cannot continue. Undo it or consider it finished.",
+    "device-was-undoing": "That job was being undone. Finish undoing it or consider it finished.",
     "device-in-use": "Another program is using the card. Close it and eject the card again.",
     "device-not-ejected": "It could not be ejected from here. Eject it from your system.",
     "device-disk-stays": "It is not ejected from here, because its disk is not only of the card. Eject it from your system.",
@@ -1819,7 +1819,14 @@
     "copiedPartlyPictures": "{done} of {of} pictures to {name}",
     "copiedUndoingPictures": "Undoing the copy to {name} was left halfway: {done} of {of} pictures",
     "copiedAway": "Connect {name} to continue or undo.",
-    "copiedForgotten": "You removed {name} from Coverly. To undo this, add it again."
+    "copiedForgotten": "You removed {name} from Coverly. To undo this, add it again.",
+    "removed": "{n} games removed from {name}",
+    "removedOne": "1 game removed from {name}",
+    "removedPartly": "{done} of {of} games removed from {name}",
+    "changed": "{n} games with another version on {name}",
+    "changedOne": "1 game with another version on {name}",
+    "changedPartly": "{done} of {of} games with another version on {name}",
+    "outUndoing": "Undoing on {name} was left halfway: {done} of {of} games"
   },
   "review": {
     "title": "Review doubtful matches",
@@ -4302,7 +4309,9 @@
       "offline": "Not connected",
       "reading": "Reading",
       "needs-answer": "Connected, not confirmed",
-      "copying": "Copying"
+      "copying": "Copying",
+      "removing": "Removing",
+      "changing": "Changing"
     },
     "readOn": "Read on {date}",
     "neverRead": "Not read yet",
@@ -4458,7 +4467,10 @@
       "confirm": "Forget device",
       "cardFile": "Also delete the card's file",
       "cardFileHint": "If you are going to give away or sell the card, delete it: it holds the list of its games.",
-      "cardFileStays": "The file stays on the card. You can delete its .coverly folder by hand."
+      "cardFileStays": "The file stays on the card. You can delete its .coverly folder by hand.",
+      "kept": "This computer keeps copies of {n} games that you removed or changed on {name}. They are not deleted.",
+      "keptOne": "This computer keeps the copy of 1 game that you removed or changed on {name}. It is not deleted.",
+      "keptWhere": "They are in Settings, under “Safety”."
     },
     "back": "Home",
     "compareNow": "Compare now",
@@ -4472,7 +4484,8 @@
       "uses": "Change what it uses…",
       "folders": "Change folders…",
       "systems": "Choose systems…",
-      "cardFile": "Card's file…"
+      "cardFile": "Card's file…",
+      "remove": "Remove games…"
     },
     "incomplete": "We could not read {folders} of the card. We draw no conclusions about what is missing.",
     "linked": "{n} of them are links to another place. Coverly does not follow the links on a card.",
@@ -4694,7 +4707,8 @@
           "check-first": "They may be the same game. Check it fully before having both.",
           "broken": "The copy in the library seems incomplete, so it cannot be taken."
         },
-        "noChange": "Coverly cannot replace one with the other yet."
+        "noChange": "To replace one with the other, both have to be checked fully first.",
+        "forRa": "This version goes instead of {title}, because it works with RetroAchievements."
       },
       "with": {
         "each": "With each game: {parts}.",
@@ -4977,7 +4991,9 @@
         "butPicked": "Only the ones you choose one by one will go.",
         "stays": "{part} on {system}: they stay in the library. {why}",
         "hint": "With a box, what you chose for that system. The rest is as on {name}."
-      }
+      },
+      "ra": "Prefer the version that works with RetroAchievements",
+      "raHint": "If a game has several versions, the one that is known to work with its achievements goes."
     },
     "copy": {
       "open": "Review and copy",
@@ -5237,7 +5253,10 @@
       },
       "inUse": "{by} is using the card. Close it and eject the card again.",
       "broke": "The copy to {name} could not go on.",
-      "brokeUndo": "The undo could not be finished."
+      "brokeUndo": "The undo could not be finished.",
+      "byRa": "For {n} games, the version that works with RetroAchievements goes.",
+      "byRaOne": "For 1 game, the version that works with RetroAchievements goes.",
+      "insteadOf": "instead of {title}"
     },
     "sheet": {
       "title": "On {name}",
@@ -5289,6 +5308,252 @@
       "modsNote": "Only the ones you tick are copied. A patch beside a game is applied by itself: on {name} the original will no longer start. Only one patch of a game goes.",
       "modsAway": "It has mods, but they are in a location that is not connected."
     },
-    "backLibrary": "Library"
+    "backLibrary": "Library",
+    "out": {
+      "from": "Remove from {name}…",
+      "replace": "Replace with the library's…",
+      "pick": {
+        "says": "Choose the games that you want to remove from {name}.",
+        "none": "No game chosen",
+        "next": "Remove…",
+        "open": "See {title}",
+        "unknown": "Coverly checks first what your library has."
+      },
+      "title": {
+        "remove": "Remove {n} games from {name}",
+        "removeOne": "Remove 1 game from {name}",
+        "removeAny": "Remove games from {name}",
+        "change": "Change the version of {n} games on {name}",
+        "changeOne": "Change the version of 1 game on {name}",
+        "changeAny": "Change the version on {name}",
+        "backRemove": "Put games back on {name}",
+        "backChange": "Go back to the earlier version on {name}"
+      },
+      "loading": "Looking at the card…",
+      "frees": "This frees {size}.",
+      "noneRemove": "There is nothing to remove.",
+      "noneChange": "There is nothing to change.",
+      "same": "{n} are the same in your library. You can undo it while they are still there.",
+      "sameOne": "1 is the same in your library. You can undo it while it is still there.",
+      "keep": "We keep a copy of {n} on this computer ({size}). You can undo it.",
+      "keepOne": "We keep a copy of 1 on this computer ({size}). You can undo it.",
+      "only": "{n} have no other copy that we know of.",
+      "onlyOne": "1 has no other copy that we know of.",
+      "compare": "{n} are compared first with the ones in your library. If they are not the same, we keep a copy on this computer ({size} at most). You can undo it.",
+      "compareOne": "1 is compared first with the one in your library. If it is not the same, we keep a copy on this computer ({size} at most). You can undo it.",
+      "why": {
+        "not-in-library": "It is not in your library",
+        "offline": "Its disk is not connected",
+        "differs": "The one in your library is not the same",
+        "incomplete": "The one in your library seems incomplete",
+        "not-apart": "It may be the same file as in your library"
+      },
+      "stay": "What Coverly does not recognise stays on the card. It may be saves.",
+      "stays": "{n} files stay on the card.",
+      "staysOne": "1 file stays on the card.",
+      "beside": {
+        "save": "Save",
+        "licence": "Licence or key",
+        "bios": "BIOS",
+        "shared": "{title} uses it too",
+        "unknown": "We do not know what it is"
+      },
+      "left": {
+        "remove": "{n} will not be removed",
+        "removeOne": "1 will not be removed",
+        "change": "{n} will not be changed",
+        "changeOne": "1 will not be changed"
+      },
+      "not": {
+        "not-there": "It is no longer on the card.",
+        "nothing": "Its files are of another game too, or are never removed.",
+        "unreadable": "It is a link, or it cannot be read.",
+        "may-be-library": "It may be the same file as in your library.",
+        "no-room-to-keep": "This computer has no room to keep the copy.",
+        "unknown-files": "Its folder has files that we do not know. They may be your saves.",
+        "not-another": "We do not know whether it is another version of a game in your library. Check it fully.",
+        "no-room": "It does not fit: it needs {needs} and there would be {free}."
+      },
+      "unknown": "{n} files: {names}",
+      "unknownOne": "1 file: {names}",
+      "onlyKnown": "Remove only what we know from those folders",
+      "onlyKnownHint": "The files that we do not know stay on the card.",
+      "lists": "The list of games of {system} will still name them: {why}.",
+      "listWhy": {
+        "bad-list": "it cannot be read",
+        "changed": "something else is writing in it",
+        "unsaved-list": "the console was turned off without saving. Start it, and shut it down from its menu"
+      },
+      "now": "There now",
+      "new": "Will be",
+      "order": {
+        "both": "The one there now stays until the new one is whole.",
+        "no-room": "Both do not fit at once. While it is copied, the game is not on the card. If the copy fails, we put back the one there now.",
+        "same-folder": "Both use the same folder. While it is copied, the game is not on the card. If the copy fails, we put back the one there now."
+      },
+      "old": {
+        "same": "The one there now is in your library too. You can undo it while it is still there.",
+        "keep": "We keep a copy of the one there now on this computer ({size}). You can undo it.",
+        "compare": "We compare the one there now with your library first. If it is not the same, we keep a copy on this computer. You can undo it."
+      },
+      "otherFormat": "It is another format, and the console may not find your save. The save stays on the card.",
+      "savesStay": "Your save stays on the card.",
+      "do": {
+        "remove": "Remove {n} games",
+        "removeOne": "Remove 1 game",
+        "change": "Change {n} games",
+        "changeOne": "Change the game"
+      },
+      "running": {
+        "remove": "Removing games from {name}",
+        "change": "Changing the version on {name}"
+      },
+      "undoing": {
+        "remove": "Putting games back on {name}",
+        "change": "Going back to the earlier version on {name}"
+      },
+      "finishing": "Checking the card…",
+      "broke": {
+        "remove": "Removing games from {name} could not go on.",
+        "change": "Changing games on {name} could not go on."
+      },
+      "done": {
+        "remove": "{n} games removed.",
+        "removeOne": "1 game removed.",
+        "change": "{n} games changed.",
+        "changeOne": "1 game changed."
+      },
+      "partly": {
+        "remove": "{done} of {of} games were removed.",
+        "change": "{done} of {of} games were changed."
+      },
+      "undone": {
+        "remove": "Undone. {n} games are back on {name}.",
+        "removeOne": "Undone. 1 game is back on {name}.",
+        "change": "Undone. {n} games are back to their earlier version.",
+        "changeOne": "Undone. 1 game is back to its earlier version."
+      },
+      "kept": "We keep a copy of {n} on this computer.",
+      "keptOne": "We keep a copy of 1 on this computer.",
+      "seeKept": "See what we keep",
+      "notTaken": {
+        "remove": "Not removed",
+        "change": "Not changed: the earlier one stays"
+      },
+      "outWhy": {
+        "changed": "It changed on the card meanwhile",
+        "in-use": "A program has it open. Close it and try again",
+        "may-be-library": "It may be the same file as in your library",
+        "library-changed": "The one in your library changed meanwhile",
+        "no-room-to-keep": "This computer has no room to keep its copy",
+        "not-kept": "Its copy could not be kept on this computer",
+        "card-refused": "The card did not allow it",
+        "no-room": "The new one does not fit any more"
+      },
+      "stayed": "Files that could not be deleted",
+      "listsKept": "Lists of games that are still the same",
+      "pictures": "{n} pictures were not copied.",
+      "picturesOne": "1 picture was not copied.",
+      "notBack": "Not back on the card",
+      "backWhy": {
+        "name-taken": "Something on the card already has its name",
+        "nowhere": "Your library no longer has it",
+        "away": "It may be on a disk of your library that is not connected",
+        "card-refused": "The card did not allow it",
+        "changed": "The new version changed on the card, and it stays",
+        "only-copy": "The new version is the only copy, and it stays",
+        "waiting": "The disk of your library is not connected. The new version stays for now",
+        "in-use": "A program has the new version open"
+      },
+      "nextFull": "Make room on the card and continue, or undo the change.",
+      "nextFullUndo": "Make room on the card and finish undoing.",
+      "waiting": {
+        "remove": "Removing games was left halfway: {done} of {of}.",
+        "change": "Changing versions was left halfway: {done} of {of}."
+      },
+      "waitingUndo": "Undoing was left halfway: {done} of {of} games.",
+      "waitingUnread": "A job was left halfway and cannot continue, because its list cannot be read. Undo it or consider it finished.",
+      "closeHint": {
+        "remove": "Considering it finished deletes nothing more: each game stays as it is now, and if we kept copies, they stay on this computer. An unfinished file may stay, whose name starts with “.coverly-”.",
+        "change": "Considering it finished deletes nothing: each game stays as it is now. An unfinished file may stay, whose name starts with “.coverly-”."
+      },
+      "list": {
+        "remove": "Removed",
+        "change": "Changed"
+      },
+      "ask": {
+        "label": "Is this the card?",
+        "labelUndo": "Undo it?",
+        "remove": "You are about to remove games from this {total} card.",
+        "removeNoSize": "You are about to remove games from this card.",
+        "change": "You are about to change games on this {total} card.",
+        "changeNoSize": "You are about to change games on this card.",
+        "undo": "You are about to write on this {total} card.",
+        "undoNoSize": "You are about to write on this card.",
+        "backRemove": "Put back on {name} the {n} games that were removed?",
+        "backRemoveOne": "Put back on {name} the game that was removed?",
+        "backChange": "Go back to the earlier version of {n} games on {name}?",
+        "backChangeOne": "Go back to the earlier version of 1 game on {name}?",
+        "backNone": "Undo it on {name}? There is no game left to undo.",
+        "yesRemove": "Yes, put them back",
+        "yesRemoveOne": "Yes, put it back",
+        "yesChange": "Yes, go back",
+        "yesChangeOne": "Yes, go back"
+      }
+    },
+    "kept": {
+      "title": "Copies of games that you removed or changed on a device",
+      "hint": "They are there to put them back, or to go back to the earlier version. They are never deleted by themselves.",
+      "none": "There are none now.",
+      "total": "They take up {size}.",
+      "forgotten": "{name} (no longer in Coverly)",
+      "noName": "Device without a name",
+      "games": "{n} games, {size}",
+      "gamesOne": "1 game, {size}",
+      "filesOnly": "{n} files, {size}",
+      "filesOnlyOne": "1 file, {size}",
+      "on": "From {date}",
+      "onUnknown": "No date",
+      "only": "{n} have no other copy that we know of.",
+      "onlyOne": "1 has no other copy that we know of.",
+      "isOnly": "Only copy",
+      "undone": "They are back on {name}. The copy is still here.",
+      "undoneOnly": "Off the card, we know of no other copy of {n} games.",
+      "undoneOnlyOne": "Off the card, we know of no other copy of 1 game.",
+      "paused": "A job on {name} was left halfway, and it needs this copy.",
+      "lost": "{n} files of this copy are missing.",
+      "lostOne": "1 file of this copy is missing.",
+      "unnamed": "We do not know which game {n} files are of.",
+      "unnamedOne": "We do not know which game 1 file is of.",
+      "back": "Put them back",
+      "backOf": "Put back on {name} the games of {date}",
+      "connect": "Connect {name} to put them back.",
+      "reading": "Wait until {name} has been read.",
+      "answer": "Open {name} and answer its question to put them back.",
+      "add": "To put them back, add {name} again.",
+      "empty": "Empty…",
+      "emptyOf": "Empty what {name} left on {date}",
+      "emptyAll": "Empty all…",
+      "ask": {
+        "title": "Delete these copies?",
+        "body": "{n} games are deleted from this computer, {size}. After that they cannot be put back from here.",
+        "bodyOne": "1 game is deleted from this computer, {size}. After that it cannot be put back from here.",
+        "bodyFiles": "{size} are deleted from this computer.",
+        "bodyNone": "None has another copy that we know of, so nothing is deleted unless you tick it.",
+        "bodyNoneCard": "Off the card we know of no other copy, so nothing is deleted unless you tick it.",
+        "also": "Also delete {n} games with no other copy ({size})",
+        "alsoOne": "Also delete 1 game with no other copy ({size})",
+        "alsoCard": "Also delete {n} games with no other copy off the card ({size})",
+        "alsoCardOne": "Also delete 1 game with no other copy off the card ({size})",
+        "alsoFiles": "Also delete files with no other copy ({size})",
+        "alsoHint": "They are lost for good: {names}.",
+        "alsoHintCard": "They went back to the card: {names}.",
+        "alsoHintFiles": "They are lost for good.",
+        "confirm": "Delete",
+        "cancel": "Cancel"
+      },
+      "emptied": "Deleted: {size}.",
+      "running": "Wait until what is running ends."
+    }
   }
 }

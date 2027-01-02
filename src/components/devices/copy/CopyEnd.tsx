@@ -3,18 +3,23 @@ import { useContext, useState, type JSX, type ReactNode } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
-import { useT } from '@/i18n/useT';
+import { useT, type TFunction } from '@/i18n/useT';
 import { errorKey, type BackendError } from '@/ipc/errors';
 import type {
+  BackWhy,
+  ChangeWhy,
   CopyWhy,
   DeviceCard,
   DeviceCopyView,
   DeviceJob,
+  DeviceTask,
 } from '@/ipc/types';
 import { counted } from '@/lib/storage';
-import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
+import { useDeviceCopyStore, type JobGoes } from '@/stores/deviceCopyStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
+import { useNavStore } from '@/stores/navStore';
 
+import { closeHint } from './copyText';
 import { Games, Listed } from './Listed';
 
 const store = () => useDeviceCopyStore.getState();
@@ -98,6 +103,8 @@ export function JobButtons({
   const busy = useDeviceCopyStore((s) => s.busy);
   const say = (key: string) => t(`devices.copy.${key}`);
   const can = device.state === 'connected' && !busy;
+  const go = (goes: JobGoes) =>
+    void store().go(device.id, goes, job.job, { task: job.task });
   return (
     <div className="device-question__answers">
       {!job.undoing && job.of > 0 && (
@@ -105,7 +112,7 @@ export function JobButtons({
           size="sm"
           variant={primary ? 'primary' : 'outline'}
           disabled={!can}
-          onClick={() => void store().go(device.id, 'on', job.job)}
+          onClick={() => go('on')}
         >
           {say('resume')}
         </Button>
@@ -114,7 +121,7 @@ export function JobButtons({
         size="sm"
         variant={primary && job.undoing ? 'primary' : 'outline'}
         disabled={!can}
-        onClick={() => void store().go(device.id, 'back', job.job)}
+        onClick={() => go('back')}
       >
         {say(job.undoing ? 'undoRest' : 'undo')}
       </Button>
@@ -136,25 +143,106 @@ export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
   const n = (v: number) => new Intl.NumberFormat(locale).format(v);
   const job = device.job!;
   const left = job.pictures_left;
+  const out = job.task === 'copy' ? null : job.task;
+  const far = { done: n(job.done), of: n(job.of) };
+  const key = job.undoing ? 'waitingUndo' : 'waiting';
   return (
     <div className="device-question">
       <p>
         {job.of === 0
-          ? t('devices.copy.waitingUnread')
-          : left > 0
-            ? counted(t, 'devices.copy.waitingLeft', left, locale)
-            : t(
-                `devices.copy.${job.undoing ? 'waitingUndo' : 'waiting'}${job.pictures ? 'Pictures' : ''}`,
-                {
-                  done: n(job.done),
-                  of: n(job.of),
-                },
-              )}{' '}
+          ? t(`devices.${out ? 'out' : 'copy'}.waitingUnread`)
+          : out
+            ? t(`devices.out.${key}${job.undoing ? '' : `.${out}`}`, far)
+            : left > 0
+              ? counted(t, 'devices.copy.waitingLeft', left, locale)
+              : t(
+                  `devices.copy.${key}${job.pictures ? 'Pictures' : ''}`,
+                  far,
+                )}{' '}
         {device.path === null && t('devices.copy.next.card')}
       </p>
       <JobButtons device={device} job={job} />
-      <p className="device-note">{t('devices.copy.closeHint')}</p>
+      <p className="device-note">{closeHint(t, job.task)}</p>
     </div>
+  );
+}
+
+/** Why one was not removed or changed, by its text. */
+const notTaken = (t: TFunction, why: ChangeWhy) =>
+  why.kind === 'copy'
+    ? t(`devices.copy.failed.${why.why}`)
+    : t(`devices.out.outWhy.${why.kind === 'out' ? why.why : why.kind}`);
+
+const backWord = (why: BackWhy) =>
+  why.kind === 'new-stays' ? why.why : why.kind;
+
+/** What is told of a job that removed games or changed them. */
+function OutEnd({
+  view,
+  task,
+}: {
+  view: DeviceCopyView;
+  task: Exclude<DeviceTask, 'copy'>;
+}): JSX.Element {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const end = view.end!;
+  const say = (key: string) => t(`devices.out.${key}`);
+  const count = (key: string, n: number) =>
+    counted(t, `devices.out.${key}`, n, locale);
+  return (
+    <>
+      {end.kept > 0 && (
+        <p className="out-kept">
+          {count('kept', end.kept)}{' '}
+          <Button
+            variant="link"
+            size="sm"
+            onClick={() =>
+              useNavStore
+                .getState()
+                .openSettings('safety', { focus: 'setting-safety-kept' })
+            }
+          >
+            {say('seeKept')}
+          </Button>
+        </p>
+      )}
+      {end.not_taken.length > 0 && (
+        <Listed
+          title={<strong>{say(`notTaken.${task}`)}</strong>}
+          label={say(`notTaken.${task}`)}
+          open
+          items={end.not_taken}
+          row={(f) => (
+            <>
+              <span className="truncate">{f.title}</span>
+              <span className="copy-list__why">{notTaken(t, f.why)}</span>
+            </>
+          )}
+        />
+      )}
+      {end.not_back.length > 0 && (
+        <Listed
+          title={<strong>{say('notBack')}</strong>}
+          label={say('notBack')}
+          open
+          items={end.not_back}
+          row={(f) => (
+            <>
+              <span className="truncate">{f.title}</span>
+              <span className="copy-list__why">
+                {say(`backWhy.${backWord(f.why)}`)}
+              </span>
+            </>
+          )}
+        />
+      )}
+      {end.change_pictures_failed > 0 && (
+        <p className="m-0">{count('pictures', end.change_pictures_failed)}</p>
+      )}
+      <Titles title={say('stayed')} games={end.stayed} />
+    </>
   );
 }
 
@@ -186,6 +274,7 @@ export function CopyEnd({
   const { end } = view;
   if (!end) return null;
   const undoing = view.kind === 'undo';
+  const out = end.task === 'copy' ? null : end.task;
   const say = (key: string, vars = {}) => t(`devices.copy.${key}`, vars);
   const count = (key: string, games: readonly string[]) =>
     counted(t, `devices.copy.${key}`, games.length, locale);
@@ -193,6 +282,7 @@ export function CopyEnd({
   const there = device.state === 'connected';
   const job = {
     job: end.job,
+    task: end.task,
     done: end.done.length,
     of: end.of,
     undoing,
@@ -202,17 +292,26 @@ export function CopyEnd({
   const any = end.done.length + end.pictures > 0;
   // What changed, or is the only copy, would stay the same.
   const again =
+    end.not_back.some(({ why }) =>
+      why.kind === 'new-stays'
+        ? why.why === 'waiting' || why.why === 'in-use'
+        : why.kind !== 'nowhere',
+    ) ||
     [...end.waiting, ...end.in_use, ...end.partly].length > 0 ||
     end.lists_kept.some((l) => l.why === 'unsaved-list');
+  const back = () =>
+    void store().go(device.id, 'back', end.job, { task: end.task });
   const step = ['anbernic-stock', 'knulli'].find(
     (p) => p === device.profile_id,
   );
+  const listsFailed = out ? t('devices.out.listsKept') : say('lists.failed');
+  const listsKept = out ? t('devices.out.listsKept') : say('lists.kept');
   let buttons: ReactNode;
   if (kind)
     buttons = (
       <>
         <JobButtons device={device} job={job} primary />
-        <p className="device-note">{say('closeHint')}</p>
+        <p className="device-note">{closeHint(t, end.task)}</p>
       </>
     );
   else
@@ -228,11 +327,7 @@ export function CopyEnd({
           </Button>
         )}
         {undoing && again && !ejected && (
-          <Button
-            variant="primary"
-            disabled={busy || !there}
-            onClick={() => void store().go(device.id, 'back', end.job)}
-          >
+          <Button variant="primary" disabled={busy || !there} onClick={back}>
             {say('undoAgain')}
           </Button>
         )}
@@ -250,10 +345,7 @@ export function CopyEnd({
           </Button>
         )}
         {!undoing && !ejected && any && (
-          <Button
-            disabled={busy || !there}
-            onClick={() => void store().go(device.id, 'back', end.job)}
-          >
+          <Button disabled={busy || !there} onClick={back}>
             {say('undo')}
           </Button>
         )}
@@ -271,9 +363,14 @@ export function CopyEnd({
   return (
     <>
       {kind && kind !== 'stopped' && (
-        <p className="m-0">{say(`next.${kind}`)}</p>
+        <p className="m-0">
+          {out && kind === 'full'
+            ? t(`devices.out.${undoing ? 'nextFullUndo' : 'nextFull'}`)
+            : say(`next.${kind}`)}
+        </p>
       )}
       {end.not_kept && <NotKept games={end.not_kept_games} />}
+      {out && <OutEnd view={view} task={out} />}
       {end.failed.length > 0 && (
         <Listed
           title={<strong>{say('failedTitle')}</strong>}
@@ -312,19 +409,21 @@ export function CopyEnd({
       )}
       {end.lists_failed.length > 0 && (
         <Listed
-          title={<strong>{say('lists.failed')}</strong>}
-          label={say('lists.failed')}
+          title={<strong>{listsFailed}</strong>}
+          label={listsFailed}
           open
           items={end.lists_failed}
           row={(f) => (
             <>
               <span className="truncate">{names[f.title] ?? f.title}</span>
               <span className="copy-list__why">
-                {say(
-                  ['bad-list', 'changed', 'unsaved-list'].includes(f.why)
-                    ? `lists.${f.why}`
-                    : `failed.${f.why}`,
-                )}
+                {out && f.why === 'unsaved-list'
+                  ? say('failed.unsaved-list')
+                  : say(
+                      ['bad-list', 'changed', 'unsaved-list'].includes(f.why)
+                        ? `lists.${f.why}`
+                        : `failed.${f.why}`,
+                    )}
               </span>
             </>
           )}
@@ -332,15 +431,19 @@ export function CopyEnd({
       )}
       {end.lists_kept.length > 0 && (
         <Listed
-          title={<strong>{say('lists.kept')}</strong>}
-          label={say('lists.kept')}
+          title={<strong>{listsKept}</strong>}
+          label={listsKept}
           open
           items={end.lists_kept}
           row={(f) => (
             <>
               <span className="truncate">{names[f.title] ?? f.title}</span>
               <span className="copy-list__why">
-                {say(KEPT[f.why] ? `lists.${KEPT[f.why]}` : `failed.${f.why}`)}
+                {out && f.why === 'changed'
+                  ? say('lists.changed')
+                  : say(
+                      KEPT[f.why] ? `lists.${KEPT[f.why]}` : `failed.${f.why}`,
+                    )}
               </span>
             </>
           )}
@@ -367,13 +470,14 @@ export function CopyEnd({
       ) : (
         step &&
         !undoing &&
+        end.task !== 'remove' &&
         end.done.length > 0 && <p className="m-0">{say(`console.${step}`)}</p>
       )}
       {error && <CopyRefusal error={error} />}
       {buttons}
       {details && (
         <Games
-          label={say('copied')}
+          label={out ? t(`devices.out.list.${out}`) : say('copied')}
           items={end.done}
           row={(g) => <span className="truncate">{g}</span>}
         />

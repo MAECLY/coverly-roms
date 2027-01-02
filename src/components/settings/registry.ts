@@ -600,6 +600,12 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
     section: 'safety',
     label: 'settings.safety.undoDepth',
   },
+  {
+    id: 'setting-safety-kept',
+    section: 'safety',
+    label: 'devices.kept.title',
+    hint: 'devices.kept.hint',
+  },
   // Avanzado
   {
     id: 'setting-advanced-log-level',

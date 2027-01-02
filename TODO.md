@@ -951,7 +951,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [x] **B3-3: mods sueltos que van junto al juego.** Hecho: se marcan uno a uno en la ficha del juego o con `device pick --item`. Los trucos y los extras quedan fuera: no hay un sitio seguro en la tarjeta que Coverly conozca ([plan](docs/superpowers/plans/2026-12-26-devices-b3.md) §1).
 
 - [x] **C2-1: quitar juegos y cambiar de versión, en la línea de comandos** (V30, V31, V33). `device remove`, `device change`, `device kept` y `device rules --prefer-ra`. Lo que la biblioteca no tiene se copia antes al ordenador.
-- [ ] **C2-2: lo mismo en las pantallas** (§11.6). Hasta entonces, la app no sabe seguir ni deshacer lo que se quitó con la línea de comandos: lo rechaza sin tocar nada. No publicar C2-1 sin C2-2.
+- [x] **C2-2: lo mismo en las pantallas** (§11.6). Hecho: «Quitar juegos…», «Cambiar por el de la biblioteca…», seguir y deshacer, «Preferir la versión compatible con RetroAchievements», y lo que guarda el ordenador en Configuración › Seguridad. No publicar C2-1 sin C2-2.
 
 ### Límites conocidos de la tanda C2-1
 
@@ -973,6 +973,13 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Un NTFS sacado de un Linux sin expulsarlo queda marcado, y el controlador `ntfs3` no deja escribir en él hasta que lo revisan Windows o `ntfsfix`. Coverly solo dice que no se puede escribir, y que se repare si está dañado.
 - [ ] En Linux con `ntfs3`, sacar el disco puede dejar `.coverly/index-a.coverly` o `index-b.coverly` sin poder leerse (`ESTALE`), y `ntfsfix` no lo arregla. Los juegos están bien, pero cada trabajo dice que la ficha no se pudo actualizar. Coverly intenta escribirla de nuevo, y probado en ese disco (2027-01-01) no basta: el sistema no lo deja. Haría falta otro nombre para la ficha: escribir encima de la única copia buena la perdería en un corte.
 - «Compatible con RetroAchievements» es la versión que la biblioteca sabe que tiene logros, o la que RetroAchievements nombra en otra versión del mismo juego. Sin esos datos no cambia nada.
+
+### Límites conocidos de la tanda C2-2
+
+- [ ] **Avisar en la biblioteca** cuando se borra un juego que hace falta para deshacer (plan C2, tarea 9). No se hizo: Coverly manda los juegos a la Papelera o los aparta, no los borra para siempre, y al deshacer ya se dice «Tu biblioteca ya no lo tiene».
+- Al quitar, la barra avanza por juegos y no por bytes: con un solo juego grande no dice cuánto falta.
+- Con todo un filtro marcado en la tabla normal, «Quitar de…» no sale si aún no se cargaron todas las filas. «Quitar juegos…», en el menú, sí vale para el filtro entero.
+- Cambiar de versión se hace desde la fila de cada juego, uno a uno.
 
 ### Límites conocidos de los juegos de disco comprimidos
 

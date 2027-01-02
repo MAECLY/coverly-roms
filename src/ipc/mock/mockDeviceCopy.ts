@@ -10,12 +10,19 @@ import type {
   DeviceCopyQuestion,
   DeviceCopyView,
   DeviceJobRequest,
+  DeviceTask,
   LeftGame,
   PictureTally,
 } from '../deviceCopyTypes';
 import type { JobHistoryItem } from '../types';
-import type { DeviceCard, DeviceRow, DeviceSpace } from '../deviceTypes';
+import type {
+  DeviceCard,
+  DeviceRow,
+  DeviceRowsQuery,
+  DeviceSpace,
+} from '../deviceTypes';
 import { BackendError } from '../errors';
+import { createMockDeviceOut, type MockDeviceOutApi } from './mockDeviceOut';
 
 export const MOCK_COPY_SCENARIOS = [
   'copy',
@@ -61,7 +68,8 @@ export type MockDeviceCopyApi = Pick<
   | 'ejectDevice'
   | 'setDeviceFolder'
   | 'onDeviceCopy'
-> & { copyHistory(): JobHistoryItem[] };
+> &
+  MockDeviceOutApi & { copyHistory(): JobHistoryItem[] };
 
 export interface MockCopyHost {
   scenario: string;
@@ -74,6 +82,7 @@ export interface MockCopyHost {
   rows(id: string): DeviceRow[];
   setRows(id: string, rows: DeviceRow[]): void;
   space(id: string): DeviceSpace;
+  matching(id: string, q: DeviceRowsQuery): DeviceRow[];
 }
 
 interface Doing {
@@ -155,6 +164,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       host.set(id, {
         job: job && {
           job: MOCK_COPY_JOB,
+          task: 'copy',
           ...howFar(job),
           pictures: false,
           pictures_left:
@@ -180,9 +190,11 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     id: string,
     undo: number | null = null,
     pictures = 0,
+    task: DeviceTask = 'copy',
   ): DeviceCopyQuestion {
     const d = find(id);
     return {
+      task,
       nickname: d.nickname,
       face: {
         name: 'ROMS',
@@ -326,8 +338,14 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     };
   }
 
-  const blank = (id: string, kind: DeviceCopyView['kind'], games: number) =>
+  const blank = (
+    id: string,
+    kind: DeviceCopyView['kind'],
+    games: number,
+    task: DeviceTask = 'copy',
+  ) =>
     ({
+      task,
       id,
       nickname: find(id).nickname,
       kind,
@@ -343,9 +361,15 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
 
   const NO_END: DeviceCopyEnd = {
     job: MOCK_COPY_JOB,
+    task: 'copy',
     of: 0,
     done: [],
     failed: [],
+    not_taken: [],
+    kept: 0,
+    stayed: [],
+    not_back: [],
+    change_pictures_failed: 0,
     gone: [],
     changed: [],
     only_copy: [],
@@ -600,13 +624,30 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       throw new BackendError('nothing-to-undo');
   }
 
+  const out = createMockDeviceOut(
+    {
+      ...host,
+      say,
+      idle,
+      connected,
+      token: () => String((token += 1)),
+      proven,
+      ask,
+      blank,
+      noEnd: NO_END,
+    },
+    host.matching,
+  );
+
   return {
+    ...out.api,
     copyHistory() {
       const of = job ?? past;
-      if (!of) return [];
+      if (!of) return out.history();
       const d = host.devices().find((x) => x.id === of.id);
       const { undoing, done: games, of: all } = howFar(of);
       return [
+        ...out.history(),
         {
           job: MOCK_COPY_JOB,
           root: '/Volumes/ANBERNIC-2',
@@ -617,6 +658,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
           kind: 'device',
           undoable: true,
           device: {
+            task: 'copy',
             nickname: 'Mi Anbernic',
             id: d?.id ?? null,
             games,
@@ -679,38 +721,47 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     closeDeviceSync() {
       shown = null;
       question = null;
+      out.letGo();
       return Promise.resolve();
     },
     stopDeviceSync() {
       stopped = true;
+      out.stop();
       return Promise.resolve();
     },
     resumeDeviceSync: (request) =>
-      go(
-        request,
-        (id) => {
-          const { done, left } = job!;
-          say(blank(id, 'copy', left.length));
-          void copy(id, done, left);
-        },
-        false,
-      ),
+      out.isMine(request.job)
+        ? out.go(request, false)
+        : go(
+            request,
+            (id) => {
+              const { done, left } = job!;
+              say(blank(id, 'copy', left.length));
+              void copy(id, done, left);
+            },
+            false,
+          ),
     undoDeviceSync: (request) =>
-      go(
-        request,
-        (id) => {
-          const { done } = job!;
-          say(blank(id, 'undo', done.length));
-          void undo(id, done);
-        },
-        true,
-      ),
+      out.isMine(request.job)
+        ? out.go(request, true)
+        : go(
+            request,
+            (id) => {
+              const { done } = job!;
+              say(blank(id, 'undo', done.length));
+              void undo(id, done);
+            },
+            true,
+          ),
     async closeDeviceJob(asked) {
       await host.tick();
-      mine(asked);
-      past = job ?? past;
-      job = null;
-      settle();
+      if (out.isMine(asked)) out.finish();
+      else {
+        mine(asked);
+        past = job ?? past;
+        job = null;
+        settle();
+      }
       if (view?.state === 'ended') view = null;
       host.tell();
       return host.view();

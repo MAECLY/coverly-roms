@@ -7874,6 +7874,7 @@
           "of": 12,
           "pictures": false,
           "pictures_left": 0,
+          "task": "copy",
           "undoing": false
         },
         "last_read_at": 1700000000,
@@ -8540,6 +8541,7 @@
             "only_covers": true,
             "pictures": 0,
             "sure": false,
+            "task": "copy",
             "undo": null
           },
           "token": "1",
@@ -8559,6 +8561,7 @@
           "only_covers": true,
           "pictures": 5,
           "sure": true,
+          "task": "copy",
           "undo": 7
         },
         "token": "2"
@@ -8838,11 +8841,13 @@
         "only_covers": true,
         "pictures": 0,
         "sure": false,
+        "task": "copy",
         "undo": null
       },
       "token": "1",
       "tried": false
     },
+    "tasks": ["copy", "remove", "change"],
     "views": [
       {
         "bytes": 1000,
@@ -8854,6 +8859,7 @@
         "kind": "copy",
         "nickname": "RG Rotate",
         "state": "running",
+        "task": "copy",
         "title": "Copper Fields",
         "total": 2000
       },
@@ -8867,12 +8873,14 @@
         "kind": "copy",
         "nickname": "RG Rotate",
         "state": "finishing",
+        "task": "copy",
         "title": "Copper Fields",
         "total": 2000
       },
       {
         "bytes": 1000,
         "end": {
+          "change_pictures_failed": 0,
           "changed": [],
           "done": ["Copper Fields"],
           "failed": [
@@ -8884,6 +8892,7 @@
           "gone": [],
           "in_use": [],
           "job": "20261225-101500-000000000",
+          "kept": 1,
           "left": 4,
           "library": "Disco",
           "lists_failed": [
@@ -8898,8 +8907,40 @@
               "why": "unsaved-list"
             }
           ],
+          "not_back": [
+            {
+              "system": "gba",
+              "title": "Lunar Harbor",
+              "why": {
+                "kind": "new-stays",
+                "why": "only-copy"
+              }
+            }
+          ],
           "not_kept": false,
           "not_kept_games": [],
+          "not_taken": [
+            {
+              "title": "Lunar Harbor",
+              "why": {
+                "kind": "out",
+                "why": "in-use"
+              }
+            },
+            {
+              "title": "Copper Fields",
+              "why": {
+                "kind": "copy",
+                "why": "missing"
+              }
+            },
+            {
+              "title": "Aurora Tales",
+              "why": {
+                "kind": "no-room"
+              }
+            }
+          ],
           "of": 12,
           "only_copy": [],
           "only_covers": false,
@@ -8918,6 +8959,8 @@
           ],
           "pictures_kept": ["Ember Harbor"],
           "pictures_left": 2,
+          "stayed": ["Roms/GBA/A.gba"],
+          "task": "copy",
           "waiting": []
         },
         "error": null,
@@ -8927,6 +8970,7 @@
         "kind": "undo",
         "nickname": "RG Rotate",
         "state": "ended",
+        "task": "copy",
         "title": "Copper Fields",
         "total": 2000
       },
@@ -8942,6 +8986,7 @@
         "kind": "copy",
         "nickname": "RG Rotate",
         "state": "ended",
+        "task": "copy",
         "title": "Copper Fields",
         "total": 2000
       }
@@ -8968,6 +9013,7 @@
     "not_kept": false,
     "of": 12,
     "pictures": false,
+    "task": "remove",
     "undoing": false
   },
   "device_templates": {
@@ -8988,6 +9034,621 @@
         "id": "small-card",
         "name": "Small card",
         "parts": [["dlc", "no"]]
+      }
+    ]
+  },
+  "device_out": {
+    "back_whys": [
+      {
+        "kind": "name-taken"
+      },
+      {
+        "kind": "nowhere"
+      },
+      {
+        "kind": "away",
+        "root_id": "r1"
+      },
+      {
+        "kind": "card-refused"
+      },
+      {
+        "kind": "new-stays",
+        "why": "changed"
+      },
+      {
+        "kind": "new-stays",
+        "why": "only-copy"
+      },
+      {
+        "kind": "new-stays",
+        "why": "waiting"
+      },
+      {
+        "kind": "new-stays",
+        "why": "in-use"
+      }
+    ],
+    "change": {
+      "plan": {
+        "changes": [
+          {
+            "listed": null,
+            "new": {
+              "files": [
+                {
+                  "from": "SNES/Copper Fields (Rev 1).sfc",
+                  "mtime_ns": 1700000000000000000,
+                  "root_id": "r1",
+                  "size": 2097152,
+                  "to": "roms/snes/Copper Fields (Rev 1).sfc"
+                }
+              ],
+              "game": "g1",
+              "new_folder": null,
+              "renamed": null,
+              "system": "snes",
+              "title": "Copper Fields",
+              "warn": []
+            },
+            "order": {
+              "kind": "both"
+            },
+            "other_format": false,
+            "out": {
+              "dirs": [],
+              "files": [
+                {
+                  "mtime_ns": 1700000000000000000,
+                  "rel": "roms/snes/Copper Fields.sfc",
+                  "size": 2097152
+                }
+              ],
+              "game": "g1",
+              "id": "dg1",
+              "in_list": null,
+              "is_folder": false,
+              "library_cut": false,
+              "pictures": [],
+              "rel": "roms/snes/Copper Fields.sfc",
+              "stays": [],
+              "sure": {
+                "kind": "same"
+              },
+              "system": "snes",
+              "title": "Copper Fields"
+            },
+            "pictures": []
+          },
+          {
+            "listed": null,
+            "new": {
+              "files": [
+                {
+                  "from": "SNES/Copper Fields (Rev 1).sfc",
+                  "mtime_ns": 1700000000000000000,
+                  "root_id": "r1",
+                  "size": 2097152,
+                  "to": "roms/snes/Copper Fields (Rev 1).sfc"
+                }
+              ],
+              "game": "g1",
+              "new_folder": null,
+              "renamed": null,
+              "system": "snes",
+              "title": "Copper Fields",
+              "warn": []
+            },
+            "order": {
+              "kind": "old-first",
+              "why": "no-room"
+            },
+            "other_format": false,
+            "out": {
+              "dirs": [],
+              "files": [
+                {
+                  "mtime_ns": 1700000000000000000,
+                  "rel": "roms/snes/Copper Fields.sfc",
+                  "size": 2097152
+                }
+              ],
+              "game": "g1",
+              "id": "dg1",
+              "in_list": null,
+              "is_folder": false,
+              "library_cut": false,
+              "pictures": [],
+              "rel": "roms/snes/Copper Fields.sfc",
+              "stays": [],
+              "sure": {
+                "kind": "same"
+              },
+              "system": "snes",
+              "title": "Copper Fields"
+            },
+            "pictures": []
+          },
+          {
+            "listed": null,
+            "new": {
+              "files": [
+                {
+                  "from": "SNES/Copper Fields (Rev 1).sfc",
+                  "mtime_ns": 1700000000000000000,
+                  "root_id": "r1",
+                  "size": 2097152,
+                  "to": "roms/snes/Copper Fields (Rev 1).sfc"
+                }
+              ],
+              "game": "g1",
+              "new_folder": null,
+              "renamed": null,
+              "system": "snes",
+              "title": "Copper Fields",
+              "warn": []
+            },
+            "order": {
+              "kind": "old-first",
+              "why": "same-folder"
+            },
+            "other_format": false,
+            "out": {
+              "dirs": [],
+              "files": [
+                {
+                  "mtime_ns": 1700000000000000000,
+                  "rel": "roms/snes/Copper Fields.sfc",
+                  "size": 2097152
+                }
+              ],
+              "game": "g1",
+              "id": "dg1",
+              "in_list": null,
+              "is_folder": false,
+              "library_cut": false,
+              "pictures": [],
+              "rel": "roms/snes/Copper Fields.sfc",
+              "stays": [],
+              "sure": {
+                "kind": "same"
+              },
+              "system": "snes",
+              "title": "Copper Fields"
+            },
+            "pictures": []
+          }
+        ],
+        "left": [
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "not-another"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "out",
+              "why": {
+                "kind": "unreadable"
+              }
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "new",
+              "why": {
+                "kind": "offline",
+                "root_id": "r1"
+              }
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "free": 4,
+              "kind": "no-room",
+              "needs": 9
+            }
+          }
+        ],
+        "lists_stay": [],
+        "stamp": "42",
+        "storage": "s1"
+      },
+      "question": null,
+      "token": "4"
+    },
+    "emptied": {
+      "bytes": 900,
+      "files": 2
+    },
+    "keep_whys": [
+      "not-in-library",
+      "offline",
+      "differs",
+      "incomplete",
+      "not-apart"
+    ],
+    "kept": [
+      {
+        "bytes": 2097160,
+        "created_at": "2026-12-25T10:15:00Z",
+        "device": "d1",
+        "games": [
+          {
+            "bytes": 2097152,
+            "only_copy": true,
+            "system": "snes",
+            "title": "Copper Fields"
+          }
+        ],
+        "job": "20261225T101500Z-9e72-0011",
+        "lost": 1,
+        "nickname": "RG Rotate",
+        "only_bytes": 2097160,
+        "paused": false,
+        "undone": false,
+        "unnamed": 1
+      }
+    ],
+    "out_whys": [
+      "changed",
+      "in-use",
+      "may-be-library",
+      "library-changed",
+      "no-room-to-keep",
+      "not-kept",
+      "card-refused"
+    ],
+    "removal": {
+      "plan": {
+        "computer_free": 64000000000,
+        "counts": {
+          "compare": 1,
+          "keep": 1,
+          "only": 1,
+          "same": 1
+        },
+        "frees": 6291456,
+        "games": [
+          {
+            "dirs": [],
+            "files": [
+              {
+                "mtime_ns": 1700000000000000000,
+                "rel": "roms/snes/Copper Fields.sfc",
+                "size": 2097152
+              }
+            ],
+            "game": "g1",
+            "id": "dg1",
+            "in_list": null,
+            "is_folder": false,
+            "library_cut": false,
+            "pictures": [],
+            "rel": "roms/snes/Copper Fields.sfc",
+            "stays": [
+              {
+                "kind": "save",
+                "rel": "roms/snes/Copper Fields.srm"
+              },
+              {
+                "kind": "licence",
+                "rel": "roms/snes/Copper Fields.srm"
+              },
+              {
+                "kind": "bios",
+                "rel": "roms/snes/Copper Fields.srm"
+              },
+              {
+                "kind": "shared",
+                "rel": "roms/snes/Copper Fields.srm",
+                "title": "Aurora Tales"
+              },
+              {
+                "kind": "unknown",
+                "rel": "roms/snes/Copper Fields.srm"
+              }
+            ],
+            "sure": {
+              "kind": "same"
+            },
+            "system": "snes",
+            "title": "Copper Fields"
+          },
+          {
+            "dirs": [],
+            "files": [
+              {
+                "mtime_ns": 1700000000000000000,
+                "rel": "roms/snes/Copper Fields.sfc",
+                "size": 2097152
+              }
+            ],
+            "game": "g1",
+            "id": "dg1",
+            "in_list": null,
+            "is_folder": false,
+            "library_cut": false,
+            "pictures": [],
+            "rel": "roms/snes/Copper Fields.sfc",
+            "stays": [],
+            "sure": {
+              "kind": "compare"
+            },
+            "system": "snes",
+            "title": "Copper Fields"
+          },
+          {
+            "dirs": [],
+            "files": [
+              {
+                "mtime_ns": 1700000000000000000,
+                "rel": "roms/snes/Copper Fields.sfc",
+                "size": 2097152
+              }
+            ],
+            "game": "g1",
+            "id": "dg1",
+            "in_list": null,
+            "is_folder": false,
+            "library_cut": false,
+            "pictures": [],
+            "rel": "roms/snes/Copper Fields.sfc",
+            "stays": [],
+            "sure": {
+              "kind": "keep",
+              "why": "not-in-library"
+            },
+            "system": "snes",
+            "title": "Copper Fields"
+          }
+        ],
+        "keeps": 2097152,
+        "left": [
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "not-there"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "count": 3,
+              "kind": "unknown-files",
+              "names": ["mine.dat"]
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "nothing"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "unreadable"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "may-be-library"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "bytes": 900,
+              "kind": "no-room-to-keep"
+            }
+          }
+        ],
+        "lists_stay": [["snes", "unsaved-list"]],
+        "may_keep": 2097152,
+        "stamp": "41",
+        "storage": "s1"
+      },
+      "question": null,
+      "token": "3"
+    },
+    "removal_answers": [
+      {
+        "kind": "started"
+      },
+      {
+        "kind": "expired",
+        "plan": {
+          "plan": {
+            "computer_free": 64000000000,
+            "counts": {
+              "compare": 1,
+              "keep": 1,
+              "only": 1,
+              "same": 1
+            },
+            "frees": 6291456,
+            "games": [
+              {
+                "dirs": [],
+                "files": [
+                  {
+                    "mtime_ns": 1700000000000000000,
+                    "rel": "roms/snes/Copper Fields.sfc",
+                    "size": 2097152
+                  }
+                ],
+                "game": "g1",
+                "id": "dg1",
+                "in_list": null,
+                "is_folder": false,
+                "library_cut": false,
+                "pictures": [],
+                "rel": "roms/snes/Copper Fields.sfc",
+                "stays": [
+                  {
+                    "kind": "save",
+                    "rel": "roms/snes/Copper Fields.srm"
+                  },
+                  {
+                    "kind": "licence",
+                    "rel": "roms/snes/Copper Fields.srm"
+                  },
+                  {
+                    "kind": "bios",
+                    "rel": "roms/snes/Copper Fields.srm"
+                  },
+                  {
+                    "kind": "shared",
+                    "rel": "roms/snes/Copper Fields.srm",
+                    "title": "Aurora Tales"
+                  },
+                  {
+                    "kind": "unknown",
+                    "rel": "roms/snes/Copper Fields.srm"
+                  }
+                ],
+                "sure": {
+                  "kind": "same"
+                },
+                "system": "snes",
+                "title": "Copper Fields"
+              },
+              {
+                "dirs": [],
+                "files": [
+                  {
+                    "mtime_ns": 1700000000000000000,
+                    "rel": "roms/snes/Copper Fields.sfc",
+                    "size": 2097152
+                  }
+                ],
+                "game": "g1",
+                "id": "dg1",
+                "in_list": null,
+                "is_folder": false,
+                "library_cut": false,
+                "pictures": [],
+                "rel": "roms/snes/Copper Fields.sfc",
+                "stays": [],
+                "sure": {
+                  "kind": "compare"
+                },
+                "system": "snes",
+                "title": "Copper Fields"
+              },
+              {
+                "dirs": [],
+                "files": [
+                  {
+                    "mtime_ns": 1700000000000000000,
+                    "rel": "roms/snes/Copper Fields.sfc",
+                    "size": 2097152
+                  }
+                ],
+                "game": "g1",
+                "id": "dg1",
+                "in_list": null,
+                "is_folder": false,
+                "library_cut": false,
+                "pictures": [],
+                "rel": "roms/snes/Copper Fields.sfc",
+                "stays": [],
+                "sure": {
+                  "kind": "keep",
+                  "why": "not-in-library"
+                },
+                "system": "snes",
+                "title": "Copper Fields"
+              }
+            ],
+            "keeps": 2097152,
+            "left": [
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "not-there"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "count": 3,
+                  "kind": "unknown-files",
+                  "names": ["mine.dat"]
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "nothing"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "unreadable"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "may-be-library"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "bytes": 900,
+                  "kind": "no-room-to-keep"
+                }
+              }
+            ],
+            "lists_stay": [["snes", "unsaved-list"]],
+            "may_keep": 2097152,
+            "stamp": "41",
+            "storage": "s1"
+          },
+          "question": null,
+          "token": "3"
+        }
       }
     ]
   }
