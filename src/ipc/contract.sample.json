@@ -8302,6 +8302,65 @@
     ],
     "take_all": false
   },
+  "games_on_devices": {
+    "devices": [
+      {
+        "id": "d1",
+        "nickname": "Mi Anbernic",
+        "icon": "handheld",
+        "read": true,
+        "on": [
+          "g1"
+        ],
+        "maybe": [
+          "g2"
+        ]
+      }
+    ]
+  },
+  "devices_overview": {
+    "token": 4,
+    "devices": [
+      {
+        "id": "d1",
+        "nickname": "Mi Anbernic",
+        "icon": "handheld",
+        "last_read_at": null,
+        "maybe": 1
+      }
+    ],
+    "rows": [
+      {
+        "game": "g1",
+        "system_id": "gba",
+        "title": "A",
+        "cells": [
+          "never-read"
+        ]
+      }
+    ],
+    "total": 1,
+    "systems": [
+      [
+        "gba",
+        1
+      ]
+    ]
+  },
+  "overview_cells": [
+    "same",
+    "changed",
+    "other-format",
+    "other-version",
+    "incomplete",
+    "only-device",
+    "unsure",
+    "compare-again",
+    "not-there",
+    "system-off",
+    "never-read",
+    "blank"
+  ],
   "game_on_devices": [
     {
       "alone": false,

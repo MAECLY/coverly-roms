@@ -1531,3 +1531,55 @@ fn choosing_works_with_the_card_away() {
     assert_eq!(f.read(&id), None);
     assert_eq!(f.rows(&id).to_copy, 2);
 }
+
+#[test]
+fn every_device_in_one_table() {
+    use coverly_core::devices::overview::{Cell, Only, OverviewQuery};
+    let f = Fx::new();
+    let ask = |only: Only, token| {
+        let q = OverviewQuery {
+            only,
+            ..OverviewQuery::default()
+        };
+        f.st.devices_overview(&q, 0, 9999, token).unwrap()
+    };
+    assert!(f.st.games_on_devices().unwrap().devices.is_empty());
+    f.put("Uno", "roms/gba/A.gba", 500);
+    f.card("Uno", "uuid:UNO", 4);
+    let uno = f.add("Uno");
+    f.put("Dos", "roms/gba/B.gba", 600);
+    f.card("Dos", "uuid:DOS", 0);
+    f.add_with("Dos", |r| r.other_card = true);
+    f.resolver.unmount(&f.path("Uno"));
+
+    let all = ask(Only::All, None);
+    let heads: Vec<_> = all.devices.iter().map(|d| &*d.nickname).collect();
+    assert_eq!(heads, ["Uno", "Dos"]);
+    assert_eq!((all.total, all.rows.len()), (6, 6));
+    assert_eq!(all.rows[0].cells, [Cell::Same, Cell::NotThere]);
+    assert_eq!(all.rows[1].cells, [Cell::NotThere, Cell::Same]);
+    assert_eq!(ask(Only::In(uno.clone()), None).total, 5);
+
+    // The same table for its filters, its pages and the library.
+    assert_eq!(ask(Only::Nowhere, Some(all.token)).token, all.token);
+    let on = f.st.games_on_devices().unwrap();
+    let a = all.rows[0].game.clone().unwrap();
+    assert_eq!((on.devices[0].read, &on.devices[0].on), (true, &vec![a]));
+    assert_eq!(ask(Only::All, None).token, all.token);
+
+    // The library changed: it is built again, and what is known of the cards
+    // is compared with it, without them.
+    fs::remove_file(f.path("Library").join("GBA/A.gba")).unwrap();
+    f.st.open_my_library(&mut |_| {}).unwrap();
+    let now = ask(Only::OnlyOnDevices, None);
+    assert_ne!(now.token, all.token);
+    assert_eq!(now.total, 5);
+    assert!(f.st.games_on_devices().unwrap().devices[0].on.is_empty());
+    // A page of the old table is of the new one, and its number says so.
+    assert_eq!(ask(Only::All, Some(all.token)).token, now.token);
+
+    // One that is forgotten is not there any more.
+    f.st.forget_device(&uno, false).unwrap();
+    assert_eq!(ask(Only::All, None).devices.len(), 1);
+    assert_eq!(ask(Only::In(uno), None).total, 0);
+}

@@ -35,6 +35,21 @@ pub enum Cell {
 }
 
 impl Cell {
+    pub const ALL: [Cell; 12] = [
+        Cell::Same,
+        Cell::Changed,
+        Cell::OtherFormat,
+        Cell::OtherVersion,
+        Cell::Incomplete,
+        Cell::OnlyDevice,
+        Cell::Unsure,
+        Cell::CompareAgain,
+        Cell::NotThere,
+        Cell::SystemOff,
+        Cell::NeverRead,
+        Cell::Blank,
+    ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Cell::Same => "same",
@@ -104,6 +119,18 @@ pub struct Line {
     key: String,
 }
 
+impl Line {
+    pub fn new(game: Option<String>, system_id: String, title: String, cells: Vec<Cell>) -> Line {
+        Line {
+            key: fold(&title),
+            game,
+            system_id,
+            title,
+            cells,
+        }
+    }
+}
+
 /// Which games are shown.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -156,13 +183,12 @@ pub fn overview(db: &LibraryDb) -> Result<Overview, DeviceError> {
     let library = Library::of(db)?;
     let mut lines: HashMap<&str, Line> = (library.games.iter())
         .map(|(id, side)| {
-            let line = Line {
-                game: Some(id.clone()),
-                system_id: side.system.clone(),
-                title: side.side.title.clone(),
-                cells: Vec::with_capacity(devices.len()),
-                key: fold(&side.side.title),
-            };
+            let line = Line::new(
+                Some(id.clone()),
+                side.system.clone(),
+                side.side.title.clone(),
+                Vec::with_capacity(devices.len()),
+            );
             (id.as_str(), line)
         })
         .collect();
@@ -196,13 +222,7 @@ pub fn overview(db: &LibraryDb) -> Result<Overview, DeviceError> {
                 let Some(there) = row.device else { continue };
                 let mut cells = vec![Cell::Blank; devices.len()];
                 cells[i] = Cell::there(row.status);
-                alone.push(Line {
-                    game: None,
-                    key: fold(&there.title),
-                    system_id: row.system_id,
-                    title: there.title,
-                    cells,
-                });
+                alone.push(Line::new(None, row.system_id, there.title, cells));
                 continue;
             };
             let Some(cell) = (lines.get_mut(&*game.id)).and_then(|l| l.cells.last_mut()) else {

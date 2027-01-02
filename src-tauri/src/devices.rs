@@ -62,7 +62,7 @@ pub(crate) const EVERY: Duration = Duration::from_millis(100);
 /// A read looks this often whether a job of the library ended.
 const WAIT: Duration = Duration::from_millis(200);
 /// Rows in one page, at most.
-const PAGE: usize = 500;
+pub(crate) const PAGE: usize = 500;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct DevicesView {
@@ -347,6 +347,8 @@ pub(crate) struct Devices {
     card: Mutex<()>,
     pub(crate) following: Following,
     pub(crate) copying: Copying,
+    /// The table of all of them.
+    pub(crate) overview: crate::devices_overview::Kept,
 }
 
 impl Devices {
