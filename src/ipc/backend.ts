@@ -36,6 +36,9 @@ import type {
   PickGames,
   DeviceSystem,
   DevicesView,
+  OnDevicesView,
+  OverviewPage,
+  OverviewQuery,
 } from './deviceTypes';
 import type {
   DeviceCopyAnswer,
@@ -324,6 +327,16 @@ export interface Backend {
     item: string,
     take: boolean | null,
   ): Promise<void>;
+  /** Which games of the library each device has. */
+  gamesOnDevices(): Promise<OnDevicesView>;
+  /** A page of the table of all the devices, as they were last read;
+   * `token`, the one of the page before. */
+  devicesOverview(
+    query: OverviewQuery,
+    offset: number,
+    limit: number,
+    token: number | null,
+  ): Promise<OverviewPage>;
   /** One game on every device. */
   gameOnDevices(game: string): Promise<GameOnDevice[]>;
   /** The game goes as its device says. */

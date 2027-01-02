@@ -62,7 +62,7 @@ pub(crate) const EVERY: Duration = Duration::from_millis(100);
 /// A read looks this often whether a job of the library ended.
 const WAIT: Duration = Duration::from_millis(200);
 /// Rows in one page, at most.
-const PAGE: usize = 500;
+pub(crate) const PAGE: usize = 500;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct DevicesView {
@@ -319,7 +319,6 @@ pub(crate) struct Inner {
     current: Option<(String, Work, Arc<AtomicBool>)>,
     working: bool,
     problems: HashMap<String, IpcError>,
-    unknown: HashMap<String, Vec<String>>,
     /// Of the card, and of the library.
     unread: HashMap<String, (Vec<String>, Vec<String>)>,
     accept_missing: HashSet<String>,
@@ -347,6 +346,8 @@ pub(crate) struct Devices {
     card: Mutex<()>,
     pub(crate) following: Following,
     pub(crate) copying: Copying,
+    /// The table of all of them.
+    pub(crate) overview: crate::devices_overview::Kept,
 }
 
 impl Devices {
@@ -517,6 +518,15 @@ fn place(view: &PlaceView, proposed: &[Place]) -> Result<Place, IpcError> {
     })
 }
 
+/// The ones that the user has not said since the last read.
+fn unknown_folders(storage: &DeviceStorage, systems: &[SystemPatch]) -> Vec<String> {
+    let said = |f: &String| systems.iter().any(|s| s.folder.as_ref() == Some(f));
+    (storage.unknown_folders.iter().flatten())
+        .filter(|f| !said(f))
+        .cloned()
+        .collect()
+}
+
 fn place_views(places: &[Place]) -> Vec<PlaceView> {
     (places.iter())
         .map(|p| PlaceView {
@@ -670,6 +680,7 @@ impl AppState {
                 Vec::new()
             },
         };
+        let systems = db.device_systems(&device.id)?;
         let card = DeviceCard {
             id: device.id.clone(),
             nickname: device.nickname.clone(),
@@ -686,13 +697,13 @@ impl AppState {
                 .map(|c| c.since),
             answered,
             question,
-            unknown_folders: inner.unknown.get(&device.id).cloned().unwrap_or_default(),
+            unknown_folders: unknown_folders(storage, &systems),
             skipped_links: storage.skipped_links.clone(),
             unread_files,
             unread_library,
             problem: inner.problems.get(&device.id).cloned(),
             places: place_views(&db.device_places(&storage.id)?),
-            systems: db.device_systems(&device.id)?,
+            systems,
             card_file,
             job,
             not_kept: (inner.not_kept.get(&device.id)).map_or(vec![], |bad| bad.games.clone()),
@@ -965,7 +976,6 @@ impl AppState {
             }
             inner.connected.remove(id);
             inner.problems.remove(id);
-            inner.unknown.remove(id);
             inner.unread.remove(id);
             inner.card_problems.remove(id);
             inner.not_kept.remove(id);
@@ -1589,9 +1599,6 @@ fn perform(state: &AppState, task: &Task, teller: &mut Teller) -> Result<(), Ipc
     }
     let seed = {
         let mut inner = state.devices.lock();
-        inner
-            .unknown
-            .insert(device.id.clone(), read.unknown_folders);
         let mut answers = inner.answers.clone();
         answers.settle(&db, &*r, &storage_id)?;
         inner.answers = answers;

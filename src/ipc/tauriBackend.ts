@@ -55,6 +55,8 @@ import type {
   DeviceAnswers,
   DeviceTemplates,
   GameOnDevice,
+  OnDevicesView,
+  OverviewPage,
   DeviceChoice,
   DeviceDraftSpace,
   DeviceSpace,
@@ -322,6 +324,9 @@ export function createTauriBackend(): Backend {
       call<void>('forget_device_system', { id, system }),
     setDeviceItem: (id, game, item, take) =>
       call<void>('set_device_item', { id, game, item, take }),
+    gamesOnDevices: () => call<OnDevicesView>('games_on_devices'),
+    devicesOverview: (query, offset, limit, token) =>
+      call<OverviewPage>('devices_overview', { query, offset, limit, token }),
     gameOnDevices: (game) => call<GameOnDevice[]>('game_on_devices', { game }),
     forgetDeviceAnswers: (id, game) =>
       call<void>('forget_device_answers', { id, game }),

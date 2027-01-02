@@ -141,7 +141,7 @@ fn fail(message: impl Into<String>) -> Failure {
     }
 }
 
-fn data_dir(given: Option<&Path>) -> Result<PathBuf, Failure> {
+pub(crate) fn data_dir(given: Option<&Path>) -> Result<PathBuf, Failure> {
     crate::settings::data_dir(given, &load_cli_settings().settings)
         .ok_or_else(|| fail("cannot find the app data folder; pass --data-dir"))
 }

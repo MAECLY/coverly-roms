@@ -98,7 +98,8 @@ interface DevicesState {
   /** Listens to the backend until what it answers is called. */
   connect(): Promise<() => void>;
   load(): Promise<void>;
-  open(id: string): Promise<void>;
+  /** `text`: what it is searched for, when it was not open. */
+  open(id: string, text?: string): Promise<void>;
   close(): void;
   setQuery(patch: Partial<DeviceFilter>): Promise<void>;
   /** Starts to choose games that are there. */
@@ -352,13 +353,13 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
           set({ status: 'error', error: toBackendError(e) });
       }
     },
-    async open(id) {
+    async open(id, text = '') {
       if (get().id !== id)
         set({
           id,
           rows: null,
           rowsError: null,
-          query: NO_FILTER,
+          query: text === '' ? NO_FILTER : { ...NO_FILTER, text },
           at: null,
           ...NOTHING_TICKED,
         });

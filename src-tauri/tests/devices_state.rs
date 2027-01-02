@@ -7,7 +7,7 @@ mod common;
 mod devices_fx;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -75,21 +75,29 @@ impl Fx {
         let tmp = TempDir::new().unwrap();
         let base = tmp.path().canonicalize().unwrap();
         let resolver = Arc::new(FakeResolver::new([(base.as_path(), "uuid:HOME")]));
-        let st = AppState::new(
-            base.join("config"),
-            FillConfig::new(base.join("cache"), base.join("data")),
-        )
-        .with_volume_resolver(resolver.clone());
+        let st = Fx::state(&base, &resolver);
         let rec = Arc::new(Recorder::default());
         let events: Arc<dyn DeviceEvents> = rec.clone();
         Fx {
             _tmp: tmp,
             base,
             resolver,
-            st: Arc::new(st),
+            st,
             rec,
             events,
         }
+    }
+
+    fn state(base: &Path, resolver: &Arc<FakeResolver>) -> Arc<AppState> {
+        let config = FillConfig::new(base.join("cache"), base.join("data"));
+        let st = AppState::new(base.join("config"), config);
+        Arc::new(st.with_volume_resolver(resolver.clone()))
+    }
+
+    /// The program is closed and opened.
+    fn restarted(mut self) -> Fx {
+        self.st = Fx::state(&self.base, &self.resolver);
+        self
     }
 
     /// A library with `A` and `B` of `GBA`, and a second empty location.
@@ -1530,4 +1538,163 @@ fn choosing_works_with_the_card_away() {
     f.plug("Uno", "uuid:UNO");
     assert_eq!(f.read(&id), None);
     assert_eq!(f.rows(&id).to_copy, 2);
+}
+
+#[test]
+fn every_device_in_one_table() {
+    use coverly_core::devices::overview::{Cell, Only, OverviewQuery};
+    let f = Fx::new();
+    let ask = |only: Only, token| {
+        let q = OverviewQuery {
+            only,
+            ..OverviewQuery::default()
+        };
+        f.st.devices_overview(&q, 0, 9999, token).unwrap()
+    };
+    assert!(f.st.games_on_devices().unwrap().devices.is_empty());
+    f.put("Uno", "roms/gba/A.gba", 500);
+    f.card("Uno", "uuid:UNO", 4);
+    let uno = f.add("Uno");
+    f.put("Dos", "roms/gba/B.gba", 600);
+    f.card("Dos", "uuid:DOS", 0);
+    f.add_with("Dos", |r| r.other_card = true);
+    f.resolver.unmount(&f.path("Uno"));
+
+    let all = ask(Only::All, None);
+    let heads: Vec<_> = all.devices.iter().map(|d| &*d.nickname).collect();
+    assert_eq!(heads, ["Uno", "Dos"]);
+    assert_eq!((all.total, all.rows.len()), (6, 6));
+    assert_eq!(all.rows[0].cells, [Cell::Same, Cell::NotThere]);
+    assert_eq!(all.rows[1].cells, [Cell::NotThere, Cell::Same]);
+    assert_eq!(ask(Only::In(uno.clone()), None).total, 5);
+
+    // The same table for its filters, its pages and the library.
+    assert_eq!(ask(Only::Nowhere, Some(all.token)).token, all.token);
+    let on = f.st.games_on_devices().unwrap();
+    let a = all.rows[0].game.clone().unwrap();
+    assert_eq!((on.devices[0].read, &on.devices[0].on), (true, &vec![a]));
+    assert_eq!(ask(Only::All, None).token, all.token);
+
+    // The library changed: it is built again, and what is known of the cards
+    // is compared with it, without them.
+    fs::remove_file(f.path("Library").join("GBA/A.gba")).unwrap();
+    f.st.open_my_library(&mut |_| {}).unwrap();
+    let now = ask(Only::OnlyOnDevices, None);
+    assert_ne!(now.token, all.token);
+    assert_eq!(now.total, 5);
+    assert!(f.st.games_on_devices().unwrap().devices[0].on.is_empty());
+    // A page of the old table is of the new one, and its number says so.
+    assert_eq!(ask(Only::All, Some(all.token)).token, now.token);
+
+    // One that is forgotten is not there any more.
+    f.st.forget_device(&uno, false).unwrap();
+    assert_eq!(ask(Only::All, None).devices.len(), 1);
+    assert_eq!(ask(Only::In(uno), None).total, 0);
+}
+
+/// Another program has the library for longer than Coverly waits: what was
+/// not compared again is tried the next time, and the pages stay.
+#[test]
+fn a_table_that_could_not_be_compared_again_is_not_up_to_date() {
+    use coverly_core::devices::overview::{Only, OverviewQuery};
+    let f = Fx::new();
+    f.put("Uno", "roms/gba/A.gba", 500);
+    f.card("Uno", "uuid:UNO", 4);
+    f.add("Uno");
+    fs::remove_file(f.path("Library").join("GBA/A.gba")).unwrap();
+    f.st.open_my_library(&mut |_| {}).unwrap();
+    let ask = |token| {
+        let q = OverviewQuery {
+            only: Only::OnlyOnDevices,
+            ..OverviewQuery::default()
+        };
+        f.st.devices_overview(&q, 0, 9, token).unwrap()
+    };
+    let other = LibraryDb::open(f.st.library_dir()).unwrap();
+    other.conn().execute_batch("BEGIN IMMEDIATE").unwrap();
+    let old = ask(None);
+    assert_eq!((old.total, old.devices[0].unsettled), (4, 1));
+    other.conn().execute_batch("ROLLBACK").unwrap();
+    assert_eq!(ask(Some(old.token)).token, old.token);
+    let now = ask(None);
+    assert_ne!(now.token, old.token);
+    assert_eq!((now.total, now.devices[0].unsettled), (5, 0));
+    assert_eq!(ask(None).token, now.token);
+}
+
+/// The read compares it when it ends: until then the table is not built for
+/// each question, and if it was stopped it is compared then.
+#[test]
+fn a_device_that_is_being_read_does_not_build_the_table_each_time() {
+    use coverly_core::devices::overview::OverviewQuery;
+    let f = Fx::new();
+    f.put("Uno", "roms/gba/A.gba", 500);
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    fs::remove_file(f.path("Library").join("GBA/A.gba")).unwrap();
+    f.st.open_my_library(&mut |_| {}).unwrap();
+    let ask = |st: &AppState| {
+        let view = st.devices_overview(&OverviewQuery::default(), 0, 9, None);
+        let view = view.unwrap();
+        (view.token, view.devices[0].unsettled)
+    };
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (st, device, told) = (Arc::clone(&f.st), id.clone(), Arc::clone(&seen));
+    f.during(move |e| {
+        if e.step == Step::Listing && !e.finished {
+            told.lock().unwrap().extend([ask(&st), ask(&st)]);
+            st.stop_device_read(&device);
+        }
+    });
+    f.read(&id);
+    f.during(|_| {});
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen[0], seen[1]);
+    assert_eq!(seen[0].1, 1);
+    wait_until(|| ask(&f.st).1 == 0);
+    assert_ne!(ask(&f.st).0, seen[0].0);
+}
+
+/// Opening the library checks all of it, which a filter cannot wait for.
+#[test]
+fn the_kept_table_comes_before_the_library() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    f.add("Uno");
+    let on = f.st.games_on_devices().unwrap();
+    assert_eq!(on.devices.len(), 1);
+    // Of the same size and date, and no library at all.
+    let file = LibraryDb::path_in(f.st.library_dir());
+    let meta = fs::metadata(&file).unwrap();
+    fs::write(&file, vec![0xff; usize::try_from(meta.len()).unwrap()]).unwrap();
+    (fs::File::options().write(true).open(&file).unwrap())
+        .set_modified(meta.modified().unwrap())
+        .unwrap();
+    assert_eq!(f.st.games_on_devices().unwrap(), on);
+}
+
+/// They are of the last read, whoever asks and whenever.
+#[test]
+fn the_folders_of_no_system_outlive_the_program() {
+    let f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    f.put("Uno", "roms/Mis juegos/1.gb", 800);
+    f.put("Uno", "roms/Homebrew/1.gb", 900);
+    let id = f.add("Uno");
+    let on = f.st.games_on_devices().unwrap();
+    assert_eq!(on.devices[0].unknown_folders, ["Homebrew", "Mis juegos"]);
+    let f = f.restarted();
+    assert_eq!(f.device(&id).unknown_folders, ["Homebrew", "Mis juegos"]);
+    // One that was said, and will be read when the card is back.
+    f.resolver.unmount(&f.path("Uno"));
+    let change = DeviceChange {
+        systems: vec![coverly_core::devices::store::SystemPatch {
+            system_id: "gb".into(),
+            folder: Some("Mis juegos".into()),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    devices::update_device(&f.st, &id, change, &f.events).unwrap();
+    assert_eq!(f.device(&id).unknown_folders, ["Homebrew"]);
 }

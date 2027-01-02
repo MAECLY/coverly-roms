@@ -24,19 +24,60 @@ pub(super) enum Seen<'a, 'b> {
 
 type See<'s> = &'s mut dyn FnMut(Seen) -> rusqlite::Result<()>;
 
-/// A number for each game of a storage and of the library. It changes with
-/// anything the comparison looks at: names, files, sizes, dates and what is
-/// known of their content.
-pub(super) struct Facts {
+/// A number for each game of the library, with its system: read once for all
+/// the devices that are compared with it.
+pub(super) struct LibraryFacts(HashMap<String, (String, u64)>);
+
+impl LibraryFacts {
+    /// To be read in the same transaction as the devices.
+    pub fn of(conn: &Connection, see: See) -> Result<LibraryFacts, DeviceError> {
+        let mut games = HashMap::new();
+        let mut query = conn.prepare_cached(
+            "SELECT id, system_id, title, rel_path, kind, root_id FROM games
+             WHERE missing_since IS NULL",
+        )?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            games.insert(row.get(0)?, (row.get(1)?, row_hash(row, 5)?));
+            see(Seen::Game(row))?;
+        }
+        let mut query = conn.prepare_cached(
+            "SELECT f.game_id, f.rel_path, f.role, f.size, f.mtime_ns, e.evidence_json, f.crc32
+             FROM files f LEFT JOIN file_evidence e ON e.root_id = f.root_id
+               AND e.rel_path = f.rel_path AND e.size = f.size AND e.mtime_ns = f.mtime_ns
+             WHERE f.missing_since IS NULL",
+        )?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            if let Some((_, sum)) = games.get_mut(text(row, 0)?) {
+                *sum = sum.wrapping_add(row_hash(row, 7)?);
+            }
+            see(Seen::File(row))?;
+        }
+        Ok(LibraryFacts(games))
+    }
+}
+
+/// A number for each game of a storage, beside the ones of the library. It
+/// changes with anything the comparison looks at: names, files, sizes, dates
+/// and what is known of their content.
+pub(super) struct Facts<'l> {
     device: HashMap<String, u64>,
-    library: HashMap<String, u64>,
+    library: &'l LibraryFacts,
+    /// The other systems are not compared.
+    systems: HashSet<String>,
     all: i64,
 }
 
-impl Facts {
+impl Facts<'_> {
     /// Both sides are to be read in the same transaction as what is
     /// compared, or shown, with them.
-    pub fn of(conn: &Connection, storage_id: &str, see: See) -> Result<Facts, DeviceError> {
+    pub fn of<'l>(
+        conn: &Connection,
+        storage_id: &str,
+        library: &'l LibraryFacts,
+        see: See,
+    ) -> Result<Facts<'l>, DeviceError> {
         let mut device = HashMap::new();
         let mut systems: HashSet<String> = HashSet::new();
         let mut query = conn.prepare_cached(
@@ -65,44 +106,23 @@ impl Facts {
             see(Seen::DeviceFile(row))?;
         }
 
-        let mut library = HashMap::new();
-        let mut query = conn.prepare_cached(
-            "SELECT id, system_id, title, rel_path, kind, root_id FROM games
-             WHERE missing_since IS NULL",
-        )?;
-        let mut rows = query.query([])?;
-        while let Some(row) = rows.next()? {
-            // The other systems are not compared.
-            if systems.contains(text(row, 1)?) {
-                library.insert(row.get(0)?, row_hash(row, 5)?);
-            }
-            see(Seen::Game(row))?;
-        }
-        let mut query = conn.prepare_cached(
-            "SELECT f.game_id, f.rel_path, f.role, f.size, f.mtime_ns, e.evidence_json, f.crc32
-             FROM files f LEFT JOIN file_evidence e ON e.root_id = f.root_id
-               AND e.rel_path = f.rel_path AND e.size = f.size AND e.mtime_ns = f.mtime_ns
-             WHERE f.missing_since IS NULL",
-        )?;
-        let mut rows = query.query([])?;
-        while let Some(row) = rows.next()? {
-            add(&mut library, row, 7)?;
-            see(Seen::File(row))?;
-        }
-        let sum = |games: &HashMap<String, u64>| {
-            (games.values()).fold(0u64, |sum, game| sum.wrapping_add(*game))
-        };
-        let all = both(sum(&device), sum(&library));
+        let of_device = (device.values()).fold(0u64, |sum, game| sum.wrapping_add(*game));
+        let of_library = (library.0.values())
+            .filter(|(system, _)| systems.contains(system))
+            .fold(0u64, |sum, (_, game)| sum.wrapping_add(*game));
         Ok(Facts {
             device,
             library,
-            all,
+            systems,
+            all: both(of_device, of_library),
         })
     }
 
     /// Of a game of the device and the one of the library it is beside.
     pub fn of_pair(&self, device: &str, library: Option<&str>) -> i64 {
-        let other = library.and_then(|id| self.library.get(id)).copied();
+        let other = (library.and_then(|id| self.library.0.get(id)))
+            .filter(|(system, _)| self.systems.contains(system))
+            .map(|(_, game)| *game);
         both(
             self.device.get(device).copied().unwrap_or_default(),
             other.unwrap_or_default(),

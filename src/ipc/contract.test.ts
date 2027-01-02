@@ -59,6 +59,10 @@ import {
   type DeviceRowSide,
   type DeviceItem,
   type DeviceRowsQuery,
+  type OnDevicesView,
+  type OverviewPage,
+  type OverviewQuery,
+  OVERVIEW_CELLS,
   type DeviceDraftSpace,
   type DeviceSpace,
   type DeviceAnswers,
@@ -2271,6 +2275,44 @@ describe('wire contract', () => {
       all_updates: 1,
       seen: null,
     });
+    const on = sample.games_on_devices satisfies OnDevicesView;
+    expect(keys(on.devices[0]!)).toEqual([
+      'icon',
+      'id',
+      'maybe',
+      'nickname',
+      'on',
+      'read',
+      'skipped_links',
+      'unknown_folders',
+    ]);
+    const overview = sample.devices_overview as unknown as OverviewPage;
+    expect(keys(overview)).toEqual([
+      'devices',
+      'rows',
+      'systems',
+      'token',
+      'total',
+    ]);
+    expect(keys(overview.devices[0]!)).toEqual([
+      'icon',
+      'id',
+      'last_read_at',
+      'maybe',
+      'nickname',
+      'off',
+      'skipped_links',
+      'unknown_folders',
+      'unsettled',
+    ]);
+    expect(keys(overview.rows[0]!)).toEqual([
+      'cells',
+      'device_game',
+      'game',
+      'system_id',
+      'title',
+    ]);
+    expect(sample.overview_cells).toEqual(OVERVIEW_CELLS);
     const sheet = sample.game_on_devices as unknown as GameOnDevice[];
     expect(keys(sheet[0]!)).toEqual([
       'alone',
@@ -2447,6 +2489,16 @@ describe('wire contract', () => {
     expect(requests.device_add satisfies AddDevice).toBeTruthy();
     expect(requests.device_update satisfies DeviceChange).toBeTruthy();
     expect(requests.device_rows_query as DeviceRowsQuery).toBeTruthy();
+    const only = (requests.devices_overview_queries as OverviewQuery[]).map(
+      (q) => q.only,
+    );
+    expect(only).toEqual([
+      'all',
+      { in: 'd1' },
+      'nowhere',
+      'only-on-devices',
+      'different',
+    ]);
     expect(requests.device_todos).toEqual([...DEVICE_TODOS]);
     expect(requests.device_pick_games as PickGames).toBeTruthy();
     expect(requests.device_pick_filter as PickGames).toBeTruthy();

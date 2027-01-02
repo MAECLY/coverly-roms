@@ -9,6 +9,8 @@ import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
 import type { MockDevicesScenario } from '@/ipc/mock/mockDevices';
 import type { DeviceRow } from '@/ipc/types';
 
+import { useOnDevicesStore } from '@/stores/onDevicesStore';
+
 import { DevicesBlock } from './DevicesBlock';
 
 let b: MockBackend;
@@ -391,5 +393,76 @@ describe('the devices of a game, in its sheet', () => {
       show(await find(snes('as-is')));
       expect((await block()).getByText(/no está conectada/)).toBeVisible();
     });
+  });
+});
+
+describe('the devices that have it', () => {
+  const where = (...names: string[]) =>
+    useOnDevicesStore.setState({
+      devices: names.map((nickname, i) => ({
+        id: `dev-${i}`,
+        nickname,
+        icon: '',
+        read: true,
+        on: new Set(['g']),
+        maybe: new Set<string>(),
+        skipped_links: [],
+        unknown_folders: [],
+      })),
+    });
+  const line = (locale: 'es' | 'en') =>
+    render(
+      <I18nProvider locale={locale}>
+        <DevicesBlock gameId="g" />
+      </I18nProvider>,
+    );
+  afterEach(() => act(() => useOnDevicesStore.getState().reset()));
+
+  it.each([
+    ['es', ['Uno'], 'Está en Uno.'],
+    ['es', ['Uno', 'Dos'], 'Está en Uno y Dos.'],
+    ['es', ['Uno', 'Dos', 'Tres'], 'Está en Uno, Dos y Tres.'],
+    ['en', ['One'], 'It is on One.'],
+    ['en', ['One', 'Two'], 'It is on One and Two.'],
+    ['en', ['One', 'Two', 'Three'], 'It is on One, Two, and Three.'],
+  ] as const)('%s: %j', async (locale, names, text) => {
+    start('two');
+    where(...names);
+    line(locale);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['es', 'Está en Uno.', 'Otra versión está en Dos.'],
+    ['en', 'It is on Uno.', 'Another version is on Dos.'],
+  ] as const)(
+    '%s: another revision has its own line',
+    async (locale, is, other) => {
+      start('two');
+      where('Uno', 'Dos', 'Tres');
+      const [uno, dos, tres] = useOnDevicesStore.getState().devices;
+      useOnDevicesStore.setState({
+        devices: [
+          { ...uno!, on: new Set(['g', 'rev 1']) },
+          { ...dos!, on: new Set(['rev 1']) },
+          { ...tres!, on: new Set(['another game']) },
+        ],
+      });
+      render(
+        <I18nProvider locale={locale}>
+          <DevicesBlock gameId="g" others={['rev 1']} />
+        </I18nProvider>,
+      );
+      expect(await screen.findByText(is)).toBeInTheDocument();
+      expect(screen.getByText(other)).toBeInTheDocument();
+    },
+  );
+
+  it('without any there is no line', async () => {
+    start('two');
+    where();
+    line('es');
+    await screen.findByRole('region', { name: 'En Mi Anbernic' });
+    expect(screen.queryByText(/^Está en /)).toBeNull();
   });
 });

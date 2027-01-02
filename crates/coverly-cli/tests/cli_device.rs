@@ -1896,6 +1896,23 @@ fn an_undo_that_stopped_is_only_undone() {
     let on = ["--resume", &job, "--yes-this-card"];
     (c.apply(&id, &on).assert().code(1)).stderr(contains(format!("coverly undo --job {job}")));
     assert_eq!(tree(&c.path("Uno 1")), there);
+    // To forget it, the way that does not go on is not told.
+    let forget = (c.writes(&["device", "forget", &id]).assert()).code(1);
+    forget.stderr(contains(format!("coverly undo --job {job}")).and(contains("--resume").not()));
+    // Its folders go with it, for a shell to take each as one word.
+    let apart = c.base.join("my data");
+    std::fs::rename(c.base.join("app/data"), &apart).unwrap();
+    let mut forget = c.run(&["device", "forget", &id]);
+    // The temporary folder is of whoever runs this.
+    let path = apart.display().to_string();
+    let word = match cfg!(windows) {
+        true if path.contains(['$', '`']) => format!("'{}'", path.replace('\'', "''")),
+        true => format!("\"{path}\""),
+        false => format!("'{}'", path.replace('\'', r"'\''")),
+    };
+    let told = contains(format!(" --data-dir {word}`")).and(contains(" --library-dir "));
+    (forget.arg("--data-dir").arg(&apart).assert().code(1)).stderr(told);
+    std::fs::rename(&apart, c.base.join("app/data")).unwrap();
     let undo = ["undo", "--job", &job, "--yes-this-card"];
     c.writes(&undo).assert().success();
     let names = |card| others(&c, card).into_keys().collect::<Vec<_>>();

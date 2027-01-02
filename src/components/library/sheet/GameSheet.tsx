@@ -16,6 +16,7 @@ import { NativeSelect } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
+import type { Game } from '@/lib/games';
 import { errorKey } from '@/ipc/errors';
 import {
   BOX_MEDIA,
@@ -147,11 +148,14 @@ function AddRating({
 export function GameSheet({
   view,
   entry,
+  game,
   onClose,
   onEditArt,
 }: {
   view: LibraryView;
   entry: EntryView;
+  /** The one it belongs to, with its other revisions. */
+  game?: Game | undefined;
   onClose(): void;
   /** «Editar arte» on a slot: the panel's art workspace on it. */
   onEditArt(media: Media): void;
@@ -447,7 +451,13 @@ export function GameSheet({
             )}
             <GameLibraryBlock view={view} entry={entry} headingLevel={3} />
             {view.library && entry.game_id && (
-              <DevicesBlock key={entry.game_id} gameId={entry.game_id} />
+              <DevicesBlock
+                key={entry.game_id}
+                gameId={entry.game_id}
+                others={(game?.revisions ?? []).flatMap((r) =>
+                  r.id === entry.id ? [] : (r.game_id ?? []),
+                )}
+              />
             )}
             <AchievementsBlock view={view} entry={entry} headingLevel={3} />
             <IntegrityBlock view={view} entry={entry} headingLevel={3} />

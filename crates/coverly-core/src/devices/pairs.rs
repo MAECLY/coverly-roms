@@ -16,7 +16,7 @@ use super::compare::{
     checksums, compare, GamePair, PairHints, PairState, Proof, SideFile, SideGame, Whole,
 };
 use super::evidence::{full_evidence, Evidence, FileEvidence};
-use super::facts::Facts;
+use super::facts::{Facts, LibraryFacts};
 use super::gather::{as_listed, is_learned, learn_file, only_track};
 use super::held::let_go_of_what_is_there;
 use super::kept::{evidence_json, free_game, kept_games, said_again, KeptGame};
@@ -39,7 +39,8 @@ pub fn pair_games(
     for storage in &device.storages {
         // The facts are the ones that are compared, whoever writes now.
         let snapshot = db.conn().unchecked_transaction()?;
-        let facts = Facts::of(&snapshot, &storage.id, &mut |_| Ok(()))?;
+        let of_library = LibraryFacts::of(&snapshot, &mut |_| Ok(()))?;
+        let facts = Facts::of(&snapshot, &storage.id, &of_library, &mut |_| Ok(()))?;
         let kept: Vec<KeptGame> = (kept_games(db, &storage.id)?.into_iter())
             .filter(|g| g.missing_since.is_none())
             .collect();

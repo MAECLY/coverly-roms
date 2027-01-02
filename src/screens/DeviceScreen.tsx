@@ -145,6 +145,7 @@ export function DeviceScreen(): JSX.Element {
   const picking = useDevicesStore((s) => s.query.there) && !says;
   const canWrite =
     device?.state === 'connected' && !reading && !running && !device.job;
+  const fromAll = useNavStore((s) => s.deviceFrom === 'devices');
   const back = () => useNavStore.getState().closeDevice();
   const startPick = (pick: DevicePick) => {
     setSaysOf(null);
@@ -167,7 +168,7 @@ export function DeviceScreen(): JSX.Element {
     const reload = () => {
       void useMyLibraryStore.getState().load();
       void store().load();
-      void store().open(id);
+      void store().open(id, useNavStore.getState().deviceText);
     };
     const again = () => {
       void store().load();
@@ -202,7 +203,13 @@ export function DeviceScreen(): JSX.Element {
             // Not the second click of the one that closed «Qué se lleva».
             <Button onClick={(e) => e.detail < 2 && back()}>
               <ArrowLeft aria-hidden />
-              {t(inLibrary ? 'devices.backLibrary' : 'devices.back')}
+              {t(
+                fromAll
+                  ? 'devices.all.title'
+                  : inLibrary
+                    ? 'devices.backLibrary'
+                    : 'devices.back',
+              )}
             </Button>
           )}
           {device && (
@@ -370,7 +377,7 @@ export function DeviceScreen(): JSX.Element {
                 title={t('devices.gone')}
                 actions={
                   <Button variant="primary" onClick={back}>
-                    {t('devices.back')}
+                    {t(fromAll ? 'devices.all.title' : 'devices.back')}
                   </Button>
                 }
               />

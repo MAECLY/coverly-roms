@@ -24,6 +24,7 @@ use coverly_core::devices::detect::{device_profiles, places_for, probe, ProfileG
 use coverly_core::devices::follow::{evaluate, followed_collections, needs_art, Art, Followed};
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
+use coverly_core::devices::journal::{paused_of, PausedJob};
 use coverly_core::devices::kept::{confirm_answer, index_entries, store_read, Stored};
 use coverly_core::devices::pairs::{check_files_with, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
@@ -43,9 +44,10 @@ use coverly_core::systems::SystemDb;
 use coverly_core::translate::EmulatorId;
 use coverly_core::utc_date;
 use coverly_core::volumes::OsVolumeResolver;
-use coverly_core::write::same_written;
+use coverly_core::write::{same_written, JobKind};
 use serde_json::json;
 
+use crate::device_all::{self, AllArgs};
 use crate::device_choice::{self, MissingArgs, PickArgs, RulesArgs};
 use crate::device_import::{self, ImportArgs};
 use crate::device_remove::{self, ChangeArgs, KeptArgs, RemoveArgs};
@@ -80,12 +82,15 @@ pub struct DeviceArgs {
 enum DeviceCommand {
     /// The devices, connected or not, and when each was last read.
     List(ListArgs),
+    /// The games of the library and of every device in one table, as they were
+    /// last read. It needs no card.
+    All(AllArgs),
     /// Add a card or a folder of a console, and count its games.
     Add(AddArgs),
     /// Correct the name, the frontend or the folders of a device.
     Set(SetArgs),
     /// Forget a device. None of its files is touched.
-    Forget(IdArgs),
+    Forget(ForgetArgs),
     /// Read a device and show its games beside the library's.
     Compare(CompareArgs),
     /// Show, write or delete the small file that Coverly can keep on a card.
@@ -127,9 +132,12 @@ struct ListArgs {
 }
 
 #[derive(Debug, Args)]
-struct IdArgs {
+struct ForgetArgs {
     /// The device id (see `coverly device list`).
     id: String,
+    /// The app data folder, with the journals (default: the app's).
+    #[arg(long, value_name = "DIR")]
+    data_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -293,16 +301,10 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
     let cache = || open_cache(args.cache_dir.as_deref());
     match &args.command {
         DeviceCommand::List(a) => list(&db, a),
+        DeviceCommand::All(a) => device_all::all(&mut db, &cache()?, a),
         DeviceCommand::Add(a) => add(&mut db, &dir, a),
         DeviceCommand::Set(a) => set(&mut db, a),
-        DeviceCommand::Forget(a) => {
-            let device = device(&db, &a.id)?;
-            db.forget_device(&a.id).map_err(failure)?;
-            print_stdout(&format!(
-                "Forgot {}. None of its files was touched.\n",
-                one_line(&device.nickname)
-            ))
-        }
+        DeviceCommand::Forget(a) => forget(&mut db, args, a),
         DeviceCommand::Compare(a) => compare(&mut db, &dir, &cache()?, a),
         DeviceCommand::CardFile(a) => card_file(&mut db, &dir, &cache()?, a),
         DeviceCommand::Pick(a) => device_choice::pick(&mut db, &cache()?, a),
@@ -687,6 +689,68 @@ fn set(db: &mut LibraryDb, args: &SetArgs) -> Result<(), Failure> {
     let device = db.update_device(&args.id, &patch).map_err(failure)?;
     print_stdout(&format!(
         "Changed {} in Coverly. Nothing was written on it.\n",
+        one_line(&device.nickname)
+    ))
+}
+
+/// ` --option DIR` for a command to copy, if the folder was given.
+fn given(option: &str, dir: Option<&Path>) -> String {
+    dir.map_or(String::new(), |d| {
+        format!(" {option} {}", quoted(&d.to_string_lossy(), cfg!(windows)))
+    })
+}
+
+/// A path as one word of the shell.
+fn quoted(path: &str, windows: bool) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/\\:._-+@%".contains(c);
+    if !path.is_empty() && path.chars().all(|c| plain(c) && (windows || c != '\\')) {
+        return path.to_string();
+    }
+    match windows {
+        // cmd does not know single quotes, but PowerShell would expand these.
+        true if path.contains(['$', '`']) => {
+            format!("'{}'", path.trim_end_matches('\\').replace('\'', "''"))
+        }
+        // A `\` before the quote would take it as part of the path.
+        true => format!("\"{}\"", path.trim_end_matches('\\')),
+        false => format!("'{}'", path.replace('\'', r"'\''")),
+    }
+}
+
+/// Refused while a job of any of its cards is halfway: its journal is of a
+/// card that nothing would know any more (spec V44).
+fn forget(db: &mut LibraryDb, all: &DeviceArgs, args: &ForgetArgs) -> Result<(), Failure> {
+    let device = device(db, &args.id)?;
+    let data = device_remove::data_dir(args.data_dir.as_deref())?;
+    for storage in &device.storages {
+        let paused = paused_of(&data, &storage.id).map_err(|e| failure(e.into()))?;
+        let Some(PausedJob { job, kind, undoing }) = paused else {
+            continue;
+        };
+        let name = one_line(&device.nickname);
+        // The same folders, or the command would not find that job.
+        let dirs = given("--library-dir", all.library_dir.as_deref())
+            + &given("--data-dir", args.data_dir.as_deref());
+        if undoing {
+            return Err(fail(format!(
+                "the undo of a job of {name} is not finished: finish it with \
+                 `coverly undo --job {job}{dirs}`"
+            )));
+        }
+        let how = match kind {
+            JobKind::Bring => "import",
+            _ => "sync",
+        };
+        return Err(fail(format!(
+            "a job of {name} is not finished: go on with it with \
+             `coverly device {how} {} --apply --resume {job}{dirs}`, or undo it with \
+             `coverly undo --job {job}{dirs}`",
+            device.id,
+        )));
+    }
+    db.forget_device(&device.id).map_err(failure)?;
+    print_stdout(&format!(
+        "Forgot {}. None of its files was touched.\n",
         one_line(&device.nickname)
     ))
 }
@@ -1334,4 +1398,27 @@ fn pair(
         Some(_) => "They are the same game from now on. No file was touched.\n",
         None => "It is a game of its own from now on. No file was touched.\n",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quoted;
+
+    /// What the shell gives back is the path, whatever it has.
+    #[test]
+    fn a_path_is_one_word_of_its_shell() {
+        for (windows, path, word) in [
+            (false, "/a/my_data-1", "/a/my_data-1"),
+            (false, "/a/my data", "'/a/my data'"),
+            (false, "/a/it's $x", r"'/a/it'\''s $x'"),
+            (false, r"/a\b", r"'/a\b'"),
+            (true, r"C:\data\x", r"C:\data\x"),
+            (true, r"C:\it's my data\", "\"C:\\it's my data\""),
+            // In double quotes PowerShell would put its variables there.
+            (true, r"C:\my $cash", r"'C:\my $cash'"),
+            (true, r"C:\it's `n", r"'C:\it''s `n'"),
+        ] {
+            assert_eq!(quoted(path, windows), word);
+        }
+    }
 }

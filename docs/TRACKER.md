@@ -1366,3 +1366,26 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   | La misma respuesta para los 1.000 | 0,96 s, con 0,15 s de espera a propósito | |
 
 - **Sin verificar:** Windows y Linux en su ventana, ninguna consola ni tarjeta real, y un lector de pantalla.
+
+### 2027-01-02 — Bloque 4, tanda D2-1: ver todos los dispositivos juntos
+
+- **Rama:** `feat/devices-d2-overview`. Tareas 1 a 4 del [plan](superpowers/plans/2027-01-02-devices-d2.md), [arquitectura](04-architecture/devices.md#all-the-devices-in-one-table).
+- **Hecho:** «Ver todos», con una columna por dispositivo; el filtro «Dispositivos» de la biblioteca; la línea «Está en…» de la ficha; `coverly device all`. `coverly device forget` no olvida un dispositivo con un trabajo a medias.
+- **«No está» solo sale después de una lectura completa.** Lo que no se ha leído o comparado lo dice.
+- **Después de una revisión independiente:** una pareja en duda no cuenta como que está porque un archivo esté cortado; un juego sin pareja está en su dispositivo, y «Solo en dispositivos» solo muestra los seguros y cuenta el resto; lo que emparejó el usuario cuenta como que está; los enlaces sin leer se avisan; el filtro por dispositivo no sale en «Complementos sin juego base»; `coverly device forget` propone `coverly undo` si había un deshacer a medias.
+- **Esquema 14:** `device_storages.folders_json` guarda las carpetas que Coverly no reconoce en cada lectura. Migración aditiva, probada desde la 13 y desde las anteriores. Un dispositivo leído antes no las tiene: lo que le falta sale «Por comparar» hasta su próxima lectura.
+- **Después de la revisión de CodeRabbit:** «Ver todos», el filtro y la línea de comandos avisan de esas carpetas; una página que falla no mezcla filas de dos filtros; «Quitar filtros» cancela lo que se estaba escribiendo; la ficha dice dónde hay solo otra versión; `--different` y `not_known` dicen todo lo que no se sabe; `device forget` propone órdenes con las carpetas que recibió.
+- **Ventana real de macOS** (versión release, `HOME` aislado, 11.760 juegos en la biblioteca y seis dispositivos, uno sin leer; cinco son copias del primero hechas en la base de datos):
+
+  | Qué | Tiempo | Objetivo |
+  |---|---|---|
+  | Construir la tabla (`games_on_devices`, la primera vez) | 195 a 224 ms | 300 ms |
+  | Abrir «Ver todos», con la tabla hecha | 23 a 26 ms | 500 ms |
+  | Filtrar | 11 a 26 ms | 100 ms |
+  | Filtrar después de bajar 1.900 filas | 152 a 185 ms; 46 ms sin la pausa de un par de segundos | 100 ms, no cumplido |
+  | Buscar, con 150 ms de espera a propósito | 166 ms | |
+  | El filtro de la biblioteca | 25 a 36 ms | 100 ms |
+  | Bajar 12 s por la tabla | ningún fotograma de más de 20 ms | 50 ms |
+
+- **Comparar otra vez cinco dispositivos de 12.000 juegos:** 1,4 s. Pasa al abrir la tabla o la biblioteca después de cambiarla.
+- **Sin verificar:** Windows y Linux en su ventana, consolas y tarjetas reales, y un lector de pantalla.

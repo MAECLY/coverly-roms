@@ -338,7 +338,7 @@ export function subjectOf(
   };
 }
 
-export type DroppedPart = 'query' | 'dates' | 'size' | 'content';
+export type DroppedPart = 'query' | 'dates' | 'size' | 'content' | 'devices';
 
 /**
  * «Guardar este filtro como colección»: the filter panel's choices as a
@@ -389,5 +389,6 @@ export function filtersToRule(
   if (f.modifiedFrom !== null || f.modifiedTo !== null) dropped.push('dates');
   if (f.sizeMin !== null || f.sizeMax !== null) dropped.push('size');
   if (Object.values(f.content).some(Boolean)) dropped.push('content');
+  if (f.onNone || f.devices.length > 0) dropped.push('devices');
   return { rule: { v: 1, all }, dropped };
 }

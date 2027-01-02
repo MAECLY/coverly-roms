@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,6 +11,8 @@ import {
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
 import type { EntryView, LibraryView } from '@/ipc/types';
+import { buildGames } from '@/lib/games';
+import { useOnDevicesStore } from '@/stores/onDevicesStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useSheetStore } from '@/stores/sheetStore';
 
@@ -188,4 +190,42 @@ describe('GameSheet (tanda B §8.3)', () => {
     );
     expect(onEditArt).toHaveBeenCalledWith('logo');
   });
+});
+
+it('says where only another revision of the game is', async () => {
+  b = createMockBackend({ delayMs: 0, storage: null, devices: 'two' });
+  setBackend(b);
+  const mine = await b.openMyLibrary();
+  const one = { ...mine.entries[1]!, game_id: 'one' };
+  const two = { ...mine.entries[2]!, game_id: 'two' };
+  useOnDevicesStore.setState({
+    devices: [
+      {
+        id: 'd',
+        nickname: 'Uno',
+        icon: '',
+        read: true,
+        on: new Set(['two']),
+        maybe: new Set<string>(),
+        skipped_links: [],
+        unknown_folders: [],
+      },
+    ],
+  });
+  const game = { ...buildGames([one], {}).games[0]!, revisions: [one, two] };
+  render(
+    <I18nProvider locale="en">
+      <GameSheet
+        view={mine}
+        entry={one}
+        game={game}
+        onClose={vi.fn()}
+        onEditArt={vi.fn()}
+      />
+    </I18nProvider>,
+  );
+  expect(
+    await screen.findByText('Another version is on Uno.'),
+  ).toBeInTheDocument();
+  act(() => useOnDevicesStore.getState().reset());
 });

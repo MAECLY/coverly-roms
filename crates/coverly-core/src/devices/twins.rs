@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::gather::Passed;
 use super::pairs::{library_whole, read_and_keep, ToRead};
 use super::read::{connected, ReadEnv};
-use super::view::{alone, left_there, sides, Side};
+use super::view::{alone, left_there, sides, Library, Side};
 use super::{DeviceError, Spot};
 use crate::library::LibraryDb;
 
@@ -86,8 +86,9 @@ fn to_read(db: &LibraryDb, storage_id: &str) -> Result<(Vec<Loose>, [Packed; 2])
         .filter(|s| s.accepted == Some(false))
         .map(|s| s.system_id)
         .collect();
-    let both = sides(db, &device)?;
-    let (mut own, mut library) = alone(&both.kept, &both.library);
+    let all = Library::of(db)?;
+    let both = sides(db, &device, &all)?;
+    let (mut own, mut library) = alone(&both.kept, &all.games);
     // A game that Coverly took out of its archive has a pair by its name,
     // and only reading it whole says that it still is what was in it.
     let left = left_there(db.conn(), &device.id)?;
@@ -96,8 +97,8 @@ fn to_read(db: &LibraryDb, storage_id: &str) -> Result<(Vec<Loose>, [Packed; 2])
         .iter()
         .filter(|k| k.relation.as_deref() == Some("unsure"))
     {
-        let archive = (k.game_id.as_ref().filter(|id| left.contains(*id)))
-            .and_then(|id| both.library.get(id));
+        let archive =
+            (k.game_id.as_ref().filter(|id| left.contains(*id))).and_then(|id| all.games.get(id));
         if let Some(archive) = archive.filter(|l| l.content.packed().is_some()) {
             own.push(&k.side);
             library.push(archive);

@@ -388,9 +388,15 @@ fn a_removal_that_was_cut_goes_on_or_back() {
         let a = c.game("/A.gba");
         let other = ["device", "remove", &c.id, "--game", &a, "--apply", YES];
         (c.writes(&other).assert().code(1)).stderr(contains(format!("--resume {job}")));
+        // Forgotten, nothing would know its card any more.
+        let forget = ["device", "forget", &c.id];
+        let sync = format!("device sync {} --apply --resume {job}", c.id);
+        (c.writes(&forget).assert().code(1)).stderr(contains(sync));
+        assert_eq!(c.json(&["list"])["devices"][0]["id"], c.id);
         if back {
             c.undo(&job).assert().success();
             assert_eq!(c.names(), before);
+            c.writes(&forget).assert().success();
             continue;
         }
         let on = ["device", "sync", &c.id, "--apply", "--resume", &job, YES];

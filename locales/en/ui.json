@@ -1333,7 +1333,14 @@
       "unchecked": "Not checked",
       "missing": "Missing files",
       "changed": "Changed"
-    }
+    },
+    "devices": "Devices",
+    "noDevice": "On no device",
+    "deviceNeverRead": "Not read",
+    "maybe": "{n} games may be there: compare them on their device.",
+    "maybeOne": "1 game may be there: compare it on its device.",
+    "deviceLinks": "{name} has links that were not read: their games may be missing here.",
+    "deviceFolders": "{name} has folders we do not recognise: their games may be missing here."
   },
   "regions": {
     "world": "World",
@@ -3684,7 +3691,8 @@
       "query": "the search",
       "dates": "the dates",
       "size": "the size",
-      "content": "the content"
+      "content": "the content",
+      "devices": "the devices"
     },
     "newTitle": "New smart collection",
     "editTitle": "Rules of {name}",
@@ -5428,6 +5436,8 @@
       "insteadOf": "instead of {title}"
     },
     "sheet": {
+      "isOn": "It is on {names}.",
+      "otherIsOn": "Another version is on {names}.",
       "title": "On {name}",
       "take": {
         "latest": "The newest",
@@ -5808,6 +5818,45 @@
       "broughtPart": "Brought to the library",
       "doPics": "Copy {what} and bring {m}",
       "sameNone": "Do the same with the others"
+    },
+    "all": {
+      "see": "See all",
+      "title": "All devices",
+      "neverRead": "Not read",
+      "readToday": "Read today",
+      "unread": "{name} has not been read.",
+      "noneRead": "No device has been read yet.",
+      "maybe": "{n} games may be on {name}.",
+      "maybeOne": "1 game may be on {name}.",
+      "unsettled": "{n} games of {name} may be in the library.",
+      "unsettledOne": "1 game of {name} may be in the library.",
+      "links": "{name} has {n} links that were not read ({names}): their games may show as “Not there”.",
+      "linksOne": "{name} has a link that was not read ({names}): its games may show as “Not there”.",
+      "folders": "{name} has {n} folders we do not recognise ({names}): their games may show as “Not there”.",
+      "foldersOne": "{name} has a folder we do not recognise ({names}): its games may show as “Not there”.",
+      "only": {
+        "all": "All",
+        "in": "On {name}",
+        "nowhere": "On no device",
+        "onlyOnDevices": "Only on devices",
+        "different": "Different"
+      },
+      "cellName": "{title}, {name}, {state}",
+      "cell": {
+        "same": "Up to date",
+        "changed": "Changed",
+        "other-format": "Different format",
+        "other-version": "Different version",
+        "by-user": "You paired them",
+        "incomplete": "Seems incomplete",
+        "only-device": "Not in the library",
+        "unsure": "May be the same game",
+        "compare-again": "Needs comparing",
+        "not-there": "Not there",
+        "system-off": "System taken off",
+        "never-read": "Not read",
+        "blank": "Not known"
+      }
     }
   }
 }

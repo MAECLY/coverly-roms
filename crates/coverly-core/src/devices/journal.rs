@@ -583,6 +583,9 @@ pub struct PausedJob {
     pub job: String,
     /// [`JobKind::Bring`]: games were coming from it.
     pub kind: JobKind,
+    /// It was being undone: it only goes back.
+    #[serde(skip)]
+    pub undoing: bool,
 }
 
 /// The job with `storage`, of any kind, that stopped before its end, if there
@@ -591,9 +594,16 @@ pub fn paused_of(data_dir: &Path, storage: &str) -> Result<Option<PausedJob>, Wr
     let paused = (list_jobs(data_dir)?.into_iter()).find(|j| {
         !j.undone && !j.complete && j.device.as_ref().is_some_and(|d| d.storage == storage)
     });
-    Ok(paused.map(|j| PausedJob {
+    let Some(j) = paused else { return Ok(None) };
+    let undoing = match j.kind {
+        JobKind::Bring => crate::write::bring::is_undoing(data_dir, &j.job),
+        // One that cannot be read says so on its own way.
+        _ => device_job(data_dir, &j.job).is_ok_and(|read| read.is_undoing()),
+    };
+    Ok(Some(PausedJob {
         job: j.job,
         kind: j.kind,
+        undoing,
     }))
 }
 

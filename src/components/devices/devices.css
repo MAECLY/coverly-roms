@@ -1016,3 +1016,140 @@ p.on-device__item {
 .conflict .copy-list__games li {
   min-height: 2.25rem;
 }
+
+/* All the devices in one table. */
+.all-tools {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--cr-border);
+}
+.all-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.all-filters__count {
+  margin-left: auto;
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-base);
+  font-variant-numeric: tabular-nums;
+}
+.all-tools__says {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 1rem;
+  margin: 0;
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-base);
+}
+/* What the keys go to is not left behind the heads. */
+.all-body {
+  scroll-padding: 52px 0 0 17rem;
+}
+.all-table {
+  --all-name: 17rem;
+  min-width: calc(var(--all-name) + var(--all-columns) * 11rem);
+  outline: none;
+  font: var(--cr-type-app-base);
+}
+.all-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns:
+    minmax(var(--all-name), 1.5fr)
+    repeat(var(--all-columns), minmax(11rem, 1fr));
+  width: 100%;
+  height: 40px;
+  border-bottom: 1px solid var(--cr-border);
+}
+.all-row--head {
+  position: sticky;
+  z-index: 2;
+  height: 52px;
+  border-bottom-color: var(--cr-border-strong);
+  background: var(--cr-bg);
+  color: var(--cr-text-secondary);
+  font: var(--cr-type-app-label);
+}
+.all-row > * {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0 0.75rem;
+}
+/* The name stays when the devices go to the side. */
+.all-row__name {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-left: 1.5rem;
+  border-right: 1px solid var(--cr-border);
+  background: var(--cr-bg);
+  color: var(--cr-text);
+}
+.all-row--head > .all-row__name {
+  color: inherit;
+}
+/* The whole cell is its button. */
+.all-row > .all-cell,
+.all-row > .all-head {
+  padding: 0;
+}
+.all-cell > button,
+.all-head > button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.all-cell {
+  color: var(--cr-text-secondary);
+}
+.all-cell[data-there] {
+  color: var(--cr-text);
+}
+.all-head > button {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.125rem;
+}
+.all-head__name {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  color: var(--cr-text);
+}
+.all-head__read {
+  font-weight: 400;
+}
+.all-row:not(.all-row--head):hover,
+.all-row:hover > .all-row__name {
+  background: var(--cr-surface);
+}
+.all-row > .all-cell:hover,
+.all-row > .all-head:hover {
+  background: var(--cr-surface-sunken);
+}
+/* The ring goes on the cell. */
+.all-table:focus-visible {
+  outline: none;
+}
+.all-table:focus-visible [data-active] {
+  box-shadow: inset 0 0 0 2px var(--cr-accent);
+}

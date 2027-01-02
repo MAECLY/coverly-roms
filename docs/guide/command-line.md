@@ -141,7 +141,19 @@ is refused (exit code 2) while GameTDB is off in the settings.
 **`library game show`:** also prints the IDs read from the game and the origin of
 each image Coverly wrote, and says when the image has changed since or is gone;
 with `--json`, `ids` and `art_origins` (its `state` is `current`, `changed`,
-`missing` or `unknown`).
+`missing` or `unknown`). «On» and «Maybe on» say which devices have it;
+`--cache-dir DIR` is for the name catalogues that they are compared with.
+
+**`device all`:** the library and every device in one table, as they were last
+read, without the cards. `--in DEVICE`, `--nowhere`, `--only-on-devices` or
+`--different`, with `--system`, `--search`, `--limit` and `--json`. What was not
+read whole is never told as `not-there`, and every filter says what it cannot
+know. `--nowhere` speaks only of the devices that were read. In `--json`,
+`not_known` has the devices whose list may be incomplete: `never_read`, `maybe`
+(games of the library that may be there) and `unsettled` (games of the device
+that the library may have, which `--only-on-devices` leaves out). Each device
+also has its `skipped_links` and `unknown_folders`, which were not read: what is
+in them may show as `not-there`.
 
 **`device add`:** `--profile ID` when its frontend cannot be told,
 `--folder SYSTEM=NAME` (repeatable), `--not-same`/`--is-copy` for a card that
@@ -150,7 +162,8 @@ library. **`device compare`:** `--stored` (the last read, without the card),
 `--fresh` (read every file again), `--same-as ID`/`--not-same` (which card it
 is, for this command), `--accept-missing` (many games are gone, and that is
 right), `--json`. **`device set`**, **`split`** and **`forget`** correct a
-device, part two games and forget a device; none of its files is touched.
+device, part two games and forget a device; none of its files is touched. One
+with a job halfway is not forgotten: finish the job, or undo it, first.
 `set --emulator SYSTEM=ID` says which emulator opens a system there: without
 it, Coverly may not know if its updates and DLC can go.
 

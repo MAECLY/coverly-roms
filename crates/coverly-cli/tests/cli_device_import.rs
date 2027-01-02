@@ -516,6 +516,9 @@ fn one_that_was_cut_goes_on_or_back() {
         let card = tree(&c.card());
         (c.import(&["--all", "--apply"]).assert().code(1))
             .stderr(contains(format!("--resume {job}")));
+        let forget = ["device", "forget", &c.id];
+        let import = format!("device import {} --apply --resume {job}", c.id);
+        (c.writes(&forget).assert().code(1)).stderr(contains(import));
         // The ways of other jobs say which one is its own.
         let sync = ["device", "sync", &c.id, "--apply", "--resume", &job, YES];
         (c.writes(&sync).assert().code(2)).stderr(contains("device import ID --apply --resume"));

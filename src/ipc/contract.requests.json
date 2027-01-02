@@ -537,6 +537,13 @@
     "offset": 200,
     "limit": 200
   },
+  "devices_overview_queries": [
+    { "system": "gba", "text": "a", "only": "all" },
+    { "system": null, "text": "", "only": { "in": "d1" } },
+    { "system": null, "text": "", "only": "nowhere" },
+    { "system": null, "text": "", "only": "only-on-devices" },
+    { "system": null, "text": "", "only": "different" }
+  ],
   "device_todos": ["to-copy", "to-update", "lacking", "to-decide", "held"],
   "device_pick_games": {
     "games": ["g1"],

@@ -663,6 +663,91 @@ export interface DeviceTemplates {
   exceptions: DeviceTemplateExceptions;
 }
 
+/** The games of the library on a device. */
+export interface OnDevice {
+  id: string;
+  nickname: string;
+  icon: string;
+  /** It was read whole once: what is not in `on` is not there. */
+  read: boolean;
+  on: string[];
+  /** The ones that it may have. */
+  maybe: string[];
+  /** The links that were not followed: what is in them is not known. */
+  skipped_links: string[];
+  /** The folders that no system claims: nor is what is in these. */
+  unknown_folders: string[];
+}
+export interface OnDevicesView {
+  devices: OnDevice[];
+}
+
+/** What a device has of a game, in the table of all of them. */
+export const OVERVIEW_CELLS = [
+  'same',
+  'changed',
+  'other-format',
+  'other-version',
+  'by-user',
+  'incomplete',
+  'only-device',
+  'unsure',
+  'compare-again',
+  'not-there',
+  'system-off',
+  'never-read',
+  'blank',
+] as const;
+export type OverviewCell = (typeof OVERVIEW_CELLS)[number];
+
+export interface OverviewDevice {
+  id: string;
+  nickname: string;
+  icon: string;
+  /** null: it was never read whole. */
+  last_read_at: number | null;
+  /** How many games of the library it may have. */
+  maybe: number;
+  /** How many of its games have no pair, and may be of the library. */
+  unsettled: number;
+  /** The links that were not followed: what is in them is not known. */
+  skipped_links: string[];
+  /** The folders that no system claims: nor is what is in these. */
+  unknown_folders: string[];
+  /** The systems that the user does not take there. */
+  off: string[];
+}
+
+export interface OverviewLine {
+  /** Of the library; null: it is only on a device. */
+  game: string | null;
+  /** Without one, the game of the device: its title may be of two. */
+  device_game: string | null;
+  system_id: string;
+  title: string;
+  /** One for each device. */
+  cells: OverviewCell[];
+}
+
+/** Which games of all the devices are shown. */
+export type OverviewOnly =
+  'all' | 'nowhere' | 'only-on-devices' | 'different' | { in: string };
+
+export interface OverviewQuery {
+  system: string | null;
+  text: string;
+  only: OverviewOnly;
+}
+
+export interface OverviewPage {
+  /** Of the table this page is from: pages of two do not go together. */
+  token: number;
+  devices: OverviewDevice[];
+  rows: OverviewLine[];
+  total: number;
+  systems: [string, number][];
+}
+
 /** A game of the library on one device, for its sheet. */
 export interface GameOnDevice {
   device_id: string;

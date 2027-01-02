@@ -69,6 +69,15 @@ describe('collection rules (shared with Rust)', () => {
 });
 
 describe('filtersToRule', () => {
+  it('a_rule_does_not_keep_the_devices_and_says_so', () => {
+    const view = twoLocationView();
+    for (const f of [{ devices: ['dev-1'] }, { onNone: true }])
+      expect(filtersToRule({ ...EMPTY_FILTERS, ...f }, view)).toEqual({
+        rule: { v: 1, all: [] },
+        dropped: ['devices'],
+      });
+  });
+
   it('filters_to_rule_converts_indexes_to_ids_and_lists_dropped', () => {
     const view = twoLocationView();
     const sys = view.systems[0]!;

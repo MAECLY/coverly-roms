@@ -1,6 +1,6 @@
 //! Library DB schema v11 (devices spec §3, V28, V29): what was left on each
-//! device and what was removed there; v12 (V26): the templates; and v13
-//! (V31). They reach the library of everybody.
+//! device and what was removed there; v12 (V26): the templates; v13 (V31);
+//! and v14: the folders of each card that no system claims. They reach the library of everybody.
 
 use coverly_core::library::{LibraryDb, SCHEMA_VERSION};
 use rusqlite::Connection;
@@ -12,6 +12,7 @@ use std::path::Path;
 const SCHEMA_V7: &str = include_str!("fixtures/library/schema-v7.sql");
 const SCHEMA_V10: &str = include_str!("fixtures/library/schema-v10.sql");
 const SCHEMA_V11: &str = include_str!("fixtures/library/schema-v11.sql");
+const SCHEMA_V13: &str = include_str!("fixtures/library/schema-v13.sql");
 
 /// Of every kind of thing a library in use holds.
 const IN_USE: &str = r#"
@@ -178,6 +179,16 @@ fn a_v11_library_with_what_was_left_there_opens_as_v12() {
         INSERT INTO device_held VALUES ('s1', 'g2', 77);";
     let db = migrates_whole(11, &[SCHEMA_V11, IN_USE, DEVICE, left]);
     assert_eq!(number(&db, "device_templates"), 0);
+}
+
+/// Nobody knows which folders a card had at a read of before.
+#[test]
+fn a_v13_library_opens_as_v14_without_the_folders_of_its_cards() {
+    let read = "UPDATE device_storages SET last_read_at = 5;
+        INSERT INTO device_templates VALUES ('t', 'lib', 'Para el tren', '[]');";
+    let db = migrates_whole(13, &[SCHEMA_V13, IN_USE, DEVICE, read]);
+    assert_eq!(number(&db, "device_storages WHERE folders_json IS NULL"), 1);
+    assert_eq!(db.device("d1").unwrap().storages[0].last_read_at, Some(5));
 }
 
 #[test]

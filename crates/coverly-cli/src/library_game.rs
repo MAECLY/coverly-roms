@@ -55,7 +55,7 @@ use crate::{print_stdout, Failure};
 pub(crate) enum GameCommand {
     /// Print a game's sheet: each field with its source, the external ids
     /// and the images the library keeps.
-    Show(ShowArgs),
+    Show(SheetArgs),
     /// Set a field to your own value, clear it, or go back to the sources.
     Edit(EditArgs),
     /// Set or revert external ids (ScreenScraper, SteamGridDB, IGDB,
@@ -110,6 +110,15 @@ pub(crate) struct GameSelect {
     /// The game's primary file relative to its location, with --location.
     #[arg(long, value_name = "REL_PATH", requires = "location")]
     path: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub(crate) struct SheetArgs {
+    #[command(flatten)]
+    show: ShowArgs,
+    /// The cache folder (default: the app's).
+    #[arg(long, value_name = "DIR")]
+    cache_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -542,8 +551,10 @@ fn origins_text(rows: &[(ArtOrigin, OriginState)]) -> String {
     out
 }
 
-fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
-    let (db, game, root) = open_game(dir, &args.select)?;
+fn show(dir: &Path, all: &SheetArgs) -> Result<(), Failure> {
+    let args = &all.show;
+    let (mut db, game, root) = open_game(dir, &args.select)?;
+    let places = crate::device_all::places(&mut db, all.cache_dir.as_deref(), &game.id)?;
     let data = sheet_data(&db, &game.id, &[], &sheet_prefs(&game))
         .map_err(super::library::library_failure)?;
     let offset = local_offset_secs().unwrap_or(0);
@@ -570,6 +581,7 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
             })
             .collect();
         v["tags"] = tags_json(&db, &game.id)?;
+        v["devices"] = places.json();
         v["variants"] = variants_json(&db, &game.id)?;
         v["player"] = player_json(&db, &game.id)?;
         v["achievements"] = crate::library_check::achievements_json(&db, &game.id)?;
@@ -581,6 +593,7 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
     out.push_str(&ids_text(&ids));
     out.push_str(&origins_text(&origins));
     out.push_str(&tags_text(&db, &game.id)?);
+    out.push_str(&places.text());
     out.push_str(&variants_text(&db, &game.id)?);
     out.push_str(&player_block(&db, &game.id, offset)?);
     out.push_str(&crate::library_check::achievements_text(&db, &game.id)?);

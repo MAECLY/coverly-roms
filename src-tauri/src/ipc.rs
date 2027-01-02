@@ -33,6 +33,7 @@ use crate::devices::{
     self, AddDevice, Answer, CardFileAction, DecideGames, DeviceChange, DeviceEvents,
     DeviceReadEvent, DevicesView, PickGames, PlaceView, ProbeView,
 };
+use crate::devices_overview::{OnDevicesView, OverviewView};
 use crate::error::IpcError;
 use crate::jobs::view::{
     CandidateView, DecisionIn, EntriesUpdatedEvent, ExportFormat, FillRequest, ItemFilter,
@@ -64,6 +65,7 @@ use coverly_core::devices::answers::Answers;
 use coverly_core::devices::choice::{ChoicePart, Picked, Take};
 use coverly_core::devices::draft::{Choice, Draft, DraftSpace};
 use coverly_core::devices::keep::Emptied;
+use coverly_core::devices::overview::OverviewQuery;
 use coverly_core::devices::space::Space;
 use coverly_core::devices::store::SystemPatch;
 use coverly_core::devices::template::Offers;
@@ -636,6 +638,28 @@ pub async fn forget_device_system(
 #[tauri::command]
 pub async fn game_on_devices(app: AppHandle, game: String) -> Result<Vec<GameOnDevice>, IpcError> {
     blocking(move || app.state::<AppState>().game_on_devices(&game)).await
+}
+
+/// Which games of the library each device has.
+#[tauri::command]
+pub async fn games_on_devices(app: AppHandle) -> Result<OnDevicesView, IpcError> {
+    blocking(move || app.state::<AppState>().games_on_devices()).await
+}
+
+/// A page of the table of all the devices, as they were last read.
+#[tauri::command]
+pub async fn devices_overview(
+    app: AppHandle,
+    query: OverviewQuery,
+    offset: usize,
+    limit: usize,
+    token: Option<u64>,
+) -> Result<OverviewView, IpcError> {
+    blocking(move || {
+        app.state::<AppState>()
+            .devices_overview(&query, offset, limit, token)
+    })
+    .await
 }
 
 /// Answers one update or DLC of a game; none, as its part says.

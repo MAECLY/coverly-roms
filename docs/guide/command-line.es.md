@@ -144,7 +144,20 @@ trucos, parches y mods).
 **`library game show`:** enseña también los ID leídos del juego y el origen de
 cada imagen que escribió Coverly, y avisa si la imagen ha cambiado o ya no está;
 con `--json`, `ids` y `art_origins` (su `state` es `current`, `changed`,
-`missing` o `unknown`).
+`missing` o `unknown`). «On» y «Maybe on» dicen qué dispositivos lo
+tienen; `--cache-dir DIR` es para los catálogos de nombres con que se comparan.
+
+**`device all`:** la biblioteca y todos los dispositivos en una tabla, según la
+última lectura y sin las tarjetas. `--in DISPOSITIVO`, `--nowhere` (en ninguno),
+`--only-on-devices` o `--different`, con `--system`, `--search`, `--limit` y
+`--json`. Lo que no se leyó entero nunca sale como `not-there`, y cada filtro
+dice lo que no puede saber. `--nowhere` habla solo de los dispositivos leídos.
+En `--json`, `not_known` tiene los dispositivos cuya lista puede no estar
+completa: `never_read`, `maybe` (juegos de la biblioteca que pueden estar allí) y
+`unsettled` (juegos del dispositivo que la biblioteca puede tener, y que
+`--only-on-devices` no muestra). Cada dispositivo lleva también `skipped_links` y
+`unknown_folders`, que no se leyeron: lo que hay dentro puede salir como
+`not-there`.
 
 **`device add`:** `--profile ID` si no se sabe qué usa la consola,
 `--folder SISTEMA=NOMBRE` (repetible), `--not-same`/`--is-copy` para una
@@ -154,7 +167,8 @@ tarjeta), `--fresh` (lee otra vez todos los archivos),
 `--same-as ID`/`--not-same` (qué tarjeta es, para este comando),
 `--accept-missing` (faltan muchos juegos, y es correcto), `--json`.
 **`device set`**, **`split`** y **`forget`** corrigen un dispositivo, separan
-dos juegos y olvidan un dispositivo; no se toca ninguno de sus archivos.
+dos juegos y olvidan un dispositivo; no se toca ninguno de sus archivos. Uno
+con un trabajo a medias no se olvida: antes hay que terminarlo o deshacerlo.
 `set --emulator SISTEMA=ID` dice qué emulador abre un sistema en él: sin eso,
 puede que Coverly no sepa si sus actualizaciones y DLC pueden ir.
 

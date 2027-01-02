@@ -238,6 +238,22 @@ both.rs        plan_both, keep_answers, then_bring: the two directions at once, 
 - **A date is the same within two seconds**, which is what FAT keeps.
 - **Who a file is of, and its permissions, are not kept**: what comes back after an undo is of whoever uses Coverly.
 
+## All the devices in one table
+
+`overview.rs` puts the library and every device in one table, from what was last read. It opens no card. The library's games and facts are read once (`view.rs::Library`) and each device is compared with them.
+
+- **«Not there» needs a whole read.** A device that was never read says «Not read». A game that may be there says «May be the same game». One whose files the library has not read yet, or that waits for a comparison, says «Needs comparing». «On no device» speaks only of the devices that were read: it leaves out a game that is, or may be, on one of them, and it names the devices that were never read and says how many games each of the others may have.
+- **A cut file says nothing about the pair.** `DeviceRow::told` is the status without looking at cuts, and the cells come from it: a cut copy counts as there only when it is known to be that game. What the library has cut is not told in the column of a device.
+- **A pair made by the user counts as there**, with its own state (`by-user`). It proves nothing about the bytes, so it is never «Different» from another copy.
+- **A game without a pair is on its device for certain.** What may not be known is whether the library has it: «Only on devices» takes the ones that are certain and says how many it left out.
+- **An update or DLC without its game in the library** says «Needs comparing» on a device with games of that system, as it may be there beside its game. The library's filter is not offered for that list.
+- **Links that were not followed, and folders that no system claims, are told** in the table, in the library's filter and on the command line: what is in them was not read and may show as «Not there». The folders are kept with the read (`folders_json`, schema 14). A read from before that has none: what it lacks says «Needs comparing» until the device is read again.
+- **A game is never joined by its name.** One that is only on a device has its own line, and the other cells of that line are empty: nobody knows.
+- **The app keeps one table** (`src-tauri/src/devices_overview.rs`) with a number, its `token`. It is built again when the database file or its journal has changed, and the devices that are out of date are compared first. If one cannot be compared, the table is kept for its own pages only, and the next question builds another. Pages of two tokens do not go together: the screen then asks again from the top.
+- **The library's filter asks by game**, and not by entry: any revision on the device counts. It is not part of a smart collection.
+- **The sheet goes by revision**: «It is on …» is of the one shown, and a device that only has another one is told in a line of its own.
+- `coverly device all` prints the same table, and `coverly library game show` says where a game is. Both compare first the devices that are out of date.
+
 ## The folders a frontend reads
 
 `profiles/frontends.rs` holds the folder names each frontend lists, with their source, and `profiles/` uses them for art and for organising. The «Dispositivos» screens move no art: the offer to move covers belongs to a folder opened as a library ([guide](../guide/layouts-and-systems.md#the-folder-each-frontend-reads)). A device keeps the profile it was added with, so one added as `batocera` does not become `knulli` by itself.

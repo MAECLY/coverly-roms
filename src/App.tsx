@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 
 import { CopyHost } from '@/components/devices/copy/CopyHost';
 import { StorageJobHost } from './components/storage/StorageJobHost';
+import { AllDevicesScreen } from './screens/AllDevicesScreen';
 import { DeviceScreen } from './screens/DeviceScreen';
 import { DuplicatesScreen } from './screens/DuplicatesScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
@@ -126,6 +127,8 @@ export default function App() {
         <StorageScreen />
       ) : screen === 'device' ? (
         <DeviceScreen />
+      ) : screen === 'devices' ? (
+        <AllDevicesScreen />
       ) : ready ? (
         <LibraryScreen />
       ) : (

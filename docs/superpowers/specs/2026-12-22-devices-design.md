@@ -328,6 +328,8 @@ CREATE TABLE IF NOT EXISTS device_templates (
 );
 -- C2. V31, off by default.
 ALTER TABLE devices ADD COLUMN prefer_ra INTEGER NOT NULL DEFAULT 0;
+-- D2. Folders that no system claims, at the last read. NULL: a read from before.
+ALTER TABLE device_storages ADD COLUMN folders_json TEXT;
 ```
 
 Rules around them:

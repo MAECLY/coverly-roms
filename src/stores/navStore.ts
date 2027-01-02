@@ -57,7 +57,13 @@ export const SETTINGS_GROUPS: Readonly<
 };
 
 export type Screen =
-  'main' | 'settings' | 'organize' | 'duplicates' | 'storage' | 'device';
+  | 'main'
+  | 'settings'
+  | 'organize'
+  | 'duplicates'
+  | 'storage'
+  | 'device'
+  | 'devices';
 
 /** How the organise screen starts: preset options (organising the loose
  * files of an open library keeps its layout, locked, and moves). */
@@ -92,6 +98,10 @@ interface NavState {
   duplicatesRoot: string | null;
   /** The device whose comparison is shown. */
   deviceId: string | null;
+  /** What its table is searched for when it opens. */
+  deviceText: string;
+  /** The screen it was opened from. */
+  deviceFrom: 'main' | 'devices';
   /** The screen «Organizar» or «Duplicados» was opened from. */
   taskFrom: 'main' | 'storage';
   /** The screen Settings was opened from: where Back returns. */
@@ -112,9 +122,13 @@ interface NavState {
   /** «Almacenamiento», over the start screen or the open library. */
   openStorage(): void;
   closeStorage(): void;
-  /** The comparison of a device, over the start screen. */
-  openDevice(id: string): void;
+  /** The comparison of a device, over the start screen or the table of all
+   * of them; with `text`, searched for it. */
+  openDevice(id: string, text?: string): void;
   closeDevice(): void;
+  /** All the devices in one table, over the start screen. */
+  openDevices(): void;
+  closeDevices(): void;
 }
 
 const INITIAL = {
@@ -124,6 +138,8 @@ const INITIAL = {
   organizeLaunch: null as OrganizeLaunch | null,
   duplicatesRoot: null as string | null,
   deviceId: null as string | null,
+  deviceText: '',
+  deviceFrom: 'main' as 'main' | 'devices',
   taskFrom: 'main' as 'main' | 'storage',
   settingsFrom: null as Exclude<Screen, 'settings'> | null,
   openFolds: [] as readonly string[],
@@ -209,8 +225,27 @@ export const useNavStore = create<NavState>()((set) => ({
     })),
   openStorage: () => set({ screen: 'storage' }),
   closeStorage: () => set({ screen: 'main' }),
-  openDevice: (id) => set({ screen: 'device', deviceId: id }),
-  closeDevice: () => set({ screen: 'main', deviceId: null }),
+  openDevice: (id, text = '') =>
+    set((s) => ({
+      screen: 'device',
+      deviceId: id,
+      deviceText: text,
+      deviceFrom:
+        s.screen === 'devices'
+          ? 'devices'
+          : s.screen === 'device'
+            ? s.deviceFrom
+            : 'main',
+    })),
+  closeDevice: () =>
+    set((s) => ({
+      screen: s.deviceFrom,
+      deviceId: null,
+      deviceText: '',
+      deviceFrom: 'main',
+    })),
+  openDevices: () => set({ screen: 'devices' }),
+  closeDevices: () => set({ screen: 'main' }),
 }));
 
 /** Tests: back to the start screen with nothing remembered. */

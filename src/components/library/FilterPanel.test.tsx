@@ -10,6 +10,7 @@ import { generateLibrary } from '@/ipc/mock/fixture';
 import { pcArcadeLibrary } from '@/ipc/mock/pcArcadeFixture';
 import { computeFacets, EMPTY_FILTERS } from '@/lib/filters';
 import { useFilterStore } from '@/stores/filterStore';
+import { useOnDevicesStore } from '@/stores/onDevicesStore';
 import { twoLocationView } from '@/test/twoLocations';
 
 import { FilterPanel } from './FilterPanel';
@@ -221,5 +222,107 @@ describe('FilterPanel location facet (library A.2 D46)', () => {
       </I18nProvider>,
     );
     expect(screen.queryByText('Ubicación')).toBeNull();
+  });
+});
+
+describe('FilterPanel devices', () => {
+  const library = {
+    ...view,
+    library: { id: 'lib', name: 'Mine' },
+  } as unknown as typeof view;
+  const counts = (maybe: number) => ({
+    on: new Map([['a', 1200]]),
+    none: 34,
+    maybe,
+  });
+  const show = (
+    maybe: number,
+    opts: {
+      read?: boolean;
+      folder?: boolean;
+      links?: string[];
+      folders?: string[];
+    } = {},
+  ) => {
+    useOnDevicesStore.setState({
+      devices: [
+        { id: 'a', nickname: 'Uno', read: opts.read ?? true },
+        { id: 'b', nickname: 'Dos', read: false },
+      ].map((d) => ({
+        ...d,
+        icon: '',
+        on: new Set(),
+        maybe: new Set(),
+        skipped_links: d.id === 'a' ? (opts.links ?? []) : [],
+        unknown_folders: d.id === 'a' ? (opts.folders ?? []) : [],
+      })),
+    });
+    render(
+      <I18nProvider locale="es">
+        <FilterPanel
+          view={opts.folder ? view : library}
+          facets={facets}
+          devices={counts(maybe)}
+        />
+      </I18nProvider>,
+    );
+  };
+  const box = (name: RegExp) => screen.getByRole('checkbox', { name });
+  afterEach(() => {
+    act(() => useOnDevicesStore.getState().reset());
+    useFilterStore.getState().reset();
+  });
+
+  it('each device has its number, and one that was not read says so', () => {
+    show(3);
+    expect(box(/^Uno\s*1[.,]?200$/)).not.toBeChecked();
+    expect(box(/^Dos\s*Sin leer$/)).toBeInTheDocument();
+    expect(box(/^En ningún dispositivo\s*34$/)).toBeInTheDocument();
+    expect(
+      screen.getByText('3 juegos pueden estar: compáralos en su dispositivo.'),
+    ).toBeInTheDocument();
+  });
+
+  it('choosing none of them takes the devices off, and back', () => {
+    show(0);
+    fireEvent.click(box(/^Uno/));
+    expect(box(/^Uno/)).toBeChecked();
+    fireEvent.click(box(/^En ningún/));
+    expect(box(/^Uno/)).not.toBeChecked();
+    fireEvent.click(box(/^Uno/));
+    expect(box(/^En ningún/)).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Quitar filtros' }));
+    expect(box(/^Uno/)).not.toBeChecked();
+    expect(screen.queryByText(/pueden? estar/)).toBeNull();
+  });
+
+  it('nothing says «En ningún dispositivo» while none was read', () => {
+    show(0, { read: false });
+    expect(screen.queryByText('En ningún dispositivo')).toBeNull();
+  });
+
+  it('the links that were not read are told', () => {
+    show(0, { links: ['Roms/GBA'] });
+    expect(
+      screen.getByText(
+        'Uno tiene enlaces sin leer: sus juegos pueden faltar aquí.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Dos tiene/)).toBeNull();
+  });
+
+  it('the folders that nobody knows are told', () => {
+    show(0, { folders: ['Mis juegos'] });
+    expect(
+      screen.getByText(
+        'Uno tiene carpetas que no reconocemos: sus juegos pueden faltar aquí.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Dos tiene/)).toBeNull();
+  });
+
+  it('a folder has no devices', () => {
+    show(0, { folder: true });
+    expect(screen.queryByText('Dispositivos')).toBeNull();
   });
 });

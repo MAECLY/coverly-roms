@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use coverly_core::devices::card_format::CardId;
 use coverly_core::devices::identity::Answers;
-use coverly_core::devices::kept::{confirm_answer, store_read, undo_answer, Stored};
+use coverly_core::devices::kept::{confirm_answer, restore_sure, store_read, undo_answer, Stored};
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv, ReadGame, TakenCard};
 use coverly_core::devices::store::NewDevice;
@@ -287,6 +287,31 @@ fn a_sure_read_goes_back_and_keeps_what_the_user_said() {
     assert_eq!(ids(&k), before);
     assert_eq!(k.count("by_user = 1"), 1);
     assert_eq!(k.count("by_user = 1 AND title = 'Game 000'"), 1);
+}
+
+/// With the read that they are of, and not with a read of some folders.
+#[test]
+fn the_folders_of_no_system_stay_with_their_read() {
+    let mut k = Kept::new();
+    let put = |k: &mut Kept, folder: &str, answered: bool, only: bool| {
+        let mut read = k.read((0..20).map(|i| game("gba", i)).collect(), answered);
+        read.unknown_folders = vec![folder.to_string()];
+        read.only = only.then(|| vec!["gba".to_string()]);
+        store_read(&mut k.f.db, &read, false, 2).unwrap();
+        (k.f.db.device_storage(k.storage()).unwrap()).unknown_folders
+    };
+    let of = |name: &str| Some(vec![name.to_string()]);
+    assert_eq!(
+        k.f.db.device_storage(k.storage()).unwrap().unknown_folders,
+        None
+    );
+    assert_eq!(put(&mut k, "Mis juegos", false, false), of("Mis juegos"));
+    assert_eq!(put(&mut k, "Partial", false, true), of("Mis juegos"));
+    assert_eq!(put(&mut k, "Other card", true, false), of("Other card"));
+    let id = k.storage().to_string();
+    restore_sure(&mut k.f.db, &id).unwrap();
+    let back = k.f.db.device_storage(&id).unwrap();
+    assert_eq!(back.unknown_folders, of("Mis juegos"));
 }
 
 #[test]

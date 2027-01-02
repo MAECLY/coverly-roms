@@ -37,6 +37,13 @@ interface FilterState {
   /** Tanda D: an achievement or integrity value in or out of its facet. */
   toggleAchievement(v: RuleAchievementValue): void;
   toggleIntegrity(v: RuleIntegrityValue): void;
+  /** A device in or out of its facet; it takes «En ningún dispositivo» off. */
+  toggleDevice(id: string): void;
+  /** «En ningún dispositivo»; it takes the devices off. */
+  setOnNone(on: boolean): void;
+  /** Only these devices are left; without any that was read, no «En ningún
+   * dispositivo» either. */
+  keepDevices(ids: readonly string[], anyRead: boolean): void;
   setDates(from: number | null, to: number | null): void;
   setSizes(min: number | null, max: number | null): void;
   /** Presses or releases a «Mostrar juegos que» chip (D14). Kept in
@@ -109,6 +116,24 @@ export const useFilterStore = create<FilterState>()((set) => {
           integrity: toggle(s.filters.integrity ?? [], v),
         },
       })),
+    toggleDevice: (id) =>
+      set((s) => ({
+        filters: {
+          ...s.filters,
+          devices: toggle(s.filters.devices, id),
+          onNone: false,
+        },
+      })),
+    setOnNone: (onNone) => patch({ onNone, devices: [] }),
+    keepDevices: (ids, anyRead) =>
+      set((s) => {
+        const was = s.filters.devices;
+        const devices = was.filter((d) => ids.includes(d));
+        const onNone = s.filters.onNone && anyRead;
+        return devices.length === was.length && onNone === s.filters.onNone
+          ? s
+          : { filters: { ...s.filters, devices, onNone } };
+      }),
     setDates: (modifiedFrom, modifiedTo) => patch({ modifiedFrom, modifiedTo }),
     setSizes: (sizeMin, sizeMax) => patch({ sizeMin, sizeMax }),
     toggleContent: (key) =>

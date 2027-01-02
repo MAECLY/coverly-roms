@@ -8,6 +8,7 @@ pub mod device_follow;
 pub mod device_kept;
 pub mod device_out;
 pub mod devices;
+pub mod devices_overview;
 pub mod error;
 mod fullscreen;
 pub mod integrations;
@@ -179,6 +180,8 @@ pub fn run() {
             ipc::forget_device_answers,
             ipc::set_device_item,
             ipc::game_on_devices,
+            ipc::games_on_devices,
+            ipc::devices_overview,
             ipc::plan_device_sync,
             ipc::apply_device_sync,
             ipc::plan_device_removal,

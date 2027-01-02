@@ -4847,6 +4847,7 @@ fn device_samples() -> Value {
     use coverly_core::devices::detect::Marker;
     use coverly_core::devices::draft::{Choice, ChoiceGame, ChoiceItem, DraftSpace, GameOn};
     use coverly_core::devices::follow::{Followed, FollowedCollection};
+    use coverly_core::devices::overview::{Cell, Line};
     use coverly_core::devices::parts::{Fit, Item};
     use coverly_core::devices::space::Space;
     use coverly_core::devices::store::SystemPatch;
@@ -4862,6 +4863,9 @@ fn device_samples() -> Value {
         Answer, CardFileAction, CardFileView, DeviceCard, DeviceReadEvent, DeviceState,
         DeviceVolume, DevicesView, PlaceView, ProbeView, ProfileChoice, QuestionOption,
         QuestionView, Step,
+    };
+    use coverly_roms_lib::devices_overview::{
+        OnDevice, OnDevicesView, OverviewDevice, OverviewView,
     };
     use std::collections::BTreeMap;
 
@@ -5062,6 +5066,7 @@ fn device_samples() -> Value {
     let rows: Vec<DeviceRow> = (Status::ALL.into_iter().zip(proofs.into_iter().cycle()))
         .map(|(status, proof)| (status, proof, said.next().unwrap()))
         .map(|(status, proof, (goes, will))| DeviceRow {
+            in_doubt: false,
             goes,
             will,
             going: Vec::new(),
@@ -5104,6 +5109,7 @@ fn device_samples() -> Value {
             alone: false,
             collection: (goes == Goes::Collection).then(|| "c1".into()),
             status,
+            told: status,
             proof,
             whole: status == Status::Same,
             all_read: false,
@@ -5151,6 +5157,8 @@ fn device_samples() -> Value {
         finished: false,
         error: None,
     };
+    let mut alone = Line::new(None, "gba".into(), "Hack".into(), vec![Cell::OnlyDevice]);
+    alone.device_game = Some("dg1".into());
     json!({
         "devices_view": view,
         "device_questions": [
@@ -5288,6 +5296,44 @@ fn device_samples() -> Value {
                 art_place: Some(ArtPlace::Card),
             },
         }],
+        "games_on_devices": OnDevicesView {
+            devices: vec![OnDevice {
+                id: "d1".into(),
+                nickname: "Mi Anbernic".into(),
+                icon: "handheld".into(),
+                read: true,
+                on: vec!["g1".into()],
+                maybe: vec!["g2".into()],
+                skipped_links: vec!["roms/gba".into()],
+                unknown_folders: vec!["Mis juegos".into()],
+            }],
+        },
+        "devices_overview": OverviewView {
+            token: 4,
+            devices: vec![OverviewDevice {
+                id: "d1".into(),
+                nickname: "Mi Anbernic".into(),
+                icon: "handheld".into(),
+                last_read_at: None,
+                maybe: 1,
+                unsettled: 2,
+                skipped_links: vec!["roms/gba".into()],
+                unknown_folders: vec!["Mis juegos".into()],
+                off: vec!["nes".into()],
+            }],
+            rows: vec![
+                Line::new(
+                    Some("g1".into()),
+                    "gba".into(),
+                    "A".into(),
+                    vec![Cell::NeverRead],
+                ),
+                alone,
+            ],
+            total: 1,
+            systems: vec![("gba".into(), 1)],
+        },
+        "overview_cells": Cell::ALL,
         "device_rules": Answers {
             take_all: false,
             prefer_ra: true,
@@ -6148,6 +6194,7 @@ fn print_device_samples() {
 fn rust_reads_the_shared_device_requests() {
     use coverly_core::devices::choice::{ChoicePart, Take};
     use coverly_core::devices::draft::Draft;
+    use coverly_core::devices::overview::{Only, OverviewQuery};
     use coverly_core::devices::view::{Decision, RowsQuery, Status, Todo};
     use coverly_roms_lib::device_choice::ChoiceOf;
     use coverly_roms_lib::devices::{
@@ -6166,6 +6213,21 @@ fn rust_reads_the_shared_device_requests() {
     assert_eq!(query.status, Some(Status::OnlyLibrary));
     assert_eq!((query.offset, query.limit, query.by_size), (200, 200, true));
     assert_eq!((query.todo, query.chosen), (None, false));
+    let lists: Vec<OverviewQuery> =
+        serde_json::from_value(req["devices_overview_queries"].clone()).unwrap();
+    let only: Vec<Only> = lists.iter().map(|q| q.only.clone()).collect();
+    let all = [
+        Only::All,
+        Only::In("d1".into()),
+        Only::Nowhere,
+        Only::OnlyOnDevices,
+        Only::Different,
+    ];
+    assert_eq!(only, all);
+    assert_eq!(
+        (lists[0].system.as_deref(), &*lists[0].text),
+        (Some("gba"), "a")
+    );
     let todos: Vec<Todo> = serde_json::from_value(req["device_todos"].clone()).unwrap();
     let all = [
         Todo::ToCopy,

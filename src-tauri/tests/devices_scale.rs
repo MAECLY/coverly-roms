@@ -31,6 +31,7 @@ use coverly_core::devices::follow::{evaluate, follow, followed_collections, Art,
 use coverly_core::devices::gather::{gather_evidence, Again, Passed, PROBES};
 use coverly_core::devices::identity::Answers;
 use coverly_core::devices::kept::{confirm_answer, store_read, Stored};
+use coverly_core::devices::overview::{overview, Only, OverviewQuery};
 use coverly_core::devices::pairs::pair_games;
 use coverly_core::devices::places::check_place;
 use coverly_core::devices::plan::{plan_sync, PlanQuery};
@@ -197,6 +198,7 @@ fn a_device_of_twelve_thousand_games() {
     };
     following(&mut db, &device.id, art);
 
+    together(&mut db, &device.id);
     copying(&mut db, &systems, &fake, &library, &new, &forbidden);
 
     // Connected again, and nothing changed.
@@ -274,6 +276,114 @@ fn a_device_of_twelve_thousand_games() {
         .count();
     assert_eq!(opened.len() - of_ours, PROBES);
     assert!((1..=3).contains(&of_ours), "{of_ours}");
+}
+
+/// Six devices as big as this one, in one table. The others are its rows
+/// again; they are forgotten at the end.
+fn together(db: &mut LibraryDb, device: &str) {
+    // What goes on it was changed before.
+    pair_games(db, device, &NoDats).unwrap();
+    let storage = db.device(device).unwrap().storages[0].id.clone();
+    let others: Vec<String> = (2..=6).map(|n| format!("device-{n}")).collect();
+    for (n, other) in others.iter().enumerate() {
+        again(db, "devices", &[("id", other)], ("id", device), &[]);
+        let card = format!("card-{n}");
+        let moved = [
+            ("id", card.as_str()),
+            ("device_id", other),
+            ("volume_id", &card),
+        ];
+        let none = ["coverly_id", "card_id"];
+        again(db, "device_storages", &moved, ("id", &storage), &none);
+        let prefix = format!("{n}-");
+        again(
+            db,
+            "device_games",
+            &[("id", &format!("+{prefix}")), ("storage_id", &card)],
+            ("storage_id", &storage),
+            &[],
+        );
+        let files = [("device_game_id", format!("+{prefix}"))];
+        let files: Vec<_> = files.iter().map(|(c, v)| (*c, v.as_str())).collect();
+        let of = "device_game_id IN (SELECT id FROM device_games WHERE storage_id = ?1)";
+        copy_rows(db, "device_files", &files, of, &storage, &["id"]);
+    }
+    let table = overview(db).unwrap();
+    assert_eq!(table.outdated, others);
+    timed("compare five again", Duration::from_secs(60), || {
+        for other in &others {
+            pair_games(db, other, &NoDats).unwrap();
+        }
+    });
+    let table = timed("all the devices", Duration::from_secs(20), || {
+        overview(db).unwrap()
+    });
+    assert!(table.outdated.is_empty());
+    assert_eq!((table.devices.len(), table.rows.len()), (6, GAMES));
+    for d in &table.devices {
+        assert_eq!(d.on.len(), GAMES);
+    }
+    let q = |only: Only, text: &str| OverviewQuery {
+        only,
+        text: text.into(),
+        ..OverviewQuery::default()
+    };
+    for (what, query, total) in [
+        ("first page", q(Only::All, ""), GAMES),
+        ("search", q(Only::All, "game 0012"), 200),
+        ("nowhere", q(Only::Nowhere, ""), 0),
+        ("different", q(Only::Different, ""), 0),
+        ("in one", q(Only::In(others[4].clone()), ""), GAMES),
+    ] {
+        let page = timed(
+            &format!("all the devices, {what}"),
+            Duration::from_secs(1),
+            || table.page(&query, 0, 500),
+        );
+        assert_eq!(page.total, total);
+    }
+    for other in &others {
+        db.forget_device(other).unwrap();
+    }
+}
+
+/// The rows of `table` of `of`, with other values in `set`; `+x`: with `x`
+/// before the one it has. `none`: empty ones.
+fn again(db: &LibraryDb, table: &str, set: &[(&str, &str)], of: (&str, &str), none: &[&str]) {
+    copy_rows(db, table, set, &format!("{} = ?1", of.0), of.1, none);
+}
+
+fn copy_rows(
+    db: &LibraryDb,
+    table: &str,
+    set: &[(&str, &str)],
+    of: &str,
+    value: &str,
+    none: &[&str],
+) {
+    let conn = db.conn();
+    let mut info = conn
+        .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
+        .unwrap();
+    let columns: Vec<String> = (info.query_map([], |r| r.get(0)).unwrap())
+        .map(Result::unwrap)
+        .collect();
+    let values: Vec<String> = (columns.iter())
+        .map(|c| match set.iter().find(|(name, _)| name == c) {
+            _ if none.contains(&c.as_str()) => "NULL".into(),
+            Some((_, v)) => match v.strip_prefix('+') {
+                Some(v) => format!("'{v}' || {c}"),
+                None => format!("'{v}'"),
+            },
+            None => c.clone(),
+        })
+        .collect();
+    let sql = format!(
+        "INSERT INTO {table} ({}) SELECT {} FROM {table} WHERE {of}",
+        columns.join(", "),
+        values.join(", ")
+    );
+    conn.execute(&sql, [value]).unwrap();
 }
 
 /// What copying the whole library to an empty card would write. The
