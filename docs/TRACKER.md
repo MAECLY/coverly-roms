@@ -1295,7 +1295,19 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - Lo que no se sabe: qué llamada espera (las de Coverly al disco o `hdiutil`), ni si puede pasar con una tarjeta de verdad. Si pasara, el trabajo no avanzaría ni daría un error.
   - Desde ahora cada paso del test tiene nombre y 90 s de límite. Si se para, `scripts/dev/card-file-dmg.sh` enseña dónde espera cada hilo.
 - **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.
-- **Falta (C2-2):** las pantallas. No se publica una sin la otra.
+- **Las pantallas** van en C2-2. No se publica una sin la otra.
+
+### 2027-01-01 — Bloque 4, tanda C2-2: quitar juegos y cambiar de versión, en las pantallas
+
+- **Rama:** `feat/devices-c2-screens`. [Plan](superpowers/plans/2026-12-27-devices-c2.md) (tareas 8 y 9), [arquitectura](04-architecture/devices.md#how-a-game-leaves-the-card).
+- **Hecho:**
+  - «Quitar juegos…», desde el menú, los marcados o un juego, con lo que se va, lo que se guarda y lo que se queda antes de tocar nada.
+  - «Cambiar por el de la biblioteca…», con los dos órdenes y el aviso de la partida si cambia el formato.
+  - Parar, continuar, deshacer y el final de cada uno, también de lo que empezó la línea de comandos.
+  - Configuración › Seguridad: lo que guarda el ordenador, volver a ponerlo y vaciarlo, con las copias únicas aparte y sin marcar.
+  - «Preferir la versión compatible con RetroAchievements» en «Qué se lleva».
+- **Pruebas:** Rust (`device_out.rs`, contrato) y vitest (panel, elegir, Configuración). Cada estado mirado en el navegador con dispositivos de mentira: es y en, claro y oscuro, de 900 a 2560 px.
+- **Sin verificar:** la app con una tarjeta, ninguna consola y un lector de pantalla de verdad. Límites conocidos: TODO §4.
 
 ### 2027-01-01 — Dispositivos en todos los formatos de disco
 
