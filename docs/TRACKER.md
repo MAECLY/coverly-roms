@@ -1322,3 +1322,27 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Encontrado y corregido, de la prueba en Windows:** el final de un archivo se pedía con un tamaño que Windows no acepta sin caché, y una tarjeta buena parecía dar errores.
 - **Probado a mano con la línea de comandos**, con cortes a mitad de cada trabajo y sin perder nada: NTFS, FAT32 y exFAT en discos virtuales de Windows 11 ARM (21 cortes) y un USB FAT32 de verdad en macOS, Linux y Windows (en Windows, 1 cierre y 5 desconexiones).
 - **Sin probar:** NTFS en macOS, FAT16, UDF, carpetas de red y tarjetas de verdad.
+
+### 2027-01-02 — Bloque 4, tanda D1-1: traer juegos de un dispositivo, sin pantallas
+
+- **Rama:** `feat/devices-d1`. [Plan](superpowers/plans/2027-01-02-devices-d1.md) (tareas 1 a 7), [arquitectura](04-architecture/devices.md#how-a-game-comes-back-to-the-library).
+- **Hecho:**
+  - `coverly device import`: enseña los juegos que solo tiene la tarjeta y los copia a la biblioteca. En la tarjeta no se escribe nada y en la biblioteca no se sustituye nada.
+  - Parar, continuar y deshacer. Deshacer quita solo lo que tiene otra copia; sin la tarjeta, espera.
+  - «Cambió en…»: el juego que Coverly copió y que ahora tiene otros datos.
+  - `coverly device sync --both-ways`: copia y después trae, con una respuesta por tipo de conflicto o por juego. Sin respuesta no cambia nada.
+- **Respuestas por defecto sin confirmar por Miguel:** Q1 (las carátulas no vienen), Q5 (otro nombre solo si se pide), Q10 (una carátula distinta solo se cuenta) y Q11 (lo que parece una partida dentro de un juego en carpeta se queda).
+- **Pruebas:** cortes, tarjeta sacada, disco lleno y cambios en la biblioteca en cada paso. En macOS, también sacando un FAT32 y un exFAT de verdad. Los ocho guardas del plan se quitaron uno a uno y cada uno lo nota un test.
+- **Encontrado al medir y corregido:** con 12.000 juegos copiados por Coverly, cada lista del dispositivo tardaba 47 s, y 95 s con los cambiados. SQLite comparaba cada archivo con cada juego. Lo de los 47 s ya estaba en `main`.
+- **Escala (versión release, ordenador ocupado):**
+
+  | Qué | Tiempo | Objetivo |
+  |---|---|---|
+  | Filtrar los que cambiaron, 12.000 juegos y 500 cambiados | 125 ms | 100 ms, no cumplido |
+  | La lista de una copia, con esos 12.000 | 0,59 s | 2 s |
+  | La lista de traer 1.000 juegos | 0,09 s | |
+  | Traer 1.000 archivos pequeños | 18,6 s | |
+  | Deshacerlo | 24,1 s | |
+
+- **Sin verificar:** ninguna consola ni tarjeta real, y traer en Windows y Linux solo lo que mire CI. Límites conocidos: TODO §4.
+- **Las pantallas** van en D1-2.

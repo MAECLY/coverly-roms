@@ -28,7 +28,7 @@ use coverly_core::library::LibraryDb;
 use coverly_core::organize::large_transfer_threshold;
 use coverly_core::scan::ScanOptions;
 use coverly_core::systems::SystemDb;
-use coverly_core::volumes::OsVolumeResolver;
+use coverly_core::volumes::{shown_path, OsVolumeResolver};
 use coverly_core::write::{list_jobs, JobKind, JobSummary};
 use serde_json::{json, Value};
 
@@ -753,7 +753,7 @@ fn undo_text(job: &str, name: &str, undone: &BringUndo) -> String {
             out,
             "  kept {}: {why} ({})",
             one_line(&k.title),
-            one_line(&k.path.display().to_string())
+            one_line(&shown_path(&k.path))
         );
     }
     for title in &undone.waits {
@@ -767,7 +767,7 @@ fn undo_text(job: &str, name: &str, undone: &BringUndo) -> String {
         let _ = writeln!(
             out,
             "  {} was not there any more",
-            one_line(&path.display().to_string())
+            one_line(&shown_path(path))
         );
     }
     if undone.unread {
