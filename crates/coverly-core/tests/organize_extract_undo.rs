@@ -140,6 +140,7 @@ fn extract_item(
         title_source: None,
         game: None,
         read_at: None,
+        own_folder: None,
     }
 }
 

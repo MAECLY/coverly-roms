@@ -938,6 +938,11 @@ pub struct OrganizeItem {
     /// with a save written since stays. Left out of the JSON when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_at: Option<i64>,
+    /// The folder that is to be all of this item's (relative to the target
+    /// root): with anything of anybody in it, the item stays. Left out of the
+    /// JSON when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_folder: Option<PathBuf>,
     #[serde(flatten)]
     pub action: OrganizeAction,
 }
@@ -972,6 +977,7 @@ impl OrganizeItem {
             title_source: None,
             game: None,
             read_at: None,
+            own_folder: None,
             action: OrganizeAction::Review,
         }
     }
@@ -4074,6 +4080,7 @@ pub fn plan_from_survey(
             title_source: None,
             game: None,
             read_at: None,
+            own_folder: None,
         };
         let mut key = None;
         match (&entry.left, &entry.identification) {
@@ -4574,6 +4581,7 @@ pub fn plan_from_survey(
             title_source: None,
             game: None,
             read_at: None,
+            own_folder: None,
         });
     }
 
@@ -6088,6 +6096,7 @@ mod tests {
             game: None,
             action: OrganizeAction::Auto,
             read_at: None,
+            own_folder: None,
         };
         let bare = serde_json::to_value(&item).unwrap();
         assert!(bare.get("content_id").is_none(), "{bare}");
@@ -6127,6 +6136,7 @@ mod tests {
             game: None,
             action: OrganizeAction::Auto,
             read_at: None,
+            own_folder: None,
         }
     }
 

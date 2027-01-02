@@ -1,0 +1,176 @@
+//! Bringing games from a card to the library.
+#![allow(dead_code)]
+
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use coverly_core::consoles::testing::ps3_sfo;
+use coverly_core::dedupe::source::NoDats;
+use coverly_core::devices::bring::{plan_bring, BringPlan, BringQuery, BroughtGame, NotBrought};
+use coverly_core::devices::gather::Again;
+use coverly_core::devices::pairs::check_game;
+use coverly_core::devices::read::ReadEnv;
+use coverly_core::devices::DeviceError;
+use coverly_core::library::ForbiddenDirs;
+use coverly_core::profiles::{builtin_profiles, Profile};
+
+use crate::copying::{Copying, File};
+use crate::devices_fx::{noise, put, tree, T};
+
+pub fn library_layout() -> Profile {
+    (builtin_profiles().into_iter())
+        .find(|p| p.id == "coverly-library")
+        .unwrap()
+}
+
+/// What the user asked for besides the games.
+#[derive(Clone, Default)]
+pub struct Asked {
+    pub also_incomplete: HashSet<String>,
+    pub other_name: HashSet<String>,
+}
+
+/// Every game of the card that is there, by its path.
+pub fn there(c: &Copying) -> BTreeMap<String, String> {
+    let conn = c.p.f.db.conn();
+    let mut query = conn
+        .prepare("SELECT rel_path, id FROM device_games WHERE missing_since IS NULL")
+        .unwrap();
+    let all = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    all.map(Result::unwrap).collect()
+}
+
+pub fn plan_only(c: &Copying, games: &[String], asked: &Asked) -> Result<BringPlan, DeviceError> {
+    let q = BringQuery {
+        systems: &c.p.systems,
+        resolver: &c.p.f.fake,
+        layout: &library_layout(),
+        also_incomplete: &asked.also_incomplete,
+        other_name: &asked.other_name,
+        cancel: &c.p.cancel,
+    };
+    let device = c.p.f.db.device(&c.d.id).unwrap();
+    plan_bring(&c.p.f.db, &device, &c.card(), games, &q)
+}
+
+/// The same, with the proof that it wrote nothing.
+pub fn plan_as(c: &Copying, games: &[String], asked: &Asked) -> BringPlan {
+    let now = || {
+        (
+            tree(&c.card()),
+            tree(&c.p.f.card),
+            c.count("SELECT total_changes()"),
+        )
+    };
+    let before = now();
+    let plan = plan_only(c, games, asked).unwrap();
+    assert!(before == now(), "a plan wrote something");
+    plan
+}
+
+/// The plan of all that is on the card.
+pub fn plan(c: &Copying) -> BringPlan {
+    let ids: Vec<String> = there(c).into_values().collect();
+    plan_as(c, &ids, &Asked::default())
+}
+
+/// Where each file of the card would go, from the folder of its location.
+pub fn places(plan: &BringPlan) -> BTreeMap<String, String> {
+    let text = |p: &PathBuf| p.to_str().unwrap().replace('\\', "/");
+    (plan.legs.iter().flat_map(|l| &l.plan.items))
+        .flat_map(|i| {
+            let to = i.target.iter().chain(&i.set_targets);
+            i.sources.iter().map(text).zip(to.map(text))
+        })
+        .collect()
+}
+
+/// The files of the only game that comes, in the order they are copied.
+pub fn order(plan: &BringPlan) -> Vec<String> {
+    let all: Vec<_> = plan.legs.iter().flat_map(|l| &l.plan.items).collect();
+    assert_eq!(all.len(), 1, "{plan:#?}");
+    let text = |p: &PathBuf| p.to_str().unwrap().replace('\\', "/");
+    all[0].sources.iter().map(text).collect()
+}
+
+pub fn only(plan: &BringPlan) -> BroughtGame {
+    let mut all = plan.games().cloned();
+    let one = all.next().unwrap_or_else(|| panic!("{:#?}", plan.left));
+    assert!(all.next().is_none());
+    one
+}
+
+/// Why the only game that does not come stays.
+pub fn why(plan: &BringPlan) -> NotBrought {
+    assert_eq!(plan.left.len(), 1, "{plan:#?}");
+    plan.left[0].why.clone()
+}
+
+/// A card with `there` beside a library with `own`.
+pub fn with(own: &[File], there: &[File]) -> Copying {
+    Copying::new(own, there)
+}
+
+/// Another location of the library, `name`, on a disk of its own.
+pub fn second_location(c: &mut Copying, name: &str) -> (String, PathBuf) {
+    let path = c.p.path(name).join("R");
+    std::fs::create_dir_all(&path).unwrap();
+    c.p.f.fake.mount(&c.p.path(name), &format!("uuid:{name}"));
+    let forbidden = ForbiddenDirs::default();
+    let root =
+        c.p.f
+            .db
+            .add_root(&path, &forbidden, &c.p.f.fake)
+            .unwrap()
+            .id;
+    c.more_roots.insert(root.clone(), path.clone());
+    (root, path)
+}
+
+/// Scans the location `root` at `path` as the app does.
+pub fn rescan_at(c: &mut Copying, root: &str, path: &Path) {
+    let scanned = coverly_core::library::snapshot::scan_root(
+        path,
+        &library_layout(),
+        &c.p.systems,
+        &coverly_core::scan::ScanOptions::default(),
+    );
+    coverly_core::library::snapshot::sync(&mut c.p.f.db, root, &scanned, 5).unwrap();
+}
+
+/// Reads both sides again.
+pub fn look(c: &mut Copying) {
+    crate::library_fx::rescan(&mut c.p.f, 4);
+    let d = c.d.clone();
+    c.p.read(&d);
+    c.p.gather(&d, Again::Changed);
+}
+
+/// Writes a file in the library, and nobody has seen it yet.
+pub fn in_library(c: &Copying, rel: &str, body: &[u8]) {
+    put(&c.p.root(), rel, body, T);
+}
+
+/// A folder game of PS3 on the card, in the folder `name`.
+pub fn ps3_game(name: &str) -> Vec<(String, Vec<u8>)> {
+    let root = format!("roms/ps3/{name}/PS3_GAME");
+    vec![
+        (format!("{root}/PARAM.SFO"), ps3_sfo("BLUS30001", "DG")),
+        (format!("{root}/USRDIR/EBOOT.BIN"), noise(5000)),
+        (format!("{root}/USRDIR/data/level1.dat"), noise(3000)),
+    ]
+}
+
+/// Reads every game of the card whole, with the one that it is in the
+/// library.
+pub fn check_all(c: &mut Copying) {
+    for id in there(c).into_values() {
+        let env = ReadEnv {
+            resolver: &c.p.f.fake,
+            systems: &c.p.systems,
+            answers: &c.p.answers,
+            cancel: &c.p.cancel,
+        };
+        check_game(&mut c.p.f.db, &id, &env, &NoDats, &mut |_, _| {}).unwrap();
+    }
+}

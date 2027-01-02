@@ -1317,12 +1317,12 @@ impl Planner<'_> {
 }
 
 /// Whether files of this extension need others beside them.
-fn is_sheet(ext: &str) -> bool {
+pub(super) fn is_sheet(ext: &str) -> bool {
     is_list_extension(ext) || ext == "ccd"
 }
 
 /// Whether the archive `rel` has nothing that stays, going by its list.
-fn only_games(root: &Path, rel: &str, system: Option<&System>) -> Left<()> {
+pub(super) fn only_games(root: &Path, rel: &str, system: Option<&System>) -> Left<()> {
     if !matches!(&*extension(rel), "zip" | "7z" | "rar") {
         return Ok(());
     }

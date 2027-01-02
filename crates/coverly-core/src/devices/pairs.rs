@@ -159,7 +159,7 @@ impl Proof {
     }
 }
 
-fn device_side(g: &KeptGame, dats: &dyn DatLookup) -> SideGame {
+pub(super) fn device_side(g: &KeptGame, dats: &dyn DatLookup) -> SideGame {
     let files = (g.files.iter())
         .map(|f| SideFile {
             rel_path: f.rel_path.clone(),
@@ -207,7 +207,7 @@ fn named(mut game: SideGame, dats: &dyn DatLookup) -> SideGame {
 
 /// The library's games of `systems` that are there, with what is known of
 /// their files as they are now.
-fn library_games(
+pub(super) fn library_games(
     db: &LibraryDb,
     systems: &HashSet<&str>,
     dats: &dyn DatLookup,

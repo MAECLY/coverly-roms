@@ -3423,6 +3423,7 @@ mod tests {
             game: None,
             action: OrganizeAction::Auto,
             read_at: None,
+            own_folder: None,
         }
     }
 

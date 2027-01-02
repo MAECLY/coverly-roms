@@ -115,6 +115,11 @@ const PS_FRAME: usize = 128;
 /// frames.
 const PS_DIRECTORY_LEN: usize = 16 * PS_FRAME;
 
+/// Whether a folder with this name holds saves or states.
+pub(crate) fn is_save_folder(name: &str) -> bool {
+    STEM_DIRS.contains(&name.to_lowercase().as_str())
+}
+
 /// Whether `suffix` (everything after the stem's dot) names a save.
 pub(crate) fn is_save_suffix(suffix: &str) -> bool {
     let suffix = suffix.to_ascii_lowercase();
