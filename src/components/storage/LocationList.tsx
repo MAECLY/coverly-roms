@@ -154,10 +154,12 @@ function LocationRow({
               variant="outline"
               size="sm"
               className="max-w-full"
-              aria-label={`${t('start.library.pick')}: ${c}`}
+              aria-label={`${t('start.library.pick')}: ${shownPath(c)}`}
               onClick={() => actions.onPick(l, c)}
             >
-              <span className="truncate font-mono text-caption">{c}</span>
+              <span className="truncate font-mono text-caption">
+                {shownPath(c)}
+              </span>
             </Button>
           ))}
         </div>

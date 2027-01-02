@@ -6,6 +6,7 @@ test.each([
   ['\\\\?\\V:\\', 'V:\\'],
   ['\\\\?\\C:\\Mis juegos\\gba', 'C:\\Mis juegos\\gba'],
   ['\\\\?\\UNC\\nas\\roms\\', '\\\\nas\\roms\\'],
+  ['\\\\?\\C:\\a: in use by \\\\?\\D:\\b', 'C:\\a: in use by D:\\b'],
 ])('%s is shown without the prefix of Windows', (path, shown) => {
   expect(shownPath(path)).toBe(shown);
 });

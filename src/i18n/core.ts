@@ -9,6 +9,7 @@ import { createContext } from 'react';
 
 import en from '../../locales/en/ui.json';
 import es from '../../locales/es/ui.json';
+import { shownPath } from '../lib/shownPath';
 
 export type Locale = 'en' | 'es';
 export type TranslateVars = Record<string, string | number>;
@@ -43,7 +44,7 @@ function interpolate(template: string, vars?: TranslateVars): string {
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
     Object.prototype.hasOwnProperty.call(vars, name)
-      ? String(vars[name])
+      ? shownPath(String(vars[name]))
       : match,
   );
 }

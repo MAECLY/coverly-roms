@@ -6,6 +6,7 @@ import type {
   DeviceReadEvent,
   DeviceRowSide,
 } from '@/ipc/types';
+import { shownPath } from '@/lib/shownPath';
 
 import { counted } from './storage';
 
@@ -77,7 +78,8 @@ export function proposedName(
   return same > 0 ? t('devices.form.cardN', { name, n: same + 1 }) : name;
 }
 
-const clean = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
+const clean = (p: string) =>
+  shownPath(p).replace(/\\/g, '/').replace(/\/+$/, '');
 
 /** `path` from `root`, `''` for the root itself; null when it is not
  * inside. */

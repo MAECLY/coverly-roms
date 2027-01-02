@@ -20,7 +20,7 @@ use coverly_core::profiles::{games_folder, Profile, LIBRARY_PROFILE_ID};
 use coverly_core::scan::{LibraryScan, ScanOptions};
 use coverly_core::settings::Settings;
 use coverly_core::systems::SystemDb;
-use coverly_core::volumes::{shown_path, VolumeResolver};
+use coverly_core::volumes::VolumeResolver;
 use coverly_core::write::{list_jobs, JobKind, JobSummary};
 use serde::{Deserialize, Serialize};
 
@@ -197,7 +197,7 @@ fn root_view(r: &RootStatus) -> RootView {
     let path = r.path.as_ref().unwrap_or(&r.last_path);
     RootView {
         id: r.id.clone(),
-        label: r.label.as_deref().map(|l| shown_path(Path::new(l))),
+        label: r.label.clone(),
         path: path.display().to_string(),
         state: r.state,
         main: r.main,

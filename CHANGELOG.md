@@ -140,7 +140,8 @@ device kept` shows what this computer keeps.
   already happened with loose discs.
 - On Windows, drives and folders are shown with their usual name (`E:`) and not
   with the one the system uses inside (`\\?\E:`), and a card that you already
-  added is no longer listed again as another drive.
+  added is no longer listed again as another drive. The folder of the games of
+  a card can be chosen too.
 
 ## [0.6.6] - 2027-01-01
 
