@@ -34,13 +34,18 @@ export function SheetNotes({
   const t = useT();
   const locale = useContext(LocaleContext);
   // Before any refresh the sheet holds local data only: what a network
-  // source said (from an older state) would contradict that headline.
+  // source said (from an older state) would contradict that headline. What
+  // the file or the user say has no source to name.
   const notes = (
     Object.entries(sheet.notes) as [
       SheetSource,
       NonNullable<GameSheetView['notes'][SheetSource]>,
     ][]
-  ).filter(([source]) => sheet.refreshed_at || !NETWORK_ONLY.has(source));
+  ).filter(
+    ([source]) =>
+      SOURCE_NAMES[source] !== '' &&
+      (sheet.refreshed_at || !NETWORK_ONLY.has(source)),
+  );
   return (
     <div className="sheet-notes">
       <div className="sheet-notes__line">

@@ -36,4 +36,10 @@ describe('SheetNotes', () => {
     });
     expect(screen.getByRole('list')).toHaveTextContent('ScreenScraper');
   });
+
+  it('what the file itself says is no source, and has no line', () => {
+    notes({ notes: { gametdb: 'ok', scan: 'ok', user: 'ok' } });
+    const lines = screen.getAllByRole('listitem').map((l) => l.textContent);
+    expect(lines).toEqual(['GameTDB: done']);
+  });
 });

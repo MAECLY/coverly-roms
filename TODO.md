@@ -1432,6 +1432,7 @@ El panel derecho (`DetailDrawer`) ya tiene mucha información y va a tener más.
 
 ### Tareas
 
+- [x] **«: done» sin nombre de fuente** junto a «Actualizar desde las fuentes» (visto en Windows y Linux el 2027-01-02; venía de antes). Era lo que dice el propio archivo, que no es una fuente: ya no tiene línea.
 - [x] Investigar cómo lo resuelven otras apps (gestores de juegos, de medios e inspectores), inventariar el panel actual y proponer diseños con maquetas: [`docs/02-research/right-panel-layouts.md`](docs/02-research/right-panel-layouts.md), maquetas en [`docs/02-research/right-panel-layouts/mocks.html`](docs/02-research/right-panel-layouts/mocks.html).
 - [x] Decidir con Miguel qué diseños se ofrecen: los ocho (2026-11-15).
 - [ ] **Base común (primero):** registro único de secciones (id, título, icono, resumen de una línea, número o aviso, si tiene datos, bloque del que vendrá); todas las secciones actuales pasan a él sin cambiar lo que muestran; `data-panel-section` y `usePanelSection` funcionan en todos los diseños.
