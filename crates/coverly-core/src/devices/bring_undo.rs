@@ -500,6 +500,19 @@ fn title_of(games: &[BroughtGame], item: usize, path: &Path, root: &Path) -> Str
     )
 }
 
+/// The games of `job` that no undo took out, by their items: what an undo
+/// that did not get to its end has still to do.
+pub fn still_in(data_dir: &Path, job: &str) -> BTreeMap<usize, String> {
+    let Ok(lines) = bring_lines(data_dir, job) else {
+        return BTreeMap::new();
+    };
+    let titles = saved(data_dir, job).map_or(Vec::new(), |leg| leg.games);
+    let came = |f: &&CameFile| matches!(f.came, Came::Done(_));
+    (lines.files.iter().filter(came))
+        .map(|f| (f.item, title_of(&titles, f.item, &f.target, &lines.root)))
+        .collect()
+}
+
 /// The files of `part` by their games, without what nobody has to look at:
 /// what was taken back and is not there, and what was never of the job.
 fn games_of<'a>(data_dir: &Path, part: &'a Part) -> Vec<Game<'a>> {
