@@ -141,7 +141,12 @@ is refused (exit code 2) while GameTDB is off in the settings.
 **`library game show`:** also prints the IDs read from the game and the origin of
 each image Coverly wrote, and says when the image has changed since or is gone;
 with `--json`, `ids` and `art_origins` (its `state` is `current`, `changed`,
-`missing` or `unknown`).
+`missing` or `unknown`). «On» and «Maybe on» say which devices have it.
+
+**`device all`:** the library and every device in one table, as they were last
+read, without the cards. `--in DEVICE`, `--nowhere`, `--only-on-devices` or
+`--different`, with `--system`, `--search`, `--limit` and `--json`. What was not
+read whole is never told as `not-there`, and `--nowhere` says what it cannot know.
 
 **`device add`:** `--profile ID` when its frontend cannot be told,
 `--folder SYSTEM=NAME` (repeatable), `--not-same`/`--is-copy` for a card that

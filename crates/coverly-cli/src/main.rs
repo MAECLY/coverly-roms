@@ -24,6 +24,7 @@ mod catalog;
 mod covers;
 mod dedupe;
 mod device;
+mod device_all;
 mod device_choice;
 mod device_copy;
 mod device_import;

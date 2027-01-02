@@ -570,6 +570,7 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
             })
             .collect();
         v["tags"] = tags_json(&db, &game.id)?;
+        v["devices"] = crate::device_all::places_json(&db, &game.id)?;
         v["variants"] = variants_json(&db, &game.id)?;
         v["player"] = player_json(&db, &game.id)?;
         v["achievements"] = crate::library_check::achievements_json(&db, &game.id)?;
@@ -581,6 +582,7 @@ fn show(dir: &Path, args: &ShowArgs) -> Result<(), Failure> {
     out.push_str(&ids_text(&ids));
     out.push_str(&origins_text(&origins));
     out.push_str(&tags_text(&db, &game.id)?);
+    out.push_str(&crate::device_all::places_text(&db, &game.id)?);
     out.push_str(&variants_text(&db, &game.id)?);
     out.push_str(&player_block(&db, &game.id, offset)?);
     out.push_str(&crate::library_check::achievements_text(&db, &game.id)?);

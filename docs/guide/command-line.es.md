@@ -144,7 +144,13 @@ trucos, parches y mods).
 **`library game show`:** enseña también los ID leídos del juego y el origen de
 cada imagen que escribió Coverly, y avisa si la imagen ha cambiado o ya no está;
 con `--json`, `ids` y `art_origins` (su `state` es `current`, `changed`,
-`missing` o `unknown`).
+`missing` o `unknown`). «On» y «Maybe on» dicen qué dispositivos lo tienen.
+
+**`device all`:** la biblioteca y todos los dispositivos en una tabla, según la
+última lectura y sin las tarjetas. `--in DISPOSITIVO`, `--nowhere` (en ninguno),
+`--only-on-devices` o `--different`, con `--system`, `--search`, `--limit` y
+`--json`. Lo que no se leyó entero nunca sale como `not-there`, y `--nowhere`
+dice lo que no puede saber.
 
 **`device add`:** `--profile ID` si no se sabe qué usa la consola,
 `--folder SISTEMA=NOMBRE` (repetible), `--not-same`/`--is-copy` para una

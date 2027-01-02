@@ -47,6 +47,7 @@ use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::{same_written, JobKind};
 use serde_json::json;
 
+use crate::device_all::{self, AllArgs};
 use crate::device_choice::{self, MissingArgs, PickArgs, RulesArgs};
 use crate::device_import::{self, ImportArgs};
 use crate::device_remove::{self, ChangeArgs, KeptArgs, RemoveArgs};
@@ -81,6 +82,9 @@ pub struct DeviceArgs {
 enum DeviceCommand {
     /// The devices, connected or not, and when each was last read.
     List(ListArgs),
+    /// The games of the library and of every device in one table, as they were
+    /// last read. It needs no card.
+    All(AllArgs),
     /// Add a card or a folder of a console, and count its games.
     Add(AddArgs),
     /// Correct the name, the frontend or the folders of a device.
@@ -297,6 +301,7 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
     let cache = || open_cache(args.cache_dir.as_deref());
     match &args.command {
         DeviceCommand::List(a) => list(&db, a),
+        DeviceCommand::All(a) => device_all::all(&mut db, &cache()?, a),
         DeviceCommand::Add(a) => add(&mut db, &dir, a),
         DeviceCommand::Set(a) => set(&mut db, a),
         DeviceCommand::Forget(a) => forget(&mut db, a),
