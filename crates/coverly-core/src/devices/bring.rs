@@ -1083,6 +1083,7 @@ impl Planner<'_> {
                 let file = Some(f.rel_path.clone());
                 return Err(NotBrought::Incomplete { file });
             }
+            self.no_licence_in(&f.rel_path, system)?;
             let at = child_place(&f.rel_path, role);
             files.push(self.source(g, &f.rel_path, at)?);
         }
@@ -1101,6 +1102,15 @@ impl Planner<'_> {
         let mut piece = self.piece(g, files, to, game_rel);
         (piece.game.parts_of, piece.game.stays) = (Some(of.to_string()), stays);
         Ok(Some((root_id, piece)))
+    }
+
+    /// The file `rel` of the card, if it is an archive, has nothing inside
+    /// that never travels.
+    fn no_licence_in(&self, rel: &str, system: Option<&System>) -> Out<()> {
+        only_games(self.card, rel, system).map_err(|why| match why {
+            LeftOut::Licence => NotBrought::Licence,
+            _ => NotBrought::Unreadable,
+        })
     }
 
     /// Whether another game of the library is below `dir` too.
@@ -1432,10 +1442,7 @@ impl Planner<'_> {
                 Some(role) => child_place(rel, *role),
                 None => below(rel, &common).unwrap_or(rel).to_string(),
             };
-            only_games(self.card, rel, system).map_err(|why| match why {
-                LeftOut::Licence => NotBrought::Licence,
-                _ => NotBrought::Unreadable,
-            })?;
+            self.no_licence_in(rel, system)?;
             sources.push(self.source(g, rel, at)?);
         }
         let of_library = (self.target(root_id)?).place.profile.game_folders;
@@ -1577,10 +1584,7 @@ impl Planner<'_> {
     fn placed_folder(&mut self, g: &KeptGame, root_id: &str, files: Vec<Source>) -> Out<Piece> {
         let system = self.q.systems.get(&g.system_id);
         for f in &files {
-            only_games(self.card, &f.rel, system).map_err(|why| match why {
-                LeftOut::Licence => NotBrought::Licence,
-                _ => NotBrought::Unreadable,
-            })?;
+            self.no_licence_in(&f.rel, system)?;
         }
         let mut name = name_of(&g.rel_path).to_string();
         // The ending is only for the frontend of the device.

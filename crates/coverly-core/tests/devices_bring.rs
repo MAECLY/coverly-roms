@@ -620,6 +620,31 @@ fn an_update_goes_into_the_folder_of_its_game() {
     assert_eq!(places(&plan)[&rel], want);
 }
 
+/// Console licences never travel, neither inside what goes with a game.
+#[test]
+fn an_archive_of_an_update_or_a_dlc_with_a_licence_stays() {
+    let game = noise(5000);
+    for (dir, archive) in [("Updates", "Patch.zip"), ("DLC", "Extra.zip")] {
+        let rel = format!("roms/snes/Game/{dir}/{archive}");
+        for (inside, comes) in [("a.sfc", true), ("title.tik", false), ("prod.keys", false)] {
+            let mut c = with(
+                &[("snes/Game/Game.sfc", game.clone())],
+                &[
+                    ("roms/snes/Game/Game.sfc", game.clone()),
+                    (&rel, zip_of(inside, &noise(900))),
+                ],
+            );
+            check_all(&mut c);
+            let plan = plan(&c);
+            let found = places(&plan).contains_key(&rel);
+            assert_eq!(found, comes, "{rel} with {inside}: {plan:#?}");
+            if !comes {
+                assert_eq!(why(&plan), NotBrought::Licence);
+            }
+        }
+    }
+}
+
 #[test]
 fn an_update_of_a_game_with_no_folder_stays() {
     let base = format!("Switch/{}", base_name());
