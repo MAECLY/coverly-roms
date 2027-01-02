@@ -31,7 +31,7 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
-import type { KeptCard } from '@/ipc/types';
+import type { DeviceState, KeptCard } from '@/ipc/types';
 import { someNames } from '@/lib/devices';
 import { formatDate, formatDecimalSize } from '@/lib/format';
 import { counted } from '@/lib/storage';
@@ -136,7 +136,7 @@ export function KeptFiles(): JSX.Element {
                 key={k.job}
                 card={k}
                 name={name}
-                there={device?.state === 'connected'}
+                state={device?.state ?? 'offline'}
                 running={running}
                 onEmpty={() => setAsking([k])}
               />
@@ -175,18 +175,26 @@ export function KeptFiles(): JSX.Element {
 const isoDate = (at: string, locale: string) =>
   formatDate(Date.parse(at) / 1000, locale);
 
+/** Why they cannot be put back now. */
+const WAITS = {
+  connected: 'connect',
+  offline: 'connect',
+  reading: 'reading',
+  'needs-answer': 'answer',
+} as const satisfies Record<DeviceState, string>;
+
 /** What one job left here. */
 function Kept({
   card: k,
   name,
-  there,
+  state,
   running,
   onEmpty,
 }: {
   card: KeptCard;
   name: string;
-  /** Its card is connected. */
-  there: boolean;
+  /** How its device is now. */
+  state: DeviceState;
   running: boolean;
   onEmpty(): void;
 }): JSX.Element {
@@ -196,6 +204,7 @@ function Kept({
   const count = (key: string, n: number, vars = {}) =>
     counted(t, `devices.kept.${key}`, n, locale, vars);
   const size = (n: number) => formatDecimalSize(n, locale);
+  const there = state === 'connected';
   const date = k.created_at ? isoDate(k.created_at, locale) : say('onUnknown');
   const only = k.games.filter((g) => g.only_copy).length;
   const what =
@@ -203,8 +212,9 @@ function Kept({
       ? count('games', k.games.length, { size: size(k.bytes) })
       : count('filesOnly', k.unnamed, { size: size(k.bytes) });
   const notes = [
-    only > 0 && count('only', only),
+    !k.undone && only > 0 && count('only', only),
     k.undone && say('undone', { name }),
+    k.undone && only > 0 && count('undoneOnly', only),
     k.paused && say('paused', { name }),
     k.lost > 0 && count('lost', k.lost),
     k.unnamed > 0 && k.games.length > 0 && count('unnamed', k.unnamed),
@@ -212,7 +222,7 @@ function Kept({
       !k.paused &&
       !there &&
       (k.device !== null
-        ? say('connect', { name })
+        ? say(WAITS[state], { name })
         : k.nickname !== null && say('add', { name })),
   ].filter((n) => typeof n === 'string');
   return (
@@ -232,7 +242,7 @@ function Kept({
           <>
             <span className="truncate">
               {g.title}
-              {g.only_copy && (
+              {g.only_copy && !k.undone && (
                 <Badge variant="tag" className="ml-2">
                   {say('isOnly')}
                 </Badge>
@@ -297,6 +307,16 @@ function AskEmpty({
   const onlyBytes = sum(cards, 'only_bytes');
   const bytes = sum(cards, 'bytes') - onlyBytes;
   const others = games.length - only.length;
+  // What went back is on the card too: it is not lost with its copy.
+  const titles = (undone: boolean) =>
+    cards
+      .filter((k) => k.undone === undone)
+      .flatMap((k) => k.games.filter((g) => g.only_copy).map((g) => g.title));
+  const hints = [
+    ['alsoHint', titles(false)] as const,
+    ['alsoHintCard', titles(true)] as const,
+  ].filter(([, names]) => names.length > 0);
+  const onCard = titles(true).length > 0;
   return (
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent
@@ -309,7 +329,7 @@ function AskEmpty({
           <AlertDialogTitle>{say('title')}</AlertDialogTitle>
           <AlertDialogDescription>
             {bytes === 0
-              ? say('bodyNone')
+              ? say(onCard ? 'bodyNoneCard' : 'bodyNone')
               : others > 0
                 ? count('body', others, { size: size(bytes) })
                 : say('bodyFiles', { size: size(bytes) })}
@@ -319,18 +339,18 @@ function AskEmpty({
           <CheckLine
             label={
               only.length > 0
-                ? count('also', only.length, { size: size(onlyBytes) })
+                ? count(onCard ? 'alsoCard' : 'also', only.length, {
+                    size: size(onlyBytes),
+                  })
                 : say('alsoFiles', { size: size(onlyBytes) })
             }
             hint={
-              only.length > 0
-                ? say('alsoHint', {
-                    names: someNames(
-                      t,
-                      only.map((g) => g.title),
-                      locale,
-                    ),
-                  })
+              hints.length > 0
+                ? hints
+                    .map(([key, names]) =>
+                      say(key, { names: someNames(t, names, locale) }),
+                    )
+                    .join(' ')
                 : say('alsoHintFiles')
             }
             checked={also}
