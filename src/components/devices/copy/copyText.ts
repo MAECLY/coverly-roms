@@ -97,6 +97,22 @@ export function copyText(
   locale: string,
   { boxed = false, ejected = false } = {},
 ): string {
+  const both = view.end?.task === 'copy' ? view.end.bring : null;
+  if (both && view.state === 'ended' && !view.error) {
+    const first: DeviceCopyView = {
+      ...view,
+      task: 'copy',
+      end: { ...view.end!, bring: null },
+    };
+    const says = [
+      copyText(t, first, locale, { boxed, ejected: true }),
+      broughtText(t, both, view.nickname, locale),
+    ];
+    const stays =
+      ejected || view.end!.paused || view.end!.not_kept || both.paused;
+    if (!stays) says.push(t('devices.copy.canEject'));
+    return says.join(' ').trim();
+  }
   if (view.task === 'bring') return bringText(t, view, locale, { ejected });
   if (view.task !== 'copy') return outText(t, view, locale, { ejected });
   const { nickname: name, kind, state, end } = view;

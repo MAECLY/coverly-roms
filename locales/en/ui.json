@@ -4499,7 +4499,8 @@
       "systems": "Choose systems…",
       "cardFile": "Card's file…",
       "remove": "Remove games…",
-      "bring": "Bring games…"
+      "bring": "Bring games…",
+      "both": "Copy and bring…"
     },
     "incomplete": "We could not read {folders} of the card. We draw no conclusions about what is missing.",
     "linked": "{n} of them are links to another place. Coverly does not follow the links on a card.",
@@ -5157,7 +5158,8 @@
         "yes": "Yes, remove them",
         "yesOne": "Yes, remove it",
         "yesNone": "Yes, undo"
-      }
+      },
+      "savesAloneOne": "1 save stays on {name}."
     },
     "copy": {
       "open": "Review and copy",
@@ -5720,6 +5722,88 @@
       "emptied": "Deleted: {size}.",
       "running": "Wait until what is running ends."
     },
-    "job": "Not finished"
+    "job": "Not finished",
+    "both": {
+      "title": "Copy and bring: {name}",
+      "open": "Copy and bring…",
+      "order": "It copies first and brings afterwards. Each part is undone on its own.",
+      "decide": "You decide",
+      "left": "{n} stay as they are if you say nothing.",
+      "leftOne": "1 stays as it is if you say nothing.",
+      "leftNone": "All decided.",
+      "same": "Do the same with the other {n}",
+      "sameOne": "Do the same with the other one",
+      "others": "The other {n}",
+      "othersOne": "The other one",
+      "copy": "To be copied to {name}",
+      "copyNone": "Nothing to copy.",
+      "bring": "To be brought to the library",
+      "bringNone": "Nothing to bring.",
+      "covers": "{n} games have another cover on {name}. It stays as it is.",
+      "coversOne": "1 game has another cover on {name}. It stays as it is.",
+      "kind": {
+        "only-device": "Only on {name}",
+        "was-in-library": "Out of your library, but still on {name}",
+        "changed": "Changed on {name}",
+        "changed-both": "Changed on both sides",
+        "other-version": "Another version",
+        "other-format": "Another format",
+        "incomplete": "They seem incomplete",
+        "gone-from-device": "Removed on the console",
+        "unsure": "They may be the same",
+        "name-taken": "There is another one with its name"
+      },
+      "why": {
+        "only-device": "Your library does not have them.",
+        "was-in-library": "You removed them from your library.",
+        "changed": "They are not as you copied them.",
+        "changed-both": "Neither the one on the console nor the one in your library is as before.",
+        "other-version": "{name} has a version that is not yours.",
+        "other-format": "It is the same game, in another kind of file.",
+        "incomplete": "They may not work.",
+        "gone-from-device": "You copied them, and they are no longer on {name}.",
+        "unsure": "We do not know if it is the one you have.",
+        "name-taken": "Your library has another game with that name."
+      },
+      "answer": {
+        "leave": "Nothing. Decide later",
+        "bring": "Bring to the library",
+        "bring-other-name": "Bring under another name",
+        "keep-too": "Keep it in the library too",
+        "put-back": "Replace with the library's…",
+        "keep-theirs": "Keep the console's",
+        "both": "Carry both",
+        "remove": "Remove from the console…",
+        "copy-again": "Copy again",
+        "stop-picking": "Do not carry it any more",
+        "pair": "Say which one it is…"
+      },
+      "after": "Afterwards",
+      "afterSays": "Each one has its own confirmation.",
+      "afterWait": "You can do this when the above is over. Each one has its own confirmation.",
+      "follow": {
+        "change": "Change {n} games…",
+        "changeOne": "Change 1 game…",
+        "remove": "Remove {n} games from {name}…",
+        "removeOne": "Remove 1 game from {name}…",
+        "pair": "See {n} that may be the same",
+        "pairOne": "See 1 that may be the same"
+      },
+      "do": "Copy {n} and bring {m}",
+      "store": "Save what I decided",
+      "stored": "Saved.",
+      "lost": "{n} answers no longer count.",
+      "lostOne": "1 answer no longer counts.",
+      "large": {
+        "title": "Move {size}?",
+        "body": "It is {n} games between both sides. It can take long, and {name} has to stay connected.",
+        "bodyOne": "It is 1 game. It can take long, and {name} has to stay connected.",
+        "confirm": "Move {size}"
+      },
+      "undoCopy": "Undo the copy",
+      "undoBring": "Undo what you brought",
+      "broughtPart": "Brought to the library",
+      "doPics": "Copy {what} and bring {m}"
+    }
   }
 }

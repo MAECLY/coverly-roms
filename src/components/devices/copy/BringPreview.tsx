@@ -50,7 +50,6 @@ export function BringPreview({
   const { say, count, size } = useSay();
   const { plan } = out.view;
   const { games, left, bytes } = plan;
-  useLookAgain(device.id);
   // These two are for the user to say, and stay where they are when said.
   const cut = [
     ...games.filter((g) => g.incomplete),
@@ -89,7 +88,7 @@ export function BringPreview({
         out={out}
         games={taken}
       />
-      <Left left={others} device={device} />
+      <BringNot left={others} device={device} />
       <BringStays plan={plan} name={device.nickname} />
     </>
   );
@@ -267,7 +266,7 @@ function ToSay({
 const about = ({ why }: NotBroughtGame) => why.file ?? why.path ?? '';
 
 /** What stays on the device, by why. */
-function Left({
+export function BringNot({
   left,
   device,
 }: {
@@ -275,9 +274,13 @@ function Left({
   device: DeviceCard;
 }): JSX.Element | null {
   const { t, say, count } = useSay();
+  useLookAgain(device.id);
   if (left.length === 0) return null;
   const groups = new Map<string, NotBroughtGame[]>();
-  for (const l of left)
+  // The ones that the library has are no failure, and go last.
+  const has = ({ why }: NotBroughtGame) =>
+    why.kind === 'in-library' || why.kind === 'other-format';
+  for (const l of [...left.filter((l) => !has(l)), ...left.filter(has)])
     groups.set(l.why.kind, [...(groups.get(l.why.kind) ?? []), l]);
   const title = count('left', left.length);
   return (
@@ -337,7 +340,12 @@ export function BringStays({
   return (
     <div>
       {stays.saves > 0 && (
-        <p className="device-note">{count('saves', stays.saves, { name })}</p>
+        <p className="device-note">
+          {/* «Su partida» is of the only game there is. */}
+          {stays.saves === 1 && games.length > 1
+            ? say('savesAloneOne', { name })
+            : count('saves', stays.saves, { name })}
+        </p>
       )}
       {rest.length > 0 && (
         <p className="device-note">

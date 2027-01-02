@@ -10,6 +10,7 @@ import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
 import type {
   BackQuestion,
+  DeviceBothWays,
   DeviceBringGames,
   DeviceCopyAnswer,
   DeviceCopyPlan,
@@ -24,6 +25,15 @@ import type {
   DeviceVersionChange,
 } from '@/ipc/types';
 
+import {
+  answersFor,
+  isToFollow,
+  lostAnswers,
+  resetDeviceAnswers,
+  NOTHING_SAID,
+  useDeviceAnswers,
+  type Said,
+} from './deviceAnswers';
 import { useDevicesStore } from './devicesStore';
 import { useMyLibraryStore } from './myLibraryStore';
 
@@ -54,10 +64,18 @@ type OutAsked =
   | { task: 'change'; of: { games: string[] } }
   | { task: 'bring'; of: DeviceBringGames };
 
+/** Both directions, for the answers that they were asked with. */
+export interface BothList {
+  said: Said;
+  view: DeviceBothWays;
+}
+
 /** What is not the same as in the list that was shown before. */
 export interface ListChange {
   added: ReadonlySet<string>;
   removed: number;
+  /** Answers that do not count any more. */
+  lost?: number;
 }
 
 interface DeviceCopyState {
@@ -66,6 +84,11 @@ interface DeviceCopyState {
   plan: DeviceCopyPlan | null;
   /** The list, when it is not of a copy. */
   out: OutList | null;
+  both: BothList | null;
+  /** The panel is the one of both directions, also before its list comes. */
+  isBoth: boolean;
+  /** What was answered is stored, and there was nothing else to do. */
+  stored: boolean;
   /** What the panel is about, also before its list comes. */
   task: DeviceTask;
   changed: ListChange | null;
@@ -101,6 +124,10 @@ interface DeviceCopyState {
     game: string,
     on: boolean,
   ): Promise<void>;
+  /** What both directions would do, with what was answered. */
+  openBoth(id: string): Promise<void>;
+  /** The answers of `id` are others: its list, with them. */
+  answeredBoth(): Promise<void>;
   /** The same list again, as it is now. */
   lookAgain(): Promise<void>;
   /** Of the folders with files that nobody knows, what is known goes too. */
@@ -131,6 +158,9 @@ const INITIAL = {
   id: null as string | null,
   plan: null as DeviceCopyPlan | null,
   out: null as OutList | null,
+  both: null as BothList | null,
+  isBoth: false,
+  stored: false,
   task: 'copy' as DeviceTask,
   changed: null as ListChange | null,
   saidYes: false,
@@ -147,6 +177,8 @@ const INITIAL = {
 const NO_LIST = {
   plan: null,
   out: null,
+  both: null,
+  stored: false,
   changed: null,
   saidYes: false,
   ask: null,
@@ -213,7 +245,44 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     }
   }
 
-  const list = (id: string) =>
+  const saidOf = (id: string) =>
+    useDeviceAnswers.getState().said[id] ?? NOTHING_SAID;
+  const shownBoth = () => get().both?.view.conflicts ?? [];
+
+  /** Shows both directions, and what is not as it was. */
+  function showBoth(id: string, view: DeviceBothWays, expired = false) {
+    const { both: before } = get();
+    const said = saidOf(id);
+    const lost = before
+      ? lostAnswers(said, before.view.conflicts, view.conflicts)
+      : // One that was changed or removed since has nothing left to answer.
+        view.dropped.filter((g) => !isToFollow(said.games[g])).length;
+    useDeviceAnswers.getState().keepOnly(id, view.conflicts);
+    const ids = ({ copy, bring }: DeviceBothWays) => [
+      ...copy.games.map((g) => g.game),
+      ...bring.games.map((g) => g.id),
+    ];
+    const change =
+      expired && before
+        ? changeOf(ids(before.view), ids(view))
+        : { added: new Set<string>(), removed: 0 };
+    set({
+      ...NO_LIST,
+      stored: get().stored,
+      both: { said: saidOf(id), view },
+      changed: expired || lost > 0 ? { ...change, lost } : null,
+    });
+  }
+  const listBoth = (id: string) => {
+    const answers = answersFor(saidOf(id), shownBoth());
+    return run(
+      (b) => b.planDeviceBoth(id, answers),
+      (view) => showBoth(id, view),
+    );
+  };
+
+  const list = (id: string) => (get().isBoth ? listBoth(id) : listCopy(id));
+  const listCopy = (id: string) =>
     run(
       (b) => b.planDeviceSync(id, get().allCovers),
       (plan) => set({ ...NO_LIST, plan }),
@@ -238,7 +307,14 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
   }
   async function openOut(id: string, asked: OutAsked) {
     const { view } = get();
-    set({ ...NO_LIST, id, task: asked.task, error: null, ejected: null });
+    set({
+      ...NO_LIST,
+      isBoth: false,
+      id,
+      task: asked.task,
+      error: null,
+      ejected: null,
+    });
     if (view && view.state !== 'ended') return;
     set({ view: null });
     await run(
@@ -321,6 +397,8 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
         set({ view, ...(ended && { stopping: false }) });
         if (ended && useDevicesStore.getState().id === view.id)
           void useDevicesStore.getState().refresh();
+        if (ended && view.end?.bring?.not_started)
+          useDeviceAnswers.getState().notBrought(view.id);
         // It has other games now.
         if (ended && view.end?.bring) void useMyLibraryStore.getState().load();
       });
@@ -345,6 +423,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       const { view } = get();
       set({
         ...NO_LIST,
+        isBoth: false,
         id,
         allCovers,
         task: 'copy',
@@ -366,6 +445,30 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     remove: (id, of) => openOut(id, { task: 'remove', of }),
     change: (id, games) => openOut(id, { task: 'change', of: { games } }),
     bring: (id, of) => openOut(id, { task: 'bring', of }),
+    async openBoth(id) {
+      const { view } = get();
+      set({
+        ...NO_LIST,
+        isBoth: true,
+        id,
+        task: 'copy',
+        error: null,
+        ejected: null,
+      });
+      if (view && view.state !== 'ended') return;
+      set({ view: null });
+      useDeviceAnswers.getState().followed(id);
+      await listBoth(id);
+    },
+    async answeredBoth() {
+      const { id, both } = get();
+      if (id === null || !both) return;
+      // Several answers in a row are one question; only the last one counts.
+      const mine = (seq += 1);
+      set({ busy: true, stored: false });
+      await new Promise((r) => setTimeout(r, 150));
+      if (mine === seq) await listBoth(id);
+    },
     async bringToo(how, game, on) {
       const { id, out } = get();
       if (id === null || out?.task !== 'bring') return;
@@ -381,7 +484,8 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       if (!done && get().out?.of === of) set({ out });
     },
     async lookAgain() {
-      const { id, out } = get();
+      const { id, out, isBoth } = get();
+      if (id !== null && isBoth) await listBoth(id);
       if (id === null || !out) return;
       await run(
         (b) => listOut(b, id, out),
@@ -405,6 +509,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       const seen = view?.state === 'ended' && view.id === get().id;
       set({
         ...NO_LIST,
+        isBoth: false,
         id: null,
         busy: false,
         error: null,
@@ -415,8 +520,21 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     },
     sayYes: () => set({ saidYes: true }),
     async apply(large) {
-      const { id, plan, out, saidYes } = get();
+      const { id, plan, out, both, saidYes } = get();
       if (id === null || get().busy) return;
+      // A list of other answers is not the one that was said yes to.
+      if (both && both.said === saidOf(id))
+        await run(
+          (b) => b.applyDeviceBoth(id, both.view.token, saidYes, large),
+          (answer) => {
+            if (answer.kind === 'expired')
+              return showBoth(id, answer.plan, true);
+            useDeviceAnswers.getState().ran(id, both.view.conflicts);
+            if (answer.kind === 'started') return started();
+            set({ stored: true });
+            void listBoth(id);
+          },
+        );
       if (out?.task === 'remove')
         await run(
           (b) => b.applyDeviceRemoval(id, out.view.token, saidYes),
@@ -461,6 +579,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       };
       set((s) => ({
         ...NO_LIST,
+        isBoth: false,
         id,
         ask,
         task: task ?? s.view?.task ?? 'copy',
@@ -477,7 +596,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
         (b) => b.closeDeviceJob(job),
         (view) => {
           useDevicesStore.setState({ view, status: 'ready' });
-          set({ ...NO_LIST, id: null, view: null });
+          set({ ...NO_LIST, isBoth: false, id: null, view: null });
         },
       );
     },
@@ -515,4 +634,5 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
 export function resetDeviceCopyStore(): void {
   seq += 1;
   useDeviceCopyStore.setState({ ...INITIAL });
+  resetDeviceAnswers();
 }

@@ -210,7 +210,7 @@ describe('the list of what comes', () => {
       'En Mi Anbernic no cambia nada. Las carátulas de la consola no se traen.',
     );
     expect(p).toHaveTextContent(/En Juegos quedarán \d+.* libres\./);
-    expect(p).toHaveTextContent('Su partida se queda en Mi Anbernic.');
+    expect(p).toHaveTextContent('1 partida se queda en Mi Anbernic.');
   });
 
   it('a card that cannot be written is not asked about', async () => {

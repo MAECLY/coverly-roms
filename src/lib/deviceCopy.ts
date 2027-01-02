@@ -73,3 +73,7 @@ export const undoneOf = (e: DeviceCopyEnd): number =>
 /** What comes does not fit there. */
 export const isShort = ({ free, needed }: BringPlace): boolean =>
   free !== null && free < needed;
+
+/** Games, or pictures, would be written on the card. */
+export const copiesAny = ({ games, art }: DeviceCopyPlan['plan']): boolean =>
+  games.length + art.covers + art.others > 0;

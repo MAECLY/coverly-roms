@@ -192,8 +192,11 @@ describe('the filters', () => {
   it('nothing on the screen copies', async () => {
     await open('chosen');
     await grid();
+    // «Copiar y traer…» only opens its list.
     expect(
-      screen.queryByRole('button', { name: /^(Copiar|Sincronizar)/ }),
+      screen.queryByRole('button', {
+        name: /^(Copiar(?! y traer…$)|Sincronizar)/,
+      }),
     ).toBeNull();
   });
 });

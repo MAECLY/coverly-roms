@@ -207,6 +207,8 @@ both.rs        plan_both, keep_answers, then_bring: the two directions at once, 
 - **An undo that ended does not stop the older ones,** also with games that stay: the journal says so (`Op::BringSettled`).
 - **The path of the library's disk is not part of who it is** either. If that disk comes back elsewhere, the import goes on or is undone there (`find_location`), and the journal keeps the paths of its header.
 - **Both ways** is a copy first and an import after it, each with its own journal. The import is planned again after the copy and does not run if the copy stopped or the plan is another one. Every conflict has an answer, and without one each side stays as it is. An answer for a kind is for the games that offer it, and an error only if none does; one said of a game that does not offer it is always an error. The preview writes the answers in temporary tables and never in the library (`shadow_answers`). `change` and `remove` are not done there: they have their own preview.
+- **On the screen,** `deviceCopyStore` has the list that is open, and `deviceAnswers` what was said of each device, until its list runs. An answer for a kind carries the games that were on screen then, so one that appears later has none. Each answer asks for the list again after 150 ms, and the button stays off while the list is not the one of the answers of now. If the second part does not start, what was said of bringing is kept.
+- **A device that was forgotten** has no screen: its import is undone from the history (`organize_undo`, which tells it in `brought`).
 
 ## The formats of a disk
 

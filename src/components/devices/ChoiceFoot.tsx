@@ -121,14 +121,25 @@ export function ChoiceFoot({
           )}
         </span>
         {toCopy > 0 && (
-          <Button
-            size="sm"
-            variant="primary"
-            className="ml-auto"
-            onClick={() => void useDeviceCopyStore.getState().open(device.id)}
-          >
-            {t('devices.copy.open')}
-          </Button>
+          <span className="ml-auto flex flex-wrap justify-end gap-2">
+            {(rows.counts['only-device'] ?? 0) > 0 && (
+              <Button
+                size="sm"
+                onClick={() =>
+                  void useDeviceCopyStore.getState().openBoth(device.id)
+                }
+              >
+                {t('devices.both.open')}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => void useDeviceCopyStore.getState().open(device.id)}
+            >
+              {t('devices.copy.open')}
+            </Button>
+          </span>
         )}
         {n > 0 && (
           <>

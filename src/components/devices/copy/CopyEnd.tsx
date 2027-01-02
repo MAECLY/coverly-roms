@@ -16,12 +16,14 @@ import type {
   CardTask,
 } from '@/ipc/types';
 import { counted } from '@/lib/storage';
+import { useDeviceAnswers } from '@/stores/deviceAnswers';
 import { useDeviceCopyStore, type JobGoes } from '@/stores/deviceCopyStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 
 import { BringLeft, UndoBrought } from './BringEnd';
 import { bringNext, closeHint } from './copyText';
+import { Follow } from './Follow';
 import { Games, Listed } from './Listed';
 
 const store = () => useDeviceCopyStore.getState();
@@ -276,9 +278,35 @@ export function CopyEnd(props: {
   device: DeviceCard;
 }): JSX.Element | null {
   const { end } = props.view;
+  const t = useT();
+  const after = useDeviceAnswers((s) => s.after[props.device.id]);
+  const follow = props.view.both && !end?.paused && !end?.bring?.paused && (
+    <Follow device={props.device} of={after} />
+  );
   if (end?.task === 'bring')
-    return end.bring && <BroughtEnd {...props} end={end.bring} />;
-  return <CardEnd {...props} />;
+    return (
+      end.bring && (
+        <>
+          <BroughtEnd {...props} end={end.bring} />
+          {follow}
+        </>
+      )
+    );
+  return (
+    <>
+      <CardEnd {...props} />
+      {end?.bring && !end.bring.not_started && (
+        <section
+          aria-label={t('devices.both.broughtPart')}
+          className="both-part"
+        >
+          <h3>{t('devices.both.broughtPart')}</h3>
+          <BroughtEnd {...props} end={end.bring} second />
+        </section>
+      )}
+      {follow}
+    </>
+  );
 }
 
 /** The same, when all there is came to the library or left it. */
@@ -286,10 +314,13 @@ function BroughtEnd({
   view,
   device,
   end,
+  second = false,
 }: {
   view: DeviceCopyView;
   device: DeviceCard;
   end: BringEnd;
+  /** What was copied before it is told above, with its own buttons. */
+  second?: boolean;
 }): JSX.Element {
   const t = useT();
   const busy = useDeviceCopyStore((s) => s.busy);
@@ -308,8 +339,8 @@ function BroughtEnd({
       {next && <p className="m-0">{t(next)}</p>}
       <BringLeft end={end} device={device} />
       {end.error && <CopyRefusal error={toBackendError(end.error)} />}
-      {ejected && <Alert variant="success">{say('ejected')}</Alert>}
-      {error && <CopyRefusal error={error} />}
+      {ejected && !second && <Alert variant="success">{say('ejected')}</Alert>}
+      {error && !second && <CopyRefusal error={error} />}
       {end.paused && job ? (
         <>
           <JobButtons
@@ -339,16 +370,23 @@ function BroughtEnd({
               {say('undoAgain')}
             </Button>
           )}
-          {!ejected && !undoing && error?.code !== 'device-disk-stays' && (
-            <Button
-              variant="primary"
-              disabled={busy || !there}
-              onClick={() => void store().eject(device.id)}
-            >
-              {say(busy ? 'ejecting' : 'eject')}
-            </Button>
-          )}
-          <UndoBrought device={device} end={end} label={say('undo')} />
+          {!second &&
+            !ejected &&
+            !undoing &&
+            error?.code !== 'device-disk-stays' && (
+              <Button
+                variant="primary"
+                disabled={busy || !there}
+                onClick={() => void store().eject(device.id)}
+              >
+                {say(busy ? 'ejecting' : 'eject')}
+              </Button>
+            )}
+          <UndoBrought
+            device={device}
+            end={end}
+            label={second ? t('devices.both.undoBring') : say('undo')}
+          />
           {end.done.length > 0 && (
             <Button
               variant="ghost"
@@ -462,7 +500,7 @@ function CardEnd({
         )}
         {!undoing && !ejected && any && (
           <Button disabled={busy || !there} onClick={back}>
-            {say('undo')}
+            {view.both ? t('devices.both.undoCopy') : say('undo')}
           </Button>
         )}
         {end.done.length > 0 && !undoing && (

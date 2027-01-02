@@ -395,6 +395,7 @@ export function createMockDeviceBring(host: MockBringHost) {
       ...plan,
       games: [],
       left: [],
+      art: { ...plan.art, covers: 0, others: 0 },
       space: { ...plan.space, games: 0, adds: 0, art: 0, need: 0, short_by: 0 },
     };
   }

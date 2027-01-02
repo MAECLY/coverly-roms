@@ -291,6 +291,16 @@ export function DeviceScreen(): JSX.Element {
                       {t('devices.menuItem.covers')}
                     </DropdownMenuItem>
                     <DropdownMenuItem
+                      disabled={!canWrite || asking || picking || !rows}
+                      onSelect={() => {
+                        setSaysOf(null);
+                        useDeviceChoiceStore.getState().close();
+                        void useDeviceCopyStore.getState().openBoth(device.id);
+                      }}
+                    >
+                      {t('devices.menuItem.both')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
                       disabled={
                         !canWrite || asking || picking || device.games === 0
                       }

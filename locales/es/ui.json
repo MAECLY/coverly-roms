@@ -4499,7 +4499,8 @@
       "systems": "Elegir sistemas…",
       "cardFile": "Ficha de la tarjeta…",
       "remove": "Quitar juegos…",
-      "bring": "Traer juegos…"
+      "bring": "Traer juegos…",
+      "both": "Copiar y traer…"
     },
     "incomplete": "No pudimos leer {folders} de la tarjeta. No sacamos conclusiones de lo que falta.",
     "linked": "{n} de ellas son enlaces a otro lugar. Coverly no sigue los enlaces de una tarjeta.",
@@ -5157,7 +5158,8 @@
         "yes": "Sí, quitarlos",
         "yesOne": "Sí, quitarlo",
         "yesNone": "Sí, deshacer"
-      }
+      },
+      "savesAloneOne": "1 partida se queda en {name}."
     },
     "copy": {
       "open": "Ver y copiar",
@@ -5720,6 +5722,88 @@
       "emptied": "Borrado: {size}.",
       "running": "Espera a que termine lo que está en marcha."
     },
-    "job": "Falta terminar"
+    "job": "Falta terminar",
+    "both": {
+      "title": "Copiar y traer: {name}",
+      "open": "Copiar y traer…",
+      "order": "Primero se copia y después se trae. Cada parte se deshace por separado.",
+      "decide": "Decide tú",
+      "left": "{n} siguen como están si no dices nada.",
+      "leftOne": "1 sigue como está si no dices nada.",
+      "leftNone": "Todo decidido.",
+      "same": "Hacer lo mismo con los otros {n}",
+      "sameOne": "Hacer lo mismo con el otro",
+      "others": "Los otros {n}",
+      "othersOne": "El otro",
+      "copy": "Se copiará a {name}",
+      "copyNone": "Nada que copiar.",
+      "bring": "Se traerá a la biblioteca",
+      "bringNone": "Nada que traer.",
+      "covers": "{n} juegos tienen otra carátula en {name}. Se queda como está.",
+      "coversOne": "1 juego tiene otra carátula en {name}. Se queda como está.",
+      "kind": {
+        "only-device": "Solo en {name}",
+        "was-in-library": "Fuera de tu biblioteca, pero aún en {name}",
+        "changed": "Cambiaron en {name}",
+        "changed-both": "Cambiaron en los dos lados",
+        "other-version": "Otra versión",
+        "other-format": "Otro formato",
+        "incomplete": "Parecen incompletos",
+        "gone-from-device": "Quitados en la consola",
+        "unsure": "Puede que sean el mismo",
+        "name-taken": "Ya hay otro con su nombre"
+      },
+      "why": {
+        "only-device": "Tu biblioteca no los tiene.",
+        "was-in-library": "Los quitaste de tu biblioteca.",
+        "changed": "No son como los copiaste.",
+        "changed-both": "Ni el de la consola ni el de tu biblioteca son como antes.",
+        "other-version": "En {name} hay una versión distinta de la tuya.",
+        "other-format": "Es el mismo juego, en otro tipo de archivo.",
+        "incomplete": "Puede que no funcionen.",
+        "gone-from-device": "Los copiaste, y ya no están en {name}.",
+        "unsure": "No sabemos si es el que tienes.",
+        "name-taken": "En tu biblioteca hay otro juego con ese nombre."
+      },
+      "answer": {
+        "leave": "Nada. Decidir después",
+        "bring": "Traer a la biblioteca",
+        "bring-other-name": "Traer con otro nombre",
+        "keep-too": "Guardarla también en la biblioteca",
+        "put-back": "Cambiar por el de la biblioteca…",
+        "keep-theirs": "Dejar el de la consola",
+        "both": "Llevar los dos",
+        "remove": "Quitar de la consola…",
+        "copy-again": "Volver a copiar",
+        "stop-picking": "No llevarlo más",
+        "pair": "Decir cuál es…"
+      },
+      "after": "Después",
+      "afterSays": "Cada cosa se confirma aparte.",
+      "afterWait": "Podrás hacerlo cuando termine lo de arriba. Cada cosa se confirma aparte.",
+      "follow": {
+        "change": "Cambiar {n} juegos…",
+        "changeOne": "Cambiar 1 juego…",
+        "remove": "Quitar {n} juegos de {name}…",
+        "removeOne": "Quitar 1 juego de {name}…",
+        "pair": "Ver {n} que pueden ser el mismo",
+        "pairOne": "Ver 1 que puede ser el mismo"
+      },
+      "do": "Copiar {n} y traer {m}",
+      "store": "Guardar lo decidido",
+      "stored": "Guardado.",
+      "lost": "{n} respuestas ya no valen.",
+      "lostOne": "1 respuesta ya no vale.",
+      "large": {
+        "title": "¿Pasar {size}?",
+        "body": "Son {n} juegos entre los dos lados. Puede tardar bastante, y {name} tiene que seguir conectado.",
+        "bodyOne": "Es 1 juego. Puede tardar bastante, y {name} tiene que seguir conectado.",
+        "confirm": "Pasar {size}"
+      },
+      "undoCopy": "Deshacer la copia",
+      "undoBring": "Deshacer lo que trajiste",
+      "broughtPart": "Traídos a la biblioteca",
+      "doPics": "Copiar {what} y traer {m}"
+    }
   }
 }
