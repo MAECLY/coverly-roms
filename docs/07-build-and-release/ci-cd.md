@@ -24,7 +24,7 @@ Every third-party action is pinned to a full commit SHA (with the tag as a comme
 
 ## `ci.yml` job by job
 
-Two jobs, both blocking.
+Four jobs, all blocking.
 
 ### `frontend` — ubuntu-latest
 
@@ -47,6 +47,10 @@ Node 24, pnpm from `package.json` → `packageManager`. `pnpm install --frozen-l
 5. Linux only: `cargo fmt --all -- --check` (formatting does not depend on the platform).
 6. `cargo clippy --workspace --all-targets -- -D warnings`
 7. `cargo test --workspace` — the full suite, never filtered.
+
+### `disk-tests` and `disks`
+
+`disk-tests` builds `devices_images` once for each system and hands it over as a workflow artifact of one day. `disks` runs it on one format of disk for each job ([the table](../04-architecture/devices.md#the-formats-of-a-disk)), as root on Linux and as administrator on Windows, where the disks are made and pulled out. One format that fails does not stop the others.
 
 ## `release.yml` job by job
 
