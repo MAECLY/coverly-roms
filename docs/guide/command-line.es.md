@@ -231,8 +231,10 @@ cuántos son: quizá no funcione sin ellos. Si la biblioteca quizá tiene un jue
 `device compare --check` lee los dos y lo dice. Si se detiene, sigue con `--apply
 --resume ID_TRABAJO`, y se deshace con `coverly undo --job ID_TRABAJO`, también si
 el sistema conecta la tarjeta o el disco de la biblioteca con otro nombre: hace
-falta la tarjeta, y un juego sin otra copia se queda. Acaba con 1 si algún juego
-no vino, con 0 si no había nada que traer, y con 3 si el dispositivo no está.
+falta la tarjeta, y un juego sin otra copia se queda. Lista los juegos que no
+vinieron, y acaba con 1 si hay alguno. Los que la biblioteca ya tiene, también en
+otro formato, salen en la lista pero no cuentan. Acaba con 0 si no había nada que
+traer, y con 3 si el dispositivo no está.
 **`device sync --both-ways`:** copia lo que elegiste y después trae lo que digan
 tus respuestas. Sin respuestas enseña en qué no coinciden los dos lados, y cada
 juego se queda como está. `--answer only-device=bring` es para todos los de un

@@ -225,8 +225,10 @@ that the library may have, `device compare --check` reads both and says it. An
 import that stopped goes on with `--apply --resume JOB_ID`, and is undone with
 `coverly undo --job JOB_ID`, also if the system connects the card or the disk of
 the library under another name: the card has to be connected, and a game with no
-other copy stays. It ends with 1 if a game was not brought, with 0 if there was
-nothing to bring, and with 3 if the device is not there.
+other copy stays. It lists the games that did not come, and ends with 1 if there
+are any. The ones that the library has already, also in another format, are
+listed too, but do not count. It ends with 0 if there was nothing to bring, and
+with 3 if the device is not there.
 **`device sync --both-ways`:** copies what you chose, and then brings what your
 answers say. Without answers it lists what the two sides do not agree on, and
 each one stays as it is. `--answer only-device=bring` is for all of one kind, and

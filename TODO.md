@@ -1137,6 +1137,15 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
   - Un dispositivo añadido desde una subcarpeta también sale en la lista de conectados como si no estuviera añadido.
   - En Windows, una unidad de red asignada puede salir dos veces en la lista.
   - Un juego de DOS o ScummVM se compara solo por el archivo que lo abre: `device compare` puede decir «an equal copy» aunque el resto de su carpeta sea distinto o falte. Ya pasaba antes de D1. Traerlo sí se niega si hay archivos que Coverly no conoce.
+  - `coverly audit` con una ruta relativa cuenta también los juegos que una importación dejó a medias.
+  - `coverly library scan` no mira el ajuste de juegos ocultos y los da por desaparecidos (`sync_root`; ya pasaba antes de D1).
+  - `undo --include-later` no puede con una importación posterior que se quedó en pausa: dice que el dispositivo está ocupado, y hay que deshacer esa antes.
+  - Deshacer una importación pisa dos cosas que el usuario cambió después a mano: un «no» a llevar el juego (`choice.rs`) y una pareja separada (`pairs.rs`).
+  - Quitar duplicados e importar a la vez en dos procesos: solo se mira un momento que no haya otro (`no_import_runs`).
+  - Si el disco de la biblioteca cambió de ruta dos veces, deshacer puede no ver un trabajo posterior hecho en la ruta de en medio (`later_jobs_at`).
+  - Si el programa muere al empezar a deshacer una importación terminada, antes de borrar nada, la limpieza de trabajos viejos puede quitar su registro y ya no se puede deshacer.
+  - Un juego que se quedó al deshacer y que el usuario mueve a mano deja ese trabajo esperando, y los anteriores también.
+  - Una carpeta o unidad de red sin identidad, ni archivo de Coverly, a la que le falta más del 20 % de la muestra de juegos sale como «no conectada», también con `--same-as`.
 - [ ] Alternativas a MTP para Android: carpeta compartida por red (SMB/WebDAV) o un modo «cable» con ADB, si MTP resulta poco fiable.
 
 ### Qué se lleva a cada dispositivo (elección del usuario)
