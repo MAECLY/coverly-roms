@@ -148,6 +148,20 @@ describe('«Dispositivos» on Inicio', () => {
     expect(answer).toHaveBeenCalledWith('dev-2', 'it-is');
   });
 
+  it('asks which is the card of one that came in a copy', async () => {
+    const { b, section } = await start('imported');
+    const answer = vi.spyOn(b, 'answerDevice');
+    const mine = await row(section, 'Mi Anbernic');
+    const group = within(mine.getByRole('group', { name: '¿Qué tarjeta es?' }));
+    expect(
+      group.getByText('¿Es la tarjeta de Mi Anbernic?'),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      group.getByRole('button', { name: 'Es otra tarjeta' }),
+    );
+    expect(answer).toHaveBeenCalledWith('dev-1', 'it-is-another');
+  });
+
   it('a card like last time says so with its date', async () => {
     const { section } = await start('two', {
       patch: (v) => ({

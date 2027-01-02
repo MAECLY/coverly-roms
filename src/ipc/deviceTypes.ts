@@ -28,6 +28,8 @@ export const QUESTION_WHYS = [
   'maybe-copy',
   'older-copy',
   'other-branch',
+  // Its device came in a copy of the library.
+  'imported',
 ] as const;
 export type QuestionWhy = (typeof QUESTION_WHYS)[number];
 

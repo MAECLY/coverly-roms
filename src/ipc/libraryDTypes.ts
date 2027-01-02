@@ -151,6 +151,8 @@ export interface LibraryExportView {
   bytes: number;
   games: number;
   art: number;
+  /** Null: they did not go. */
+  devices: number | null;
 }
 
 export type ImportLocationState = 'connected' | 'found' | 'offline';
@@ -179,6 +181,10 @@ export interface LibraryImportPreviewView {
   };
   locations: ImportLocationView[];
   art_bad: number;
+  /** Null: the copy does not have them. */
+  devices: number | null;
+  /** The ones of this library, which is set aside. */
+  devices_here: number;
 }
 
 /** What an import did. */

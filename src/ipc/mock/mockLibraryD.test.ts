@@ -41,6 +41,7 @@ function host(view: LibraryView, account = true): MockLibraryDHost {
       systems: [],
       recent_imports: [],
     }),
+    devices: async () => 0,
   };
 }
 

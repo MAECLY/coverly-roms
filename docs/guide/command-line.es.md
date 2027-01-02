@@ -339,17 +339,21 @@ pista de un disco, se compara esa pista y el resto queda sin demostrar. La
 segunda vez solo se lee lo que cambió. Cada catálogo se descarga una vez por
 sistema.
 
-**`library export ARCHIVO`:** `--no-art`, `--force` (reemplaza el archivo),
-`--json`. El archivo lleva la base de datos de la biblioteca (juegos, fichas,
+**`library export ARCHIVO`:** `--no-art`, `--devices`, `--force` (reemplaza el
+archivo), `--json`. El archivo lleva la base de datos de la biblioteca (juegos, fichas,
 colecciones, etiquetas, estado del jugador, comprobaciones, logros) y el arte
 que elegiste. Nunca lleva juegos, claves ni licencias de consola, ni las cuentas
-y claves de tus servicios. **`library import ARCHIVO.coverly-library`:** vista
+y claves de tus servicios. Con `--devices` lleva también tus dispositivos: sus
+nombres, sus juegos y lo que elegiste para ellos, y de ninguno un número de serie
+ni una ruta de este ordenador. **`library import ARCHIVO.coverly-library`:** vista
 previa salvo con `--apply`; `--json`. Solo en una biblioteca nueva o vacía:
 exporta antes si la tuya tiene juegos. Cada ubicación se reconoce por su unidad,
 o por su nombre y una muestra de sus archivos; las demás quedan sin conectar
 hasta que actualices su ruta. La biblioteca que había se guarda junto a la nueva
 como `library.sqlite3.replaced-…`; para volver a ella, cierra Coverly y cambia
-el nombre de ese archivo a `library.sqlite3`.
+el nombre de ese archivo a `library.sqlite3`. Los dispositivos de esa biblioteca
+se apartan con ella. De los que llegan, Coverly pregunta cuál es cada tarjeta
+cuando la conectas: responde con `--same-as`, como te dice.
 
 **`undo`:** `--list`, `--job ID`, `--include-later` (con `--job`: deshace
 también los trabajos posteriores que tocaron la misma carpeta, del más nuevo al

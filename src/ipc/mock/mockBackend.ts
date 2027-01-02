@@ -1231,6 +1231,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     setCredential: (key, value) => settings.setCredential(key, value),
     recordConnected: () => settings.testIntegration('retroachievements'),
     home: () => libraryDb.libraryHome(),
+    devices: async () => (await devices.listDevices()).devices.length,
   });
 
   /** Like Rust's `resolve_drop` (library A.2 D52): a dropped-files import

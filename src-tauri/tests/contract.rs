@@ -4520,6 +4520,8 @@ fn library_d_samples() -> Value {
             },
         ],
         art_bad: 1,
+        devices: Some(3),
+        devices_here: 2,
     };
     json!({
         "library_export": LibraryExportView {
@@ -4527,6 +4529,7 @@ fn library_d_samples() -> Value {
             bytes: 48_000_000,
             games: 812,
             art: 640,
+            devices: Some(3),
         },
         "library_import_preview": preview,
         "library_import_applied": ImportAppliedView {
@@ -5171,6 +5174,7 @@ fn device_samples() -> Value {
             question("maybe-copy"),
             question("older-copy"),
             question("other-branch"),
+            question("imported"),
         ],
         "device_card_files": files,
         "device_card_file_actions": [

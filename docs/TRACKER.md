@@ -1389,3 +1389,13 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 
 - **Comparar otra vez cinco dispositivos de 12.000 juegos:** 1,4 s. Pasa al abrir la tabla o la biblioteca después de cambiarla.
 - **Sin verificar:** Windows y Linux en su ventana, consolas y tarjetas reales, y un lector de pantalla.
+
+### 2027-01-02 — Bloque 4, tanda D2-2: los dispositivos en la exportación de la biblioteca
+
+- **Rama:** `feat/devices-d2-export`. Tareas 5 y 6 del [plan](superpowers/plans/2027-01-02-devices-d2.md), [arquitectura](04-architecture/devices.md#in-a-copy-of-the-library).
+- **Hecho:** «Incluir mis dispositivos» al exportar, apagada cada vez; `coverly library export --devices`; la vista previa dice cuántos vienen y cuántos de aquí se apartan; al conectar una tarjeta importada se pregunta cuál es. Importar y deshacer paran antes las lecturas de tarjetas.
+- **No va nunca:** número de serie, identificador y nombre del volumen, rutas del ordenador y tamaños del disco. Un test busca sus bytes en el archivo, con la casilla y sin ella.
+- **Decidido:** las carpetas que Coverly no reconoce (`folders_json`) y los enlaces sin leer no viajan. Son nombres que escribió una persona, y la casilla solo promete nombre y juegos. Lo que falta dice «Por comparar», nunca «No está».
+- **Respuesta por defecto sin confirmar por Miguel:** Q3, la casilla apagada.
+- **Un archivo lo puede escribir cualquiera:** identificadores, referencias, tipos, nombres y rutas se comprueban antes de la vista previa. Los guardas se quitaron uno a uno y cada uno lo nota un test.
+- **Sin verificar:** la ventana real en los tres sistemas, y un lector de pantalla.

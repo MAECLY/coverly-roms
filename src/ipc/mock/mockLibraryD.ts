@@ -62,6 +62,8 @@ export interface MockLibraryDHost {
   /** Records a good test for the card, as Rust's `ra_connect` does. */
   recordConnected(): Promise<unknown>;
   home(): Promise<LibraryHome>;
+  /** How many devices the library has. */
+  devices(): Promise<number>;
 }
 
 export type MockLibraryDApi = Pick<
@@ -153,6 +155,16 @@ export function createMockLibraryD(
   const gameCount = async () =>
     entries().length ||
     (await host.home()).roots.reduce((n, r) => n + r.games, 0);
+
+  async function exportSize(
+    withArt: boolean,
+    withDevices: boolean,
+  ): Promise<number> {
+    const n = await gameCount();
+    const each = 3 + (withArt ? 180 : 0);
+    const own = withDevices ? (await host.devices()) * 700 : 0;
+    return (64 + n * each + own) * 1024;
+  }
 
   function entries(): EntryView[] {
     return (host.view()?.entries ?? []).filter((e) => Boolean(e.game_id));
@@ -566,18 +578,16 @@ export function createMockLibraryD(
       ];
       return { files };
     },
-    async libraryExportSize(withArt) {
-      const n = await gameCount();
-      return 64 * 1024 + n * 3 * 1024 + (withArt ? n * 180 * 1024 : 0);
-    },
-    async exportLibrary(withArt) {
+    libraryExportSize: exportSize,
+    async exportLibrary(withArt, withDevices) {
       const n = await gameCount();
       await tick(300);
       return {
         path: '/Users/demo/Desktop/Mi biblioteca.coverly-library',
-        bytes: 64 * 1024 + n * 3 * 1024 + (withArt ? n * 180 * 1024 : 0),
+        bytes: await exportSize(withArt, withDevices),
         games: n,
         art: withArt ? n : 0,
+        devices: withDevices ? await host.devices() : null,
       };
     },
     async inspectLibraryImport(path) {
@@ -612,6 +622,8 @@ export function createMockLibraryD(
           { id: 'r-3', label: 'System', games: 12, state: 'offline' },
         ],
         art_bad,
+        devices: /devices/i.test(path) ? 3 : null,
+        devices_here: await host.devices(),
       };
       return preview;
     },

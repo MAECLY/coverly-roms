@@ -1009,7 +1009,7 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - Aplicar una plantilla no se deshace con un botón: se vuelve atrás con otra, o parte por parte.
 - «Quitar también las excepciones» quita también las de los juegos que ya no están en la biblioteca, que no se cuentan en la ventana.
 - Una plantilla guardada no se puede cambiar ni renombrar: se elimina y se guarda otra vez.
-- Las plantillas no van en la exportación de la biblioteca, igual que los dispositivos.
+- Las plantillas van en la exportación de la biblioteca solo si se incluyen los dispositivos (D2-2).
 
 ### Límites conocidos de la tanda B3-3
 
@@ -1176,7 +1176,7 @@ Cada juego de la biblioteca tiene sus carpetas fijas (2.1): el juego base, `Upda
   - Un juego traído no guarda cómo estaba en los dos lados: si luego cambia en la consola sale como «otra versión», no como «cambiado».
   - Si Coverly se cierra justo al acabar de deshacer, el juego de la biblioteca no recupera su sitio en la elección del dispositivo. No se pierde ningún archivo.
 - [ ] Dirección y conflictos: biblioteca → dispositivo, dispositivo → biblioteca, o en los dos sentidos; nunca borrar en el destino sin confirmación; todo con deshacer y registro, como los trabajos actuales.
-- [ ] Sincronizar varios dispositivos con la misma biblioteca y ver de un vistazo qué tiene cada uno. **Verlo de un vistazo, hecho (D2-1, 2027-01-02):** «Ver todos», el filtro de la biblioteca, la ficha y `coverly device all`. Falta el resto de la tanda D2 ([plan](docs/superpowers/plans/2027-01-02-devices-d2.md)). Límites:
+- [ ] Sincronizar varios dispositivos con la misma biblioteca y ver de un vistazo qué tiene cada uno. **Verlo de un vistazo, hecho (D2-1, 2027-01-02):** «Ver todos», el filtro de la biblioteca, la ficha y `coverly device all`. **Los dispositivos en la exportación, hecho (D2-2, 2027-01-02):** con una casilla que empieza apagada, y `coverly library export --devices`. Falta el resto de la tanda D2 ([plan](docs/superpowers/plans/2027-01-02-devices-d2.md)). Límites:
   - La primera vez que se abre después de cambiar la biblioteca tarda más: antes se comparan otra vez los dispositivos (1,4 s con cinco de 12.000 juegos).
   - La tabla va por título y no se puede ordenar de otra forma.
   - Un complemento sin su juego base sale «Por comparar» si el dispositivo tiene juegos de ese sistema: no se compara con lo que hay junto a cada juego.
@@ -1185,6 +1185,10 @@ Cada juego de la biblioteca tiene sus carpetas fijas (2.1): el juego base, `Upda
   - Lo que se buscó en «Ver todos» se pierde al ir a Ajustes y volver.
   - `coverly library game show` construye la tabla entera para un solo juego.
   - El primer filtro después de bajar unas 1.900 filas y parar un par de segundos tarda de 152 a 185 ms; el objetivo es 100. Medio segundo después de bajar son 46 ms. Causa sin averiguar.
+  - Un dispositivo que nunca se leyó viaja sin nada que reconozca su tarjeta: en el otro ordenador sale sin conectar y hay que añadirlo otra vez.
+  - Las carpetas que Coverly no reconoce y los enlaces sin leer no viajan: en el otro ordenador, lo que falta en un dispositivo dice «Por comparar» hasta leerlo.
+  - En la línea de comandos, cada `device compare` de una tarjeta importada pide `--same-as` hasta que una copia o la app confirman cuál es.
+- [ ] **La exportación de la biblioteca lleva el identificador del volumen, el nombre y la ruta de cada ubicación de la biblioteca.** Es de antes de D2-2 y sirve para encontrarlas al importar. Hay que decidir si se quitan o se avisa. De los dispositivos no va nada de eso.
 
 ## 5. Partidas guardadas (saves)
 

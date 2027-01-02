@@ -266,8 +266,28 @@ function ImportLibraryDialog({
               </ul>
             </section>
           )}
+          {preview.devices ? (
+            <div className="grid gap-0.5 text-ui">
+              <p className="m-0 font-semibold">
+                {t('backup.devices', { count: n.format(preview.devices) })}
+              </p>
+              <p className="m-0 text-cr-text-secondary">
+                {t('backup.devicesAsk')}
+              </p>
+            </div>
+          ) : (
+            <p className="m-0 text-ui">{t('backup.devicesStay')}</p>
+          )}
           {replaces && <p className="m-0 text-ui">{t('backup.aside')}</p>}
-          <p className="m-0 text-ui">{t('backup.devicesStay')}</p>
+          {preview.devices_here > 0 && (
+            <p className="m-0 text-ui">
+              {preview.devices_here === 1
+                ? t('backup.devicesAsideOne')
+                : t('backup.devicesAside', {
+                    count: n.format(preview.devices_here),
+                  })}
+            </p>
+          )}
           {error && (
             <p role="alert" className="ra-block__error">
               {error}

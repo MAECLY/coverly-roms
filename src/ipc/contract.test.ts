@@ -4529,6 +4529,8 @@ describe('the tanda D sample', () => {
         'counts',
         'locations',
         'art_bad',
+        'devices',
+        'devices_here',
       ].sort(),
     );
     expect(preview.locations.map((l) => l.state)).toEqual([
@@ -4541,7 +4543,7 @@ describe('the tanda D sample', () => {
     expect(applied.aside).toContain('.replaced-');
     const exported = sample.library_export as LibraryExportView;
     expect(Object.keys(exported).sort()).toEqual(
-      ['path', 'bytes', 'games', 'art'].sort(),
+      ['path', 'bytes', 'games', 'art', 'devices'].sort(),
     );
   });
 

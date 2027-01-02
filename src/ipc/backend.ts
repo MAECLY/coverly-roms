@@ -718,9 +718,12 @@ export interface Backend {
   ): Promise<() => void>;
   gameIntegrity(game: string): Promise<IntegrityView>;
   /** About how many bytes an export writes. */
-  libraryExportSize(withArt: boolean): Promise<number>;
+  libraryExportSize(withArt: boolean, withDevices: boolean): Promise<number>;
   /** The save dialog, then the export; `null` when it was cancelled. */
-  exportLibrary(withArt: boolean): Promise<LibraryExportView | null>;
+  exportLibrary(
+    withArt: boolean,
+    withDevices: boolean,
+  ): Promise<LibraryExportView | null>;
   inspectLibraryImport(path: string): Promise<LibraryImportPreviewView>;
   applyLibraryImport(token: string): Promise<ImportAppliedView>;
   /** The last import of this session only. */

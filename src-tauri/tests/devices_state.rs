@@ -18,6 +18,7 @@ use coverly_core::devices::compare::Proof;
 use coverly_core::devices::draft::Draft;
 use coverly_core::devices::view::{RowsQuery, Status, Todo, Will};
 use coverly_core::devices::CardWant;
+use coverly_core::library::export::ExportParts;
 use coverly_core::library::LibraryDb;
 use coverly_core::volumes::testing::FakeResolver;
 use coverly_core::volumes::watch::testing::{FakeWake, FakeWatcher};
@@ -1703,4 +1704,62 @@ fn the_folders_of_no_system_outlive_the_program() {
     };
     devices::update_device(&f.st, &id, change, &f.events).unwrap();
     assert_eq!(f.device(&id).unknown_folders, ["Homebrew"]);
+}
+
+/// To another computer and back: the cards are asked about, and what is said
+/// of them is not kept for the devices of another library.
+#[test]
+fn imported_devices_ask_which_card_is_theirs() {
+    let mut f = Fx::new();
+    f.card("Uno", "uuid:UNO", 4);
+    f.put("Uno", "roms/gba/A.gba", 500);
+    let id = f.add("Uno");
+    let file = f.base.join("x.coverly-library");
+    let parts = ExportParts {
+        art: false,
+        devices: true,
+    };
+    let done = f.st.export_library(&file, parts, false).unwrap();
+    assert_eq!(done.devices, Some(1));
+
+    f.st = Fx::state(&f.base.join("other"), &f.resolver);
+    let empty = f.path("Second").display().to_string();
+    (f.st)
+        .create_library("Nueva", "coverly-library", &[empty])
+        .unwrap();
+    let import = || {
+        let preview = f.st.inspect_library_import(&file).unwrap();
+        assert_eq!((preview.devices, preview.devices_here), (Some(1), 0));
+        f.st.apply_library_import(&preview.token).unwrap();
+        let card = f.device(&id);
+        assert_eq!(card.state, DeviceState::NeedsAnswer);
+        let question = card.question.unwrap();
+        assert_eq!((&*question.why, question.options.len()), ("imported", 1));
+        assert_eq!(question.options[0].last_seen_at, None);
+    };
+    let before = tree(&f.path("Uno"));
+    import();
+    let ended = f.ended();
+    f.answer(&id, Answer::ItIs);
+    f.wait_ended(ended + 1);
+    assert_eq!(f.last().error, None);
+    assert_eq!(f.device(&id).state, DeviceState::Connected);
+    // A read has the database open: it ends before another takes its place.
+    let ended = f.ended();
+    f.during(|_| std::thread::sleep(Duration::from_millis(100)));
+    devices::read_device(&f.st, &id, false, &f.events).unwrap();
+    f.st.undo_library_import().unwrap();
+    assert_eq!(f.ended(), ended + 1);
+    f.during(|_| {});
+    assert!(f.st.list_devices().unwrap().devices.is_empty());
+    import();
+
+    // And once it is confirmed it is known when the program opens.
+    let ended = f.ended();
+    f.answer(&id, Answer::ItIs);
+    f.wait_ended(ended + 1);
+    f.answer(&id, Answer::Confirm);
+    assert_eq!(tree(&f.path("Uno")), before);
+    f.st = Fx::state(&f.base.join("other"), &f.resolver);
+    assert_eq!(f.device(&id).state, DeviceState::Connected);
 }

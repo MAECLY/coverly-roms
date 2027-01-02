@@ -661,10 +661,13 @@ export function createTauriBackend(): Backend {
       };
     },
     gameIntegrity: (game) => call<IntegrityView>('game_integrity', { game }),
-    libraryExportSize: (withArt) =>
-      call<number>('library_export_size', { withArt }),
-    exportLibrary: (withArt) =>
-      call<LibraryExportView | null>('export_library', { withArt }),
+    libraryExportSize: (withArt, withDevices) =>
+      call<number>('library_export_size', { withArt, withDevices }),
+    exportLibrary: (withArt, withDevices) =>
+      call<LibraryExportView | null>('export_library', {
+        withArt,
+        withDevices,
+      }),
     inspectLibraryImport: (path) =>
       call<LibraryImportPreviewView>('inspect_library_import', { path }),
     applyLibraryImport: (token) =>

@@ -76,6 +76,8 @@ pub struct LibraryExportView {
     pub bytes: u64,
     pub games: usize,
     pub art: usize,
+    /// Null: they did not go.
+    pub devices: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -109,6 +111,10 @@ pub struct LibraryImportPreviewView {
     pub counts: ImportCountsView,
     pub locations: Vec<ImportLocationView>,
     pub art_bad: usize,
+    /// Null: the copy does not have them.
+    pub devices: Option<u64>,
+    /// The ones of this library, which is set aside.
+    pub devices_here: u64,
 }
 
 impl From<&ImportPreview> for LibraryImportPreviewView {
@@ -155,6 +161,8 @@ impl From<&ImportPreview> for LibraryImportPreviewView {
                 })
                 .collect(),
             art_bad: p.art_bad,
+            devices: p.devices,
+            devices_here: p.devices_here,
         }
     }
 }
@@ -208,12 +216,9 @@ impl AppState {
     }
 
     /// How many bytes an export would write about (the database and,
-    /// when asked, the art).
-    pub fn library_export_size(&self, with_art: bool) -> Result<u64, IpcError> {
-        Ok(self.collections_db()?.export_size(ExportParts {
-            art: with_art,
-            devices: false,
-        })?)
+    /// when asked, the art and the devices).
+    pub fn library_export_size(&self, parts: ExportParts) -> Result<u64, IpcError> {
+        Ok(self.collections_db()?.export_size(parts)?)
     }
 
     /// «Exportar biblioteca…» to `dest` (chosen in the save dialog, which
@@ -221,21 +226,12 @@ impl AppState {
     pub fn export_library(
         &self,
         dest: &Path,
-        with_art: bool,
+        parts: ExportParts,
         overwrite: bool,
     ) -> Result<LibraryExportView, IpcError> {
         let db = self.collections_db()?;
         let locations = self.location_paths(&db)?;
-        let report = db.export_to(
-            dest,
-            ExportParts {
-                art: with_art,
-                devices: false,
-            },
-            &self.forbidden_dirs(),
-            &locations,
-            overwrite,
-        )?;
+        let report = db.export_to(dest, parts, &self.forbidden_dirs(), &locations, overwrite)?;
         log::info!(
             "library exported: {} games, {} images, {} bytes",
             report.games,
@@ -247,6 +243,7 @@ impl AppState {
             bytes: report.bytes,
             games: report.games,
             art: report.art,
+            devices: report.devices,
         })
     }
 
@@ -275,6 +272,7 @@ impl AppState {
         token: &str,
         now: i64,
     ) -> Result<ImportAppliedView, IpcError> {
+        self.devices.rest()?;
         let preview = self
             .imports()
             .previews
@@ -297,6 +295,7 @@ impl AppState {
             report.offline,
             report.art_copied
         );
+        self.devices.other_library();
         Ok(ImportAppliedView {
             rebound: report.rebound,
             offline: report.offline,
@@ -309,6 +308,7 @@ impl AppState {
     /// «Deshacer» of the last import of this session: the previous
     /// database comes back (the imported one is set aside, not deleted).
     pub fn undo_library_import(&self) -> Result<LibraryHomeView, IpcError> {
+        self.devices.rest()?;
         let aside = self
             .imports()
             .last_aside
@@ -319,6 +319,7 @@ impl AppState {
             return Err(e.into());
         }
         self.bump_library_rev();
+        self.devices.other_library();
         log::info!("library import undone");
         self.library_home()
     }

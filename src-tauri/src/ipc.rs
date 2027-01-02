@@ -3428,11 +3428,20 @@ pub async fn game_integrity(app: AppHandle, game: String) -> Result<IntegrityVie
 }
 
 use crate::library::export::{ImportAppliedView, LibraryExportView, LibraryImportPreviewView};
+use coverly_core::library::export::ExportParts;
 
 /// About how many bytes «Exportar biblioteca…» would write.
 #[tauri::command]
-pub async fn library_export_size(app: AppHandle, with_art: bool) -> Result<u64, IpcError> {
-    blocking(move || app.state::<AppState>().library_export_size(with_art)).await
+pub async fn library_export_size(
+    app: AppHandle,
+    with_art: bool,
+    with_devices: bool,
+) -> Result<u64, IpcError> {
+    let parts = ExportParts {
+        art: with_art,
+        devices: with_devices,
+    };
+    blocking(move || app.state::<AppState>().library_export_size(parts)).await
 }
 
 /// «Exportar biblioteca…»: the save dialog (which asks before replacing a
@@ -3441,7 +3450,12 @@ pub async fn library_export_size(app: AppHandle, with_art: bool) -> Result<u64, 
 pub async fn export_library(
     app: AppHandle,
     with_art: bool,
+    with_devices: bool,
 ) -> Result<Option<LibraryExportView>, IpcError> {
+    let parts = ExportParts {
+        art: with_art,
+        devices: with_devices,
+    };
     blocking(move || {
         let state = app.state::<AppState>();
         let name = state.library_export_name()?;
@@ -3457,7 +3471,7 @@ pub async fn export_library(
         };
         let picked = file.into_path().map_err(|e| IpcError::Io(e.to_string()))?;
         let (dest, overwrite) = crate::library::export::export_dest(picked);
-        state.export_library(&dest, with_art, overwrite).map(Some)
+        state.export_library(&dest, parts, overwrite).map(Some)
     })
     .await
 }

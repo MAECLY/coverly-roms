@@ -59,9 +59,66 @@ async function preview() {
 describe('ImportLibraryButton', () => {
   it('says that the devices do not travel', async () => {
     show();
-    expect(await preview()).toHaveTextContent(
+    const dialog = await preview();
+    expect(dialog).toHaveTextContent(
       'Tus dispositivos no viajan en este archivo. Añádelos otra vez.',
     );
+    expect(dialog).not.toHaveTextContent('Dispositivos:');
+    expect(dialog).not.toHaveTextContent('esta biblioteca se guarda');
+  });
+
+  it.each([
+    [
+      'es',
+      1,
+      'El dispositivo de esta biblioteca se guarda aparte. Deshacer lo devuelve.',
+    ],
+    [
+      'es',
+      2,
+      'Los 2 dispositivos de esta biblioteca se guardan aparte. Deshacer los devuelve.',
+    ],
+    [
+      'en',
+      2,
+      'The 2 devices of this library are kept aside. Undo brings them back.',
+    ],
+  ] as const)(
+    'says how many devices come, and of the ones that are here (%s, %i)',
+    async (locale, here, aside) => {
+      const inspect = b.inspectLibraryImport;
+      vi.spyOn(b, 'inspectLibraryImport').mockImplementation(async (path) => ({
+        ...(await inspect(path)),
+        devices: 3,
+        devices_here: here,
+      }));
+      render(
+        <I18nProvider locale={locale}>
+          <ImportLibraryButton />
+        </I18nProvider>,
+      );
+      await userEvent.click(screen.getByRole('button'));
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog).toHaveTextContent(
+        locale === 'es'
+          ? 'Dispositivos: 3Se conectan otra vez: Coverly preguntará cuál es cada tarjeta.'
+          : 'Devices: 3They connect again: Coverly will ask which card is which.',
+      );
+      expect(dialog).toHaveTextContent(aside);
+      expect(dialog).not.toHaveTextContent('no viajan');
+    },
+  );
+
+  it('the devices are asked for again after it and its undo', async () => {
+    const list = vi.spyOn(b, 'listDevices');
+    await act(() => useMyLibraryStore.getState().load());
+    const { token } = await b.inspectLibraryImport('/x/Mi.coverly-library');
+    await act(async () => {
+      await useMyLibraryStore.getState().applyImport(token);
+    });
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    await act(() => useMyLibraryStore.getState().undoImport());
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
   it('preview_lists_locations_states', async () => {

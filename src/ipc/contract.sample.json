@@ -6651,6 +6651,7 @@
   "library_export": {
     "art": 640,
     "bytes": 48000000,
+    "devices": 3,
     "games": 812,
     "path": "/Users/me/Desktop/Mi biblioteca.coverly-library"
   },
@@ -6672,6 +6673,8 @@
       "tags": 4
     },
     "created_at": 1766000000,
+    "devices": 3,
+    "devices_here": 2,
     "library_name": "Mi biblioteca",
     "locations": [
       {
@@ -7241,6 +7244,19 @@
       "path": "/Volumes/CARD",
       "sample": null,
       "why": "other-branch"
+    },
+    {
+      "found": null,
+      "options": [
+        {
+          "device_id": "d1",
+          "last_seen_at": 1700000000,
+          "nickname": "RG Rotate"
+        }
+      ],
+      "path": "/Volumes/CARD",
+      "sample": null,
+      "why": "imported"
     }
   ],
   "device_read_events": [

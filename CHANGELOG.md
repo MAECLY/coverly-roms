@@ -128,6 +128,11 @@ device kept` shows what this computer keeps.
     filter, and the sheet of a game says where it is. What Coverly has not read
     or compared is told as such, and never as missing. On the command line,
     `coverly device all`.
+  - **Take them to another computer.** «Include my devices», when you export the
+    library, adds their names, their games and what you chose for them. It is
+    off each time. No serial number nor path of this computer goes with them.
+    There, Coverly asks which card is which when you connect it. On the command
+    line, `coverly library export --devices`.
   - **Prefer the version compatible with RetroAchievements,** if you say so:
     a tick in «What goes», or `coverly device rules --prefer-ra yes`. It uses only what your library
     knows already, and a version that you chose by hand wins.

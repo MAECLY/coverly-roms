@@ -16,6 +16,7 @@ use coverly_core::fill::Endpoints;
 use coverly_core::identify::dat::dat_sources;
 use coverly_core::identify::hash::{hash_stream, HeaderRule};
 use coverly_core::identify::rahash::{algo_of, hash_buffer, ra_console};
+use coverly_core::library::export::ExportParts;
 use coverly_core::net::testing::{MockResponse, MockServer};
 use coverly_core::net::NetConfig;
 use coverly_core::sources::retroachievements::forget_cached;
@@ -929,17 +930,22 @@ fn now() -> i64 {
         .as_secs() as i64
 }
 
+const ART: ExportParts = ExportParts {
+    art: true,
+    devices: false,
+};
+
 /// A library with one game, exported beside the temp folder's locations.
 fn exported(f: &Fx) -> (AppState, PathBuf) {
     let (st, _) = f.library();
     let dest = f.base.join("out").join("Mi biblioteca.coverly-library");
     fs::create_dir_all(dest.parent().unwrap()).unwrap();
-    assert!(st.library_export_size(true).unwrap() > 0);
-    let report = st.export_library(&dest, true, false).unwrap();
+    assert!(st.library_export_size(ART).unwrap() > 0);
+    let report = st.export_library(&dest, ART, false).unwrap();
     assert_eq!(report.games, 1);
     assert!(dest.is_file());
     // Never replaced without asking: a numbered name instead.
-    let second = st.export_library(&dest, true, false).unwrap();
+    let second = st.export_library(&dest, ART, false).unwrap();
     assert!(second.path.ends_with("Mi biblioteca (2).coverly-library"));
     (st, dest)
 }

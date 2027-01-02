@@ -80,6 +80,7 @@ export const MOCK_DEVICES_SCENARIOS = [
   'reading',
   'offline',
   'alike',
+  'imported',
   'changed',
   'empty',
   'incomplete',
@@ -751,6 +752,8 @@ export function createMockDevices(
         ];
         return [card(ask('alike', { options })), ayaneo];
       }
+      case 'imported':
+        return [card(ask('imported')), ayaneo];
       case 'changed':
         return [card(ask('changed-a-lot', { found: 12, sample: 64 }))];
       case 'empty':

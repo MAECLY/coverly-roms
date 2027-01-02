@@ -3988,6 +3988,9 @@
     "body": "One file with your library's data: the list of games, sheets, chosen art, collections, tags, play status and achievement progress. Never the game files, console keys or passwords.",
     "withArt": "Include the chosen art ({size})",
     "withArtOnly": "Include the chosen art",
+    "withDevices": "Include my devices ({size})",
+    "withDevicesOnly": "Include my devices",
+    "withDevicesHint": "Their names and the list of their games go. Serial numbers and paths of this computer do not.",
     "export": "Export library…",
     "import": "Import library…",
     "importStart": "Import an exported library…",
@@ -4022,7 +4025,11 @@
     "noLibrary": "There's no library to export yet.",
     "offlineCount": "{count} locations not connected: their games show in grey.",
     "offlineCountOne": "1 location not connected: its games show in grey.",
-    "devicesStay": "Your devices are not in this file. Add them again."
+    "devicesStay": "Your devices are not in this file. Add them again.",
+    "devices": "Devices: {count}",
+    "devicesAsk": "They connect again: Coverly will ask which card is which.",
+    "devicesAside": "The {count} devices of this library are kept aside. Undo brings them back.",
+    "devicesAsideOne": "The device of this library is kept aside. Undo brings it back."
   },
   "storage": {
     "title": "Storage",
@@ -4376,7 +4383,8 @@
       "confirm": "Yes, it is this one",
       "maybe-copy": "Is this a copy of the card of {name}?",
       "older-copy": "This looks like an old copy of {name}.",
-      "other-branch": "This looks like a copy of {name} used on another computer."
+      "other-branch": "This looks like a copy of {name} used on another computer.",
+      "imported": "Is this the card of {names}?"
     },
     "form": {
       "title": "Add device",

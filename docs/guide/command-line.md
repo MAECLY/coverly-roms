@@ -328,16 +328,21 @@ only the first track, that track is compared and the rest is not proved. A
 second run only reads what changed. Downloading a catalogue happens once per
 system.
 
-**`library export FILE`:** `--no-art`, `--force` (replace the file), `--json`.
+**`library export FILE`:** `--no-art`, `--devices`, `--force` (replace the file),
+`--json`.
 The file holds the library's database (games, sheets, collections, tags, player
 state, checks, achievements) and the art you chose. It never holds games,
-console keys or licences, or the accounts and keys of your services.
+console keys or licences, or the accounts and keys of your services. With
+`--devices` it also holds your devices: their names, their games and what you
+chose for them, and no serial number or path of this computer for any of them.
 **`library import FILE.coverly-library`:** a preview unless `--apply`; `--json`.
 Only into a new or empty library: export first if yours has games. A location
 is found again by its drive, or by its name and a sample of its files; the
 others stay as not connected until you update their path. The library that was
 there is kept beside the new one as `library.sqlite3.replaced-…`; to go back,
-close Coverly and rename that file to `library.sqlite3`.
+close Coverly and rename that file to `library.sqlite3`. The devices of that
+library go aside with it. Of the ones that come, Coverly asks which card is
+which when you connect it: answer with `--same-as`, as it says.
 
 **`undo`:** `--list`, `--job ID`, `--include-later` (with `--job`: also undo
 the newer jobs that touched the same folder, newest first).

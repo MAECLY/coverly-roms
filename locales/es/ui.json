@@ -3988,6 +3988,9 @@
     "body": "Un archivo con los datos de tu biblioteca: lista de juegos, fichas, arte elegido, colecciones, etiquetas, estado de juego y progreso de logros. Nunca los archivos de los juegos, claves de consola ni contraseñas.",
     "withArt": "Incluir el arte elegido ({size})",
     "withArtOnly": "Incluir el arte elegido",
+    "withDevices": "Incluir mis dispositivos ({size})",
+    "withDevicesOnly": "Incluir mis dispositivos",
+    "withDevicesHint": "Lleva su nombre y la lista de sus juegos. No lleva números de serie ni rutas de este ordenador.",
     "export": "Exportar biblioteca…",
     "import": "Importar biblioteca…",
     "importStart": "Importar una biblioteca exportada…",
@@ -4022,7 +4025,11 @@
     "noLibrary": "Aún no hay biblioteca que exportar.",
     "offlineCount": "{count} ubicaciones sin conectar: sus juegos se ven en gris.",
     "offlineCountOne": "1 ubicación sin conectar: sus juegos se ven en gris.",
-    "devicesStay": "Tus dispositivos no viajan en este archivo. Añádelos otra vez."
+    "devicesStay": "Tus dispositivos no viajan en este archivo. Añádelos otra vez.",
+    "devices": "Dispositivos: {count}",
+    "devicesAsk": "Se conectan otra vez: Coverly preguntará cuál es cada tarjeta.",
+    "devicesAside": "Los {count} dispositivos de esta biblioteca se guardan aparte. Deshacer los devuelve.",
+    "devicesAsideOne": "El dispositivo de esta biblioteca se guarda aparte. Deshacer lo devuelve."
   },
   "storage": {
     "title": "Almacenamiento",
@@ -4376,7 +4383,8 @@
       "confirm": "Sí, es esta",
       "maybe-copy": "¿Es una copia de la tarjeta de {name}?",
       "older-copy": "Parece una copia antigua de {name}.",
-      "other-branch": "Parece una copia de {name} usada en otro ordenador."
+      "other-branch": "Parece una copia de {name} usada en otro ordenador.",
+      "imported": "¿Es la tarjeta de {names}?"
     },
     "form": {
       "title": "Añadir dispositivo",

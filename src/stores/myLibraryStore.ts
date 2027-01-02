@@ -11,6 +11,7 @@ import { toBackendError, type BackendError } from '@/ipc/errors';
 import type { ImportAppliedView } from '@/ipc/libraryDTypes';
 import type { LibraryHome, PathCheck, StructureUndo } from '@/ipc/types';
 
+import { useDevicesStore } from './devicesStore';
 import { useLibraryStore } from './libraryStore';
 
 export type MyLibraryStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -170,6 +171,8 @@ export const useMyLibraryStore = create<MyLibraryState>()((set, get) => {
     async applyImport(token) {
       const done = await (await getBackend()).applyLibraryImport(token);
       closeLibraryView();
+      // They are the ones of this library.
+      void useDevicesStore.getState().load();
       await get().load();
       return done;
     },
@@ -178,6 +181,7 @@ export const useMyLibraryStore = create<MyLibraryState>()((set, get) => {
       closeLibraryView();
       seq += 1;
       set({ home, status: 'ready', error: null });
+      void useDevicesStore.getState().load();
       void get().load();
     },
     clearError: () => set({ error: null }),

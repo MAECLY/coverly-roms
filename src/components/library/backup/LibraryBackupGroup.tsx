@@ -1,23 +1,28 @@
 import { Archive } from 'lucide-react';
 import { useContext, useEffect, useState, type JSX } from 'react';
 
+import { CheckLine } from '@/components/devices/CheckLine';
 import { hintText, sectionTitle } from '@/components/settings/Field';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError } from '@/ipc/errors';
 import type { LibraryExportView } from '@/ipc/libraryDTypes';
 import { formatSize } from '@/lib/format';
+import { useDevicesStore } from '@/stores/devicesStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
+
+import '@/components/devices/devices.css';
 
 import { ImportLibraryButton } from './ImportLibraryDialog';
 
 /**
  * «Copia de la biblioteca» in Ajustes → Biblioteca (tanda D §8.6): what
  * goes in the file and what never does, whether the chosen art goes too
- * (with its size), «Exportar biblioteca…» and «Importar biblioteca…».
+ * (with its size), «Exportar biblioteca…» and «Importar biblioteca…». The
+ * devices go only when they are ticked, and that is asked each time
+ * (devices spec V43).
  */
 export function LibraryBackupGroup(): JSX.Element {
   const t = useT();
@@ -25,8 +30,12 @@ export function LibraryBackupGroup(): JSX.Element {
   const home = useMyLibraryStore((s) => s.home);
   const status = useMyLibraryStore((s) => s.status);
   const library = home?.library?.id ?? null;
+  const devices = useDevicesStore((s) => s.view?.devices.length ?? 0);
   const [withArt, setWithArt] = useState(true);
+  const [withDevices, setWithDevices] = useState(false);
+  const mine = withDevices && devices > 0;
   const [artBytes, setArtBytes] = useState<number | null>(null);
+  const [deviceBytes, setDeviceBytes] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<LibraryExportView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,6 +44,7 @@ export function LibraryBackupGroup(): JSX.Element {
   useEffect(() => {
     if (useMyLibraryStore.getState().status === 'idle')
       void useMyLibraryStore.getState().load();
+    void useDevicesStore.getState().load();
   }, []);
   useEffect(() => {
     if (library === null) return;
@@ -42,11 +52,14 @@ export function LibraryBackupGroup(): JSX.Element {
     void (async () => {
       try {
         const b = await getBackend();
-        const [all, plain] = await Promise.all([
-          b.libraryExportSize(true),
-          b.libraryExportSize(false),
+        const [plain, art, own] = await Promise.all([
+          b.libraryExportSize(false, false),
+          b.libraryExportSize(true, false),
+          devices > 0 ? b.libraryExportSize(false, true) : null,
         ]);
-        if (live) setArtBytes(Math.max(0, all - plain));
+        if (!live) return;
+        setArtBytes(Math.max(0, art - plain));
+        setDeviceBytes(own === null ? null : Math.max(0, own - plain));
       } catch {
         // The size is only a help; the export itself says what fails.
       }
@@ -54,14 +67,16 @@ export function LibraryBackupGroup(): JSX.Element {
     return () => {
       live = false;
     };
-  }, [library]);
+  }, [library, devices]);
 
   async function save() {
     setBusy(true);
     setDone(null);
     setError(null);
     try {
-      setDone(await (await getBackend()).exportLibrary(withArt));
+      const wrote = await (await getBackend()).exportLibrary(withArt, mine);
+      setDone(wrote);
+      if (wrote) setWithDevices(false);
     } catch (e) {
       const err = toBackendError(e);
       setError(t(errorKey(err.code), { detail: err.detail ?? '' }));
@@ -80,16 +95,31 @@ export function LibraryBackupGroup(): JSX.Element {
         {t('backup.title')}
       </h2>
       <p className={hintText}>{t('backup.body')}</p>
-      <label className="flex items-center gap-2 text-ui">
-        <Checkbox
-          checked={withArt}
-          disabled={library === null}
-          onCheckedChange={(on) => setWithArt(on === true)}
+      <CheckLine
+        label={
+          artBytes === null
+            ? t('backup.withArtOnly')
+            : t('backup.withArt', { size: formatSize(artBytes, locale) })
+        }
+        checked={withArt}
+        disabled={library === null}
+        onChange={setWithArt}
+      />
+      {devices > 0 && (
+        <CheckLine
+          label={
+            deviceBytes === null
+              ? t('backup.withDevicesOnly')
+              : t('backup.withDevices', {
+                  size: formatSize(deviceBytes, locale),
+                })
+          }
+          hint={t('backup.withDevicesHint')}
+          checked={withDevices}
+          disabled={busy}
+          onChange={setWithDevices}
         />
-        {artBytes === null
-          ? t('backup.withArtOnly')
-          : t('backup.withArt', { size: formatSize(artBytes, locale) })}
-      </label>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="outline"

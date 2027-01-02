@@ -254,6 +254,18 @@ both.rs        plan_both, keep_answers, then_bring: the two directions at once, 
 - **The sheet goes by revision**: «It is on …» is of the one shown, and a device that only has another one is told in a line of its own.
 - `coverly device all` prints the same table, and `coverly library game show` says where a game is. Both compare first the devices that are out of date.
 
+## In a copy of the library
+
+`library export` takes the devices only when the user ticks it, and the tick is off each time. `travel.rs` holds what goes and what is believed of a file.
+
+- **What goes:** the name, the icon, the frontend, the folders and the systems of each device; its games as they were last read, with their files and what proves them; the sample that recognises the card and the id of Coverly's own file; what the user chose, and the templates.
+- **What never goes:** the volume's id, its serial number and its label, where it was, the sizes of its disk, when it was seen, what was said of it, what Coverly left on it, the journals and the kept copies. The database of the file is compacted, so a device that was forgotten is not in its free pages either.
+- **The links that were not followed and the folders that no system claims do not go.** They are names that a person wrote, and not games. So what the device lacks says «Needs comparing» there, and never «Not there», until it is read again.
+- **A read that waits for a yes goes as what there was before it.**
+- **An import believes nothing of the file.** The manifest says how many devices come (`devices`): if it does not, every row of them is deleted. Ids, references, types, names and paths are checked before the preview, and one that is wrong refuses the file. What never goes is emptied again before the database takes its place.
+- **A card that came in a copy has no volume**, and two without a volume are not on the same one. `resolve_storage` is never certain of it: it asks (`AskWhy::Imported`), whatever the games or Coverly's file say. When the user confirms it, the volume of the card that is there is stored, and it is a card as any other.
+- **The devices that were here** are set aside with the library, and its undo brings them back. If there are others since the preview, the import does nothing.
+
 ## The folders a frontend reads
 
 `profiles/frontends.rs` holds the folder names each frontend lists, with their source, and `profiles/` uses them for art and for organising. The «Dispositivos» screens move no art: the offer to move covers belongs to a folder opened as a library ([guide](../guide/layouts-and-systems.md#the-folder-each-frontend-reads)). A device keeps the profile it was added with, so one added as `batocera` does not become `knulli` by itself.
@@ -271,5 +283,6 @@ both.rs        plan_both, keep_answers, then_bring: the two directions at once, 
 - The files of an import that stopped are on the disk of the library. Coverly does not list them, and another program sees them.
 - Covers do not come, and a cover that is not the library's is only counted. An older Coverly can prune the journal of an import, and then it cannot be undone.
 - If Coverly is closed between the end of an undo and its last note in the database, the library's game does not get back its place in the choice of the device. No file is lost.
+- A device that was never read travels without a sample: no card can be recognised as its own, and it has to be added again.
 - What the comparison cannot tell yet is listed in [TODO](../../TODO.md), block 4.
 - Scale: 12,000 games on each side, `src-tauri/tests/devices_scale.rs`, and `crates/coverly-core/tests/devices_copy_scale.rs` for the copy; figures in the [tracker](../TRACKER.md).

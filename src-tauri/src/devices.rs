@@ -63,6 +63,8 @@ pub(crate) const EVERY: Duration = Duration::from_millis(100);
 const WAIT: Duration = Duration::from_millis(200);
 /// Rows in one page, at most.
 pub(crate) const PAGE: usize = 500;
+/// How long a read is waited for, after it was told to stop.
+const REST: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct DevicesView {
@@ -361,6 +363,42 @@ impl Devices {
 
     pub(crate) fn answers(&self) -> Answers {
         self.lock().answers.clone()
+    }
+
+    /// Another library is there, whose devices may have the same ids: what
+    /// was said of the ones of before is not said of them.
+    pub(crate) fn other_library(&self) {
+        let mut inner = self.lock();
+        // Its thread, if there is one, ends by itself.
+        *inner = Inner {
+            current: inner.current.take(),
+            working: inner.working,
+            ..Inner::default()
+        };
+    }
+
+    /// Ends the reads before another library takes the place of this one:
+    /// none of them may have its database open then.
+    pub(crate) fn rest(&self) -> Result<(), IpcError> {
+        if self.copying.is_running() {
+            return Err(IpcError::JobRunning);
+        }
+        {
+            let mut inner = self.lock();
+            inner.queue.clear();
+            inner.write_after.clear();
+            if let Some((_, _, cancel)) = &inner.current {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        }
+        let until = Instant::now() + REST;
+        while self.lock().working {
+            if Instant::now() > until {
+                return Err(IpcError::JobRunning);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Ok(())
     }
 
     /// The user said that the card at `path` is `storage`, to write on it.
