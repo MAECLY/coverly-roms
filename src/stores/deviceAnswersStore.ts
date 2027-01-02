@@ -46,6 +46,8 @@ interface DeviceAnswersState {
   cancelWhole(): void;
   takeWhole(on: boolean): Promise<boolean>;
   follow(collections: string[]): Promise<boolean>;
+  /** Of several versions, the one that works with RetroAchievements goes. */
+  preferRa(on: boolean): Promise<boolean>;
   applyTemplate(template: string, dropExceptions: boolean): Promise<boolean>;
   saveTemplate(name: string): Promise<boolean>;
   deleteTemplate(template: string): Promise<boolean>;
@@ -208,6 +210,12 @@ export const useDeviceAnswersStore = create<DeviceAnswersState>()((
     },
     follow: (collections) =>
       run((b, id) => b.followDeviceCollections(id, collections)),
+    preferRa(on) {
+      // Drawn at once, so that a second click says the opposite.
+      const { answers } = get();
+      if (answers) set({ answers: { ...answers, prefer_ra: on } });
+      return run((b, id) => b.preferDeviceRa(id, on));
+    },
     applyTemplate: (template, dropExceptions) =>
       run((b, id) => b.applyDeviceTemplate(id, template, dropExceptions)),
     saveTemplate: (name) => run((b, id) => b.saveDeviceTemplate(id, name)),

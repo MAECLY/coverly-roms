@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { CheckLine } from '@/components/devices/CheckLine';
 import { FollowDialog } from '@/components/devices/FollowDialog';
 import { Matrix } from '@/components/devices/Matrix';
 import { SpaceBar } from '@/components/devices/SpaceBar';
@@ -166,6 +167,12 @@ export function WhatGoes({
           <div role="group" aria-labelledby={`${id}-each`}>
             <h3 id={`${id}-each`}>{say('each')}</h3>
             <Matrix device={device} answers={answers} rows={rows} />
+            <CheckLine
+              label={say('ra')}
+              hint={say('raHint')}
+              checked={answers.prefer_ra}
+              onChange={(on) => void store().preferRa(on)}
+            />
           </div>
 
           <div role="group" aria-labelledby={`${id}-later`}>
