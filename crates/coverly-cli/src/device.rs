@@ -304,7 +304,7 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
         DeviceCommand::All(a) => device_all::all(&mut db, &cache()?, a),
         DeviceCommand::Add(a) => add(&mut db, &dir, a),
         DeviceCommand::Set(a) => set(&mut db, a),
-        DeviceCommand::Forget(a) => forget(&mut db, a),
+        DeviceCommand::Forget(a) => forget(&mut db, args, a),
         DeviceCommand::Compare(a) => compare(&mut db, &dir, &cache()?, a),
         DeviceCommand::CardFile(a) => card_file(&mut db, &dir, &cache()?, a),
         DeviceCommand::Pick(a) => device_choice::pick(&mut db, &cache()?, a),
@@ -693,9 +693,33 @@ fn set(db: &mut LibraryDb, args: &SetArgs) -> Result<(), Failure> {
     ))
 }
 
+/// ` --option DIR` for a command to copy, if the folder was given.
+fn given(option: &str, dir: Option<&Path>) -> String {
+    dir.map_or(String::new(), |d| {
+        format!(" {option} {}", quoted(&d.to_string_lossy()))
+    })
+}
+
+/// A path as one word of the shell of this system.
+fn quoted(path: &str) -> String {
+    let plain = |c: char| c.is_alphanumeric() || "/\\:._-+@%".contains(c);
+    if !path.is_empty()
+        && path
+            .chars()
+            .all(|c| plain(c) && (cfg!(windows) || c != '\\'))
+    {
+        return path.to_string();
+    }
+    match cfg!(windows) {
+        // A `\` before the quote would take it as part of the path.
+        true => format!("\"{}\"", path.trim_end_matches('\\')),
+        false => format!("'{}'", path.replace('\'', r"'\''")),
+    }
+}
+
 /// Refused while a job of any of its cards is halfway: its journal is of a
 /// card that nothing would know any more (spec V44).
-fn forget(db: &mut LibraryDb, args: &ForgetArgs) -> Result<(), Failure> {
+fn forget(db: &mut LibraryDb, all: &DeviceArgs, args: &ForgetArgs) -> Result<(), Failure> {
     let device = device(db, &args.id)?;
     let data = device_remove::data_dir(args.data_dir.as_deref())?;
     for storage in &device.storages {
@@ -704,10 +728,13 @@ fn forget(db: &mut LibraryDb, args: &ForgetArgs) -> Result<(), Failure> {
             continue;
         };
         let name = one_line(&device.nickname);
+        // The same folders, or the command would not find that job.
+        let dirs = given("--library-dir", all.library_dir.as_deref())
+            + &given("--data-dir", args.data_dir.as_deref());
         if undoing {
             return Err(fail(format!(
                 "the undo of a job of {name} is not finished: finish it with \
-                 `coverly undo --job {job}`"
+                 `coverly undo --job {job}{dirs}`"
             )));
         }
         let how = match kind {
@@ -716,8 +743,8 @@ fn forget(db: &mut LibraryDb, args: &ForgetArgs) -> Result<(), Failure> {
         };
         return Err(fail(format!(
             "a job of {name} is not finished: go on with it with \
-             `coverly device {how} {} --apply --resume {job}`, or undo it with \
-             `coverly undo --job {job}`",
+             `coverly device {how} {} --apply --resume {job}{dirs}`, or undo it with \
+             `coverly undo --job {job}{dirs}`",
             device.id,
         )));
     }

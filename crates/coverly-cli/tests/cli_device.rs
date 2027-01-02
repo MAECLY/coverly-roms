@@ -1899,6 +1899,17 @@ fn an_undo_that_stopped_is_only_undone() {
     // To forget it, the way that does not go on is not told.
     let forget = (c.writes(&["device", "forget", &id]).assert()).code(1);
     forget.stderr(contains(format!("coverly undo --job {job}")).and(contains("--resume").not()));
+    // Its folders go with it, for a shell to take each as one word.
+    let apart = c.base.join("my data");
+    std::fs::rename(c.base.join("app/data"), &apart).unwrap();
+    let mut forget = c.run(&["device", "forget", &id]);
+    let word = match cfg!(windows) {
+        true => format!("\"{}\"", apart.display()),
+        false => format!("'{}'", apart.display()),
+    };
+    let told = contains(format!(" --data-dir {word}`")).and(contains(" --library-dir "));
+    (forget.arg("--data-dir").arg(&apart).assert().code(1)).stderr(told);
+    std::fs::rename(&apart, c.base.join("app/data")).unwrap();
     let undo = ["undo", "--job", &job, "--yes-this-card"];
     c.writes(&undo).assert().success();
     let names = |card| others(&c, card).into_keys().collect::<Vec<_>>();
