@@ -6,7 +6,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::bring::BesideGame;
 use super::choice::{
@@ -400,19 +400,30 @@ pub(super) fn read_and_keep(
         Evidence::Full { crc32, .. } => crc32,
         _ => 0,
     };
-    keep_evidence(db, storage_id, system, t, crc)?;
+    note_evidence(system, t, crc)?.store(db.conn(), &Rows::Card(storage_id))?;
     Ok(crc32)
 }
 
-/// Stores the checksum `full` of a file in every row that has it. Nothing of
-/// it is read if what its kind says was known.
-pub(super) fn keep_evidence(
-    db: &LibraryDb,
-    storage_id: &str,
-    system: &str,
-    t: ToRead,
-    full: Evidence,
-) -> Result<(), DeviceError> {
+/// What is known of a file, to be stored.
+pub(super) struct Noted {
+    root: Option<String>,
+    rel_path: String,
+    size: i64,
+    mtime_ns: i64,
+    json: Option<String>,
+}
+
+/// Which rows of a file of a card: a disc of two lists has one in each game.
+pub(super) enum Rows<'a> {
+    /// All of this card, which takes longer the more games it has.
+    Card(&'a str),
+    /// The ones of these games of the card.
+    Games(&'a [String]),
+}
+
+/// The checksum `full` of a file with what its kind says, for which it is
+/// opened only if it was not known. Nothing is stored.
+pub(super) fn note_evidence(system: &str, t: ToRead, full: Evidence) -> Result<Noted, DeviceError> {
     let mut known = match t.known.filter(FileEvidence::is_read) {
         Some(known) => known,
         None => learn_file(&t.at, system, t.size, t.mtime_ns, t.only_track)?
@@ -420,25 +431,61 @@ pub(super) fn keep_evidence(
     };
     known.items.retain(|e| !matches!(e, Evidence::Full { .. }));
     known.items.push(full);
-    let json = evidence_json(&Some(known))?;
-    let size = i64::try_from(t.size).unwrap_or(i64::MAX);
-    match t.root {
-        // A disc of two lists has a row in each.
-        None => db.conn().execute(
-            "UPDATE device_files SET evidence_json = ?1, evidence_from = 'read'
-                 WHERE rel_path = ?2 AND size = ?3 AND mtime_ns = ?4 AND device_game_id IN
-                   (SELECT id FROM device_games WHERE storage_id = ?5)",
-            params![json, t.rel_path, size, t.mtime_ns, storage_id],
-        )?,
-        Some(root) => db.conn().execute(
-            "INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
-                 SELECT id, ?2, ?3, ?4, ?1 FROM roots WHERE id = ?5
-                 ON CONFLICT (root_id, rel_path) DO UPDATE SET size = excluded.size,
-                   mtime_ns = excluded.mtime_ns, evidence_json = excluded.evidence_json",
-            params![json, t.rel_path, size, t.mtime_ns, root],
-        )?,
-    };
-    Ok(())
+    Ok(Noted {
+        json: evidence_json(&Some(known))?,
+        size: i64::try_from(t.size).unwrap_or(i64::MAX),
+        root: t.root,
+        rel_path: t.rel_path,
+        mtime_ns: t.mtime_ns,
+    })
+}
+
+impl Noted {
+    /// Stores it: of a file of the card in `rows`, if they still say that it
+    /// is that one.
+    pub(super) fn store(&self, conn: &Connection, rows: &Rows<'_>) -> Result<(), DeviceError> {
+        let (json, rel, size, mtime) = (&self.json, &self.rel_path, self.size, self.mtime_ns);
+        if let Some(root) = &self.root {
+            conn.prepare_cached(
+                "INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
+                   SELECT id, ?2, ?3, ?4, ?1 FROM roots WHERE id = ?5
+                   ON CONFLICT (root_id, rel_path) DO UPDATE SET size = excluded.size,
+                     mtime_ns = excluded.mtime_ns, evidence_json = excluded.evidence_json",
+            )?
+            .execute(params![json, rel, size, mtime, root])?;
+            return Ok(());
+        }
+        match rows {
+            Rows::Card(storage) => {
+                conn.prepare_cached(
+                    "UPDATE device_files SET evidence_json = ?1, evidence_from = 'read'
+                       WHERE rel_path = ?2 AND size = ?3 AND mtime_ns = ?4 AND device_game_id IN
+                         (SELECT id FROM device_games WHERE storage_id = ?5)",
+                )?
+                .execute(params![json, rel, size, mtime, storage])?;
+            }
+            Rows::Games(games) => {
+                let mut one = conn.prepare_cached(
+                    "UPDATE device_files SET evidence_json = ?1, evidence_from = 'read'
+                       WHERE device_game_id = ?5 AND rel_path = ?2 AND size = ?3
+                         AND mtime_ns = ?4",
+                )?;
+                for game in *games {
+                    one.execute(params![json, rel, size, mtime, game])?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The locations that are connected, and where.
+pub(super) fn connected_roots(
+    db: &LibraryDb,
+    env: &ReadEnv,
+) -> Result<HashMap<String, PathBuf>, DeviceError> {
+    let all = db.roots(env.resolver)?.into_iter();
+    Ok(all.filter_map(|r| Some((r.id, r.path?))).collect())
 }
 
 /// The files of a game of the library whose location is connected.
@@ -447,10 +494,16 @@ pub(super) fn library_whole(
     id: &str,
     env: &ReadEnv,
 ) -> Result<Vec<ToRead>, DeviceError> {
-    let roots: HashMap<String, PathBuf> = (db.roots(env.resolver)?.into_iter())
-        .filter_map(|r| Some((r.id, r.path?)))
-        .collect();
-    let mut query = db.conn().prepare(
+    library_files(db, id, &connected_roots(db, env)?)
+}
+
+/// [`library_whole`], with the locations already found.
+pub(super) fn library_files(
+    db: &LibraryDb,
+    id: &str,
+    roots: &HashMap<String, PathBuf>,
+) -> Result<Vec<ToRead>, DeviceError> {
+    let mut query = db.conn().prepare_cached(
         "SELECT f.root_id, f.rel_path, f.size, f.mtime_ns, e.evidence_json
          FROM files f LEFT JOIN file_evidence e ON e.root_id = f.root_id
            AND e.rel_path = f.rel_path AND e.size = f.size AND e.mtime_ns = f.mtime_ns

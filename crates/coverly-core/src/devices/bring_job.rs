@@ -9,11 +9,11 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rusqlite::OptionalExtension;
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::bring::{
-    only_litter, plan_bring, BringLeg, BringPlan, BringQuery, BroughtGame, NotBrought,
+    only_litter, plan_bring, BesideGame, BringLeg, BringPlan, BringQuery, BroughtGame, NotBrought,
     NotBroughtGame,
 };
 use super::card_file::WriteEnv;
@@ -25,7 +25,9 @@ use super::kept::kept_games;
 use super::lease::StorageLease;
 use super::leave::{hold_to_read, OpenCard};
 use super::may_go::{is_as, same_bytes, Came as Brought, MayGo, Places};
-use super::pairs::{keep_evidence, library_whole, pair_games, pass_to, ToRead};
+use super::pairs::{
+    connected_roots, library_files, note_evidence, pair_games, pass_to, Noted, Rows, ToRead,
+};
 use super::read::{unix_now, ReadEnv};
 use super::resume::storage_of;
 use super::{real_file, DeviceError, NoWay, Spot};
@@ -1157,9 +1159,41 @@ pub(super) fn rescan(db: &mut LibraryDb, env: &BringEnv, root_id: &str) -> Resul
     Ok(())
 }
 
+/// After this many games [`link`] writes what it has.
+const LINKED_AT_ONCE: usize = 64;
+
+/// What [`link`] has of some games, to be written at once.
+#[derive(Default)]
+struct Linked {
+    games: usize,
+    /// With the games of the card that have the file.
+    files: Vec<(Noted, Vec<String>)>,
+    /// A game of the card, the one it was beside, and the one it is now.
+    passed: Vec<(String, BesideGame, String)>,
+}
+
+impl Linked {
+    fn write(&mut self, db: &LibraryDb) -> Result<(), DeviceError> {
+        let now = std::mem::take(self);
+        if now.files.is_empty() && now.passed.is_empty() {
+            return Ok(());
+        }
+        let tx = Transaction::new_unchecked(db.conn(), TransactionBehavior::Immediate)?;
+        for (id, beside, new) in &now.passed {
+            pass_to(&tx, id, beside, new)?;
+        }
+        for (noted, games) in &now.files {
+            noted.store(&tx, &Rows::Games(games))?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
 /// Notes the checksum that the copy got of each file, on the card and in the
 /// library, if both are still as they were then. `files`: by the id of its
-/// game on the card.
+/// game on the card. The files are looked at with nobody waiting, and what was
+/// seen is written for some games at a time.
 fn link(
     db: &mut LibraryDb,
     env: &BringEnv,
@@ -1178,27 +1212,39 @@ fn link(
         cancel: env.cancel,
     };
     let in_library = game_of_file(db, &leg.root_id)?;
+    let mut roots = connected_roots(db, &read)?;
+    roots.retain(|id, _| *id == leg.root_id);
     let root = &leg.plan.target_root;
-    let tx = db.conn().unchecked_transaction()?;
     let now = unix_now();
-    let keep = |system: &str, t: ToRead, fp: &Fingerprint| -> Result<(), DeviceError> {
+    let note = |system: &str, t: ToRead, fp: &Fingerprint| -> Result<Option<Noted>, DeviceError> {
         let (Some(crc32), true) = (
             fp.crc32,
             t.size == fp.size && same_time(t.mtime_ns, fp.mtime_ns),
         ) else {
-            return Ok(());
+            return Ok(None);
         };
         let full = Evidence::Full {
             crc32,
             read_at: now,
         };
-        match keep_evidence(db, &storage, system, t, full) {
+        match note_evidence(system, t, full) {
             // It changed since: it is read when it is compared.
-            Err(DeviceError::Changed | DeviceError::Io(_)) => Ok(()),
-            other => other,
+            Err(DeviceError::Changed | DeviceError::Io(_)) => Ok(None),
+            other => other.map(Some),
         }
     };
-    for g in kept_games(db, &storage)? {
+    let kept = kept_games(db, &storage)?;
+    let mut games_of: HashMap<&str, Vec<String>> = HashMap::new();
+    for g in &kept {
+        for f in &g.files {
+            games_of.entry(&f.rel_path).or_default().push(g.id.clone());
+        }
+    }
+    let beside: HashMap<&str, &BesideGame> = (leg.games.iter())
+        .filter_map(|b| Some((&*b.id, b.beside.as_ref()?)))
+        .collect();
+    let mut linked = Linked::default();
+    for g in &kept {
         let Some(files) = files.get(&*g.id) else {
             continue;
         };
@@ -1216,36 +1262,40 @@ fn link(
                 known: f.evidence.clone(),
                 only_track: single,
             };
-            keep(&g.system_id, t, fp)?;
+            if let Some(noted) = note(&g.system_id, t, fp)? {
+                let games = games_of.get(&*f.rel_path).cloned().unwrap_or_default();
+                linked.files.push((noted, games));
+            }
         }
         let places: HashMap<String, &Fingerprint> = (files.iter())
             .map(|(c, fp)| (crate::library::snapshot::rel(&c.target, root), fp))
             .collect();
         let ids: HashSet<&String> = (places.keys().filter_map(|rel| in_library.get(rel))).collect();
-        let beside = (leg.games.iter())
-            .find(|b| b.id == g.id)
-            .and_then(|b| b.beside.as_ref());
-        if let (Some(beside), 1) = (beside, ids.len()) {
+        if let (Some(beside), 1) = (beside.get(&*g.id), ids.len()) {
             for new in &ids {
-                pass_to(&tx, &g.id, beside, new)?;
+                let passed = (g.id.clone(), (*beside).clone(), (*new).clone());
+                linked.passed.push(passed);
             }
         }
         for id in ids {
-            let mut all = library_whole(db, id, &read)?;
+            let mut all = library_files(db, id, &roots)?;
             let single = only_track(&g.system_id, all.iter().map(|t| &*t.rel_path));
             all.iter_mut().for_each(|t| t.only_track = single);
-            for t in all
-                .into_iter()
-                .filter(|t| t.root.as_deref() == Some(&*leg.root_id))
-            {
-                if let Some(fp) = places.get(&t.rel_path) {
-                    keep(&g.system_id, t, fp)?;
+            for t in all {
+                let Some(fp) = places.get(&t.rel_path) else {
+                    continue;
+                };
+                if let Some(noted) = note(&g.system_id, t, fp)? {
+                    linked.files.push((noted, Vec::new()));
                 }
             }
         }
+        linked.games += 1;
+        if linked.games >= LINKED_AT_ONCE {
+            linked.write(db)?;
+        }
     }
-    tx.commit()?;
-    Ok(())
+    linked.write(db)
 }
 
 /// The game that each file of a location is of.

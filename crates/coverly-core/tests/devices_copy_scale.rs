@@ -20,7 +20,7 @@ mod pair;
 use std::cell::Cell;
 use std::fs::File;
 use std::rc::Rc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use copying::{at_each, borrowed, png, small, Copying};
@@ -31,6 +31,7 @@ use coverly_core::devices::read::ReadEnv;
 use coverly_core::devices::resume::resume_copy;
 use coverly_core::devices::undo::undo_copy;
 use coverly_core::devices::view::{RowsQuery, Status};
+use coverly_core::library::LibraryDb;
 use devices_fx::noise;
 use pair::all;
 
@@ -235,6 +236,46 @@ fn twelve_thousand_rows_with_what_changed() {
     }
     let (_, took) = timed("the plan of a copy", || c.plan());
     assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+/// The longest time in a row that nobody else can write in the library.
+#[test]
+#[ignore = "figures"]
+fn an_import_does_not_keep_others_waiting() {
+    const N: usize = 1_500;
+    let there: Vec<(String, Vec<u8>)> = (small(N).into_iter())
+        .map(|(name, bytes)| (format!("roms/{name}"), bytes))
+        .collect();
+    let mut c = Copying::new(&[], &borrowed(&there));
+    let file = LibraryDb::path_in(&c.p.path("db"));
+    let over = AtomicBool::new(false);
+    let longest = std::thread::scope(|s| {
+        let other = s.spawn(|| {
+            let db = rusqlite::Connection::open(file).unwrap();
+            db.busy_timeout(Duration::ZERO).unwrap();
+            let (mut longest, mut free) = (Duration::ZERO, Instant::now());
+            while !over.load(Ordering::Relaxed) {
+                if db.execute_batch("BEGIN IMMEDIATE; ROLLBACK").is_ok() {
+                    longest = longest.max(free.elapsed());
+                    free = Instant::now();
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            longest
+        });
+        let report = bringing::bring(&mut c);
+        over.store(true, Ordering::Relaxed);
+        assert_eq!(report.games.len(), N);
+        other.join().unwrap()
+    });
+    println!("others waited at most {longest:.2?}");
+    assert!(longest < Duration::from_secs(1), "{longest:?}");
+    let unread: i64 = c.count(
+        "SELECT (SELECT count(*) FROM device_files WHERE evidence_json NOT LIKE '%full%')
+              + (SELECT count(*) FROM files) - (SELECT count(*) FROM file_evidence
+                                                WHERE evidence_json LIKE '%full%')",
+    );
+    assert_eq!(unread, 0);
 }
 
 #[test]
