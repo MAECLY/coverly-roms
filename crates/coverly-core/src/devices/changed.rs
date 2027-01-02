@@ -97,7 +97,8 @@ pub(super) fn tell_what_was_left(
             let own = Some((&*own.id, &*own.rel_path));
             let (changed, both) = changes(conn, systems.get(&r.system_id), there, own)?;
             if changed {
-                (r.status, r.changed_both) = (Status::Changed, both);
+                (r.status, r.told) = (Status::Changed, Status::Changed);
+                r.changed_both = both;
             }
         }
     }

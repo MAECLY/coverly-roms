@@ -202,6 +202,10 @@ pub struct RowSide {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DeviceRow {
     pub status: Status,
+    /// `status` without looking at whether a side is cut: what is known of
+    /// the pair.
+    #[serde(skip)]
+    pub told: Status,
     pub proof: Option<Proof>,
     /// Both sides are known to be whole.
     pub whole: bool,
@@ -590,28 +594,27 @@ pub(super) fn compared(
             }
         };
         let pending = !k.holds || own.is_some() || theirs.is_some();
-        let status = if device.incomplete || other.as_ref().is_some_and(|o| o.incomplete) {
-            Status::Incomplete
-        } else {
-            match (lib, k.relation.as_deref().filter(|_| k.holds)) {
-                (Some(_), Some("same")) => Status::Same,
-                (Some(_), Some("other-format")) => Status::OtherFormat,
-                (Some(_), Some("other-version")) => Status::OtherVersion,
-                (Some(_), _) if pending => Status::Unchecked,
-                (Some(_), _) => Status::Unsure,
-                // Where the library has nothing there is nothing to read.
-                (None, _) if pending && !k.by_user && in_library.contains(&*k.side.system) => {
-                    Status::Unchecked
-                }
-                (None, _) => Status::OnlyDevice,
+        let told = match (lib, k.relation.as_deref().filter(|_| k.holds)) {
+            (Some(_), Some("same")) => Status::Same,
+            (Some(_), Some("other-format")) => Status::OtherFormat,
+            (Some(_), Some("other-version")) => Status::OtherVersion,
+            (Some(_), _) if pending => Status::Unchecked,
+            (Some(_), _) => Status::Unsure,
+            // Where the library has nothing there is nothing to read.
+            (None, _) if pending && !k.by_user && in_library.contains(&*k.side.system) => {
+                Status::Unchecked
             }
+            (None, _) => Status::OnlyDevice,
         };
+        let is_cut = device.incomplete || other.as_ref().is_some_and(|o| o.incomplete);
+        let status = if is_cut { Status::Incomplete } else { told };
         let unread = |file: Option<&str>| {
             file.filter(|_| status == Status::Unchecked)
                 .map(str::to_string)
         };
         rows.push(DeviceRow {
             status,
+            told,
             unread_library: unread(theirs),
             unread_device: unread(own),
             proof: (k.proof.as_deref().filter(|_| k.holds)).and_then(Proof::parse),
@@ -659,17 +662,18 @@ pub(super) fn compared(
         let theirs = (of_device.of(system, content)).or_else(|| own_twins.held_by(system, content));
         let in_doubt =
             (own.is_some() || theirs.is_some()) && on_device.contains(lib.system.as_str());
-        let status = match in_doubt {
-            _ if lib.cut => Status::Incomplete,
+        let told = match in_doubt {
             true => Status::Unchecked,
             false => Status::OnlyLibrary,
         };
+        let status = if lib.cut { Status::Incomplete } else { told };
         let unread = |file: Option<&str>| {
             file.filter(|_| status == Status::Unchecked)
                 .map(str::to_string)
         };
         rows.push(DeviceRow {
             status,
+            told,
             unread_library: unread(own),
             unread_device: unread(theirs),
             proof: None,

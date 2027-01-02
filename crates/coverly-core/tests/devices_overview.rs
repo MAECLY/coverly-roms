@@ -7,10 +7,13 @@ mod library_fx;
 #[path = "devices_fx/pair.rs"]
 mod pair;
 
+use coverly_core::consoles::testing::nsp;
 use coverly_core::devices::overview::{overview, Cell, Line, Only, Overview, OverviewQuery};
+use coverly_core::devices::pairs::pair_by_hand;
 use coverly_core::devices::store::{DevicePatch, SystemPatch};
+use coverly_core::devices::view::Status;
 use coverly_core::devices::Device;
-use devices_fx::{noise, put, tree, T};
+use devices_fx::{noise, put, tree, zip_of, T};
 use library_fx::rescan;
 use pair::Pair;
 
@@ -289,4 +292,149 @@ fn a_game_that_left_the_library_is_only_on_the_device() {
     assert_eq!(b.len(), 1);
     assert!(b[0].game.is_none());
     assert_eq!(b[0].cells[0], Cell::OnlyDevice);
+}
+
+fn column(o: &Overview, key: &str) -> serde_json::Value {
+    serde_json::to_value(&o.devices[0]).unwrap()[key].clone()
+}
+
+fn first(o: &Overview) -> &'static str {
+    o.rows[0].cells[0].as_str()
+}
+
+/// The pair is by name only, and the one of the device ends too soon.
+#[test]
+fn a_cut_one_that_is_not_sure_only_may_be_there() {
+    let title = "Game [0100000000010000][v0]";
+    let good = nsp(&[("a.tik", &[1; 704]), ("b.nca", &noise(50_000))]).bytes();
+    let rel = format!("switch/{title}.nsp");
+    let mut p = Pair::new(&[(&rel, &good)]);
+    let cut = &good[..good.len() / 3];
+    put(&p.path("One"), &format!("roms/{rel}"), cut, T);
+    let one = p.compared("One");
+    // Its own table says the same as before.
+    assert_eq!(p.only(&one).status, Status::Incomplete);
+    let o = of(&p);
+    assert_eq!(first(&o), "unsure");
+    assert!(titles(&o, Only::In(one.id.clone())).is_empty());
+    assert!(titles(&o, Only::Nowhere).is_empty());
+    assert_eq!((o.devices[0].on.len(), o.devices[0].maybe.len()), (0, 1));
+
+    // Known to be that game, and cut there.
+    let id = p.only(&one).device.unwrap().id;
+    let sql = "UPDATE device_games SET relation = 'same' WHERE id = ?1";
+    p.f.db.conn().execute(sql, [&id]).unwrap();
+    let o = of(&p);
+    assert_eq!(first(&o), "incomplete");
+    assert_eq!(titles(&o, Only::In(one.id)).len(), 1);
+}
+
+/// The column is of the device: what the library has cut is not told there.
+#[test]
+fn a_cut_of_the_library_is_not_told_of_the_device() {
+    let good = nsp(&[("a.tik", &[1; 704]), ("b.nca", &noise(50_000))]).bytes();
+    let rel = "switch/Game [0100000000010000][v0].nsp";
+    let mut p = Pair::new(&[(rel, &good[..good.len() / 3])]);
+    put(&p.path("One"), &format!("roms/{rel}"), &good, T);
+    let one = p.compared("One");
+    let row = p.only(&one);
+    assert_eq!(row.status, Status::Incomplete);
+    assert!(row.library.unwrap().incomplete && !row.device.unwrap().incomplete);
+    assert_eq!(first(&of(&p)), "unsure");
+    let sql = "UPDATE device_games SET relation = 'other-version'";
+    p.f.db.conn().execute(sql, []).unwrap();
+    assert_eq!(first(&of(&p)), "other-version");
+}
+
+/// Nobody knows whether the library has it, and it is there for certain.
+#[test]
+fn a_game_without_a_pair_is_on_its_device() {
+    let mut p = Pair::new(&[("gba/Zip.zip", &zip_of("Zip.gba", &noise(5_000)))]);
+    let mut other = noise(5_000);
+    *other.last_mut().unwrap() ^= 1;
+    put(&p.path("One"), "roms/gba/Hack.gba", &other, T);
+    put(&p.path("One"), "roms/gba/Sure.gba", &noise(900_000), T);
+    let one = p.compared("One");
+    let o = of(&p);
+    assert_eq!(titles(&o, Only::In(one.id.clone())), ["Hack", "Sure"]);
+    assert_eq!(titles(&o, Only::OnlyOnDevices), ["Sure"]);
+    assert_eq!(column(&o, "unsettled"), 1);
+    // Read whole, it is another game.
+    p.twins(&one);
+    let o = of(&p);
+    assert_eq!(titles(&o, Only::OnlyOnDevices), ["Hack", "Sure"]);
+    assert_eq!(column(&o, "unsettled"), 0);
+}
+
+#[test]
+fn what_the_user_paired_is_there() {
+    let mut p = Pair::new(&[("gba/A.gba", &noise(500)), ("gba/B.gba", &noise(600))]);
+    put(&p.path("One"), "roms/gba/Another.gba", &noise(900), T);
+    put(&p.path("Two"), "roms/gba/A.gba", &noise(500), T);
+    let (one, two) = (p.compared("One"), p.compared("Two"));
+    let ids = library_fx::ids(&p.f, &["gba/A.gba"]);
+    let rows = p.rows(&one).rows;
+    let there = (rows.iter().find_map(|r| r.device.as_ref())).unwrap();
+    pair_by_hand(&mut p.f.db, &there.id, Some(&ids[0])).unwrap();
+    let paired = p.rows(&one).rows.into_iter().find(|r| r.by_user).unwrap();
+    assert!(matches!(paired.status, Status::Unsure | Status::Unchecked));
+    let o = of(&p);
+    assert_eq!(o.rows[0].cells[0].as_str(), "by-user");
+    assert_eq!(titles(&o, Only::In(one.id)), ["A"]);
+    assert_eq!(titles(&o, Only::In(two.id)), ["A"]);
+    assert_eq!((o.devices[0].on.len(), o.devices[0].maybe.len()), (1, 0));
+    // It says nothing of the bytes: nobody knows that they are different.
+    assert!(titles(&o, Only::Different).is_empty());
+}
+
+#[test]
+fn a_doubt_stays_with_its_system_off() {
+    let mut p = Pair::new(&[("gba/Zip.zip", &zip_of("Zip.gba", &noise(5_000)))]);
+    put(&p.path("One"), "roms/gba/Loose.gba", &noise(5_000), T);
+    let one = p.compared("One");
+    turn_off(&mut p, &one, "gba");
+    let o = of(&p);
+    assert_eq!(first(&o), "compare-again");
+    assert!(titles(&o, Only::Nowhere).is_empty());
+    assert_eq!(o.devices[0].maybe.len(), 1);
+    assert_eq!(column(&o, "off"), serde_json::json!(["gba"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_links_that_were_not_read_are_told() {
+    let mut p = Pair::new(&[("gba/A.gba", &noise(500))]);
+    put(&p.path("One"), "roms/nes/B.nes", &noise(600), T);
+    put(&p.path("elsewhere"), "A.gba", &noise(500), T);
+    let to = p.path("One/roms/gba");
+    std::os::unix::fs::symlink(p.path("elsewhere"), to).unwrap();
+    p.compared("One");
+    let links = serde_json::json!(["roms/gba"]);
+    assert_eq!(column(&of(&p), "skipped_links"), links);
+}
+
+/// An update without its game in the library, and with it on the card: it is
+/// there, as a part of the game.
+#[test]
+fn an_update_beside_its_game_on_the_card() {
+    let (base, update) = ("0100000000010000", "0100000000010800");
+    let file = |id: &str, n: usize| {
+        let ticket = format!("{id}0000000000000001.tik");
+        nsp(&[(&*ticket, &[1; 704]), ("b.nca", &noise(4000 + n))]).bytes()
+    };
+    let (b, u) = (
+        format!("switch/Game/Game [{base}][v0].nsp"),
+        format!("switch/Game/Updates/Game [{update}][v65536].nsp"),
+    );
+    let mut p = Pair::new(&[(&u, &file(update, 2))]);
+    put(&p.path("One"), &format!("roms/{b}"), &file(base, 1), T);
+    put(&p.path("One"), &format!("roms/{u}"), &file(update, 2), T);
+    p.compared("One");
+    // Nobody compared it with what is beside the game.
+    let o = of(&p);
+    assert_eq!(
+        (o.rows[0].game.is_some(), first(&o)),
+        (true, "compare-again")
+    );
+    assert!(titles(&o, Only::Nowhere).is_empty());
 }

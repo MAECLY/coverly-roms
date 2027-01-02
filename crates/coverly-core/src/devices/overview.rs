@@ -2,11 +2,11 @@
 //! (devices spec §9.3). It is what was last read and compared: it looks at no
 //! card, and what is not known is never told as «not there».
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::view::{compared, fold, sides, Library, Status};
+use super::view::{compared, fold, sides, DeviceRow, Library, Status};
 use super::DeviceError;
 use crate::library::LibraryDb;
 
@@ -19,6 +19,9 @@ pub enum Cell {
     Changed,
     OtherFormat,
     OtherVersion,
+    /// The user said that it is that game; whether its bytes are the same
+    /// is not known.
+    ByUser,
     Incomplete,
     /// It is there, and is no game of the library.
     OnlyDevice,
@@ -35,11 +38,12 @@ pub enum Cell {
 }
 
 impl Cell {
-    pub const ALL: [Cell; 12] = [
+    pub const ALL: [Cell; 13] = [
         Cell::Same,
         Cell::Changed,
         Cell::OtherFormat,
         Cell::OtherVersion,
+        Cell::ByUser,
         Cell::Incomplete,
         Cell::OnlyDevice,
         Cell::Unsure,
@@ -56,6 +60,7 @@ impl Cell {
             Cell::Changed => "changed",
             Cell::OtherFormat => "other-format",
             Cell::OtherVersion => "other-version",
+            Cell::ByUser => "by-user",
             Cell::Incomplete => "incomplete",
             Cell::OnlyDevice => "only-device",
             Cell::Unsure => "unsure",
@@ -67,9 +72,15 @@ impl Cell {
         }
     }
 
-    /// Of a game that is on the device.
-    fn there(status: Status) -> Cell {
-        match status {
+    /// Of a row with something on the device. Its cut counts when it is
+    /// known to be that game, and the one of the library is not told here.
+    fn there(row: &DeviceRow) -> Cell {
+        let known = row.by_user || !matches!(row.told, Status::Unsure | Status::Unchecked);
+        if known && row.device.as_ref().is_some_and(|d| d.incomplete) {
+            return Cell::Incomplete;
+        }
+        match row.told {
+            Status::Unsure | Status::Unchecked if row.by_user => Cell::ByUser,
             Status::Same => Cell::Same,
             Status::Changed => Cell::Changed,
             Status::OtherFormat => Cell::OtherFormat,
@@ -104,6 +115,12 @@ pub struct Column {
     pub on: Vec<String>,
     #[serde(skip)]
     pub maybe: Vec<String>,
+    /// How many of its games have no pair, and may be of the library.
+    pub unsettled: usize,
+    /// The links that were not followed: what is in them is not known.
+    pub skipped_links: Vec<String>,
+    /// The systems that the user does not take there.
+    pub off: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -137,11 +154,12 @@ impl Line {
 pub enum Only {
     #[default]
     All,
-    /// On the device of that id, for certain.
+    /// On the device of that id, for certain; the library may have it or not.
     In(String),
     /// Of the library, and on no device that was read. One that may be on
     /// some device is not.
     Nowhere,
+    /// For certain: one that the library may have is not.
     OnlyOnDevices,
     /// Not the same on every device where it is known.
     Different,
@@ -217,20 +235,33 @@ pub fn overview(db: &LibraryDb) -> Result<Overview, DeviceError> {
         for line in lines.values_mut() {
             line.cells.push(away(&line.system_id));
         }
-        for row in compared(db, device, &sides, &library, &HashSet::new())? {
+        let mut unsettled = 0;
+        let rows = compared(db, device, &sides, &library, &HashSet::new())?;
+        let on_device: HashSet<String> = (rows.iter())
+            .filter(|r| r.device.is_some())
+            .map(|r| r.system_id.clone())
+            .collect();
+        for row in rows {
+            let there = Cell::there(&row);
             let Some(game) = row.library else {
-                let Some(there) = row.device else { continue };
+                let Some(side) = row.device else { continue };
                 let mut cells = vec![Cell::Blank; devices.len()];
-                cells[i] = Cell::there(row.status);
-                alone.push(Line::new(None, row.system_id, there.title, cells));
+                cells[i] = there;
+                unsettled += usize::from(there.may_be_there());
+                alone.push(Line::new(None, row.system_id, side.title, cells));
                 continue;
             };
             let Some(cell) = (lines.get_mut(&*game.id)).and_then(|l| l.cells.last_mut()) else {
                 continue;
             };
             if row.device.is_some() {
-                *cell = (*cell).min(Cell::there(row.status));
-            } else if row.in_doubt && *cell == Cell::NotThere {
+                *cell = (*cell).min(there);
+                continue;
+            }
+            // An update or a DLC without its game: on the device it may be
+            // beside the game, and that is not compared.
+            let doubt = row.in_doubt || (row.alone && on_device.contains(&row.system_id));
+            if doubt && matches!(*cell, Cell::NotThere | Cell::SystemOff) {
                 *cell = Cell::CompareAgain;
             }
         }
@@ -247,6 +278,15 @@ pub fn overview(db: &LibraryDb) -> Result<Overview, DeviceError> {
             last_read_at,
             on: with(Cell::is_there),
             maybe: with(Cell::may_be_there),
+            unsettled,
+            skipped_links: (device.storages.iter())
+                .flat_map(|s| s.skipped_links.iter().cloned())
+                .collect(),
+            off: off
+                .into_iter()
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
         });
     }
     let mut rows: Vec<Line> = lines.into_values().collect();
@@ -274,16 +314,22 @@ impl Overview {
         let any_read = self.devices.iter().any(|d| d.last_read_at.is_some());
         let shown = |l: &Line| match &q.only {
             Only::All => true,
-            Only::In(_) => column.is_some_and(|i| l.cells[i].is_there()),
+            Only::In(_) => column.is_some_and(|i| match l.game {
+                Some(_) => l.cells[i].is_there(),
+                None => l.cells[i] != Cell::Blank,
+            }),
             Only::Nowhere => {
                 let free = |c: &Cell| !c.is_there() && !c.may_be_there();
                 any_read && l.game.is_some() && l.cells.iter().all(free)
             }
-            Only::OnlyOnDevices => l.game.is_none(),
+            Only::OnlyOnDevices => l.game.is_none() && l.cells.iter().any(|c| c.is_there()),
             Only::Different => {
-                let mut known = (l.cells.iter()).filter(|c| c.is_there() || **c == Cell::NotThere);
-                let first = known.next();
-                l.game.is_some() && known.any(|c| Some(c) != first)
+                let mut there = (l.cells.iter()).filter(|c| c.is_there());
+                let lacks = l.cells.contains(&Cell::NotThere) && there.clone().next().is_some();
+                // Of one paired by hand nobody knows whether it is another.
+                let first = there.find(|c| **c != Cell::ByUser);
+                let other = there.any(|c| *c != Cell::ByUser && Some(c) != first);
+                l.game.is_some() && (lacks || other)
             }
         };
         let mut systems: BTreeMap<&str, usize> = BTreeMap::new();
