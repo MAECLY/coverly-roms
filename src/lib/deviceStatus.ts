@@ -18,11 +18,18 @@ type Facts = Pick<
 const PLAIN = {
   'other-format': 'otherFormat',
   'other-version': 'otherVersion',
+  changed: 'changed',
   unsure: 'unsure',
   'only-library': 'onlyLibrary',
   'only-device': 'onlyDevice',
   unchecked: 'unchecked',
 } as const;
+
+/** Known to be another one than the library's, which may go instead. */
+export const isAnother = ({ status }: Pick<DeviceRow, 'status'>): boolean =>
+  status === 'other-version' ||
+  status === 'other-format' ||
+  status === 'changed';
 
 /** The side, or sides, that seem cut. */
 export function cutWhere(row: Pick<DeviceRow, 'library' | 'device'>): string {

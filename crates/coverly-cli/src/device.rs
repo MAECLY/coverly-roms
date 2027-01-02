@@ -1222,6 +1222,15 @@ fn how(r: &DeviceRow) -> String {
     if cut(&r.device) {
         out.push("seems cut on the device".into());
     }
+    if r.status == Status::Changed {
+        out.push(match r.changed_both {
+            true => "Coverly copied it, and both changed since".into(),
+            false => "Coverly copied it, and it changed there since".into(),
+        });
+    }
+    if r.was_in_library {
+        out.push("it was in the library, and is not any more".into());
+    }
     if r.odd_sheet {
         out.push("its disc list names files that are not in its folder".into());
     }

@@ -40,6 +40,7 @@ const TODO = [
   'held',
 ] as const satisfies readonly DeviceTodo[];
 const MORE: readonly DeviceStatus[] = [
+  'changed',
   'other-format',
   'unsure',
   'incomplete',

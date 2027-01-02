@@ -28,6 +28,7 @@ use super::put_back::{restore_rows, Back, Off};
 use super::removal::{plan_removal, NotOut, PlannedOut, RemovalQuery};
 use super::remove::{forget_game, Halt, OutWhy, RemovalReport, Remover};
 use super::resume::is_its_card;
+use super::view::{matching, whole, Status};
 use super::{Device, DeviceError};
 use crate::gamelist::{add, swap_versions, Swapped};
 use crate::library::LibraryDb;
@@ -144,6 +145,16 @@ pub fn plan_change(
         relations.insert(r.get(0)?, r.get(1)?);
     }
     let relation = |id: &str| relations.get(id).and_then(|r| r.as_deref());
+    // What the console changed of what Coverly left is another one too.
+    let changed: HashSet<String> = match removal.games.is_empty() {
+        true => HashSet::new(),
+        false => (matching(db, device, &HashSet::new(), &whole(q.plan.base))?
+            .rows
+            .into_iter())
+        .filter(|r| r.status == Status::Changed)
+        .filter_map(|r| Some(r.device?.id))
+        .collect(),
+    };
 
     let mut left: Vec<NotChangedGame> = (removal.left.into_iter())
         .map(|l| NotChangedGame {
@@ -161,7 +172,8 @@ pub fn plan_change(
     };
     let mut outs: Vec<(PlannedOut, String)> = Vec::new();
     for out in removal.games {
-        let is_other = matches!(relation(&out.id), Some("other-version" | "other-format"));
+        let is_other = matches!(relation(&out.id), Some("other-version" | "other-format"))
+            || changed.contains(&out.id);
         // Two old ones of one game: the second one has nothing to change for.
         let game = out
             .game

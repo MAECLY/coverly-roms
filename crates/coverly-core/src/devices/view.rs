@@ -8,6 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
+use super::changed::tell_what_was_left;
 use super::choice::{
     load_rules, pick_in, resolve, ChoicePart, GameAnswer, Goes, Picked, Rules, Take,
 };
@@ -40,6 +41,8 @@ pub enum Status {
     Same,
     OtherFormat,
     OtherVersion,
+    /// Coverly left it there, and its bytes are others now: they were read.
+    Changed,
     Unsure,
     OnlyLibrary,
     OnlyDevice,
@@ -49,11 +52,12 @@ pub enum Status {
 }
 
 impl Status {
-    pub const ALL: [Status; 8] = [
+    pub const ALL: [Status; 9] = [
         Status::Incomplete,
         Status::Same,
         Status::OtherFormat,
         Status::OtherVersion,
+        Status::Changed,
         Status::Unsure,
         Status::OnlyLibrary,
         Status::OnlyDevice,
@@ -66,6 +70,7 @@ impl Status {
             Status::Same => "same",
             Status::OtherFormat => "other-format",
             Status::OtherVersion => "other-version",
+            Status::Changed => "changed",
             Status::Unsure => "unsure",
             Status::OnlyLibrary => "only-library",
             Status::OnlyDevice => "only-device",
@@ -248,6 +253,10 @@ pub struct DeviceRow {
     pub for_ra: Option<String>,
     /// When it was seen that the user had removed it there, or `instead`.
     pub held_since: Option<i64>,
+    /// Of a changed one: the library's is not what was left there either.
+    pub changed_both: bool,
+    /// Only there: Coverly left it, and the library has it no more.
+    pub was_in_library: bool,
 }
 
 impl DeviceRow {
@@ -630,6 +639,8 @@ pub(super) fn matching(
             instead: None,
             for_ra: None,
             held_since: None,
+            changed_both: false,
+            was_in_library: false,
         });
     }
     for lib in library.values() {
@@ -687,8 +698,12 @@ pub(super) fn matching(
             instead: None,
             for_ra: None,
             held_since: None,
+            changed_both: false,
+            was_in_library: false,
         });
     }
+
+    tell_what_was_left(db.conn(), &device.id, &mut rows)?;
 
     // The systems the user turned off are not compared.
     let off: HashSet<String> = (db.device_systems(device_id)?.into_iter())

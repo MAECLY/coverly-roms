@@ -5079,6 +5079,8 @@ fn device_samples() -> Value {
             instead: (will == Will::Nothing).then(|| "Aurora Tales (Rev 2)".into()),
             for_ra: (will == Will::Copy).then(|| "Aurora Tales (Rev 3)".into()),
             held_since: (will == Will::Held).then_some(1_700_000_000),
+            changed_both: status == Status::Changed,
+            was_in_library: status == Status::OnlyDevice,
             stays: (will == Will::Copy)
                 .then(|| Item {
                     part: ChoicePart::Updates,

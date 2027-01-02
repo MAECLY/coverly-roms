@@ -28,7 +28,9 @@ use coverly_core::devices::finish::{finish_job, FinishEnv};
 use coverly_core::devices::read::ReadEnv;
 use coverly_core::devices::resume::resume_copy;
 use coverly_core::devices::undo::undo_copy;
+use coverly_core::devices::view::{RowsQuery, Status};
 use devices_fx::noise;
+use pair::all;
 
 fn timed<T>(what: &str, f: impl FnOnce() -> T) -> (T, Duration) {
     let since = Instant::now();
@@ -186,4 +188,42 @@ fn one_big_file() {
         );
         assert!(grew < 64 << 20, "{grew}");
     }
+}
+
+/// With each of them left by Coverly, and 500 changed on the console.
+#[test]
+#[ignore = "figures"]
+fn twelve_thousand_rows_with_what_changed() {
+    const N: usize = 12_000;
+    let own = small(N);
+    let there: Vec<(String, Vec<u8>)> = (own.iter().enumerate())
+        .map(|(i, (name, bytes))| {
+            let mut bytes = bytes.clone();
+            if i % 24 == 0 {
+                bytes.extend([7; 50]);
+            }
+            (format!("roms/{name}"), bytes)
+        })
+        .collect();
+    let c = Copying::new(&borrowed(&own), &borrowed(&there));
+    let sql = "INSERT INTO device_left (storage_id, rel_path, game_id, part, size, mtime_ns,
+                 crc32, sha1, verified, job)
+               SELECT g.storage_id, f.rel_path, g.game_id, 'rom', l.size, 1, '00000000', '', 1, 'j'
+               FROM device_files f JOIN device_games g ON g.id = f.device_game_id
+                 JOIN files l ON l.game_id = g.game_id";
+    assert_eq!(c.p.f.db.conn().execute(sql, []).unwrap(), N);
+    // Of the ones that are the same, the sums do not matter.
+    let filter = |status| RowsQuery {
+        status: Some(status),
+        ..all()
+    };
+    for _ in 0..3 {
+        let (rows, took) = timed("the changed ones", || {
+            c.p.page(&c.d, &filter(Status::Changed))
+        });
+        assert_eq!(rows.total, N / 24);
+        assert!(took < Duration::from_millis(100), "{took:?}");
+    }
+    let (_, took) = timed("the plan of a copy", || c.plan());
+    assert!(took < Duration::from_secs(2), "{took:?}");
 }

@@ -162,7 +162,7 @@ fn not_another(row: &DeviceRow) -> &'static str {
     match row.status {
         _ if row.library.is_none() => "no game of the library is known to be it",
         Status::Same => "it is the same one as in the library",
-        Status::OtherVersion | Status::OtherFormat => {
+        Status::OtherVersion | Status::OtherFormat | Status::Changed => {
             "another copy of it there already changes for the one of the library"
         }
         Status::Incomplete => "it, or the one of the library, seems incomplete",

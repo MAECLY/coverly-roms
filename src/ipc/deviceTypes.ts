@@ -238,6 +238,7 @@ export const DEVICE_STATUSES = [
   'same',
   'other-format',
   'other-version',
+  'changed',
   'unsure',
   'only-library',
   'only-device',
@@ -404,6 +405,10 @@ export interface DeviceRow {
   /** When it was seen that the user had removed it there, or `instead`
    * (Unix seconds). */
   held_since: number | null;
+  /** Of a changed one: the library's is not what was left there either. */
+  changed_both: boolean;
+  /** Only there: Coverly left it, and the library has it no more. */
+  was_in_library: boolean;
 }
 
 /** A collection a device follows, with what it holds. */

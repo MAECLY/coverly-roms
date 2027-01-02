@@ -293,13 +293,15 @@ function makeRows(
                   ? 'other-format'
                   : i % 43 === 4
                     ? 'other-version'
-                    : i % 59 === 5
-                      ? 'unsure'
-                      : i % 61 === 7
-                        ? 'incomplete'
-                        : i % 97 === 8
-                          ? 'unchecked'
-                          : 'same';
+                    : i % 97 === 22
+                      ? 'changed'
+                      : i % 59 === 5
+                        ? 'unsure'
+                        : i % 61 === 7
+                          ? 'incomplete'
+                          : i % 97 === 8
+                            ? 'unchecked'
+                            : 'same';
     const both = status !== 'only-library' && status !== 'only-device';
     const cut = status === 'incomplete';
     const library = status === 'only-device' ? null : side('l', i);
@@ -352,6 +354,8 @@ function makeRows(
       instead: null,
       for_ra: null,
       held_since: null,
+      changed_both: false,
+      was_in_library: false,
       status,
       proof,
       whole: status === 'same' && i % 2 === 0,
@@ -398,7 +402,7 @@ function makeRows(
 
 /** What was on both sides stays as it is until the user says more. */
 function goesAtFirst(status: DeviceStatus): DeviceRow['goes'] {
-  return ['same', 'other-format', 'other-version'].includes(status)
+  return ['same', 'other-format', 'other-version', 'changed'].includes(status)
     ? 'as-is'
     : 'no';
 }

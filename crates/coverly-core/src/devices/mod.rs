@@ -12,6 +12,7 @@ mod card_io;
 pub mod card_store;
 pub mod change;
 mod change_back;
+mod changed;
 pub mod choice;
 pub mod compare;
 pub mod copy;
