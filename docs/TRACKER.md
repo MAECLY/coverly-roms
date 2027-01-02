@@ -1296,3 +1296,12 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   - Desde ahora cada paso del test tiene nombre y 90 s de límite. Si se para, `scripts/dev/card-file-dmg.sh` enseña dónde espera cada hilo.
 - **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.
 - **Falta (C2-2):** las pantallas. No se publica una sin la otra.
+
+### 2027-01-01 — Dispositivos en todos los formatos de disco
+
+- `devices_images.rs` corre en CI en cada formato, en un trabajo propio: FAT32, exFAT, ext4, btrfs, XFS, F2FS y NTFS (`ntfs3` y `ntfs-3g`) en Linux; NTFS, FAT32 y exFAT en un VHD en Windows; HFS+ y los dos APFS en macOS. La tabla está en `docs/04-architecture/devices.md`.
+- **Encontrado y corregido:** en una tarjeta que distingue mayúsculas, `Two.gba` y `TWO.gba` no se podían quitar: se decía que sus archivos eran de otro juego.
+- **Encontrado y corregido:** en la línea de comandos, una ruta con acentos escritos de otra forma no se encontraba. Si dos juegos se ven igual, se pide el id.
+- **Encontrado y corregido:** un cambio de versión rechazado pedía `compare --check` también después de hacerlo. Ahora dice qué se sabe.
+- **Corregido:** una tarjeta con archivos de otro usuario ya no manda mirar solo la pestaña de bloqueo.
+- **Sin probar:** NTFS en macOS, FAT16, UDF, carpetas de red y tarjetas de verdad.
