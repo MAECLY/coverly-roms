@@ -135,6 +135,32 @@ pub fn set_step_hook(f: Option<StepHook>) {
     STEP.with(|c| *c.borrow_mut() = f);
 }
 
+/// Told each file before it is read; an error is one of the disk.
+#[cfg(feature = "test-util")]
+pub type ReadHook = Box<dyn FnMut(&Path) -> io::Result<()>>;
+
+#[cfg(feature = "test-util")]
+thread_local! {
+    static READING: std::cell::RefCell<Option<ReadHook>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Test hook, for the calling thread. `None` clears it.
+#[doc(hidden)]
+#[cfg(feature = "test-util")]
+pub fn set_read_hook(f: Option<ReadHook>) {
+    READING.with(|c| *c.borrow_mut() = f);
+}
+
+#[cfg(feature = "test-util")]
+fn reading(path: &Path) -> io::Result<()> {
+    READING.with(|c| c.borrow_mut().as_mut().map_or(Ok(()), |f| f(path)))
+}
+
+#[cfg(not(feature = "test-util"))]
+fn reading(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 #[cfg(feature = "test-util")]
 fn step(at: Step) -> io::Result<()> {
     STEP.with(|c| c.borrow_mut().as_mut().map_or(Ok(()), |f| f(at)))
@@ -276,7 +302,10 @@ impl CardStore for DiskCard<'_> {
             return Ok(None);
         };
         let mut out = Vec::new();
-        match open_rom(&path).and_then(|f| f.take(most).read_to_end(&mut out)) {
+        let read = reading(&path)
+            .and_then(|()| open_rom(&path))
+            .and_then(|f| f.take(most).read_to_end(&mut out));
+        match read {
             Ok(_) => Ok(Some(out)),
             Err(e) => Err(self
                 .watch
@@ -382,14 +411,16 @@ fn look(store: &dyn CardStore, name: CardName) -> Result<Standing, CardFileError
 }
 
 /// A cut can leave the size of a new file over old bytes of the card: those
-/// are ours beside a whole index, which nobody else makes.
+/// are ours beside a whole index, which nobody else makes. So is a file that
+/// the disk does not read any more.
 fn standing(store: &dyn CardStore, name: CardName) -> Result<Standing, CardFileError> {
-    let own = look(store, name)?;
+    let own = look(store, name);
     let beside = |other: CardName| other != name && look(store, other) == Ok(Standing::Whole);
-    if own == Standing::Foreign && (beside(CardName::IndexA) || beside(CardName::IndexB)) {
+    let in_doubt = matches!(own, Ok(Standing::Foreign) | Err(CardFileError::Failed));
+    if in_doubt && (beside(CardName::IndexA) || beside(CardName::IndexB)) {
         return Ok(Standing::Damaged);
     }
-    Ok(own)
+    own
 }
 
 /// The whole copy with the highest number, if any, and whether both are.
