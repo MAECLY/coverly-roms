@@ -146,7 +146,8 @@ with `--json`, `ids` and `art_origins` (its `state` is `current`, `changed`,
 **`device all`:** the library and every device in one table, as they were last
 read, without the cards. `--in DEVICE`, `--nowhere`, `--only-on-devices` or
 `--different`, with `--system`, `--search`, `--limit` and `--json`. What was not
-read whole is never told as `not-there`, and `--nowhere` says what it cannot know.
+read whole is never told as `not-there`, and every filter says what it cannot
+know (`not_known` in `--json`).
 
 **`device add`:** `--profile ID` when its frontend cannot be told,
 `--folder SYSTEM=NAME` (repeatable), `--not-same`/`--is-copy` for a card that

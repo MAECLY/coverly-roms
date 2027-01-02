@@ -149,8 +149,8 @@ con `--json`, `ids` y `art_origins` (su `state` es `current`, `changed`,
 **`device all`:** la biblioteca y todos los dispositivos en una tabla, según la
 última lectura y sin las tarjetas. `--in DISPOSITIVO`, `--nowhere` (en ninguno),
 `--only-on-devices` o `--different`, con `--system`, `--search`, `--limit` y
-`--json`. Lo que no se leyó entero nunca sale como `not-there`, y `--nowhere`
-dice lo que no puede saber.
+`--json`. Lo que no se leyó entero nunca sale como `not-there`, y cada filtro
+dice lo que no puede saber (`not_known` en `--json`).
 
 **`device add`:** `--profile ID` si no se sabe qué usa la consola,
 `--folder SISTEMA=NOMBRE` (repetible), `--not-same`/`--is-copy` para una

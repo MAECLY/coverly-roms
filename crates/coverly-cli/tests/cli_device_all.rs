@@ -225,3 +225,66 @@ fn the_sheet_of_a_game_says_where_it_is() {
     assert_eq!(v["devices"]["on"][0]["nickname"], "Uno");
     assert_eq!(v["devices"]["maybe"], json!([]));
 }
+
+/// What a filter leaves out because nobody knows is told, in both outputs.
+#[test]
+fn a_device_that_was_never_read_is_not_empty() {
+    let (c, uno, dos) = two();
+    let text = contains("No games to show").and(contains("Dos was never read"));
+    c.all(&["--in", &dos]).assert().success().stdout(text);
+    (c.all(&["--in", &uno]).assert().success()).stdout(contains("Dos").count(1));
+    let v = Cards::value(c.all(&["--nowhere"]));
+    assert_eq!(
+        v["not_known"],
+        json!([{ "id": dos, "nickname": "Dos", "never_read": true, "maybe": 0 }])
+    );
+}
+
+#[test]
+fn what_is_known_of_a_device_says_what_may_be_there() {
+    let c = Cards::new();
+    let mut other = noise(70_000);
+    c.put("Library", "gba/Big.gba", 70_000);
+    c.run(&["library", "scan"]).assert().success();
+    other[10] ^= 1;
+    put(&c.volume("Uno"), "roms/gba/Big.gba", &other, T);
+    let uno = c.add("Uno", "Uno", true);
+    let text = contains("No games to show").and(contains("1 game may be on Uno"));
+    c.all(&["--in", &uno]).assert().success().stdout(text);
+    let v = Cards::value(c.all(&["--nowhere"]));
+    assert_eq!(v["not_known"][0]["maybe"], 1);
+}
+
+/// A loose file of the size of one that is in a zip may be that one.
+#[test]
+fn a_game_that_the_library_may_have_is_left_out_and_told() {
+    let (c, uno, _) = two();
+    let mut loose = noise(5_000);
+    loose[9] ^= 1;
+    put(&c.volume("Uno"), "roms/gba/Loose.gba", &loose, T);
+    c.compare(&uno);
+    // It comes to the library after the card was read.
+    let zip = devices_fx::zip_of("Zip.gba", &noise(5_000));
+    put(&c.volume("Library"), "gba/Zip.zip", &zip, T);
+    c.run(&["library", "scan"]).assert().success();
+    assert!(c.titles(&["--only-on-devices"]).is_empty());
+    let text = contains("The library may have 2 games of Uno.");
+    (c.all(&["--only-on-devices"]).assert().success()).stdout(text);
+    assert_eq!(c.titles(&["--in", &uno]), ["A", "Hack", "Loose"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn links_are_told() {
+    let c = Cards::new();
+    c.put("elsewhere", "A.gba", 500);
+    c.put("Uno", "roms/nes/B.nes", 600);
+    std::os::unix::fs::symlink(c.volume("elsewhere"), c.volume("Uno").join("roms/gba")).unwrap();
+    c.add("Uno", "Uno", true);
+    for args in [&[][..], &["--nowhere"]] {
+        let text = contains("Not read on Uno because they are links").and(contains("roms/gba"));
+        c.all(args).assert().success().stdout(text);
+    }
+    let v = Cards::value(c.all(&[]));
+    assert_eq!(v["devices"][0]["skipped_links"], json!(["roms/gba"]));
+}

@@ -2,6 +2,7 @@
 //! table, as they were last read (devices spec §9.3). It needs no card.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use clap::Args;
 use coverly_core::cache::Cache;
@@ -72,6 +73,7 @@ pub(crate) fn all(db: &mut LibraryDb, cache: &Cache, args: &AllArgs) -> Result<(
             "devices": table.devices,
             "rows": page.rows,
             "total": page.total,
+            "not_known": not_known_json(&table),
         }));
     }
     if table.devices.is_empty() {
@@ -96,8 +98,19 @@ pub(crate) fn all(db: &mut LibraryDb, cache: &Cache, args: &AllArgs) -> Result<(
         (shown, total) if shown < total => format!("{shown} of {}\n", games(total)),
         (_, total) => format!("{}\n", games(total)),
     });
-    if args.nowhere {
-        out.push_str(&not_known(&table));
+    for d in &table.devices {
+        if args.nowhere || matches!(&query.only, Only::In(id) if *id == d.id) {
+            out.push_str(&not_known(d));
+        }
+        if args.only_on_devices && d.unsettled > 0 {
+            let name = one_line(&d.nickname);
+            let _ = writeln!(
+                out,
+                "The library may have {} of {name}.",
+                games(d.unsettled)
+            );
+        }
+        out.push_str(&links(d));
     }
     print_stdout(&out)
 }
@@ -129,18 +142,43 @@ fn games(n: usize) -> String {
     }
 }
 
-/// What `--nowhere` leaves out because it cannot tell.
-fn not_known(table: &Overview) -> String {
+/// What a filter leaves out because nobody knows whether it is on `d`.
+fn not_known(d: &Column) -> String {
+    let name = one_line(&d.nickname);
+    match (d.last_read_at, d.maybe.len()) {
+        (None, _) => format!("{name} was never read.\n"),
+        (_, 0) => String::new(),
+        (_, n) => format!("{} may be on {name}.\n", games(n)),
+    }
+}
+
+/// The same, of every device that has any.
+fn not_known_json(table: &Overview) -> Vec<serde_json::Value> {
     (table.devices.iter())
-        .filter_map(|d| {
-            let name = one_line(&d.nickname);
-            match (d.last_read_at, d.maybe.len()) {
-                (None, _) => Some(format!("{name} was never read.\n")),
-                (_, 0) => None,
-                (_, n) => Some(format!("{} may be on {name}.\n", games(n))),
-            }
+        .filter(|d| !not_known(d).is_empty())
+        .map(|d| {
+            json!({
+                "id": d.id,
+                "nickname": d.nickname,
+                "never_read": d.last_read_at.is_none(),
+                "maybe": d.maybe.len(),
+            })
         })
         .collect()
+}
+
+fn links(d: &Column) -> String {
+    if d.skipped_links.is_empty() {
+        return String::new();
+    }
+    let mut out = format!(
+        "Not read on {} because they are links (what is in them may show as not there):\n",
+        one_line(&d.nickname)
+    );
+    for name in &d.skipped_links {
+        let _ = writeln!(out, "  {}", one_line(name));
+    }
+    out
 }
 
 /// The devices of `table` that have the game, and the ones that may.
