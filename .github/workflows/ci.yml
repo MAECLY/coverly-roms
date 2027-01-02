@@ -253,12 +253,12 @@ jobs:
         run: cargo nextest run --config scripts/ci/cargo.toml --workspace
 
       - name: Leave only the crates of others
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.head_ref == 'ci/faster') && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: scripts/ci/trim-target.sh
 
       - name: Save the crates of others
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.head_ref == 'ci/faster') && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -311,12 +311,12 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Leave only the crates of others
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.head_ref == 'ci/faster') && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: scripts/ci/trim-target.sh
 
       - name: Save the crates of others
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.head_ref == 'ci/faster') && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -382,12 +382,12 @@ jobs:
           retention-days: 1
 
       - name: Leave only the crates of others
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.head_ref == 'ci/faster') && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: scripts/ci/trim-target.sh
 
       - name: Save the crates of others
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.head_ref == 'ci/faster') && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -509,12 +509,12 @@ jobs:
           retention-days: 1
 
       - name: Leave only the crates of others
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.head_ref == 'ci/faster') && steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: scripts/ci/trim-target.sh
 
       - name: Save the crates of others
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: (github.ref == 'refs/heads/main' || github.head_ref == 'ci/faster') && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
