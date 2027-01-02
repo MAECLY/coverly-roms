@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use coverly_core::devices::both::{
     keep_answers, plan_both, then_bring, Answer, Answers, BothPlan, BothQuery, Conflict, Shown,
@@ -14,6 +14,7 @@ use coverly_core::devices::copy::CopyReport;
 use coverly_core::devices::follow::Followed;
 use coverly_core::devices::plan::{ArtQuery, PlanQuery};
 use coverly_core::devices::DeviceError;
+use coverly_core::volumes::{MountedVolume, VolumeIdentity, VolumeResolver};
 
 use crate::bringing::{bring_plan, library_layout, Asked};
 use crate::copying::Copying;
@@ -69,12 +70,16 @@ pub fn state(c: &Copying) -> (Trees, Vec<Vec<String>>, Vec<Vec<String>>) {
 }
 
 fn with_query<R>(c: &Copying, f: impl FnOnce(&BothQuery) -> R) -> R {
+    query_at(c, &c.p.f.fake, f)
+}
+
+fn query_at<R>(c: &Copying, volumes: &dyn VolumeResolver, f: impl FnOnce(&BothQuery) -> R) -> R {
     let (layout, none) = (library_layout(), HashSet::new());
     let library_dir: PathBuf = c.p.path("db");
     f(&BothQuery {
         copy: PlanQuery {
             systems: &c.p.systems,
-            resolver: &c.p.f.fake,
+            resolver: volumes,
             roots: &c.roots(),
             base: &all(),
             art: Some(ArtQuery {
@@ -86,7 +91,7 @@ fn with_query<R>(c: &Copying, f: impl FnOnce(&BothQuery) -> R) -> R {
         },
         bring: BringQuery {
             systems: &c.p.systems,
-            resolver: &c.p.f.fake,
+            resolver: volumes,
             layout: &layout,
             also_incomplete: &none,
             other_name: &none,
@@ -102,6 +107,38 @@ pub fn try_both(c: &Copying, a: &Answers) -> Result<BothPlan, DeviceError> {
     let plan = with_query(c, |q| plan_both(&c.p.f.db, &device, &c.card(), a, q));
     assert!(state(c) == before, "a preview wrote something");
     plan
+}
+
+/// The volumes of `c`, and something else that happens each time they are
+/// looked at.
+struct Meanwhile<'a> {
+    real: &'a dyn VolumeResolver,
+    other: &'a (dyn Fn() + Send + Sync),
+}
+
+impl VolumeResolver for Meanwhile<'_> {
+    fn mounted(&self) -> Vec<MountedVolume> {
+        (self.other)();
+        self.real.mounted()
+    }
+
+    fn identity(&self, path: &Path) -> Option<VolumeIdentity> {
+        (self.other)();
+        self.real.identity(path)
+    }
+}
+
+/// The preview while `other` happens.
+pub fn both_while(
+    c: &Copying,
+    a: &Answers,
+    other: &(dyn Fn() + Send + Sync),
+) -> Result<BothPlan, DeviceError> {
+    let device = c.p.f.db.device(&c.d.id).unwrap();
+    let real = &c.p.f.fake;
+    query_at(c, &Meanwhile { real, other }, |q| {
+        plan_both(&c.p.f.db, &device, &c.card(), a, q)
+    })
 }
 
 pub fn both(c: &Copying, a: &Answers) -> BothPlan {

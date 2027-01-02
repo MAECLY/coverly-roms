@@ -553,6 +553,23 @@ fn both_ways_copies_and_then_brings() {
     assert!(c.card().join("roms/gba/A.gba").exists());
 }
 
+/// One that cannot come is told, and the others of its kind come.
+#[test]
+fn both_ways_brings_the_ones_of_a_kind_that_can_come() {
+    let c = Cards::new();
+    c.put("Uno", "roms/dos/GO/GO.EXE", 5000);
+    c.put("Uno", "roms/dos/GO/GO.DAT", 9000);
+    let all = ["--answer", "only-device=bring"];
+    let why = "GO (dos): its folder has 1 file that Coverly does not know";
+    (c.sync(&all).assert().success()).stdout(contains("Not to be brought").and(contains(why)));
+    assert_eq!(Cards::value(c.sync(&all))["left"][0]["title"], "GO");
+    (c.sync(&[&all[..], &["--apply", YES]].concat()).assert())
+        .code(1)
+        .stdout(contains(why))
+        .stderr(contains("1 game not brought"));
+    assert_eq!(c.games().len(), 10);
+}
+
 /// A card that takes nothing stops the copy, and then nothing comes.
 #[cfg(unix)]
 #[test]

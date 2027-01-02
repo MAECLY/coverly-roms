@@ -10,7 +10,7 @@ use coverly_core::cache::Cache;
 use coverly_core::devices::both::{
     self, keep_answers, plan_both, then_bring, Answer, BothPlan, BothQuery, Conflict, ThenBring,
 };
-use coverly_core::devices::bring::BringQuery;
+use coverly_core::devices::bring::{BringQuery, NotBroughtGame};
 use coverly_core::devices::gather::Again;
 use coverly_core::devices::identity::{resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::plan::{
@@ -321,10 +321,12 @@ fn both_ways(
         e => failure(e),
     })?;
     let name = one_line(&target.nickname);
+    let left = cannot_come(&plan, &said);
     let Some(data) = data else {
         return match args.json {
             true => print_json(&json!({
                 "device": target.id,
+                "left": left,
                 "copy": {
                     "games": plan.copy.games,
                     "pictures": plan.copy.pictures,
@@ -336,7 +338,7 @@ fn both_ways(
                 "other_covers": plan.other_covers,
                 "written": false,
             })),
-            false => print_stdout(&both_text(&name, &target.id, &plan)),
+            false => print_stdout(&both_text(&name, &target.id, &plan, &left)),
         };
     };
     // All that can be told before, before anything is written on either side.
@@ -400,6 +402,7 @@ fn both_ways(
             "device": target.id,
             "copy": copied.as_ref().map(|c| &c.json),
             "bring": told.as_ref().map(|t| &t.json),
+            "left": left,
             "not_brought_because": then_said,
             "written": true,
         }))?;
@@ -421,6 +424,7 @@ fn both_ways(
             (None, None) if end.is_ok() => out.push_str("Nothing to bring to the library.\n"),
             (None, None) => {}
         }
+        out.push_str(&device_import::left_text(&left));
         out.push_str(&apart(&target.id, &plan));
         print_stdout(&out)?;
     }
@@ -433,8 +437,33 @@ fn both_ways(
             code: 1,
             message: format!("nothing was brought: {why}"),
         }),
+        None if !left.is_empty() => Err(Failure {
+            code: 1,
+            message: format!("{} not brought", games_text(left.len())),
+        }),
         None => Ok(()),
     }
+}
+
+/// The games that were to come with the others of their kind, and cannot.
+fn cannot_come(plan: &BothPlan, said: &both::Answers) -> Vec<NotBroughtGame> {
+    let asked = |s: &both::Shown| {
+        let of_kind = said.of_kind.get(&s.conflict);
+        matches!(of_kind, Some(Answer::Bring | Answer::BringOtherName))
+            && !said.of_game.contains_key(&s.id)
+            && s.answer == Answer::Leave
+    };
+    (plan.conflicts.iter())
+        .filter(|s| asked(s))
+        .filter_map(|s| {
+            Some(NotBroughtGame {
+                id: s.id.clone(),
+                title: s.title.clone(),
+                system: s.system.clone(),
+                why: s.not_brought.clone()?,
+            })
+        })
+        .collect()
 }
 
 fn kind_text(kind: Conflict) -> &'static str {
@@ -452,14 +481,15 @@ fn kind_text(kind: Conflict) -> &'static str {
     }
 }
 
-fn both_text(name: &str, id: &str, plan: &BothPlan) -> String {
+fn both_text(name: &str, id: &str, plan: &BothPlan, left: &[NotBroughtGame]) -> String {
     let mut out = format!("To the device\n\n{}", copy_text(name, &plan.copy));
     let _ = write!(
         out,
         "\nTo the library\n\n{}",
         device_import::plan_text(&plan.bring, name)
     );
-    out.push_str(&device_import::left_text(&plan.bring.left));
+    let left: Vec<NotBroughtGame> = plan.bring.left.iter().chain(left).cloned().collect();
+    out.push_str(&device_import::left_text(&left));
     if !plan.conflicts.is_empty() {
         let mut lines = vec![["KIND", "GAME", "ANSWER", "MAY BE"]
             .map(String::from)

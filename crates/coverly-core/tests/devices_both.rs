@@ -17,13 +17,16 @@ mod pair;
 mod removing;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use both::{kind, one, pairs, picks, run, run_with, shown, state, try_both};
+use both::{both_while, kind, one, pairs, picks, run, run_with, shown, state, try_both};
 use bringing::{job_of, there, try_undo};
 use copying::{borrowed, once_at, Copying, File, CUE};
 use coverly_core::consoles::testing::{nsp, ps3_sfo};
 use coverly_core::dedupe::source::NoDats;
-use coverly_core::devices::both::{resolve_answers, Answer, Answers, Conflict, Shown, ThenBring};
+use coverly_core::devices::both::{
+    resolve_answers, Answer, Answers, BothPlan, Conflict, Shown, ThenBring,
+};
 use coverly_core::devices::bring::NotBrought;
 use coverly_core::devices::bring_job::BringPaused;
 use coverly_core::devices::choice::{take_all, GameAnswer};
@@ -34,6 +37,7 @@ use coverly_core::devices::read::ReadEnv;
 use coverly_core::devices::undo::undo_copy;
 use coverly_core::devices::view::{DeviceRow, Status, Will};
 use coverly_core::devices::DeviceError;
+use coverly_core::library::LibraryDb;
 use devices_fx::{noise, put, tree, zip_of, T};
 use removing::{contents, look, nothing_is_lost};
 
@@ -323,6 +327,88 @@ fn fifteen_at_once_and_one_on_its_own() {
         };
         assert_eq!(sorted(other.bring), sorted(plan.answers.bring.clone()));
     }
+}
+
+/// Another connection to the library of `c`, that does not wait.
+fn another(c: &Copying) -> rusqlite::Connection {
+    let other = rusqlite::Connection::open(LibraryDb::path_in(&c.p.path("db"))).unwrap();
+    other.busy_timeout(std::time::Duration::ZERO).unwrap();
+    other
+}
+
+/// The answers that are kept in the library, all at once.
+fn kept_answers() -> Answers {
+    Answers {
+        of_kind: [
+            (Conflict::GoneFromDevice, Answer::CopyAgain),
+            (Conflict::Changed, Answer::KeepTheirs),
+            (Conflict::ChangedBoth, Answer::KeepTheirs),
+            (Conflict::OtherVersion, Answer::Both),
+            (Conflict::OtherFormat, Answer::KeepTheirs),
+        ]
+        .into(),
+        ..Answers::default()
+    }
+}
+
+/// The app may be writing while the preview is made, and the other way round.
+#[test]
+fn a_preview_neither_waits_for_others_nor_stops_them() {
+    let c = world();
+    let said = kept_answers();
+    // Of the disk, something else may take some meanwhile.
+    let shown = |p: BothPlan| (p.stamp, p.copy.games, p.conflicts, p.answers);
+    let alone = shown(both::both(&c, &said));
+    assert!(!alone.3.copy_again.is_empty() && !alone.3.both.is_empty());
+
+    // Another one holds the lock all the time.
+    let other = another(&c);
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let plan = both_while(&c, &said, &|| {}).unwrap();
+    other.execute_batch("COMMIT").unwrap();
+    assert_eq!(shown(plan), alone);
+
+    // Another one writes at every step of it, and is never kept waiting.
+    let other = std::sync::Mutex::new(other);
+    let times = AtomicUsize::new(0);
+    let plan = both_while(&c, &said, &|| {
+        let n = times.fetch_add(1, Ordering::Relaxed);
+        let sql = "INSERT OR REPLACE INTO meta (key, value) VALUES ('test', ?1)";
+        other.lock().unwrap().execute(sql, [n.to_string()]).unwrap();
+    })
+    .unwrap();
+    assert!(times.load(Ordering::Relaxed) > 1);
+    assert_eq!(shown(plan), alone);
+
+    // Nothing of it is left for what comes after, and it can be made again.
+    assert!(both::both(&c, &Answers::default()).answers.both.is_empty());
+    assert_eq!(shown(both::both(&c, &said)), alone);
+}
+
+/// One that cannot come does not stop the others of its kind.
+#[test]
+fn an_answer_of_a_kind_is_for_the_ones_that_offer_it() {
+    let rest = rest();
+    let card = [
+        ("roms/nes/New.nes".to_string(), noise(3000)),
+        ("roms/dos/GO/GO.EXE".to_string(), noise(3001)),
+        ("roms/dos/GO/GO.DAT".to_string(), noise(3002)),
+    ];
+    let mut c = Copying::new(&borrowed(&rest), &borrowed(&card));
+    c.copy();
+    look(&mut c);
+    let plan = both::both(&c, &kind(Conflict::OnlyDevice, Answer::Bring));
+    let titles: Vec<&str> = plan.bring.games().map(|g| &*g.title).collect();
+    assert_eq!(titles, ["New"]);
+    let left = plan.conflicts.iter().find(|s| s.title == "GO").unwrap();
+    assert_eq!(left.answer, Answer::Leave);
+    let why = NotBrought::OtherFiles { files: 1 };
+    assert_eq!(left.not_brought, Some(why));
+    // Said of that one, it is an error.
+    let refused = try_both(&c, &one(&left.id, Answer::Bring));
+    assert!(matches!(refused, Err(DeviceError::NotOffered { game }) if game == "GO"));
+    let none = try_both(&c, &kind(Conflict::OnlyDevice, Answer::PutBack));
+    assert!(matches!(none, Err(DeviceError::NotOffered { .. })));
 }
 
 /// «The same with the others» is for the ones that were on screen.

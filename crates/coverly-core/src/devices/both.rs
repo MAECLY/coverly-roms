@@ -140,6 +140,19 @@ pub struct Resolved {
     pub pair: Vec<String>,
 }
 
+impl Resolved {
+    /// Whether [`keep_answers`] has something to keep.
+    fn are_kept(&self) -> bool {
+        let all = [
+            &self.copy_again,
+            &self.stop_picking,
+            &self.keep_theirs,
+            &self.both,
+        ];
+        all.iter().any(|games| !games.is_empty())
+    }
+}
+
 fn conflict_of(row: &DeviceRow) -> Option<Conflict> {
     let Some(there) = &row.device else {
         return (row.will == Will::Held && row.library.is_some())
@@ -195,22 +208,38 @@ pub fn offered(conflict: Conflict, row: &DeviceRow, may: &MayCome) -> Vec<Answer
 }
 
 /// What the answers `a` come to for what was `shown`, in any order. One that
-/// is not offered for a game is an error, and not «leave it».
+/// is said of a game and not offered for it is an error, and not «leave it».
+/// One of a kind is for the games that offer it, and the others stay; it is an
+/// error when none of them does.
 pub fn resolve_answers(shown: &mut [Shown], a: &Answers) -> Result<Resolved, DeviceError> {
     let ids: HashSet<&str> = shown.iter().map(|s| &*s.id).collect();
     if let Some(id) = a.of_game.keys().find(|id| !ids.contains(&***id)) {
         return Err(DeviceError::NotOffered { game: id.clone() });
     }
-    let mut out = Resolved::default();
-    for s in shown {
-        let was_seen = a.seen.as_ref().is_none_or(|seen| seen.contains(&s.id));
-        let of_kind = a.of_kind.get(&s.conflict).filter(|_| was_seen);
-        s.answer = (a.of_game.get(&s.id).or(of_kind)).map_or(Answer::Leave, |a| *a);
-        if !s.offers.contains(&s.answer) {
+    let was_seen = |s: &Shown| a.seen.as_ref().is_none_or(|seen| seen.contains(&s.id));
+    for (kind, answer) in &a.of_kind {
+        let mut all = (shown.iter()).filter(|s| s.conflict == *kind && was_seen(s));
+        let Some(first) = all.next() else {
+            continue;
+        };
+        if !first.offers.contains(answer) && !all.any(|s| s.offers.contains(answer)) {
             return Err(DeviceError::NotOffered {
-                game: s.title.clone(),
+                game: first.title.clone(),
             });
         }
+    }
+    let mut out = Resolved::default();
+    for s in shown {
+        s.answer = match (a.of_game.get(&s.id), a.of_kind.get(&s.conflict)) {
+            (Some(said), _) if s.offers.contains(said) => *said,
+            (Some(_), _) => {
+                return Err(DeviceError::NotOffered {
+                    game: s.title.clone(),
+                })
+            }
+            (None, Some(said)) if was_seen(s) && s.offers.contains(said) => *said,
+            _ => Answer::Leave,
+        };
         let (id, library) = (s.id.clone(), s.library.clone());
         match s.answer {
             Answer::Leave => {}
@@ -255,8 +284,9 @@ pub struct BothPlan {
     pub stamp: String,
 }
 
-/// What both directions would do with the answers `a`. It writes nothing: the
-/// answers are in the database only until the plans are made. What
+/// What both directions would do with the answers `a`. It writes nothing in
+/// the library: the answers are in tables of this connection, and only until
+/// the plans are made. What
 /// `q.bring` says of single games does not count.
 pub fn plan_both(
     db: &LibraryDb,
@@ -342,7 +372,10 @@ pub fn plan_both(
     let answers = resolve_answers(&mut conflicts, a)?;
     let other_covers = with_other_cover(db, device, card, q.copy.systems, &rows)?;
 
-    write_answers(&tx, &device.id, &answers, &q.copy.base.followed)?;
+    if answers.are_kept() {
+        shadow_answers(&tx)?;
+        write_answers(&tx, &device.id, &answers, &q.copy.base.followed)?;
+    }
     let copy = plan_sync(db, device, card, &q.copy)?;
     let bring = plan_bring(
         db,
@@ -387,6 +420,46 @@ pub fn keep_answers(
     let tx = (db.conn_mut()).transaction_with_behavior(TransactionBehavior::Immediate)?;
     write_answers(&tx, device, &plan.answers, followed)?;
     tx.commit()?;
+    Ok(())
+}
+
+/// The tables that [`write_answers`] writes in.
+const ANSWERED: [&str; 4] = [
+    "device_picks",
+    "device_rules",
+    "device_item_rules",
+    "device_held",
+];
+
+/// Puts a copy of the tables of the answers before the ones of the library,
+/// until `tx` is undone: what is written in them takes no lock, and waits for
+/// nobody. They refer to no other table.
+fn shadow_answers(tx: &Transaction<'_>) -> Result<(), DeviceError> {
+    for table in ANSWERED {
+        let mut keys: Vec<(i64, String)> = Vec::new();
+        let mut columns: Vec<String> = Vec::new();
+        let mut info = tx.prepare(&format!("PRAGMA main.table_info({table})"))?;
+        let mut rows = info.query([])?;
+        while let Some(r) = rows.next()? {
+            let (name, kind): (String, String) = (r.get(1)?, r.get(2)?);
+            let normal: Option<String> = r.get(4)?;
+            let normal = normal.map_or(String::new(), |v| format!(" DEFAULT {v}"));
+            let needed = if r.get(3)? { " NOT NULL" } else { "" };
+            columns.push(format!("{name} {kind}{needed}{normal}"));
+            let key: i64 = r.get(5)?;
+            if key > 0 {
+                keys.push((key, name));
+            }
+        }
+        keys.sort();
+        let keys: Vec<String> = keys.into_iter().map(|(_, name)| name).collect();
+        tx.execute_batch(&format!(
+            "CREATE TEMP TABLE {table} ({}, PRIMARY KEY ({}));
+             INSERT INTO temp.{table} SELECT * FROM main.{table} ORDER BY rowid;",
+            columns.join(", "),
+            keys.join(", ")
+        ))?;
+    }
     Ok(())
 }
 
