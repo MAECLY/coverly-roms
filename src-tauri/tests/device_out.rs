@@ -128,6 +128,13 @@ fn an_only_copy_is_kept_on_the_computer() {
 }
 
 #[test]
+fn without_a_library_nothing_is_kept_and_nothing_fails() {
+    let f = Fx::new(0, true);
+    let empty = app(&f.base.join("nobody"), &f.resolver);
+    assert!(empty.kept_files().unwrap().is_empty());
+}
+
+#[test]
 fn what_is_kept_is_deleted_when_it_is_said_twice() {
     let f = copied();
     let end = removed(&f, "Stock 00");

@@ -101,9 +101,12 @@ fn card(k: KeptJob, device: Option<String>, undone: bool) -> KeptCard {
 }
 
 impl AppState {
-    /// All that is kept, the newest job first.
+    /// All that is kept, the newest job first. Settings asks for it also when
+    /// there is no library yet, and then nothing ever left a card.
     pub fn kept_files(&self) -> Result<Vec<KeptCard>, IpcError> {
-        let (db, _) = self.require_library_db()?;
+        let Some(db) = self.library_db()? else {
+            return Ok(Vec::new());
+        };
         let all = list_kept(self.data_dir(), &self.connected_roots(&db)?)?;
         let jobs = list_jobs(self.data_dir())?.into_iter();
         let undone: HashSet<String> = jobs.filter(|j| j.undone).map(|j| j.job).collect();
