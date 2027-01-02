@@ -87,7 +87,7 @@ What only computes takes about the same on Windows and on Linux. What writes and
 
 Yes, and for some of them it is better. Several files have a lock because a log of the app is one for the whole process, and with a process each they no longer share it. The servers of the tests ask the system for a free port, and the folders are temporary ones with names of their own. `cargo test` already ran the tests of a file at the same time, so the machine is not busier than it was inside one file.
 
-What does change is for those that measure time or memory (`devices_scale`, `library_scale`, `library_move_scale` and `archive_fuzz_property`): they used to have the machine for themselves. They still do, with `threads-required` in [`.config/nextest.toml`](../../.config/nextest.toml). No limit was raised and nothing is tried twice.
+What does change is for those that measure time or memory (`devices_scale`, `library_scale`, `library_move_scale` and `archive_fuzz_property`): they used to have the machine for themselves. They still do, with `threads-required` in [`.config/nextest.toml`](../../.config/nextest.toml). No limit was raised and no test is tried twice.
 
 nextest does not run the examples of the documentation (doctests). There are none today; whoever writes the first one has to add `cargo test --doc`.
 
@@ -100,6 +100,12 @@ GitHub Free runs [twenty jobs at a time, five of them of macOS](https://docs.git
 - The frontend tests use one: 11 minutes, and 4 and 5 [with two](https://vitest.dev/guide/improving-performance#sharding). The Rust ones take longer, so nobody waits for them but a pull request with only documents.
 
 One run alone is slower this way: 27 minutes against 18, though 5 of them were a queue. It is still the choice, because the limit is for all the pull requests: with thirty jobs two branches need sixty places, and there are twenty. If some day there is only one branch at a time, more Windows machines is the first thing to try.
+
+### When macOS could not make a disk
+
+In runs 53269682438 and 53269681917 a macOS job failed with `hdiutil: create failed - Resource busy` while it made an empty image, before Coverly did anything. Run 53261913396 failed at the same step, when our script still hid the message. To write the partitions `hdiutil create` attaches the image itself, and lets it go at once. We take it that the system was still looking at the new disk then. Our script does not cause it: it makes one disk at a time, and the one before is gone when its detach ends (looked at on a Mac).
+
+So [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh) makes the image again, up to five times and only for that message. Each time is a notice on the page of the run. Nothing that comes after the disk is made is tried again, and no test is.
 
 ### The archive of the Windows tests
 
