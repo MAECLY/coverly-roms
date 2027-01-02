@@ -249,10 +249,13 @@ fn an_import_does_not_keep_others_waiting() {
     let mut c = Copying::new(&[], &borrowed(&there));
     let file = LibraryDb::path_in(&c.p.path("db"));
     let over = AtomicBool::new(false);
+    let (began, begins) = std::sync::mpsc::channel();
     let longest = std::thread::scope(|s| {
         let other = s.spawn(|| {
             let db = rusqlite::Connection::open(file).unwrap();
             db.busy_timeout(Duration::ZERO).unwrap();
+            db.execute_batch("BEGIN IMMEDIATE; ROLLBACK").unwrap();
+            began.send(()).unwrap();
             let (mut longest, mut free) = (Duration::ZERO, Instant::now());
             while !over.load(Ordering::Relaxed) {
                 if db.execute_batch("BEGIN IMMEDIATE; ROLLBACK").is_ok() {
@@ -261,8 +264,10 @@ fn an_import_does_not_keep_others_waiting() {
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
-            longest
+            // Also the wait that it is in now.
+            longest.max(free.elapsed())
         });
+        begins.recv().unwrap();
         let report = bringing::bring(&mut c);
         over.store(true, Ordering::Relaxed);
         assert_eq!(report.games.len(), N);
