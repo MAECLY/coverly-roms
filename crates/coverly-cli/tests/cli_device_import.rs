@@ -496,6 +496,35 @@ fn both_ways_copies_and_then_brings() {
     assert!(c.card().join("roms/gba/A.gba").exists());
 }
 
+/// A card that takes nothing stops the copy, and then nothing comes.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_stops_brings_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    for answer in ["bring", "leave"] {
+        let c = Cards::new();
+        wants_all(&c);
+        let gba = c.card().join("roms/gba");
+        let mode = |m| std::fs::set_permissions(&gba, std::fs::Permissions::from_mode(m)).unwrap();
+        mode(0o555);
+        if std::fs::write(gba.join("probe"), "").is_ok() {
+            return; // Of root, nothing is locked.
+        }
+        let answer_of_all = format!("only-device={answer}");
+        let out = (c.sync(&["--answer", &answer_of_all, "--apply", YES]))
+            .output()
+            .unwrap();
+        mode(0o755);
+        assert_eq!(out.status.code(), Some(1), "{out:?}");
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        assert!(text.contains("To undo it"), "{text}");
+        // With nothing to bring, nothing is said of it.
+        let said = text.contains("Nothing was brought to the library: the copy");
+        assert_eq!(said, answer == "bring", "{text}");
+        assert_eq!(c.games(), ["A.gba", "Same.gba"]);
+    }
+}
+
 #[test]
 fn a_wrong_answer_changes_nothing() {
     let c = Cards::new();

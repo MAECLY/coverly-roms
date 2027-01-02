@@ -365,7 +365,7 @@ fn both_ways(
     };
     let fresh = device(db, &target.id)?;
     let then = match &copied {
-        Some(c) if !c.whole => ThenBring::CopyStopped,
+        Some(c) if !c.whole && !plan.bring.is_empty() => ThenBring::CopyStopped,
         other => {
             let report = other.as_ref().map(|c| &c.report);
             then_bring(db, &fresh, both.card, &plan, report, &query.bring).map_err(failure)?
