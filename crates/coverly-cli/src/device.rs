@@ -696,21 +696,21 @@ fn set(db: &mut LibraryDb, args: &SetArgs) -> Result<(), Failure> {
 /// ` --option DIR` for a command to copy, if the folder was given.
 fn given(option: &str, dir: Option<&Path>) -> String {
     dir.map_or(String::new(), |d| {
-        format!(" {option} {}", quoted(&d.to_string_lossy()))
+        format!(" {option} {}", quoted(&d.to_string_lossy(), cfg!(windows)))
     })
 }
 
-/// A path as one word of the shell of this system.
-fn quoted(path: &str) -> String {
+/// A path as one word of the shell.
+fn quoted(path: &str, windows: bool) -> String {
     let plain = |c: char| c.is_alphanumeric() || "/\\:._-+@%".contains(c);
-    if !path.is_empty()
-        && path
-            .chars()
-            .all(|c| plain(c) && (cfg!(windows) || c != '\\'))
-    {
+    if !path.is_empty() && path.chars().all(|c| plain(c) && (windows || c != '\\')) {
         return path.to_string();
     }
-    match cfg!(windows) {
+    match windows {
+        // cmd does not know single quotes, but PowerShell would expand these.
+        true if path.contains(['$', '`']) => {
+            format!("'{}'", path.trim_end_matches('\\').replace('\'', "''"))
+        }
         // A `\` before the quote would take it as part of the path.
         true => format!("\"{}\"", path.trim_end_matches('\\')),
         false => format!("'{}'", path.replace('\'', r"'\''")),
@@ -1398,4 +1398,27 @@ fn pair(
         Some(_) => "They are the same game from now on. No file was touched.\n",
         None => "It is a game of its own from now on. No file was touched.\n",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quoted;
+
+    /// What the shell gives back is the path, whatever it has.
+    #[test]
+    fn a_path_is_one_word_of_its_shell() {
+        for (windows, path, word) in [
+            (false, "/a/my_data-1", "/a/my_data-1"),
+            (false, "/a/my data", "'/a/my data'"),
+            (false, "/a/it's $x", r"'/a/it'\''s $x'"),
+            (false, r"/a\b", r"'/a\b'"),
+            (true, r"C:\data\x", r"C:\data\x"),
+            (true, r"C:\it's my data\", "\"C:\\it's my data\""),
+            // In double quotes PowerShell would put its variables there.
+            (true, r"C:\my $cash", r"'C:\my $cash'"),
+            (true, r"C:\it's `n", r"'C:\it''s `n'"),
+        ] {
+            assert_eq!(quoted(path, windows), word);
+        }
+    }
 }

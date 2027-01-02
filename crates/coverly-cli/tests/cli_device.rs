@@ -1903,9 +1903,12 @@ fn an_undo_that_stopped_is_only_undone() {
     let apart = c.base.join("my data");
     std::fs::rename(c.base.join("app/data"), &apart).unwrap();
     let mut forget = c.run(&["device", "forget", &id]);
+    // The temporary folder is of whoever runs this.
+    let path = apart.display().to_string();
     let word = match cfg!(windows) {
-        true => format!("\"{}\"", apart.display()),
-        false => format!("'{}'", apart.display()),
+        true if path.contains(['$', '`']) => format!("'{}'", path.replace('\'', "''")),
+        true => format!("\"{path}\""),
+        false => format!("'{}'", path.replace('\'', r"'\''")),
     };
     let told = contains(format!(" --data-dir {word}`")).and(contains(" --library-dir "));
     (forget.arg("--data-dir").arg(&apart).assert().code(1)).stderr(told);
