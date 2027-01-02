@@ -5147,7 +5147,7 @@
         "card": "Se desconectó {name}.",
         "card-failed": "{name} da errores al escribir.",
         "full": "No queda sitio.",
-        "read-only": "No se puede escribir en {name}. Si está dañado, repáralo y después continúa o deshaz.",
+        "read-only": "No se puede escribir en {name}. Si está dañado, repáralo antes.",
         "computer-full": "El disco de tu ordenador está lleno.",
         "library": "Se desconectó {library}.",
         "libraryNoName": "Se desconectó un disco de tu biblioteca.",

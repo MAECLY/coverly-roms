@@ -5147,7 +5147,7 @@
         "card": "{name} was disconnected.",
         "card-failed": "{name} gives errors when it is written.",
         "full": "There is no room left.",
-        "read-only": "{name} cannot be written to. If it is damaged, repair it, then continue or undo.",
+        "read-only": "{name} cannot be written to. If it is damaged, repair it first.",
         "computer-full": "The disk of your computer is full.",
         "library": "{library} was disconnected.",
         "libraryNoName": "A disk of your library was disconnected.",

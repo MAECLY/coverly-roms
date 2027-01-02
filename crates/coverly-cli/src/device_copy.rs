@@ -572,7 +572,7 @@ pub(crate) fn paused(why: &Paused, name: &str, doing: &str) -> Failure {
         Paused::Full => format!("{name} is full"),
         Paused::ReadOnly => format!(
             "nothing can be written on {name}: it is locked, its files are of another user, or the \
-             system closed it because it is damaged. Check and repair the disk, then go on or undo"
+             system closed it because it is damaged; if it is damaged, check and repair it first"
         ),
         Paused::ComputerFull => "the disk of this computer is full".into(),
         Paused::Library { .. } => "a disk of the library is not connected".into(),
@@ -657,7 +657,7 @@ mod tests {
             "locked",
             "another user",
             "damaged",
-            "repair the disk, then go on or undo",
+            "; if it is damaged, check and repair it first",
         ] {
             assert!(said.contains(part), "{said}");
         }

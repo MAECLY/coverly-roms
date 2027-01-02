@@ -386,7 +386,7 @@ describe('how a copy ends', () => {
     ['card-failed', 'Mi Anbernic da errores al escribir.'],
     [
       'read-only',
-      'No se puede escribir en Mi Anbernic. Si está dañado, repáralo y después continúa o deshaz.',
+      'No se puede escribir en Mi Anbernic. Si está dañado, repáralo antes.',
     ],
     ['computer-full', 'El disco de tu ordenador está lleno.'],
     ['library', 'Se desconectó Disco.'],
