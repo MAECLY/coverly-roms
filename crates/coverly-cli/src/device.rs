@@ -863,6 +863,7 @@ fn not_written(e: CardFileError, id: &str) -> Failure {
         CardFileError::Unconfirmed => {
             format!("; if it is, `coverly device card-file {id} --update --same-as {id} --apply`")
         }
+        CardFileError::ReadOnly => "; if the disk is damaged, check and repair it first".into(),
         _ => String::new(),
     };
     Failure {

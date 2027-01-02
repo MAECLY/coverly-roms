@@ -787,7 +787,7 @@
     "device-not-allowed": "Esta carpeta no puede ser un dispositivo.",
     "device-bad-folder": "Esa carpeta no sirve: {detail}. Tiene que estar dentro de la tarjeta.",
     "device-card-file": "No se pudo borrar la ficha de la tarjeta. Tus juegos están bien.",
-    "device-read-only": "No se puede escribir en la tarjeta. No se ha cambiado nada.",
+    "device-read-only": "No se puede escribir en la tarjeta. No se ha cambiado nada. Si está dañada, repárala antes.",
     "device-job-waiting": "Hay una copia a medias en este dispositivo. Continúala, deshazla o dala por terminada.",
     "device-list-lost": "La lista de esa copia no se puede leer, así que no puede continuar. Deshazla o dala por terminada.",
     "device-was-undoing": "Esa copia se estaba deshaciendo. Termina de deshacerla o dala por terminada.",
@@ -4623,7 +4623,7 @@
       "confirmYes": "Sí, es esta",
       "problem": {
         "full": "La tarjeta está llena. La ficha no se pudo actualizar; tus juegos están bien.",
-        "read-only": "No se puede escribir en la tarjeta. Mira su pestaña de bloqueo, o si sus archivos son de otro usuario.",
+        "read-only": "No se puede escribir en la tarjeta. Mira su pestaña de bloqueo, si sus archivos son de otro usuario, o si está dañada y hay que repararla.",
         "failed": "La ficha de la tarjeta no se pudo actualizar. Tus juegos están bien."
       }
     },
@@ -5147,7 +5147,7 @@
         "card": "Se desconectó {name}.",
         "card-failed": "{name} da errores al escribir.",
         "full": "No queda sitio.",
-        "read-only": "No se puede escribir en {name}.",
+        "read-only": "No se puede escribir en {name}. Si está dañado, repáralo y después continúa o deshaz.",
         "computer-full": "El disco de tu ordenador está lleno.",
         "library": "Se desconectó {library}.",
         "libraryNoName": "Se desconectó un disco de tu biblioteca.",

@@ -572,7 +572,7 @@ pub(crate) fn paused(why: &Paused, name: &str, doing: &str) -> Failure {
         Paused::Full => format!("{name} is full"),
         Paused::ReadOnly => format!(
             "nothing can be written on {name}: it is locked, its files are of another user, or the \
-             system closed it for its errors"
+             system closed it because it is damaged. Check and repair the disk, then go on or undo"
         ),
         Paused::ComputerFull => "the disk of this computer is full".into(),
         Paused::Library { .. } => "a disk of the library is not connected".into(),
@@ -649,6 +649,19 @@ fn undo_text(name: &str, job: &DeviceJob, undone: &DeviceUndo) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_disk_that_the_system_closed_is_told_to_be_repaired() {
+        let said = paused(&Paused::ReadOnly, "Uno", "copying").message;
+        for part in [
+            "locked",
+            "another user",
+            "damaged",
+            "repair the disk, then go on or undo",
+        ] {
+            assert!(said.contains(part), "{said}");
+        }
+    }
 
     #[test]
     fn a_card_that_keeps_nothing_is_not_told_as_copied() {
