@@ -321,7 +321,7 @@ fn both_ways(
         e => failure(e),
     })?;
     let name = one_line(&target.nickname);
-    let left = cannot_come(&plan, &said);
+    let mut left = cannot_come(&plan, &said);
     let Some(data) = data else {
         return match args.json {
             true => print_json(&json!({
@@ -365,13 +365,13 @@ fn both_ways(
         true => None,
         false => Some(crate::device_copy::copy_told(db, target, &now, &w)?),
     };
-    let fresh = device(db, &target.id)?;
     let then = match &copied {
-        Some(c) if !c.whole && !plan.bring.is_empty() => ThenBring::CopyStopped,
-        other => {
+        Some(c) if !c.whole && !plan.bring.is_empty() => Ok((ThenBring::CopyStopped, None)),
+        other => device(db, &target.id).and_then(|fresh| {
             let report = other.as_ref().map(|c| &c.report);
-            then_bring(db, &fresh, both.card, &plan, report, &query.bring).map_err(failure)?
-        }
+            let then = then_bring(db, &fresh, both.card, &plan, report, &query.bring);
+            Ok((then.map_err(failure)?, Some(fresh)))
+        }),
     };
     let asked = device_import::Asked {
         games: plan.answers.bring.clone(),
@@ -386,17 +386,28 @@ fn both_ways(
     };
     let (mut then_said, mut told, mut end) = (None, None, Ok(()));
     match then {
-        ThenBring::Nothing => {}
-        ThenBring::CopyStopped => then_said = Some("the copy did not get to its end"),
-        ThenBring::Changed => then_said = Some("the device or the library changed meanwhile"),
-        ThenBring::Go { plan: now } => {
-            match device_import::bring(db, &fresh, &now, &asked, &b) {
+        // What was copied is told all the same.
+        Err(e) => end = Err(e),
+        Ok((ThenBring::Nothing, _)) => {}
+        Ok((ThenBring::CopyStopped, _)) => then_said = Some("the copy did not get to its end"),
+        Ok((ThenBring::Changed, _)) => {
+            then_said = Some("the device or the library changed meanwhile")
+        }
+        Ok((ThenBring::Go { plan: now }, fresh)) => {
+            let fresh = fresh.as_ref().unwrap_or(target);
+            match device_import::bring(db, fresh, &now, &asked, &b) {
                 Ok(t) => told = Some(t),
-                // What was copied is told all the same.
                 Err(e) => end = Err(e),
             }
         }
     }
+    // What the import told is not told twice.
+    let in_told = told.as_ref().map_or(&[][..], |t| &t.left);
+    let planned = plan.bring.left.iter().filter(|_| told.is_none());
+    let others: Vec<NotBroughtGame> = (planned.cloned().chain(left))
+        .filter(|g| !in_told.iter().any(|t| t.id == g.id))
+        .collect();
+    left = others;
     if args.json {
         print_json(&json!({
             "device": target.id,
@@ -424,7 +435,8 @@ fn both_ways(
             (None, None) if end.is_ok() => out.push_str("Nothing to bring to the library.\n"),
             (None, None) => {}
         }
-        out.push_str(&device_import::left_text(&left));
+        let all: Vec<NotBroughtGame> = in_told.iter().chain(&left).cloned().collect();
+        out.push_str(&device_import::left_text(&all));
         out.push_str(&apart(&target.id, &plan));
         print_stdout(&out)?;
     }
@@ -437,11 +449,7 @@ fn both_ways(
             code: 1,
             message: format!("nothing was brought: {why}"),
         }),
-        None if !left.is_empty() => Err(Failure {
-            code: 1,
-            message: format!("{} not brought", games_text(left.len())),
-        }),
-        None => Ok(()),
+        None => device_import::all_came(&left),
     }
 }
 

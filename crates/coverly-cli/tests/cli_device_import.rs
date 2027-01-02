@@ -285,6 +285,106 @@ fn what_may_be_there_is_told_for_sure_after_a_check() {
     (c.import(&copy).assert().success()).stdout(contains("the library has it: gba/Same.gba"));
 }
 
+/// The ones that the library has already are no failure: they would be one
+/// every time. Any other that does not come is.
+#[test]
+fn what_did_not_come_is_told_at_the_end() {
+    let c = Cards::new();
+    c.put("Uno", "roms/dos/GO/GO.EXE", 5000);
+    c.put("Uno", "roms/dos/GO/GO.DAT", 9000);
+    c.put("Uno", "roms/gba/Same copy.gba", 600);
+    let all = ["--all", "--apply"];
+    // One comes, and what stays is told too.
+    let some = ["--game", GAME, "--game", "roms/dos/GO/GO.EXE", "--apply"];
+    let out = c.import(&some).arg("--json").output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let done: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(done["brought"].as_array().unwrap().len(), 1);
+    assert_eq!(done["left"][0]["title"], "GO", "{done:#}");
+    c.undo(&job_of(&done)).assert().success();
+    (c.import(&some).assert().code(1))
+        .stdout(contains("Brought 1 game").and(contains("GO (dos): its folder has 1 file")))
+        .stderr(contains("1 game not brought"));
+
+    // Only what the library has is left.
+    std::fs::remove_dir_all(c.card().join("roms/dos")).unwrap();
+    c.import(&all).assert().code(1); // It may have the copy: nobody read it.
+    (c.run(&["device", "compare", &c.id, "--check"]).assert()).success();
+    let left = Cards::value(c.import(&all));
+    assert_eq!(left["left"].as_array().unwrap().len(), 1, "{left:#}");
+    (c.import(&all).assert().success()).stdout(contains("the library has it"));
+    // With another that comes, too, in both ways of bringing.
+    c.put("Uno", "roms/gba/New.gba", 1600);
+    (c.import(&all).assert().success()).stdout(contains("Brought 1 game"));
+    c.put("Uno", "roms/gba/Newer.gba", 1700);
+    let both = ["--answer", "only-device=bring", "--apply", YES];
+    (c.sync(&both).assert().success()).stdout(contains("Brought 1 game"));
+    // And one that cannot come is told there too.
+    c.put("Uno", "roms/gba/Last.gba", 1800);
+    c.put("Uno", "roms/dos/GO/GO.EXE", 5000);
+    c.put("Uno", "roms/dos/GO/GO.DAT", 9000);
+    let out = c.sync(&both).arg("--json").output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let done: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let told: Vec<&Value> = [&done["left"], &done["bring"]["left"]]
+        .into_iter()
+        .flat_map(|l| l.as_array().unwrap())
+        .filter(|g| g["title"] == "GO")
+        .collect();
+    assert_eq!(told.len(), 1, "{done:#}");
+}
+
+/// The location is scanned as the settings say.
+#[test]
+fn an_import_does_not_lose_the_hidden_games() {
+    let c = Cards::new();
+    c.put("Library", "gba/.Hidden.gba", 1500);
+    let file = c.base.join("settings.json");
+    let mut settings = coverly_core::settings::Settings::default();
+    settings.library.include_hidden = true;
+    std::fs::write(&file, serde_json::to_string(&settings).unwrap()).unwrap();
+    let listed = || {
+        let db = coverly_core::library::LibraryDb::open(&c.base.join("app/library")).unwrap();
+        let sql = "SELECT count(*) FROM games WHERE rel_path LIKE '%.Hidden.gba'
+                     AND missing_since IS NULL";
+        db.conn()
+            .query_row(sql, [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    let set = |mut cmd: Command| {
+        cmd.env("COVERLY_SETTINGS", &file);
+        cmd
+    };
+    let done = Cards::value(set(c.import(&["--game", GAME, "--apply"])));
+    assert_eq!(listed(), 1);
+    set(c.undo(&job_of(&done))).assert().success();
+    assert_eq!(listed(), 1);
+}
+
+/// What was copied is told, also when what comes after it cannot be planned.
+#[test]
+fn a_copy_is_told_when_the_import_after_it_fails() {
+    let c = Cards::new();
+    wants_all(&c);
+    let db = coverly_core::library::LibraryDb::open(&c.base.join("app/library")).unwrap();
+    db.conn()
+        .execute_batch(
+            "CREATE TRIGGER broken AFTER INSERT ON device_left BEGIN
+               UPDATE files SET size = 'x' WHERE rel_path LIKE '%Same.gba';
+             END",
+        )
+        .unwrap();
+    drop(db);
+    let all = ["--answer", "only-device=bring", "--apply", YES];
+    let out = c.sync(&all).output().unwrap();
+    assert!(c.card().join("roms/gba/A.gba").exists(), "{out:?}");
+    assert!(!out.status.success(), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("To undo it"), "{out:?}");
+    assert!(!text.contains("Nothing to bring"), "{out:?}");
+    assert!(!out.stderr.is_empty());
+}
+
 #[test]
 fn a_game_without_its_data_is_told() {
     let c = Cards::new();
@@ -294,7 +394,7 @@ fn a_game_without_its_data_is_told() {
         "QUAKE (dos): its folder has 1 file that Coverly does not know",
     ));
     let done = c.import(&["--all", "--apply"]).output().unwrap();
-    assert!(done.status.success(), "{done:?}");
+    assert_eq!(done.status.code(), Some(1), "{done:?}");
     assert_eq!(size_of(&c.library(), "QUAKE"), 0);
 }
 

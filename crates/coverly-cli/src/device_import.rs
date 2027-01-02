@@ -26,7 +26,6 @@ use coverly_core::devices::view::RowsQuery;
 use coverly_core::devices::{Device, DeviceError};
 use coverly_core::library::LibraryDb;
 use coverly_core::organize::large_transfer_threshold;
-use coverly_core::scan::ScanOptions;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::{shown_path, OsVolumeResolver};
 use coverly_core::write::{list_jobs, JobKind, JobSummary};
@@ -211,7 +210,7 @@ pub fn import(
         return match args.json {
             true => told.print_json(&target.id),
             false => {
-                print_stdout(&(told.text.clone() + &left_text(&plan.left) + &stays(&plan, &name)))?;
+                print_stdout(&(told.text.clone() + &left_text(&told.left) + &stays(&plan, &name)))?;
                 told.end
             }
         };
@@ -231,9 +230,26 @@ pub fn import(
         });
         print_stdout(&out)?;
     }
-    match args.apply && !plan.left.is_empty() {
-        true => Err(fail(format!("{} not brought", games_text(plan.left.len())))),
+    match args.apply {
+        true => all_came(&plan.left),
         false => Ok(()),
+    }
+}
+
+/// How a command ends whose games `left` did not come. The ones that the
+/// library has already are no failure: they would be one every time.
+pub(crate) fn all_came<'a>(
+    left: impl IntoIterator<Item = &'a NotBroughtGame>,
+) -> Result<(), Failure> {
+    let has = |why: &NotBrought| {
+        matches!(
+            why,
+            NotBrought::InLibrary { .. } | NotBrought::OtherFormat { .. }
+        )
+    };
+    match left.into_iter().filter(|g| !has(&g.why)).count() {
+        0 => Ok(()),
+        n => Err(fail(format!("{} not brought", games_text(n)))),
     }
 }
 
@@ -324,7 +340,7 @@ fn with_env<T>(
         data_dir: b.data_dir,
         systems: &systems,
         layout: &layout,
-        scan: &ScanOptions::default(),
+        scan: &load_cli_settings().settings.scan_options(),
         dats: &CacheDats::new(b.cache, &systems),
         cancel: &AtomicBool::new(false),
         progress: &progress,
@@ -336,6 +352,8 @@ fn with_env<T>(
 pub(crate) struct Told {
     pub json: Value,
     pub text: String,
+    /// The games that the plan left out already.
+    pub left: Vec<NotBroughtGame>,
     pub end: Result<(), Failure>,
 }
 
@@ -367,7 +385,7 @@ pub(crate) fn bring(
     let names = (plan.games())
         .map(|g| (&*g.id, one_line(&g.title)))
         .collect();
-    Ok(tell(target, &report, &names))
+    Ok(tell(target, &report, &names, &plan.left))
 }
 
 /// The jobs that brought games, by their ids.
@@ -406,7 +424,7 @@ fn resume(
         }
     }
     let report = with_env(db, b, |db, env| resume_bring(db, job, env))?;
-    let told = tell(target, &report, &HashMap::new());
+    let told = tell(target, &report, &HashMap::new(), &[]);
     if json {
         return told.print_json(&target.id);
     }
@@ -414,7 +432,12 @@ fn resume(
     told.end
 }
 
-fn tell(target: &Device, report: &BringReport, names: &HashMap<&str, String>) -> Told {
+fn tell(
+    target: &Device,
+    report: &BringReport,
+    names: &HashMap<&str, String>,
+    left: &[NotBroughtGame],
+) -> Told {
     let name = one_line(&target.nickname);
     let jobs: Vec<&str> = (report.legs.iter())
         .filter_map(|l| l.job.as_deref())
@@ -459,11 +482,7 @@ fn tell(target: &Device, report: &BringReport, names: &HashMap<&str, String>) ->
             let _ = write!(e.message, ". {} left{on}", games_text(report.waiting));
             Err(e)
         }
-        None if !report.left.is_empty() => Err(fail(format!(
-            "{} not brought",
-            games_text(report.left.len())
-        ))),
-        None => Ok(()),
+        None => all_came(report.left.iter().chain(left)),
     };
     let title = |id: &String| names.get(&**id).cloned();
     Told {
@@ -472,13 +491,14 @@ fn tell(target: &Device, report: &BringReport, names: &HashMap<&str, String>) ->
             "group": report.group,
             "brought": report.games.iter()
                 .map(|id| json!({ "id": id, "title": title(id) })).collect::<Vec<_>>(),
-            "left": report.left,
+            "left": report.left.iter().chain(left).collect::<Vec<_>>(),
             "only_copies": report.only_copies,
             "paused": report.paused,
             "waiting": report.waiting,
             "unread": report.unread,
         }),
         text,
+        left: left.to_vec(),
         end,
     }
 }
