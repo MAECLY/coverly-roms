@@ -11,13 +11,7 @@ import type { DeviceCard } from '@/ipc/types';
 import { copiesAny } from '@/lib/deviceCopy';
 import { formatDecimalSize } from '@/lib/format';
 import { counted } from '@/lib/storage';
-import {
-  answerOf,
-  followCount,
-  keptCount,
-  toFollow,
-  useDeviceAnswers,
-} from '@/stores/deviceAnswers';
+import { answerOf, keptCount, toFollow } from '@/stores/deviceAnswers';
 import type { BothList } from '@/stores/deviceCopyStore';
 
 import { BringGames, BringNot, BringPlaces, BringStays } from './BringPreview';
@@ -35,7 +29,6 @@ export function BothPreview({
 }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
-  const after = useDeviceAnswers((s) => s.after[device.id]);
   const name = device.nickname;
   const { copy, bring, conflicts, other_covers: covers } = view;
   const { games, art, space, lists } = copy;
@@ -103,7 +96,7 @@ export function BothPreview({
       </section>
       <Follow
         device={device}
-        of={followCount(follow) > 0 ? follow : after}
+        of={follow}
         wait={writes || brings || keptCount(said, conflicts) > 0}
       />
     </>

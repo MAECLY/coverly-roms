@@ -1,7 +1,8 @@
 /**
  * What the user said of what a device and the library do not agree on
  * (devices spec §9.2). It waits here while its list is open, and also when
- * the list is closed and opened again; it is stored when the list runs.
+ * the list is closed and opened again. When the list runs, what has its own
+ * confirmation stays until it is done or changed.
  */
 import { create } from 'zustand';
 
@@ -30,6 +31,14 @@ export interface ToFollow {
   remove: string[];
   pair: string[];
 }
+const pending = ({ games }: Said, answer: ConflictAnswer) =>
+  Object.keys(games).filter((id) => games[id] === answer);
+/** What is left of those after a list ran: each game has its own answer. */
+export const leftToFollow = (said: Said): ToFollow => ({
+  change: pending(said, 'put-back'),
+  remove: pending(said, 'remove'),
+  pair: pending(said, 'pair'),
+});
 export const followCount = (f: ToFollow): number =>
   f.change.length + f.remove.length + f.pair.length;
 
@@ -111,7 +120,8 @@ export function lostAnswers(
 interface DeviceAnswersState {
   /** By device. */
   said: Readonly<Record<string, Said>>;
-  after: Readonly<Record<string, ToFollow>>;
+  /** Its list ran, and what is left to follow is of it. */
+  after: Readonly<Record<string, boolean>>;
   /** The answers that the last list ran with. */
   before: Readonly<Record<string, Said>>;
   /** What counts for one game. */
@@ -125,19 +135,20 @@ interface DeviceAnswersState {
   ): void;
   /** That game has no answer of its own any more. */
   unsay(id: string, game: string): void;
-  /** The games that are gone take their answers with them. */
+  /** The games that are gone take their answers with them. One that cannot
+   * have its own any more has none: nobody said of it the one of its kind. */
   keepOnly(id: string, now: readonly DeviceConflict[]): void;
   /** Its list ran: what is left is what has its own confirmation. */
   ran(id: string, conflicts: readonly DeviceConflict[]): void;
-  /** Nothing of it was brought: what was said of that is said still. */
+  /** Nothing of it was brought: all that was said is said still. */
   notBrought(id: string): void;
-  /** One of those was opened, or all of them are let go. */
-  followed(id: string, what?: keyof ToFollow): void;
+  /** That was begun for `games`: nothing is left to follow of them. */
+  followed(id: string, answer: ConflictAnswer, games: readonly string[]): void;
 }
 
 const INITIAL = {
   said: {} as Record<string, Said>,
-  after: {} as Record<string, ToFollow>,
+  after: {} as Record<string, boolean>,
   before: {} as Record<string, Said>,
 };
 
@@ -166,48 +177,45 @@ export const useDeviceAnswers = create<DeviceAnswersState>()((set, get) => {
     keepOnly: (id, now) =>
       change(id, (s) => {
         const by = new Map(now.map((c) => [c.id, c]));
-        return {
-          ...s,
-          games: Object.fromEntries(
-            Object.entries(s.games).filter(([game, a]) =>
-              by.get(game)?.offers.includes(a),
-            ),
-          ),
-        };
+        const games: Record<string, ConflictAnswer> = {};
+        for (const [game, answer] of Object.entries(s.games)) {
+          const c = by.get(game);
+          if (c?.offers.includes(answer)) games[game] = answer;
+          else if (c && s.kinds[c.conflict]) games[game] = 'leave';
+        }
+        return { ...s, games };
       }),
     ran(id, conflicts) {
       const { said, after, before } = get();
-      const { [id]: mine = NOTHING_SAID, ...others } = said;
+      const mine = said[id] ?? NOTHING_SAID;
+      const left = Object.fromEntries(
+        conflicts
+          .map((c) => [c.id, answerOf(mine, c)] as const)
+          .filter(([, answer]) => isToFollow(answer)),
+      );
       set({
-        said: others,
-        after: { ...after, [id]: toFollow(mine, conflicts) },
-        before: { ...before, [id]: mine },
+        said: { ...said, [id]: { kinds: {}, games: left } },
+        after: { ...after, [id]: true },
+        before: {
+          ...before,
+          [id]: { ...mine, games: { ...mine.games, ...left } },
+        },
       });
     },
     notBrought(id) {
       const mine = get().before[id];
-      if (!mine) return;
-      const brings = (a: ConflictAnswer) =>
-        a === 'bring' || a === 'bring-other-name';
-      change(id, () => ({
-        kinds: Object.fromEntries(
-          Object.entries(mine.kinds).filter(([, k]) => brings(k.answer)),
-        ),
-        games: Object.fromEntries(
-          Object.entries(mine.games).filter(
-            ([, a]) => a === 'leave' || brings(a),
-          ),
-        ),
-      }));
+      if (mine) change(id, () => mine);
     },
-    followed: (id, what) =>
-      set(({ after }) => {
-        const { [id]: mine, ...others } = after;
+    followed: (id, answer, games) =>
+      change(id, (s) => {
+        const done = new Set(games);
         return {
-          after:
-            what && mine
-              ? { ...others, [id]: { ...mine, [what]: [] } }
-              : others,
+          ...s,
+          games: Object.fromEntries(
+            Object.entries(s.games).filter(
+              ([game, a]) => a !== answer || !done.has(game),
+            ),
+          ),
         };
       }),
   };

@@ -94,6 +94,8 @@ interface DeviceCopyState {
   changed: ListChange | null;
   /** It was said that the card is the one. */
   saidYes: boolean;
+  /** Since when that card is connected: another one is asked about. */
+  yesSince: number | null;
   /** Also the covers that lack the games that were there before. */
   allCovers: boolean;
   /** Something is being asked of the backend. */
@@ -164,6 +166,7 @@ const INITIAL = {
   task: 'copy' as DeviceTask,
   changed: null as ListChange | null,
   saidYes: false,
+  yesSince: null as number | null,
   allCovers: false,
   busy: false,
   ask: null as JobAsk | null,
@@ -247,11 +250,14 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
 
   const saidOf = (id: string) =>
     useDeviceAnswers.getState().said[id] ?? NOTHING_SAID;
+  const sinceOf = (id: string | null) =>
+    useDevicesStore.getState().view?.devices.find((d) => d.id === id)
+      ?.connected_since ?? null;
   const shownBoth = () => get().both?.view.conflicts ?? [];
 
   /** Shows both directions, and what is not as it was. */
   function showBoth(id: string, view: DeviceBothWays, expired = false) {
-    const { both: before } = get();
+    const { both: before, saidYes, yesSince } = get();
     const said = saidOf(id);
     const lost = before
       ? lostAnswers(said, before.view.conflicts, view.conflicts)
@@ -266,8 +272,16 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       expired && before
         ? changeOf(ids(before.view), ids(view))
         : { added: new Set<string>(), removed: 0 };
+    // The same card, asked about with the same words: the yes is of it too.
+    const isYes =
+      saidYes &&
+      !expired &&
+      yesSince !== null &&
+      yesSince === sinceOf(id) &&
+      JSON.stringify(before?.view.question) === JSON.stringify(view.question);
     set({
       ...NO_LIST,
+      saidYes: isYes,
       stored: get().stored,
       both: { said: saidOf(id), view },
       changed: expired || lost > 0 ? { ...change, lost } : null,
@@ -335,8 +349,18 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     answer: DeviceOutAnswer<P>,
     list: (view: P) => OutList,
   ) {
-    if (answer.kind === 'started') return started();
-    const before = get().out;
+    const { id, out: before } = get();
+    if (answer.kind === 'started') {
+      if (id !== null && before && before.task !== 'bring')
+        useDeviceAnswers
+          .getState()
+          .followed(
+            id,
+            before.task === 'remove' ? 'remove' : 'put-back',
+            outIds(before),
+          );
+      return started();
+    }
     const out = list(answer.plan);
     set({
       ...NO_LIST,
@@ -399,8 +423,9 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
           void useDevicesStore.getState().refresh();
         if (ended && view.end?.bring?.not_started)
           useDeviceAnswers.getState().notBrought(view.id);
-        // It has other games now.
-        if (ended && view.end?.bring) void useMyLibraryStore.getState().load();
+        // It has other games now, also if it broke halfway.
+        if (ended && (view.task === 'bring' || view.end?.bring))
+          void useMyLibraryStore.getState().load();
       });
       // One that is connected again is not to be taken out as it is.
       const since = (s: ReturnType<typeof useDevicesStore.getState>) => {
@@ -408,6 +433,9 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
         return card?.state === 'connected' ? card.connected_since : null;
       };
       const unwatch = useDevicesStore.subscribe((now, before) => {
+        const { id, saidYes, yesSince } = get();
+        if (saidYes && yesSince !== null && sinceOf(id) !== yesSince)
+          set({ saidYes: false });
         if (get().ejected === null || now.view === before.view) return;
         if (since(now) !== null && since(now) !== since(before))
           set({ ejected: null });
@@ -457,7 +485,6 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       });
       if (view && view.state !== 'ended') return;
       set({ view: null });
-      useDeviceAnswers.getState().followed(id);
       await listBoth(id);
     },
     async answeredBoth() {
@@ -518,7 +545,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       // Also when the list or the question has not come yet.
       letGo();
     },
-    sayYes: () => set({ saidYes: true }),
+    sayYes: () => set({ saidYes: true, yesSince: sinceOf(get().id) }),
     async apply(large) {
       const { id, plan, out, both, saidYes } = get();
       if (id === null || get().busy) return;

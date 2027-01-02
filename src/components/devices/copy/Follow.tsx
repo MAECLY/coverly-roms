@@ -5,11 +5,7 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { DeviceCard } from '@/ipc/types';
 import { counted } from '@/lib/storage';
-import {
-  followCount,
-  useDeviceAnswers,
-  type ToFollow,
-} from '@/stores/deviceAnswers';
+import { followCount, type ToFollow } from '@/stores/deviceAnswers';
 import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
 import { NO_FILTER, useDevicesStore } from '@/stores/devicesStore';
 
@@ -31,7 +27,6 @@ export function Follow({
   if (!of || followCount(of) === 0) return null;
   const open = (what: keyof ToFollow) => {
     const copies = useDeviceCopyStore.getState();
-    useDeviceAnswers.getState().followed(id, what);
     if (what === 'change') void copies.change(id, of.change);
     else if (what === 'remove') void copies.remove(id, { games: of.remove });
     else {
