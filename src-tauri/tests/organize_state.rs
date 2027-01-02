@@ -1228,6 +1228,21 @@ impl Drop for LargeHooks {
     }
 }
 
+/// The name that the app gives to the disk of `path`. On Windows, a drive that
+/// is not the one of the system has its letter: CI has its temporary folder on
+/// `D:`. Everywhere else it is the folder's own name.
+fn disk_name(path: &Path) -> String {
+    if cfg!(windows) {
+        let drive = path.components().next().unwrap().as_os_str();
+        let drive = drive.to_string_lossy().to_uppercase();
+        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        if drive != system.to_uppercase() {
+            return drive;
+        }
+    }
+    path.file_name().unwrap().to_string_lossy().into_owned()
+}
+
 #[test]
 fn a_large_apply_needs_the_decided_bytes_confirmed_and_resume_never_asks() {
     let _hooks = LargeHooks::new();
@@ -1271,12 +1286,7 @@ fn a_large_apply_needs_the_decided_bytes_confirmed_and_resume_never_asks() {
             Arc::new(ApplyRecorder::default()),
         )
         .unwrap_err();
-    let volume = target
-        .path()
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .into_owned();
+    let volume = disk_name(target.path());
     // A threshold of one byte: every copy is a huge item of its own.
     let huge: Vec<HugeItem> = plan
         .plan

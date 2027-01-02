@@ -164,13 +164,19 @@ fn folder_named<'a>(p: &'a OrganizePlan, name: &str) -> &'a coverly_core::organi
         .unwrap_or_else(|| panic!("no folder {name}: {:#?}", p.items))
 }
 
-fn last(path: &Path) -> String {
-    path.components()
-        .next_back()
-        .unwrap()
-        .as_os_str()
-        .to_string_lossy()
-        .into_owned()
+/// The name that the app gives to the disk of `path`. On Windows, a drive that
+/// is not the one of the system has its letter: CI has its temporary folder on
+/// `D:`. Everywhere else it is the folder's own name.
+fn disk_name(path: &Path) -> String {
+    if cfg!(windows) {
+        let drive = path.components().next().unwrap().as_os_str();
+        let drive = drive.to_string_lossy().to_uppercase();
+        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        if drive != system.to_uppercase() {
+            return drive;
+        }
+    }
+    path.file_name().unwrap().to_string_lossy().into_owned()
 }
 
 #[test]
@@ -200,7 +206,7 @@ fn a_copy_of_twelve_gigabytes_is_large() {
             items: 1,
             copies: true,
             free: Some(412_100_000_000),
-            volume: last(&p.target_root),
+            volume: disk_name(&p.target_root),
             // Alone over the threshold: asked on its own (adjustments
             // spec D15).
             huge: vec![HugeItem {
