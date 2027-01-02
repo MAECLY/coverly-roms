@@ -1,6 +1,6 @@
 //! Library DB schema v11 (devices spec §3, V28, V29): what was left on each
-//! device and what was removed there; and v12 (V26): the templates. They reach
-//! the library of everybody.
+//! device and what was removed there; v12 (V26): the templates; and v13
+//! (V31). They reach the library of everybody.
 
 use coverly_core::library::{LibraryDb, SCHEMA_VERSION};
 use rusqlite::Connection;
@@ -148,6 +148,9 @@ fn a_v10_library_with_followed_collections_and_single_answers_opens_with_what_is
     let db = migrates_whole(10, &[SCHEMA_V10, IN_USE, DEVICE]);
     assert_eq!(number(&db, "device_collections"), 2);
     assert_eq!(number(&db, "device_picks WHERE beside = 0"), 2);
+    // Off until the user says so (v13).
+    assert!(number(&db, "devices WHERE prefer_ra = 0") > 0);
+    assert_eq!(number(&db, "devices WHERE prefer_ra = 1"), 0);
     let nothing = "device_storages WHERE android IS NULL AND accepted_at IS NULL";
     assert_eq!(number(&db, nothing), 1);
     assert_eq!(number(&db, "device_left"), 0);

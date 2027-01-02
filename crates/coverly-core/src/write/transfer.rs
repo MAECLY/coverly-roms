@@ -2152,7 +2152,7 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 }
 
 /// Whether two existing paths are the same file (or folder) on disk.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

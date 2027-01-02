@@ -1033,6 +1033,7 @@ fn json_has_a_pinned_shape() {
     let all = [
         "art",
         "bad_lists",
+        "by_ra",
         "console_unseen",
         "device",
         "games",
@@ -1086,6 +1087,7 @@ fn json_has_a_pinned_shape() {
         "mods",
         "mods_away",
         "parts",
+        "prefer_ra",
         "system",
         "systems",
         "with_own_answer",

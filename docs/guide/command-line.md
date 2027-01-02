@@ -96,6 +96,9 @@ coverly device pick DEVICE_ID --collection "For the train"    # follow a collect
 coverly device pick DEVICE_ID --search zelda --keep-theirs     # where it has another version, leave that one; --both has the two
 coverly device sync DEVICE_ID                                 # read it and list what a copy would write; nothing is copied
 coverly device sync DEVICE_ID --apply --yes-this-card          # copy it, with its covers: only new files, nothing there is changed or deleted
+coverly device remove DEVICE_ID --game roms/gba/Game.gba       # list what taking a game off it would delete and keep; --apply does it
+coverly device change DEVICE_ID --game roms/gba/Game.zip       # the same, to have your library's version instead of the one there
+coverly device kept                                          # what this computer keeps of the games that left a card
 coverly device missing DEVICE_ID --take updates,dlc          # choose the updates and DLC that its games lack
 coverly device rules DEVICE_ID --skip dlc                    # what goes with every game; with --system or --game, with those
 coverly device rules DEVICE_ID --system ps2 --games no        # the PS2 games do not go, but for the ones chosen one by one
@@ -193,9 +196,29 @@ and changes nothing that it says. If the console was turned off without shutting
 down, that list stays as it is and those games go without covers: start it and
 shut it down from its menu before you copy. If the console keeps them in its own memory,
 Coverly says so.
+**`device remove`** and **`device change`:** `--game` is the path of the game on
+the card, or its id (repeatable). Without `--apply` they only list what would be
+deleted, what stays and what this computer would keep. A game that the library
+does not have for sure, or whose disk is not connected, is copied to this
+computer first, and nothing is deleted from the card before that copy was read
+back. Saves, licences, keys, BIOS files and files that Coverly does not know
+stay. A game that is a folder with such files stays whole; `device remove
+--only-known` takes only the files that Coverly knows. `change` needs to know
+that they are two versions, or two formats, of one game: if it does not, try
+`device compare --check`. If both fit, the old one stays until the new one is
+whole; if not, the old one goes first, and it comes back if the copy fails.
+Both need `--yes-this-card` as `sync` does, go on with `device sync DEVICE_ID
+--apply --resume JOB_ID`, and are undone with `coverly undo --job JOB_ID
+--yes-this-card`. They end with 1 if a game stayed as it was, and with 3 if the
+device is not there.
+**`device kept`:** the copies that undoing needs. `--empty --apply` deletes them
+for good, but for the ones that have no other copy: those also need
+`--also-only-copies`. `--job JOB_ID` for some.
 **`device missing`:** without `--take` it only lists, also what is
 already chosen; `--game ID` for some.
 **`device rules`:** without options it shows what goes and who said it;
+`--prefer-ra yes|no` (of several versions, the one that your library knows to be
+compatible with RetroAchievements; off until you say so);
 `--games all|chosen` (the whole library, or what you choose), `--take`,
 `--skip` and `--inherit` (go back to what the device says) with `updates`,
 `updates=all`, `dlc`, `demo`, `cheats`, `art` or `extras:manuals`.

@@ -23,7 +23,7 @@ use coverly_core::devices::resume::{looks_as_left, resume_copy, Left, LeftSays};
 use coverly_core::devices::DeviceError;
 use devices_fx::{copy_tree, noise, put, tree, T};
 
-const STEPS: [Step; 12] = [
+const STEPS: [Step; 13] = [
     Step::Opened,
     Step::Folder,
     Step::Temp,
@@ -32,6 +32,7 @@ const STEPS: [Step; 12] = [
     Step::Flushed,
     Step::ReadBack,
     Step::Ready,
+    Step::Naming,
     Step::Named,
     Step::NamesFlushed,
     Step::Done,

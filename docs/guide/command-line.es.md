@@ -98,6 +98,9 @@ coverly device pick ID --collection "Para el tren"             # sigue una colec
 coverly device pick ID --search zelda --keep-theirs            # si tiene otra versión, se queda esa; con --both, las dos
 coverly device sync ID                                        # lo lee y enseña qué escribiría una copia; no se copia nada
 coverly device sync ID --apply --yes-this-card                # lo copia, con sus carátulas: solo archivos nuevos, sin cambiar ni borrar nada de allí
+coverly device remove ID --game roms/gba/Juego.gba            # enseña qué borraría y qué guardaría quitar un juego; --apply lo hace
+coverly device change ID --game roms/gba/Juego.zip            # lo mismo, para tener la versión de la biblioteca en vez de la de allí
+coverly device kept                                           # qué guarda este ordenador de los juegos que salieron de una tarjeta
 coverly device missing ID --take updates,dlc                  # elige las actualizaciones y los DLC que les faltan a sus juegos
 coverly device rules ID --skip dlc                            # qué va con cada juego; con --system o --game, con esos
 coverly device rules ID --system ps2 --games no                # los juegos de PS2 no van, salvo los elegidos uno a uno
@@ -199,9 +202,29 @@ ordenador, y no cambia nada de lo que dice. Si la consola se apagó de golpe, es
 lista se queda como está y esos juegos van sin carátula: enciéndela y apágala
 desde su menú antes de copiar. Si la consola las guarda en su
 memoria, Coverly lo dice.
+**`device remove`** y **`device change`:** `--game` es la ruta del juego en la
+tarjeta, o su id (se puede repetir). Sin `--apply` solo enseñan qué se
+borraría, qué se queda y qué guardaría este ordenador. Un juego que la
+biblioteca no tiene con seguridad, o que está en un disco sin conectar, se copia
+antes a este ordenador, y no se borra nada de la tarjeta hasta haber releído esa
+copia. Las partidas, las licencias, las claves, los archivos de BIOS y los que
+Coverly no conoce se quedan. Un juego que es una carpeta con archivos así se
+queda entero; `device remove --only-known` quita solo los que Coverly conoce.
+`change` necesita saber que son dos versiones, o dos formatos, del mismo juego:
+si no lo sabe, prueba con `device compare --check`. Si caben las dos, la vieja
+se queda hasta que la nueva está entera; si no, la vieja sale antes, y vuelve si
+la copia falla. Las dos órdenes necesitan `--yes-this-card` igual que `sync`,
+siguen con `device sync ID --apply --resume ID_TRABAJO` y se deshacen con
+`coverly undo --job ID_TRABAJO --yes-this-card`. Terminan con 1 si algún juego
+se quedó como estaba, y con 3 si el dispositivo no está.
+**`device kept`:** las copias que hacen falta para deshacer. `--empty --apply`
+las borra para siempre, menos las que no tienen otra copia: esas necesitan
+también `--also-only-copies`. `--job ID_TRABAJO` para algunas.
 **`device missing`:** sin `--take` solo los muestra, también lo que ya
 está elegido; `--game ID` para algunos.
 **`device rules`:** sin opciones enseña qué va y quién lo dijo;
+`--prefer-ra yes|no` (de varias versiones, la que tu biblioteca sabe que es
+compatible con RetroAchievements; apagado hasta que lo digas);
 `--games all|chosen` (toda la biblioteca, o lo que elijas), `--take`, `--skip`
 e `--inherit` (vuelve a lo que diga el dispositivo) con `updates`,
 `updates=all`, `dlc`, `demo`, `cheats`, `art` o `extras:manuals`.

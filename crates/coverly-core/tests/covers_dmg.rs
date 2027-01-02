@@ -8,6 +8,8 @@
 #![cfg(target_os = "macos")]
 
 mod common;
+#[path = "devices_fx/stuck.rs"]
+mod stuck;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -25,11 +27,14 @@ use coverly_core::write::{undo_job, JournalTag, WriteError};
 use tempfile::TempDir;
 
 use common::{profile, write};
+use stuck::during;
 
 const PICTURES: usize = 300;
 
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(cmd).args(args).output().unwrap();
+    let out = during(format!("{cmd} {args:?}"), || {
+        Command::new(cmd).args(args).output().unwrap()
+    });
     if !out.status.success() {
         eprintln!("{cmd} {args:?}: {}", String::from_utf8_lossy(&out.stderr));
         return None;
@@ -166,7 +171,9 @@ fn go(
     progress: &mut dyn FnMut(usize),
 ) -> Result<MovedCovers, WriteError> {
     let cancel = AtomicBool::new(false);
-    move_covers(root, data, plan, JournalTag::default(), &cancel, progress)
+    during("moving the pictures", || {
+        move_covers(root, data, plan, JournalTag::default(), &cancel, progress)
+    })
 }
 
 /// Every file and folder of ours; the system keeps some of its own at the

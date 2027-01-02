@@ -1670,6 +1670,7 @@ describe('wire contract', () => {
     expect(keys(plan)).toEqual([
       'art',
       'bad_lists',
+      'by_ra',
       'console_unseen',
       'games',
       'left',
@@ -1877,6 +1878,7 @@ describe('wire contract', () => {
       'by_user',
       'collection',
       'device',
+      'for_ra',
       'from_card',
       'goes',
       'held_since',
@@ -2021,6 +2023,7 @@ describe('wire contract', () => {
       'emulators',
       'own',
       'parts',
+      'prefer_ra',
       'systems',
       'take_all',
     ] satisfies (keyof DeviceAnswers)[]);

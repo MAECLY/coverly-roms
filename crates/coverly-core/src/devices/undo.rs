@@ -7,7 +7,7 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use rusqlite::params;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 
@@ -23,7 +23,7 @@ use super::lease::StorageLease;
 use super::leave::WriteLeave;
 use super::lists::{take_out_of_list, InList, Taken};
 use super::resume::is_its_card;
-use super::{inside, DeviceError};
+use super::{inside, DeviceError, SampleFile};
 use crate::archive::{file_entries, open_archive, ArchiveError, Budget, Limits};
 use crate::library::LibraryDb;
 use crate::organize::inspect::is_metadata_entry;
@@ -60,7 +60,7 @@ pub struct DeviceUndo {
     pub paused: Option<Paused>,
 }
 
-enum Fate {
+pub(super) enum Fate {
     Undone,
     Changed,
     OnlyCopy,
@@ -90,6 +90,9 @@ pub fn undo_copy(
 ) -> Result<DeviceUndo, DeviceError> {
     let _lease = StorageLease::take(env.library_dir, leave.storage())?;
     let read = device_job(env.data_dir, job)?;
+    if read.is_removal() {
+        return Err(DeviceError::BadChoice);
+    }
     is_its_card(db, &leave, &read, only_what_matches)?;
     may_begin(&leave, env)?;
     let said = env.write.answers.holding(leave.path());
@@ -105,6 +108,7 @@ pub fn undo_copy(
         job,
         storage: leave.storage(),
         later: later_places(env.data_dir, &read, leave.storage())?,
+        before: HashSet::new(),
     };
     let mut stays = false;
     let mut out = DeviceUndo {
@@ -290,14 +294,17 @@ pub fn close_job(library_dir: &Path, data_dir: &Path, job: &str) -> Result<(), D
     Ok(())
 }
 
-struct Undoing<'a, 'e> {
-    env: &'a CopyEnv<'e>,
-    card: &'a Card<'e>,
-    job: &'a str,
+pub(super) struct Undoing<'a, 'e> {
+    pub env: &'a CopyEnv<'e>,
+    pub card: &'a Card<'e>,
+    pub job: &'a str,
     /// The one that the card is now.
-    storage: &'a str,
+    pub storage: &'a str,
     /// What jobs after this one have on it.
-    later: HashSet<String>,
+    pub later: HashSet<String>,
+    /// The jobs that had left what this one took away to put something in its
+    /// place. The database says so until the new one is noted there.
+    pub before: HashSet<String>,
 }
 
 /// A file that the job left: where it is now, and what it is.
@@ -309,7 +316,7 @@ struct Found<'a> {
 }
 
 impl Undoing<'_, '_> {
-    fn game(
+    pub fn game(
         &self,
         db: &mut LibraryDb,
         g: &JobGame,
@@ -339,7 +346,8 @@ impl Undoing<'_, '_> {
                 true => &file.temp,
                 false => &file.to,
             };
-            if !is_temp && (!card.is_taken(rel)? || self.is_of_another_job(db, rel)) {
+            let is_own = || g.may_have_names && !self.is_of_another_job(db, rel);
+            if !is_temp && (!card.is_taken(rel)? || !is_own()) {
                 missing = true;
                 continue;
             }
@@ -423,6 +431,10 @@ impl Undoing<'_, '_> {
             }
             some_went = true;
         }
+        if g.may_have_names {
+            card.save_gone(open.names())?;
+            journal.unnamed(g.item).map_err(journal_full)?;
+        }
         match self.take_the_rest(open) {
             Err(Stop::Drop(_)) if some_went => return Ok(Fate::Partly),
             rest => rest?,
@@ -435,7 +447,7 @@ impl Undoing<'_, '_> {
     }
 
     /// What is left of a game whose files with final names are not there.
-    fn take_the_rest(&self, open: &OpenGame) -> Result<(), Stop> {
+    pub fn take_the_rest(&self, open: &OpenGame) -> Result<(), Stop> {
         let card = self.card;
         let own = card.own_dirs(open);
         card.delete_temps(open)?;
@@ -458,6 +470,7 @@ impl Undoing<'_, '_> {
         if g.state != GameState::Ready {
             return Ok(());
         }
+        journal.naming(g.item).map_err(journal_full)?;
         match self.give_names(open) {
             Ok(true) => {}
             Ok(false) | Err(Stop::Drop(_)) => return Ok(()),
@@ -504,11 +517,12 @@ impl Undoing<'_, '_> {
             [self.storage, rel],
             |r| r.get(0),
         );
-        by.is_ok_and(|by| by != self.job) || self.later.contains(&rel.to_lowercase())
+        by.is_ok_and(|by| by != self.job && !self.before.contains(&by))
+            || self.later.contains(&rel.to_lowercase())
     }
 
     /// What was read of a game now is not what the job left.
-    fn uncheck(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
+    pub fn uncheck(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
         for (f, _) in g.files() {
             db.conn().execute(
                 "UPDATE device_left SET verified = 0
@@ -521,7 +535,7 @@ impl Undoing<'_, '_> {
 
     /// The rows of a game that is not there any more. Without them it was not
     /// removed by the user: it is to be copied again if it is still chosen.
-    fn forget_rows(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
+    pub fn forget_rows(&self, db: &LibraryDb, g: &JobGame) -> Result<(), DeviceError> {
         // What the last read said of it goes with it, or the next one would
         // say that the user removed it. Not a game that has files of its own
         // there, nor what a later job has at the same place.
@@ -529,41 +543,7 @@ impl Undoing<'_, '_> {
             .map(|f| f.to.as_str())
             .filter(|rel| !self.is_of_another_job(db, rel))
             .collect();
-        // macOS lists an accent in another way than it was written.
-        let forms = |path: &str| [path.nfc().collect::<String>(), path.nfd().collect()];
-        let all: Vec<String> = of_job.iter().flat_map(|path| forms(path)).collect();
-        let all = serde_json::to_string(&all).map_err(io::Error::from)?;
-        for path in &of_job {
-            let [nfc, nfd] = forms(path);
-            db.conn().execute(
-                "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2 AND job = ?3",
-                params![self.storage, path, self.job],
-            )?;
-            db.conn().execute(
-                "DELETE FROM device_games WHERE storage_id = ?1
-                   AND id IN (SELECT device_game_id FROM device_files WHERE rel_path IN (?2, ?4))
-                   AND NOT EXISTS (SELECT 1 FROM device_files f WHERE f.device_game_id = device_games.id
-                                     AND f.rel_path NOT IN (SELECT value FROM json_each(?3)))",
-                params![self.storage, nfc, all, nfd],
-            )?;
-        }
-        // Nor is the card known by them any more.
-        let mut sample = match db.device_storage(self.storage) {
-            Ok(s) => s.sample,
-            Err(DeviceError::NotFound) => return Ok(()),
-            Err(e) => return Err(e),
-        };
-        let before = sample.len();
-        let of_job: HashSet<String> = of_job.iter().map(|path| name_key(path)).collect();
-        sample.retain(|f| !of_job.contains(&name_key(&f.rel_path)));
-        if sample.len() < before {
-            let json = serde_json::to_string(&sample).map_err(io::Error::from)?;
-            db.conn().execute(
-                "UPDATE device_storages SET sample_json = ?2 WHERE id = ?1",
-                params![self.storage, json],
-            )?;
-        }
-        Ok(())
+        forget_places(db.conn(), self.storage, &of_job, Some(self.job))
     }
 
     /// Whether the library has the bytes of the file at `there`, wherever
@@ -689,6 +669,58 @@ impl Undoing<'_, '_> {
             Err(_) => Ok(None),
         }
     }
+}
+
+/// The rows of files that are not on the card any more, and of the games that
+/// have no other. `job`: only what that one left.
+pub(super) fn forget_places(
+    conn: &Connection,
+    storage: &str,
+    of_job: &BTreeSet<&str>,
+    job: Option<&str>,
+) -> Result<(), DeviceError> {
+    // macOS lists an accent in another way than it was written.
+    let forms = |path: &str| [path.nfc().collect::<String>(), path.nfd().collect()];
+    let all: Vec<String> = of_job.iter().flat_map(|path| forms(path)).collect();
+    let all = serde_json::to_string(&all).map_err(io::Error::from)?;
+    for path in of_job {
+        let [nfc, nfd] = forms(path);
+        conn.execute(
+            "DELETE FROM device_left WHERE storage_id = ?1 AND rel_path = ?2
+               AND (?3 IS NULL OR job = ?3)",
+            params![storage, path, job],
+        )?;
+        conn.execute(
+                "DELETE FROM device_games WHERE storage_id = ?1
+                   AND id IN (SELECT device_game_id FROM device_files WHERE rel_path IN (?2, ?4))
+                   AND NOT EXISTS (SELECT 1 FROM device_files f WHERE f.device_game_id = device_games.id
+                                     AND f.rel_path NOT IN (SELECT value FROM json_each(?3)))",
+                params![storage, nfc, all, nfd],
+            )?;
+    }
+    // Nor is the card known by them any more.
+    let json: Option<Option<String>> = conn
+        .query_row(
+            "SELECT sample_json FROM device_storages WHERE id = ?1",
+            [storage],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(json) = json.flatten() else {
+        return Ok(());
+    };
+    let mut sample: Vec<SampleFile> = serde_json::from_str(&json).unwrap_or_default();
+    let before = sample.len();
+    let of_job: HashSet<String> = of_job.iter().map(|path| name_key(path)).collect();
+    sample.retain(|f| !of_job.contains(&name_key(&f.rel_path)));
+    if sample.len() < before {
+        let json = serde_json::to_string(&sample).map_err(io::Error::from)?;
+        conn.execute(
+            "UPDATE device_storages SET sample_json = ?2 WHERE id = ?1",
+            params![storage, json],
+        )?;
+    }
+    Ok(())
 }
 
 fn is_archive(path: &Path) -> bool {

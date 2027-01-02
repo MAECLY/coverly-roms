@@ -41,6 +41,7 @@ const same = (
   alone: false,
   collection: null,
   instead: null,
+  for_ra: null,
   held_since: null,
   both: null,
   ...over,

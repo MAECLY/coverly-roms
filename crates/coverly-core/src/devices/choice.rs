@@ -190,6 +190,9 @@ struct Pick {
 #[derive(Clone, Debug, Default)]
 pub struct Rules {
     pub take_all: bool,
+    /// Of several versions, the one that is known to be compatible with
+    /// RetroAchievements goes.
+    pub prefer_ra: bool,
     picks: HashMap<String, Pick>,
     device: HashMap<ChoicePart, Take>,
     systems: HashMap<String, HashMap<ChoicePart, Take>>,
@@ -414,15 +417,17 @@ pub fn load_rules(db: &LibraryDb, device: &str) -> Result<Rules, DeviceError> {
 }
 
 pub(super) fn rules_of(conn: &Connection, device: &str) -> Result<Rules, DeviceError> {
+    let (take_all, prefer_ra) = conn
+        .query_row(
+            "SELECT take_all, prefer_ra FROM devices WHERE id = ?1",
+            [device],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .ok_or(DeviceError::NotFound)?;
     let mut out = Rules {
-        take_all: conn
-            .query_row(
-                "SELECT take_all FROM devices WHERE id = ?1",
-                [device],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or(DeviceError::NotFound)?,
+        take_all,
+        prefer_ra,
         ..Rules::default()
     };
     let mut query = conn.prepare_cached(
@@ -907,10 +912,23 @@ pub fn set_item(
 
 /// The whole library goes, or only what is chosen.
 pub fn take_all(db: &mut LibraryDb, device: &str, on: bool) -> Result<(), DeviceError> {
-    let n = db.conn_mut().execute(
+    say(
+        db,
         "UPDATE devices SET take_all = ?2 WHERE id = ?1",
-        params![device, on],
-    )?;
+        device,
+        on,
+    )
+}
+
+/// Of several versions of a game, the one that is known to be compatible with
+/// RetroAchievements goes, or the one that goes without this.
+pub fn prefer_ra(db: &mut LibraryDb, device: &str, on: bool) -> Result<(), DeviceError> {
+    let sql = "UPDATE devices SET prefer_ra = ?2 WHERE id = ?1";
+    say(db, sql, device, on)
+}
+
+fn say(db: &mut LibraryDb, sql: &str, device: &str, on: bool) -> Result<(), DeviceError> {
+    let n = db.conn_mut().execute(sql, params![device, on])?;
     match n {
         0 => Err(DeviceError::NotFound),
         _ => Ok(()),

@@ -347,6 +347,7 @@ function makeRows(
       alone,
       collection: null,
       instead: null,
+      for_ra: null,
       held_since: null,
       status,
       proof,
@@ -955,6 +956,7 @@ export function createMockDevices(
     const said = d.systems.find((s) => s.system_id === 'switch')?.emulator;
     return {
       take_all: rules.all,
+      prefer_ra: false,
       parts: [...PARTS, ...extras].map((p) => [p, resolve(rules, null, p)]),
       systems: systemsOf(id),
       own: own.sort((a, b) => a.title.localeCompare(b.title)),

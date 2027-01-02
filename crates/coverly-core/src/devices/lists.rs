@@ -14,13 +14,14 @@ use unicode_normalization::UnicodeNormalization;
 
 use super::card_io::{create_new, read_back, Broke, Sums};
 use super::copy::{journal_full, Card, CopyWhy, Double, Paused, Run, Step, Stop};
-use super::journal::{DeviceJournal, JobGame, OpenFile, OpenGame, ReadyFile};
+use super::journal::{DeviceJournal, GameState, JobGame, OpenFile, OpenGame, ReadyFile};
 use super::listing::join;
 use super::pictures::ItemOf;
 use super::plan::PlannedGame;
 use super::{real_dir, NoWay};
 use crate::gamelist::{
-    add, gamelist_path, path_key, remove_added, with_image, GameArt, MAX_GAMELIST_BYTES,
+    add, game_xml, gamelist_path, path_key, put_back_games, remove_added, remove_games, with_image,
+    GameArt, MergeError, MAX_GAMELIST_BYTES,
 };
 use crate::organize::target::file_system_decomposes;
 use crate::write::mtime_ns;
@@ -168,7 +169,12 @@ impl Card<'_> {
     }
 
     /// Writes a list with its temporary name, and reads it back.
-    fn write_list(&self, rel: &str, bytes: &[u8], cancel: &AtomicBool) -> Result<ReadyFile, Stop> {
+    pub(super) fn write_list(
+        &self,
+        rel: &str,
+        bytes: &[u8],
+        cancel: &AtomicBool,
+    ) -> Result<ReadyFile, Stop> {
         self.there()?;
         let temp = self.path(rel).map_err(|e| self.no_way(e))?;
         let double = Double::of(&temp);
@@ -211,6 +217,7 @@ impl Card<'_> {
             let back = |stop: Stop| {
                 if !matches!(stop, Stop::Kill) {
                     let _ = self.give(aside, names.to, false);
+                    let _ = self.save_named(&[names.to]);
                 }
                 stop
             };
@@ -221,6 +228,7 @@ impl Card<'_> {
             let same = self.list(aside).map_err(back)?.as_deref() == Some(before);
             if !same || !self.give(names.temp, names.to, false).map_err(back)? {
                 self.give(aside, names.to, false)?;
+                self.save_named(&[names.to])?;
                 return Ok(false);
             }
         } else if !self.give(names.temp, names.to, false)? {
@@ -258,7 +266,9 @@ impl Card<'_> {
             } else if temp {
                 // The console found no list and made one. The user's gets a
                 // name that they can find.
-                self.give(aside, &join(dir_of(names.to), OTHER_NAME), false)?;
+                let found = join(dir_of(names.to), OTHER_NAME);
+                self.give(aside, &found, false)?;
+                self.save_named(&[&found])?;
                 other = true;
             } else {
                 self.drop_aside(names)?;
@@ -269,7 +279,7 @@ impl Card<'_> {
             let path = self.path(names.temp).map_err(|e| self.no_way(e))?;
             self.delete(&path)?;
         }
-        self.save_names(&[dir_of(names.to).to_string()])?;
+        self.save_named(&[names.to])?;
         match other {
             true => Err(Stop::Drop(CopyWhy::Changed)),
             false => Ok(!temp && aside.is_none()),
@@ -283,7 +293,7 @@ fn backups(data_dir: &Path, job: &str) -> PathBuf {
 }
 
 /// Keeps `bytes` on the computer, on its disk.
-fn keep(data_dir: &Path, job: &str, name: &str, bytes: &[u8]) -> Result<(), Stop> {
+pub(super) fn keep(data_dir: &Path, job: &str, name: &str, bytes: &[u8]) -> Result<(), Stop> {
     let dir = backups(data_dir, job);
     let write = || {
         fs::create_dir_all(&dir)?;
@@ -296,7 +306,7 @@ fn keep(data_dir: &Path, job: &str, name: &str, bytes: &[u8]) -> Result<(), Stop
 }
 
 /// A list that was kept, by the name that the journal says.
-fn kept(data_dir: &Path, job: &str, name: &str) -> Option<Vec<u8>> {
+pub(super) fn kept(data_dir: &Path, job: &str, name: &str) -> Option<Vec<u8>> {
     let plain = !name.contains(['/', '\\']) && name != "..";
     let path = plain.then(|| backups(data_dir, job).join(name))?;
     fs::read(path).ok()
@@ -333,6 +343,38 @@ pub(super) fn with_lists(items: Vec<PlannedGame>) -> Vec<PlannedGame> {
     out
 }
 
+/// What the list of `dir` gets for `pictures`, by game.
+pub(super) fn art_in<'g>(
+    card: &Card,
+    dir: &str,
+    pictures: impl Iterator<Item = &'g PlannedGame>,
+) -> Vec<GameArt> {
+    let mut games: BTreeMap<&str, GameArt> = BTreeMap::new();
+    // The console looks for each name exactly as it is on the card.
+    let composes = file_system_decomposes(&card.root);
+    let as_there = |s: &str| match composes {
+        true => s.nfc().collect(),
+        false => s.to_string(),
+    };
+    for item in pictures {
+        let of = item.in_list.as_ref().filter(|of| of.dir == dir);
+        let (Some(of), Some(spec), [f]) = (of, item.of.picture(), &item.files[..]) else {
+            continue;
+        };
+        let place = (f.to.strip_prefix(dir)).and_then(|p| p.strip_prefix('/'));
+        if let Some(place) = place {
+            let game = games.entry(&of.rom).or_insert_with(|| GameArt {
+                rom: as_there(&of.rom),
+                name: as_there(&of.name),
+                art: Vec::new(),
+            });
+            game.art
+                .push((spec.media, format!("./{}", as_there(place))));
+        }
+    }
+    games.into_values().collect()
+}
+
 impl Run<'_, '_> {
     /// Adds the pictures that this job put there to the list at the folder of
     /// `game`. `false`: it had nothing to add.
@@ -356,32 +398,9 @@ impl Run<'_, '_> {
 
     /// The games of the list of `dir` whose pictures are there.
     fn listed(&self, dir: &str) -> Vec<GameArt> {
-        let mut games: BTreeMap<&str, GameArt> = BTreeMap::new();
-        // The console looks for each name exactly as it is on the card.
-        let composes = file_system_decomposes(&self.card.root);
-        let as_there = |s: &str| match composes {
-            true => s.nfc().collect(),
-            false => s.to_string(),
-        };
-        for (n, item) in self.planned.iter().enumerate() {
-            let of = item.in_list.as_ref().filter(|of| of.dir == dir);
-            let (Some(of), Some(spec), [f]) = (of, item.of.picture(), &item.files[..]) else {
-                continue;
-            };
-            let place = (f.to.strip_prefix(dir)).and_then(|p| p.strip_prefix('/'));
-            if let Some(place) = place.filter(|_| self.on_card.contains(&n)) {
-                let game = games.entry(&of.rom).or_insert_with(|| GameArt {
-                    rom: as_there(&of.rom),
-                    name: as_there(&of.name),
-                    art: Vec::new(),
-                });
-                game.art
-                    .push((spec.media, format!("./{}", as_there(place))));
-            }
-        }
-        games.into_values().collect()
+        let there = (self.planned.iter().enumerate()).filter(|(n, _)| self.on_card.contains(n));
+        art_in(&self.card, dir, there.map(|(_, item)| item))
     }
-
     fn add_to_list(&mut self, item: usize, game: &PlannedGame) -> Result<bool, Stop> {
         let planned = game.files.first().map_or("", |f| &f.to);
         let dir = dir_of(planned).to_string();
@@ -568,6 +587,231 @@ pub(super) fn take_out_of_list(
         }
     }
     Ok(Taken::Kept(CopyWhy::Changed))
+}
+
+/// What the console says of a game in its list, as it is written. `None`:
+/// nothing, or the list cannot be read.
+pub(super) fn line_of(card: &Card, of: &InList) -> Option<String> {
+    let path = gamelist_path(&real_dir(&card.root, &of.dir).ok()?);
+    let list = card
+        .list(&join(&of.dir, path.file_name()?.to_str()?))
+        .ok()??;
+    game_xml(std::str::from_utf8(&list).ok()?, &of.rom)
+}
+
+/// Games to take out of the list at a folder of the card.
+pub(super) struct Unlisted<'a> {
+    /// Its place in the job.
+    pub item: usize,
+    pub system: &'a str,
+    pub dir: &'a str,
+    /// As the list has them: `./A.gba`.
+    pub roms: &'a [String],
+}
+
+/// Takes games that left the card out of a list of the user's, whole.
+/// `false`: it named none.
+pub(super) fn remove_from_list(
+    card: &Card,
+    journal: &mut DeviceJournal,
+    data_dir: &Path,
+    of: &Unlisted,
+    temps: &mut u32,
+    cancel: &AtomicBool,
+) -> Result<bool, Stop> {
+    let edit = |list: Option<&str>| match list {
+        Some(list) => remove_games(list, of.roms),
+        None => Ok(None),
+    };
+    edit_list(card, journal, data_dir, of, temps, cancel, &edit)
+}
+
+/// Gets the list, if there is one, and gives the new one, or `None` if there is
+/// nothing to change.
+pub(super) type EditList<'a> = dyn Fn(Option<&str>) -> Result<Option<String>, MergeError> + 'a;
+
+/// Changes a list of the user's. The one of before is in the backups of the
+/// job. `false`: there was nothing to change.
+pub(super) fn edit_list(
+    card: &Card,
+    journal: &mut DeviceJournal,
+    data_dir: &Path,
+    of: &Unlisted,
+    temps: &mut u32,
+    cancel: &AtomicBool,
+    edit: &EditList,
+) -> Result<bool, Stop> {
+    for _ in 0..TRIES {
+        card.there()?;
+        let real = real_dir(&card.root, of.dir).map_err(|e| card.no_way(e))?;
+        let name = gamelist_path(&real);
+        let name = (name.file_name().and_then(|n| n.to_str())).ok_or_else(bad_list)?;
+        let to = join(of.dir, name);
+        let before = card.list(&to)?;
+        let old = before.as_deref().map(text).transpose()?;
+        let new = edit(old).map_err(|_| bad_list())?;
+        let Some(new) = new.map(String::into_bytes) else {
+            return Ok(false);
+        };
+        card.is_saved(&to)?;
+        let n = *temps;
+        *temps += 2;
+        let own = |n: u32| join(of.dir, &format!(".coverly-{}-{n}.tmp", journal.job()));
+        let (temp, aside) = (own(n), own(n + 1));
+        let named = |what: &str| format!("{}-{n}-{what}.xml", of.item);
+        let (job, item) = (journal.job().to_string(), of.item);
+        if let Some(before) = &before {
+            keep(data_dir, &job, &named("before"), before)?;
+        }
+        keep(data_dir, &job, &named("written"), &new)?;
+        let open = OpenGame {
+            of: ItemOf::List,
+            game: String::new(),
+            title: String::new(),
+            system: of.system.to_string(),
+            files: vec![OpenFile {
+                root_id: String::new(),
+                from: String::new(),
+                to: to.clone(),
+                temp: temp.clone(),
+                size: new.len() as u64,
+                mtime_ns: 0,
+                entry: None,
+            }],
+            folder: None,
+            dirs: Vec::new(),
+            in_list: None,
+        };
+        journal.open(item, open.clone()).map_err(journal_full)?;
+        card.at(Step::Opened, &card.root)?;
+        let names = Names {
+            to: &to,
+            temp: &temp,
+            aside: Some(&aside),
+        };
+        let file = card.write_list(&temp, &new, cancel);
+        let done = file.and_then(|file| {
+            let step = ListStep {
+                aside: aside.clone(),
+                before: before.as_ref().map(|_| named("before")),
+                written: named("written"),
+                file,
+            };
+            journal.listed(item, step).map_err(journal_full)?;
+            card.at(Step::Ready, &card.root)?;
+            card.swap_list(&names, before.as_deref())
+        });
+        match done {
+            Ok(true) => {
+                journal.done(item).map_err(journal_full)?;
+                card.at(Step::Done, &card.root)?;
+                return Ok(true);
+            }
+            Err(Stop::Kill) => return Err(Stop::Kill),
+            done => {
+                card.delete_temps(&open)?;
+                card.save_gone(open.names())?;
+                done?;
+            }
+        }
+    }
+    Err(Stop::Drop(CopyWhy::Changed))
+}
+
+/// The `<game>`s of `roms` in a list, with the path of each.
+pub(super) fn lines_of(list: &[u8], roms: &[&str]) -> Vec<(String, String)> {
+    let Ok(list) = std::str::from_utf8(list) else {
+        return Vec::new();
+    };
+    let line = |rom: &&str| Some((rom.to_string(), game_xml(list, rom)?));
+    roms.iter().filter_map(line).collect()
+}
+
+/// Ends or takes back a list that a job had half done when it stopped.
+/// `true`: the new one has its name.
+pub(super) fn settle_begun(
+    card: &Card,
+    journal: &mut DeviceJournal,
+    g: &JobGame,
+) -> Result<bool, Stop> {
+    let Some(names) = g.names() else {
+        return Ok(false);
+    };
+    let named = card.settle_list(&names)? && names.aside.is_some();
+    if named && g.state == GameState::Ready {
+        journal.done(g.item).map_err(journal_full)?;
+    }
+    Ok(named)
+}
+
+/// Games that are on the card again, for the list of its folder `dir`.
+pub(super) struct Relisted<'a> {
+    pub dir: &'a str,
+    /// The path and the whole `<game>` of each.
+    pub lines: Vec<(String, String)>,
+    /// The games that left it: their new versions, that went.
+    pub gone: Vec<String>,
+    /// If all of them are back: the list from before, and the one that the
+    /// job left. While nobody wrote in that one, the first comes back.
+    pub before: Option<(&'a [u8], Option<Vec<u8>>)>,
+    pub temp: &'a str,
+    pub aside: &'a str,
+}
+
+/// Puts the lines of games back in the list of the user's, as they were. One
+/// that it has again stays as it is. Without a list there is nothing to do.
+pub(super) fn put_back_in_list(
+    card: &Card,
+    mut journal: Option<(&mut DeviceJournal, usize)>,
+    of: &Relisted,
+    cancel: &AtomicBool,
+) -> Result<(), Stop> {
+    if of.lines.is_empty() && of.gone.is_empty() {
+        return Ok(());
+    }
+    for _ in 0..TRIES {
+        card.there()?;
+        let real = real_dir(&card.root, of.dir).map_err(|e| card.no_way(e))?;
+        let name = gamelist_path(&real);
+        let name = (name.file_name().and_then(|n| n.to_str())).ok_or_else(bad_list)?;
+        let to = join(of.dir, name);
+        let Some(now) = card.list(&to)? else {
+            return Ok(());
+        };
+        let new = match &of.before {
+            Some((before, Some(written))) if now == *written => Some(before.to_vec()),
+            _ => {
+                let with = put_back_games(text(&now)?, &of.lines).map_err(|_| bad_list())?;
+                let list = with.as_deref().map_or_else(|| text(&now), Ok)?;
+                let less = remove_games(list, &of.gone).map_err(|_| bad_list())?;
+                less.or(with).map(String::into_bytes)
+            }
+        };
+        let Some(new) = new.filter(|new| *new != now) else {
+            return Ok(());
+        };
+        card.is_saved(&to)?;
+        if let Some((journal, item)) = &mut journal {
+            journal.undoing(*item).map_err(journal_full)?;
+        }
+        let names = Names {
+            to: &to,
+            temp: of.temp,
+            aside: Some(of.aside),
+        };
+        let done = (card.write_list(of.temp, &new, cancel))
+            .and_then(|_| card.swap_list(&names, Some(&now)));
+        match done {
+            Ok(true) => return Ok(()),
+            Err(Stop::Kill) => return Err(Stop::Kill),
+            done => {
+                let path = card.path(of.temp).map_err(|e| card.no_way(e))?;
+                card.delete(&path)?;
+                done?;
+            }
+        }
+    }
+    Err(Stop::Drop(CopyWhy::Changed))
 }
 
 /// What the list of a system says when a copy is planned: the games that name

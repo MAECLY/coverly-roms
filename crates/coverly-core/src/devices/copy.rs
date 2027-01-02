@@ -184,13 +184,27 @@ pub enum Step {
     Flushed,
     ReadBack,
     Ready,
+    /// It is noted that its files are about to get their names.
+    Naming,
     /// A file, or a new folder, got its name.
     Named,
     NamesFlushed,
+    /// Where something with a new name begins is on the card's disk too.
+    Saved,
     Done,
     Stored,
     /// A file of the job was deleted.
     Deleted,
+    /// A file of the card is whole on the computer, with its name.
+    Kept,
+    /// And the manifest names it.
+    Manifest,
+    /// All the files of a game that goes have a name that nobody looks for.
+    SetAside,
+    /// Their bytes were looked for once more, where they are now.
+    LookedAgain,
+    /// It is noted that they are about to be deleted.
+    Going,
 }
 
 /// What a test makes of a step.
@@ -509,6 +523,19 @@ impl Card<'_> {
         for rel in rels {
             let path = self.path(rel).map_err(|e| self.no_way(e))?;
             sync_renamed(&path).map_err(|e| self.broke(e))?;
+            self.at(Step::Saved, &path)?;
+        }
+        Ok(())
+    }
+
+    /// Saves the names of the files `rels`, and the files with them, where
+    /// they are: also the ones that a run that was cut gave and did not save.
+    pub fn save_named(&self, rels: &[&str]) -> Result<(), Stop> {
+        self.save_gone(rels.iter().copied())?;
+        for rel in rels {
+            if self.is_taken(rel)? {
+                self.save_renamed(&[rel])?;
+            }
         }
         Ok(())
     }
@@ -542,7 +569,7 @@ impl Card<'_> {
     }
 
     /// Makes a folder. One that is there by now is as good.
-    fn make_dir(&self, rel: &str) -> Result<(), Stop> {
+    pub fn make_dir(&self, rel: &str) -> Result<(), Stop> {
         self.there()?;
         let path = self.path(rel).map_err(|e| self.no_way(e))?;
         let double = Double::of(&path);
@@ -797,11 +824,14 @@ pub(super) struct Run<'a, 'e> {
     picture: Vec<u8>,
     /// What the user said of the card.
     said: Held,
+    /// Places that are taken now, and will be free by the time that a game
+    /// gets its names, as [`name_key`] has them.
+    pub freed: HashSet<String>,
     /// Of the next temporary name.
     pub temps: u32,
     cluster: u64,
     /// The rows of some game could not be stored.
-    rows_lack: bool,
+    pub rows_lack: bool,
     bytes: u64,
     total: u64,
 }
@@ -833,6 +863,7 @@ impl<'a, 'e> Run<'a, 'e> {
             library: Library::of(env.roots, env.library_dir),
             picture: Vec::new(),
             said: env.write.answers.holding(leave.path()),
+            freed: HashSet::new(),
             temps,
             cluster: cluster_size(leave.path()).unwrap_or(1),
             rows_lack: false,
@@ -982,12 +1013,47 @@ impl<'a, 'e> Run<'a, 'e> {
         self.game(item, game, progress)
     }
 
-    fn game(
+    pub fn game(
         &mut self,
         item: usize,
         game: &PlannedGame,
         progress: &dyn Fn(u64, u64),
     ) -> Result<(), Stop> {
+        let (open, ready) = self.whole(item, game, progress)?;
+        self.name(item, &open, &ready, &[])
+    }
+
+    /// Reads whole what a game is copied from, before anything goes to make
+    /// room for it.
+    pub fn read_library(&self, game: &PlannedGame) -> Result<(), Stop> {
+        for f in &game.files {
+            let f = OpenFile {
+                root_id: f.root_id.clone(),
+                from: f.from.clone(),
+                to: f.to.clone(),
+                temp: String::new(),
+                size: f.size,
+                mtime_ns: f.mtime_ns,
+                entry: f.entry.clone(),
+            };
+            let path = self.library.is_same(&f)?;
+            match read_back(&path, self.env.cancel) {
+                Ok(_) => {}
+                Err(Broke::Stopped) => return Err(Stop::Pause(Paused::Stopped)),
+                Err(Broke::From(e) | Broke::To(e)) => return Err(self.library.broke(&f, &e)),
+            }
+            self.library.is_same(&f)?;
+        }
+        Ok(())
+    }
+
+    /// Writes a game with its temporary names, whole and read back.
+    pub fn whole(
+        &mut self,
+        item: usize,
+        game: &PlannedGame,
+        progress: &dyn Fn(u64, u64),
+    ) -> Result<(OpenGame, Vec<ReadyFile>), Stop> {
         if self.env.cancel.load(Ordering::Relaxed) {
             return Err(Stop::Pause(Paused::Stopped));
         }
@@ -1001,24 +1067,23 @@ impl<'a, 'e> Run<'a, 'e> {
         self.has_room(&open)?;
         (self.journal.open(item, open.clone())).map_err(journal_full)?;
         self.card.at(Step::Opened, &self.card.root)?;
-        let ready = match self.write(item, &open, progress) {
-            Ok(ready) => ready,
-            Err(Stop::Kill) => return Err(Stop::Kill),
+        match self.write(item, &open, progress) {
+            Ok(ready) => Ok((open, ready)),
+            Err(Stop::Kill) => Err(Stop::Kill),
             Err(stop) => {
                 // Without its card, or with one that fails, it stays for when
                 // the job goes on.
                 self.card.delete_temps(&open)?;
                 self.card.delete_empty(&open.dirs)?;
                 self.card.save_gone(open.names())?;
-                return Err(match stop {
+                Err(match stop {
                     Stop::Pause(Paused::Full) if self.has_room(&open).is_ok() => {
                         Stop::Drop(CopyWhy::FolderFull)
                     }
                     stop => stop,
-                });
+                })
             }
-        };
-        self.name(item, &open, &ready, &[])
+        }
     }
 
     /// A temporary name in the folder `dir` of the card, that nothing had.
@@ -1069,7 +1134,7 @@ impl<'a, 'e> Run<'a, 'e> {
                 dir = dir_of(&dir);
             }
             dirs.extend(missing.into_iter().rev());
-            if self.card.is_taken(to)? {
+            if !self.freed.contains(&crate::write::name_key(to)) && self.card.is_taken(to)? {
                 return Err(Stop::Drop(CopyWhy::NameTaken));
             }
         }
@@ -1228,7 +1293,7 @@ impl<'a, 'e> Run<'a, 'e> {
     }
 
     /// Gives the files of a game that are whole their names, the sheet last,
-    /// and notes that it is there. `named`: which ones have theirs already.
+    /// and notes that it is about to, and that it is there. `named`: which ones have theirs already.
     /// One that cannot get them all is taken back: nothing of it stays.
     pub fn name(
         &mut self,
@@ -1237,10 +1302,12 @@ impl<'a, 'e> Run<'a, 'e> {
         ready: &[ReadyFile],
         named: &[bool],
     ) -> Result<(), Stop> {
+        self.journal.naming(item).map_err(journal_full)?;
+        self.card.at(Step::Naming, &self.card.root)?;
         match self.give_all(open, named) {
             Ok(()) => {}
             Err(Stop::Drop(why)) => {
-                self.take_back(open, ready)?;
+                self.take_back(item, open, Some(ready))?;
                 return Err(Stop::Drop(why));
             }
             Err(stop) => return Err(stop),
@@ -1277,15 +1344,32 @@ impl<'a, 'e> Run<'a, 'e> {
 
     /// Deletes what a game that did not get to its end has on the card, if
     /// it is as it was left. While something of it cannot be deleted the job
-    /// stops there: a game that is left out is not looked at again.
-    pub fn take_back(&self, open: &OpenGame, ready: &[ReadyFile]) -> Result<(), Stop> {
-        self.try_take_back(open, ready).map_err(|stop| match stop {
+    /// stops there: a game that is left out is not looked at again. `named`:
+    /// what was read of its files, if they may have their names. Without it
+    /// what has them is of somebody: the old version has the same ones.
+    pub fn take_back(
+        &mut self,
+        item: usize,
+        open: &OpenGame,
+        named: Option<&[ReadyFile]>,
+    ) -> Result<(), Stop> {
+        let done = match named {
+            Some(ready) => self.take_names(item, open, ready),
+            None => Ok(()),
+        };
+        let done = done.and_then(|()| self.take_temps(open));
+        done.map_err(|stop| match stop {
             Stop::Drop(_) => Stop::Pause(Paused::CardFailed),
             stop => stop,
         })
     }
 
-    fn try_take_back(&self, open: &OpenGame, ready: &[ReadyFile]) -> Result<(), Stop> {
+    fn take_names(
+        &mut self,
+        item: usize,
+        open: &OpenGame,
+        ready: &[ReadyFile],
+    ) -> Result<(), Stop> {
         let card = &self.card;
         for (f, r) in open.files.iter().zip(ready).rev() {
             // While it has its temporary name, the other one is of somebody,
@@ -1302,6 +1386,12 @@ impl<'a, 'e> Run<'a, 'e> {
                 }
             }
         }
+        card.save_gone(open.names())?;
+        self.journal.unnamed(item).map_err(journal_full)
+    }
+
+    fn take_temps(&self, open: &OpenGame) -> Result<(), Stop> {
+        let card = &self.card;
         let own = card.own_dirs(open);
         card.delete_temps(open)?;
         card.delete_empty(&own)?;

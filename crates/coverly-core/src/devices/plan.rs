@@ -250,12 +250,25 @@ pub struct DevicePlan {
     /// Some list gets lines, and what the console has not saved cannot be
     /// seen: its own folder is not on this card.
     pub console_unseen: bool,
+    /// The games that go in another version than without «Prefer the version
+    /// compatible with RetroAchievements».
+    pub by_ra: Vec<ByRa>,
     pub left: Vec<LeftGame>,
     pub never: NeverTally,
     /// Of what is copied; of the pictures, about.
     pub space: Space,
     /// Changes when the card, the library or the choice does.
     pub stamp: String,
+}
+
+/// A game whose version is the one compatible with RetroAchievements.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ByRa {
+    pub game: String,
+    pub title: String,
+    pub system: String,
+    /// The title of the version that would go without that.
+    pub instead_of: String,
 }
 
 impl DevicePlan {
@@ -312,12 +325,30 @@ struct Source {
     entry: Option<PackedEntry>,
 }
 
+/// Games to plan as if what the card has of them were not there.
+pub(super) struct InsteadOf<'a> {
+    /// By their ids in the library. Nothing else is planned.
+    pub games: &'a HashSet<String>,
+    /// The places that will be free by then, as [`name_key`] has them.
+    pub freed: &'a HashSet<String>,
+}
+
 /// What `device` would get now with its card at `card`.
 pub fn plan_sync(
     db: &LibraryDb,
     device: &Device,
     card: &Path,
     q: &PlanQuery<'_>,
+) -> Result<DevicePlan, DeviceError> {
+    plan_with(db, device, card, q, None)
+}
+
+pub(super) fn plan_with(
+    db: &LibraryDb,
+    device: &Device,
+    card: &Path,
+    q: &PlanQuery<'_>,
+    instead: Option<&InsteadOf>,
 ) -> Result<DevicePlan, DeviceError> {
     let storage = device.storages.first().ok_or(DeviceError::NotFound)?;
     // The rows and what is planned of them are of one moment.
@@ -328,7 +359,23 @@ pub fn plan_sync(
         .collect::<rusqlite::Result<_>>()?;
     let mut base = whole(q.base);
     base.versions = base.versions.at(q.roots);
-    let found = matching(db, device, &offline, &base)?;
+    let mut found = matching(db, device, &offline, &base)?;
+    if let Some(instead) = instead {
+        let is_of = |r: &DeviceRow| {
+            let id = r.library.as_ref().map(|l| &l.id);
+            r.device.is_some() && id.is_some_and(|id| instead.games.contains(id))
+        };
+        found.rows.retain(is_of);
+        for row in &mut found.rows {
+            // One that is cut never takes the place of another.
+            let cut = row.library.as_ref().is_some_and(|l| l.incomplete);
+            row.will = if cut { Will::Decide } else { Will::Copy };
+            (row.device, row.alone) = (None, false);
+            // What it has beside it stays there.
+            row.going.clear();
+            row.missing.clear();
+        }
+    }
     let mut data = HashMap::new();
     for place in db.device_places(&storage.id)? {
         if place.role == PlaceRole::EmulatorData {
@@ -344,7 +391,7 @@ pub fn plan_sync(
         target: Target::of(db, device)?,
         sheets: Sheets::default(),
         fat32: file_system_is_fat32(card),
-        names: Names::new(card),
+        names: Names::new(card, instead.map(|i| i.freed)),
         never: NeverTally::default(),
     };
 
@@ -441,8 +488,19 @@ pub fn plan_sync(
         let with = bad_lists.iter().filter(|(_, w)| *w == why);
         with.map(|(system, _)| system.clone()).collect()
     };
+    let by_ra = (found.rows.iter())
+        .filter_map(|r| Some((r.library.as_ref()?, r.for_ra.as_ref()?, &r.system_id)))
+        .filter(|(l, ..)| games.iter().any(|g| g.game == l.id))
+        .map(|(l, instead_of, system)| ByRa {
+            game: l.id.clone(),
+            title: l.title.clone(),
+            system: system.clone(),
+            instead_of: instead_of.clone(),
+        })
+        .collect();
     Ok(DevicePlan {
         storage: storage.id.clone(),
+        by_ra,
         games,
         pictures,
         art,
@@ -1304,12 +1362,15 @@ struct Names<'a> {
     /// The updates and DLC of the games before, by the same.
     items: HashMap<String, ItemId>,
     slots: HashMap<String, u64>,
+    /// Places that count as free.
+    freed: Option<&'a HashSet<String>>,
 }
 
-impl Names<'_> {
-    fn new(card: &Path) -> Names<'_> {
+impl<'a> Names<'a> {
+    fn new(card: &'a Path, freed: Option<&'a HashSet<String>>) -> Names<'a> {
         Names {
             card,
+            freed,
             there: HashMap::new(),
             claimed: HashMap::new(),
             items: HashMap::new(),
@@ -1326,6 +1387,10 @@ impl Names<'_> {
                     for e in entries.flatten() {
                         let name = e.file_name().to_string_lossy().into_owned();
                         let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
+                        let key = name_key(&join(dir, &name));
+                        if self.freed.is_some_and(|freed| freed.contains(&key)) {
+                            continue;
+                        }
                         names.insert(name_key(&name), (name, is_dir));
                     }
                 }
@@ -1504,7 +1569,7 @@ mod tests {
             entry: None,
         };
         let left = |slots: u64| {
-            let mut names = Names::new(card.path());
+            let mut names = Names::new(card.path(), None);
             names.slots.insert("roms".into(), FAT_DIR_SLOTS_MAX - slots);
             names.claim(&mut [file("roms/A")], None, &["roms"], true)
         };
@@ -1531,7 +1596,8 @@ mod tests {
             mtime_ns: 0,
             entry: None,
         }];
-        let folders = Names::new(card.path()).claim(&mut files, None, &["roms/ps4", data], true);
+        let folders =
+            Names::new(card.path(), None).claim(&mut files, None, &["roms/ps4", data], true);
         mode(0o700);
         assert_eq!(folders, Ok(1));
         assert_eq!(files[0].to, format!("{data}/dlc/x"));

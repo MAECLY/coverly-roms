@@ -18,6 +18,7 @@ use coverly_core::devices::identity::{resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::journal::{device_job, DeviceJob};
 use coverly_core::devices::leave::{ask_to_write, Asked, WriteLeave, WriteProof};
 use coverly_core::devices::plan::DevicePlan;
+use coverly_core::devices::put_back::undo_removal;
 use coverly_core::devices::read::ReadEnv;
 use coverly_core::devices::resume::{looks_as_left, resume_copy, storage_of, LeftSays};
 use coverly_core::devices::undo::{undo_copy, DeviceUndo};
@@ -31,6 +32,7 @@ use serde_json::json;
 
 use crate::device::{ask, failure, is_option, print_json, storage, try_answer, uncertain};
 use crate::device_choice::games_text;
+use crate::device_remove;
 use crate::library::{forbidden, library_failure};
 use crate::table::{human_bytes, one_line};
 use crate::{print_stdout, Failure};
@@ -78,7 +80,7 @@ fn fail(message: impl Into<String>) -> Failure {
 
 fn was_undoing(job: &str) -> String {
     format!(
-        "that copy was being undone, so it is not copied again; finish undoing it with \
+        "that job was being undone, so it does not go on; finish undoing it with \
          `coverly undo --job {job}`"
     )
 }
@@ -88,12 +90,12 @@ fn stopped(db: &LibraryDb, e: DeviceError) -> Failure {
     match e {
         DeviceError::NeedsAnswer(_) => ask(db, e),
         DeviceError::Busy { job } => fail(format!(
-            "a copy to this device, or its undo, stopped before its end: go on with it with \
+            "a job on this device, or its undo, stopped before its end: go on with it with \
              `coverly device sync ID --apply --resume {job}`, or undo it with \
              `coverly undo --job {job}`"
         )),
         DeviceError::ListLost => fail(
-            "the list of that copy cannot be read, so it cannot go on; undo it with \
+            "the list of that job cannot be read, so it cannot go on; undo it with \
              `coverly undo --job JOB`, or consider it finished in the app",
         ),
         DeviceError::WasUndoing { job } => fail(was_undoing(&job)),
@@ -116,7 +118,7 @@ pub(crate) fn connected(db: &LibraryDb) -> Result<HashMap<String, PathBuf>, Fail
 
 /// Lets a job write on the card that is there. Without the proof of the card
 /// or the option, an error that shows the card.
-fn leave(
+pub(crate) fn leave(
     db: &mut LibraryDb,
     device: &Device,
     id: &str,
@@ -159,7 +161,7 @@ fn which_card(name: &str, asked: &Asked) -> String {
     out
 }
 
-fn with_env<T>(
+pub(crate) fn with_env<T>(
     db: &mut LibraryDb,
     w: &Writing,
     f: impl FnOnce(&mut LibraryDb, &CopyEnv) -> Result<T, DeviceError>,
@@ -256,6 +258,9 @@ pub(crate) fn resume(
         return Err(fail(was_undoing(job)));
     }
     let leave = leave(db, device, &id, w, |a| is_of(&read, &id, a, false))?;
+    if read.is_removal() {
+        return device_remove::resume(db, device, &id, &read, leave, w);
+    }
     let report = with_env(db, w, |db, env| resume_copy(db, leave, job, env))?;
     tell_copy(db, device, &id, &report, w)
 }
@@ -302,6 +307,11 @@ pub(crate) fn undo(
         )));
     }
     let leave = leave?;
+    if read.is_removal() {
+        let undone = with_env(db, w, |db, env| undo_removal(db, leave, job, only, env))?;
+        finish(db, &id, &read, undone.paused.as_ref(), w);
+        return device_remove::tell_undo(&one_line(&device.nickname), &undone);
+    }
     let undone = with_env(db, w, |db, env| undo_copy(db, leave, job, only, env))?;
     let look = finish(db, &id, &read, undone.paused.as_ref(), w);
     let name = one_line(&device.nickname);
@@ -315,7 +325,7 @@ pub(crate) fn undo(
 
 /// The answer to which card is there. An undo is only for the one of its
 /// copy, so another one is not an answer.
-fn answer_undo(
+pub(crate) fn answer_undo(
     db: &LibraryDb,
     device: &Device,
     id: &str,
@@ -345,6 +355,22 @@ fn answer_undo(
         let _ = write!(out, "\n  connect the card of that copy, of {name}");
     }
     Err(fail(out))
+}
+
+/// The job as it ended, once what it touched was read again.
+pub(crate) fn finish_quietly(
+    db: &mut LibraryDb,
+    id: &str,
+    job: &str,
+    paused: Option<&Paused>,
+    w: &Writing,
+) -> Result<DeviceJob, Failure> {
+    let job = job_of(w, job)?;
+    warn(
+        &one_line(&job.tag.nickname),
+        finish(db, id, &job, paused, w),
+    );
+    Ok(job)
 }
 
 /// Reads again what the job touched, as the app does.
@@ -523,7 +549,7 @@ fn copied_line(games: usize, pictures: usize, name: &str, job: &str, look: Secon
     }
 }
 
-fn not_copied(why: CopyWhy) -> &'static str {
+pub(crate) fn not_copied(why: CopyWhy) -> &'static str {
     match why {
         CopyWhy::Missing => "it is not in the library's folder any more",
         CopyWhy::Changed => "its file in the library changed meanwhile",
@@ -539,7 +565,7 @@ fn not_copied(why: CopyWhy) -> &'static str {
     }
 }
 
-fn paused(why: &Paused, name: &str, doing: &str) -> Failure {
+pub(crate) fn paused(why: &Paused, name: &str, doing: &str) -> Failure {
     let why_text = match why {
         Paused::Card => format!("{name} is not there any more, or another card is in its place"),
         Paused::CardFailed => format!("{name} gives errors or does not keep what is written"),

@@ -10,7 +10,8 @@ use super::copy::{
     CopyWhy, Run, Stop, Todo,
 };
 use super::journal::{
-    device_job, DeviceJob, DeviceJournal, DeviceTag, GameState, JobGame, OpenFile, ReadyFile,
+    device_job, DeviceJob, DeviceJournal, DeviceTag, GameState, JobGame, OpenFile, OutState,
+    ReadyFile,
 };
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
@@ -62,6 +63,27 @@ pub fn looks_as_left(card: &Path, job: &DeviceJob) -> Left {
             let named = is_there(&f.to, f.size);
             let there = named || (g.state == GameState::Ready && is_there(&f.temp, f.size));
             left.there += usize::from(there);
+        }
+    }
+    // What a removal left is that they are not there. A card that never had
+    // them looks the same: it is told from this one by what proves which it is.
+    for o in &job.outs {
+        let files = o.open.iter().flat_map(|open| &open.files);
+        for f in files {
+            // Its new version says it by itself.
+            let new = o.open.as_ref().and_then(|open| open.replaced_by.as_ref());
+            if new.is_some_and(|new| new.contains(&f.rel)) {
+                continue;
+            }
+            let (named, aside) = (is_there(&f.rel, f.size), is_there(&f.aside, f.size));
+            let as_left = match o.state {
+                OutState::Open => named || aside,
+                OutState::Going | OutState::Done => o.stayed.contains(&f.rel) || !named,
+                OutState::Undone => named,
+                OutState::Dropped(_) | OutState::Undoing => continue,
+            };
+            left.of += 1;
+            left.there += usize::from(as_left);
         }
     }
     left
@@ -141,6 +163,9 @@ pub fn resume_copy(
 ) -> Result<CopyReport, DeviceError> {
     let _lease = StorageLease::take(env.library_dir, leave.storage())?;
     let read = device_job(env.data_dir, job)?;
+    if read.is_removal() {
+        return Err(DeviceError::BadChoice);
+    }
     if read.is_list_lost() {
         return Err(DeviceError::ListLost);
     }
@@ -302,7 +327,7 @@ impl Run<'_, '_> {
         self.card.asides_back(self.journal.job(), open);
         let (mut named, mut whole) = (Vec::new(), true);
         for (f, r) in open.files.iter().zip(ready) {
-            let has = self.is_whole(&f.to, f, r)?;
+            let has = begun.may_have_names && self.is_whole(&f.to, f, r)?;
             named.push(has);
             whole &= has || self.is_whole(&f.temp, f, r)?;
         }
@@ -314,7 +339,7 @@ impl Run<'_, '_> {
             self.name(begun.item, open, ready, &named)?;
             return Ok(true);
         }
-        let mut was_named = true;
+        let mut was_named = begun.may_have_names;
         for f in &open.files {
             was_named &= self.card.is_taken(&f.to)? && !self.card.is_taken(&f.temp)?;
         }
@@ -324,7 +349,8 @@ impl Run<'_, '_> {
             self.journal.done(begun.item).map_err(journal_full)?;
             return Err(Stop::Drop(CopyWhy::ReadBack));
         }
-        self.take_back(open, ready)?;
+        let named = begun.may_have_names.then_some(ready);
+        self.take_back(begun.item, open, named)?;
         Ok(false)
     }
 

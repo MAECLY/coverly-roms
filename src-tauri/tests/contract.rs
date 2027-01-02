@@ -5067,6 +5067,7 @@ fn device_samples() -> Value {
                 .into_iter()
                 .collect(),
             instead: (will == Will::Nothing).then(|| "Aurora Tales (Rev 2)".into()),
+            for_ra: (will == Will::Copy).then(|| "Aurora Tales (Rev 3)".into()),
             held_since: (will == Will::Held).then_some(1_700_000_000),
             stays: (will == Will::Copy)
                 .then(|| Item {
@@ -5274,6 +5275,7 @@ fn device_samples() -> Value {
         }],
         "device_rules": Answers {
             take_all: false,
+            prefer_ra: true,
             parts: vec![(
                 ChoicePart::Updates,
                 Resolved {
@@ -5438,7 +5440,7 @@ fn device_copy_samples() -> Value {
     use coverly_core::devices::copy::{CopyWhy, Paused};
     use coverly_core::devices::leave::CardFace;
     use coverly_core::devices::plan::{
-        DevicePlan, LeftGame, LeftOut, NeverTally, NoPictures, PackedEntry, PictureTally,
+        ByRa, DevicePlan, LeftGame, LeftOut, NeverTally, NoPictures, PackedEntry, PictureTally,
         PlannedFile, PlannedGame, Warn,
     };
     use coverly_core::devices::space::Space;
@@ -5525,6 +5527,12 @@ fn device_copy_samples() -> Value {
             }],
             pictures: Vec::new(),
             lists: vec!["snes".into()],
+            by_ra: vec![ByRa {
+                game: "g1".into(),
+                title: "Copper Fields".into(),
+                system: "snes".into(),
+                instead_of: "Copper Fields (Rev 1)".into(),
+            }],
             bad_lists: vec!["gba".into()],
             unsaved_lists: vec!["nes".into()],
             console_unseen: true,

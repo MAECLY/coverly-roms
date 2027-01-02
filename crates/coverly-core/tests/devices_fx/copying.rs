@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -348,6 +348,41 @@ pub fn once_at(step: Step, n: usize, f: impl Fn(&Path) -> Act + 'static) -> Watc
             false => Act::Go,
         }
     })
+}
+
+/// What got a name on the card and is not on its disk with it: on a FAT of
+/// Linux, a card pulled out then has it empty. Plain folders cannot show it.
+#[derive(Clone, Default)]
+pub struct Unsaved(Rc<RefCell<BTreeSet<PathBuf>>>);
+
+impl Unsaved {
+    /// Watches what is done next, until the time `n` of a step if there is a
+    /// `cut`.
+    pub fn watch(&self, cut: Option<(Step, usize)>) -> Watching {
+        let (all, mut seen) = (self.0.clone(), 0);
+        at_each(move |step, path| {
+            match step {
+                Step::Named => _ = all.borrow_mut().insert(path.to_path_buf()),
+                Step::Saved => _ = all.borrow_mut().remove(path),
+                _ => {}
+            }
+            let Some((at, n)) = cut.filter(|(at, _)| *at == step) else {
+                return Act::Go;
+            };
+            seen += usize::from(at == step);
+            match seen == n + 1 {
+                true => Act::Kill,
+                false => Act::Go,
+            }
+        })
+    }
+
+    /// The ones that are still there, on the card at `root`.
+    pub fn left(&self, root: &Path) -> Vec<PathBuf> {
+        let all = self.0.borrow();
+        let there = all.iter().filter(|p| p.starts_with(root) && p.exists());
+        there.cloned().collect()
+    }
 }
 
 /// Whether a test can move the folder of the card at `step`, as if it was

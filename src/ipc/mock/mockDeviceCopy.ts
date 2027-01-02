@@ -288,6 +288,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
                 ]
               : [],
         })),
+        by_ra: [],
         left: rows.flatMap((r, at) => {
           const w = why(at);
           return w

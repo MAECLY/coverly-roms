@@ -1274,3 +1274,25 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **A qué llega:** los `.7z` en MinUI; PC-88 y CoCo en ES-DE; PC-88 y algún otro sistema en Batocera y Knulli.
 - **A qué no llega:** PS1, PSP y los demás sistemas de disco. La biblioteca no enseña sus archivos comprimidos. El plan daba por hecho que sí.
 - **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.
+
+### 2026-12-27 — Bloque 4, tanda C2-1: quitar juegos y cambiar de versión, sin pantallas
+
+- **Rama:** `feat/devices-c2` (worktree `../coverly-roms-devices-c2`). [Plan](superpowers/plans/2026-12-27-devices-c2.md) (tareas 1 a 7), [arquitectura](04-architecture/devices.md#how-a-game-leaves-the-card).
+- **Hecho:**
+  - `coverly device remove` y `change`, con vista previa, continuar y deshacer. Lo que la biblioteca no tiene se copia antes al ordenador y se relee.
+  - `coverly device kept`: qué guarda el ordenador, y vaciarlo sin tocar las copias únicas.
+  - `coverly device rules --prefer-ra`: preferir la versión compatible con RetroAchievements. Apagado al empezar.
+- **Pruebas:** cortes y fallos en cada paso de quitar, de cambiar en los dos órdenes y de deshacer. Encontraron tres fallos en el deshacer de un cambio, corregidos; ninguno perdía un juego. En CI (Linux y macOS), también con la tarjeta sacada de un FAT32 y un exFAT de verdad.
+- **Ronda de arreglos del PR #130.** Cada uno con un test que fallaba antes:
+  - Seguir con un cambio parado borraba los archivos de la versión vieja que son iguales en la nueva, como la hoja de un disco. El diario anota ahora cuándo se van a dar los nombres y cuándo se retiraron.
+  - Una partida guardada dentro de un juego que es una carpeta se iba con él si no cambiaba de tamaño.
+  - Deshacer terminaba el trabajo con un archivo todavía apartado.
+  - Deshacer un cambio parado no devolvía la versión vieja si la había copiado Coverly.
+  - En Linux, con FAT, un archivo que recuperaba su nombre no se guardaba con él: si se sacaba la tarjeta justo después, podía quedar vacío. Lo encontró CI.
+- **Bloqueo con exFAT en macOS, sin explicar:**
+  - Lo que se sabe: pasó dos veces en CI (macos-26, arm64), en `one_pulled_while_it_writes_has_a_good_copy`. Las dos, después de la tercera de las sacadas con exFAT. El test seguía vivo cuando GitHub cerró la máquina.
+  - No se repitió en 400 sacadas de un exFAT, ni en 60 vueltas del test entero, 40 de ellas con el disco ocupado.
+  - Lo que no se sabe: qué llamada espera (las de Coverly al disco o `hdiutil`), ni si puede pasar con una tarjeta de verdad. Si pasara, el trabajo no avanzaría ni daría un error.
+  - Desde ahora cada paso del test tiene nombre y 90 s de límite. Si se para, `scripts/dev/card-file-dmg.sh` enseña dónde espera cada hilo.
+- **Sin verificar:** ninguna consola ni tarjeta real. Límites conocidos: TODO §4.
+- **Falta (C2-2):** las pantallas. No se publica una sin la otra.

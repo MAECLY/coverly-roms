@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::devices::journal::{DeviceTag, GameStep, ListStep, OpenGame, ReadyFile};
+use crate::devices::journal::{DeviceTag, GameStep, ListStep, OpenGame, OutStep, ReadyFile};
 use crate::devices::pictures::ItemOf;
 use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
@@ -60,7 +60,7 @@ pub(crate) use transfer::crc_of;
 #[cfg(feature = "test-util")]
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
-pub(crate) use transfer::{is_junk_name, mtime_ns, put_asides_back, same_entry};
+pub(crate) use transfer::{is_junk_name, mtime_ns, put_asides_back, same_entry, same_file};
 pub(crate) use transfer::{remove_known, Known};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_log::{half_undone_jobs, half_undone_seen, Back, MoveTrace, There};
@@ -671,6 +671,10 @@ enum Op {
     GameReady {
         files: Vec<ReadyFile>,
     },
+    /// Its files are about to get their names.
+    GameNaming,
+    /// None of its files has its name any more.
+    GameUnnamed,
     GameListed(Box<ListStep>),
     GameDone,
     GameDropped {
@@ -679,6 +683,11 @@ enum Op {
     /// Its files are about to be deleted.
     GameUndoing,
     GameUndone,
+    /// A step of the game `item` of the ones that a job takes off a device.
+    GameOut {
+        #[serde(flatten)]
+        out: OutStep,
+    },
     /// An op this build does not know (a journal from a newer Coverly):
     /// the job is listed but cannot be undone.
     #[serde(other)]
@@ -691,11 +700,14 @@ impl Op {
             self,
             Op::GameOpen(_)
                 | Op::GameReady { .. }
+                | Op::GameNaming
+                | Op::GameUnnamed
                 | Op::GameListed(_)
                 | Op::GameDone
                 | Op::GameDropped { .. }
                 | Op::GameUndoing
                 | Op::GameUndone
+                | Op::GameOut { .. }
         )
     }
 
@@ -1688,11 +1700,14 @@ impl Writer {
         let op = match step {
             GameStep::Open(game) => Op::GameOpen(game),
             GameStep::Ready(files) => Op::GameReady { files },
+            GameStep::Naming => Op::GameNaming,
+            GameStep::Unnamed => Op::GameUnnamed,
             GameStep::Listed(list) => Op::GameListed(list),
             GameStep::Done => Op::GameDone,
             GameStep::Dropped(why) => Op::GameDropped { why },
             GameStep::Undoing => Op::GameUndoing,
             GameStep::Undone => Op::GameUndone,
+            GameStep::Out(out) => Op::GameOut { out },
         };
         self.changes += 1;
         self.append_entry(PathBuf::from(target), op, None, None, Some(item))
@@ -2287,6 +2302,25 @@ fn journals(data_dir: &Path) -> Result<Vec<Journal>, WriteError> {
     Ok(out)
 }
 
+/// Where the jobs that are not undone left files, and what they were. It says
+/// where to look, and nothing about what is there now.
+pub(crate) fn places_moved_to(data_dir: &Path) -> Vec<(PathBuf, Fingerprint)> {
+    let mut out = Vec::new();
+    for j in journals(data_dir).unwrap_or_default() {
+        if j.undone {
+            continue;
+        }
+        let Ok((_, entries, _)) = parse(&j.path) else {
+            continue;
+        };
+        out.extend(entries.into_iter().filter_map(|line| match line {
+            Line::Entry { target, fp, .. } => Some((target, fp?)),
+            _ => None,
+        }));
+    }
+    out
+}
+
 pub(crate) fn valid_job_id(job: &str) -> bool {
     !job.is_empty()
         && job
@@ -2811,8 +2845,18 @@ fn games_done(entries: &[Line]) -> usize {
     let mut done = HashSet::new();
     let mut pictures = HashSet::new();
     let mut begun = HashSet::new();
+    let mut outs = HashSet::new();
     for line in entries {
         match line {
+            Line::Entry {
+                op: Op::GameOut { out },
+                item,
+                ..
+            } => match out {
+                OutStep::Done { .. } => _ = outs.insert(*item),
+                OutStep::Undone => _ = outs.remove(item),
+                _ => {}
+            },
             Line::Entry {
                 op: Op::GameOpen(game),
                 item,
@@ -2841,7 +2885,8 @@ fn games_done(entries: &[Line]) -> usize {
         }
     }
     let alone = pictures.len() == begun.len();
-    (done.iter().filter(|n| alone || !pictures.contains(n))).count()
+    // Of a job that took games off, the ones that are not there.
+    outs.len() + (done.iter().filter(|n| alone || !pictures.contains(n))).count()
 }
 
 /// What a journal of a copy to a device says.
@@ -2891,11 +2936,14 @@ pub(crate) fn device_lines(data_dir: &Path, job: &str) -> Result<DeviceLines, Wr
             let step = match op {
                 Op::GameOpen(game) => GameStep::Open(game),
                 Op::GameReady { files } => GameStep::Ready(files),
+                Op::GameNaming => GameStep::Naming,
+                Op::GameUnnamed => GameStep::Unnamed,
                 Op::GameListed(list) => GameStep::Listed(list),
                 Op::GameDone => GameStep::Done,
                 Op::GameDropped { why } => GameStep::Dropped(why),
                 Op::GameUndoing => GameStep::Undoing,
                 Op::GameUndone => GameStep::Undone,
+                Op::GameOut { out } => GameStep::Out(out),
                 _ => return None,
             };
             Some((item, step))
@@ -3395,11 +3443,14 @@ fn undo_line(
             | Op::CopiedIn { .. }
             | Op::GameOpen(_)
             | Op::GameReady { .. }
+            | Op::GameNaming
+            | Op::GameUnnamed
             | Op::GameListed(_)
             | Op::GameDone
             | Op::GameDropped { .. }
             | Op::GameUndoing
             | Op::GameUndone
+            | Op::GameOut { .. }
             | Op::Unknown,
             _,
         ) => unreachable!("handled or refused before reading the target"),
@@ -3670,6 +3721,7 @@ pub fn prune_jobs_at(
     let mut counted: HashMap<(String, JobKind), bool> = HashMap::new();
     let mut group_kept: HashSet<String> = HashSet::new();
     let mut found = Vec::new();
+    let with_files = crate::devices::keep::jobs_with_files(data_dir)?;
     for journal in journals(data_dir)? {
         let (kind, group) = header_kind_group(&journal.path);
         let mut decide = || {
@@ -3685,7 +3737,9 @@ pub fn prune_jobs_at(
         // A copy that did not end is the only one that knows what it left
         // half written on a card.
         let paused = || kind == JobKind::Device && !journal.undone && !is_complete(&journal.path);
-        let kept = kept || paused();
+        // Nor is what a card had, and is kept on the computer, without the
+        // journal that says all of it.
+        let kept = kept || paused() || with_files.contains(&journal.job);
         if let Some(g) = group.as_ref().filter(|_| kept) {
             group_kept.insert(g.clone());
         }

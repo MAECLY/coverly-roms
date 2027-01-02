@@ -7325,6 +7325,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "for_ra": null,
         "from_card": false,
         "goes": "picked",
         "held_since": null,
@@ -7372,6 +7373,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "for_ra": null,
         "from_card": false,
         "goes": "as-is",
         "held_since": null,
@@ -7431,6 +7433,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "for_ra": null,
         "from_card": false,
         "goes": "collection",
         "held_since": null,
@@ -7478,6 +7481,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "for_ra": "Aurora Tales (Rev 3)",
         "from_card": true,
         "goes": "everything",
         "held_since": null,
@@ -7537,6 +7541,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "for_ra": null,
         "from_card": false,
         "goes": "with-its-game",
         "held_since": 1700000000,
@@ -7576,6 +7581,7 @@
         "by_user": false,
         "collection": null,
         "device": null,
+        "for_ra": null,
         "from_card": false,
         "goes": "refused",
         "held_since": null,
@@ -7623,6 +7629,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "for_ra": null,
         "from_card": false,
         "goes": "system-no",
         "held_since": null,
@@ -7674,6 +7681,7 @@
           "rel_path": "gba/Aurora Tales.gba",
           "title": "Aurora Tales"
         },
+        "for_ra": null,
         "from_card": false,
         "goes": "no",
         "held_since": null,
@@ -8193,6 +8201,7 @@
         }
       ]
     ],
+    "prefer_ra": true,
     "systems": [
       {
         "games": 12,
@@ -8298,6 +8307,14 @@
               "without": 4
             },
             "bad_lists": ["gba"],
+            "by_ra": [
+              {
+                "game": "g1",
+                "instead_of": "Copper Fields (Rev 1)",
+                "system": "snes",
+                "title": "Copper Fields"
+              }
+            ],
             "console_unseen": true,
             "games": [
               {
@@ -8588,6 +8605,14 @@
           "without": 4
         },
         "bad_lists": ["gba"],
+        "by_ra": [
+          {
+            "game": "g1",
+            "instead_of": "Copper Fields (Rev 1)",
+            "system": "snes",
+            "title": "Copper Fields"
+          }
+        ],
         "console_unseen": true,
         "games": [
           {

@@ -98,7 +98,7 @@ fn the_steps_are_in_order() {
             .unwrap();
         let text = std::fs::read_to_string(path).unwrap();
         let last = text.lines().last().unwrap().to_string();
-        let kind = ["game-open", "game-ready", "game-done"]
+        let kind = ["game-open", "game-ready", "game-naming", "game-done"]
             .into_iter()
             .find(|k| last.contains(k));
         into.borrow_mut().push((step, kind.unwrap_or("header")));
@@ -108,6 +108,7 @@ fn the_steps_are_in_order() {
     drop(watching);
     use Step::*;
     let (open, ready, done) = ("game-open", "game-ready", "game-done");
+    let naming = "game-naming";
     assert_eq!(
         *seen.borrow(),
         [
@@ -119,15 +120,17 @@ fn the_steps_are_in_order() {
             (Flushed, open),
             (ReadBack, open),
             (Ready, ready),
-            (Named, ready),
-            (NamesFlushed, ready),
+            (Naming, naming),
+            (Named, naming),
+            (Saved, naming),
+            (NamesFlushed, naming),
             (Done, done),
             (Stored, done),
         ]
     );
 }
 
-const STEPS: [Step; 12] = [
+const STEPS: [Step; 13] = [
     Step::Opened,
     Step::Folder,
     Step::Temp,
@@ -136,6 +139,7 @@ const STEPS: [Step; 12] = [
     Step::Flushed,
     Step::ReadBack,
     Step::Ready,
+    Step::Naming,
     Step::Named,
     Step::NamesFlushed,
     Step::Done,
@@ -224,7 +228,7 @@ fn a_new_folder_game_gets_its_name_at_once() {
                 assert_eq!(files_of(&to).len(), 3);
                 *into.borrow_mut() += 1;
             }
-            Step::Done | Step::Stored | Step::NamesFlushed => {}
+            Step::Saved | Step::NamesFlushed | Step::Done | Step::Stored => {}
             _ => assert!(!to.exists(), "{step:?}"),
         }
         Act::Go

@@ -297,11 +297,14 @@ pub(super) fn undo_entry(
         | Op::Removed { .. }
         | Op::GameOpen(_)
         | Op::GameReady { .. }
+        | Op::GameNaming
+        | Op::GameUnnamed
         | Op::GameListed(_)
         | Op::GameDone
         | Op::GameDropped { .. }
         | Op::GameUndoing
         | Op::GameUndone
+        | Op::GameOut { .. }
         | Op::Unknown => {
             unreachable!("only organise ops reach here")
         }
