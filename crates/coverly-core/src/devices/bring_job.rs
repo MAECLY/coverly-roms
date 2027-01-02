@@ -27,10 +27,11 @@ use super::leave::{hold_to_read, OpenCard};
 use super::may_go::{is_as, same_bytes, Came as Brought, MayGo, Places};
 use super::pairs::{keep_evidence, library_whole, pair_games, ToRead};
 use super::read::{unix_now, ReadEnv};
+use super::resume::storage_of;
 use super::{real_file, DeviceError, NoWay, Spot};
 use crate::dedupe::source::DatLookup;
 use crate::library::import::{resumable_job, ImportCounts, ImportMode, ImportStatus};
-use crate::library::job_disks::{confirm_claimed, job_disks, same_time};
+use crate::library::job_disks::{check_job_places, confirm_claimed, job_disks, same_time};
 use crate::library::moves::check_place;
 use crate::library::snapshot::{scan_root, sync_checked};
 use crate::library::LibraryDb;
@@ -44,8 +45,9 @@ use crate::write::bring::{
     bring_jobs, bring_lines, is_undoing, saved_plan, BringLines, Came, CameFile,
 };
 use crate::write::{
-    mtime_ns, name_key, new_group_id, same_folder, Collision, Fingerprint, HeldDisks, JobDisks,
-    JobKind, JobMeta, JournalTag, LocationTag, MoveOutcome, WriteError, Writer,
+    list_jobs, mtime_ns, name_key, new_group_id, same_folder, Collision, Fingerprint, HeldDisks,
+    JobDisks, JobKind, JobMeta, JobSummary, JournalTag, LocationTag, MoveOutcome, WriteError,
+    Writer,
 };
 
 /// What the user saw and said yes to. It is planned again right before, and
@@ -266,6 +268,119 @@ pub fn bring_games(
     }
     pair_again(db, &device.id, env, &mut report);
     Ok(report)
+}
+
+/// Goes on with `job`, an import that stopped, wherever its card is now. Only
+/// its location: one that had not started is planned again.
+pub fn resume_bring(
+    db: &mut LibraryDb,
+    job: &str,
+    env: &BringEnv,
+) -> Result<BringReport, DeviceError> {
+    let (device, storage) = {
+        let tag = bring_lines(env.data_dir, job)?.tag;
+        its_storage(db, &tag)?
+    };
+    let _lease = StorageLease::take(env.library_dir, &storage)?;
+    // Nobody else goes on with it from here.
+    let lines = bring_lines(env.data_dir, job)?;
+    if is_undoing(env.data_dir, job) {
+        return Err(DeviceError::WasUndoing { job: job.into() });
+    }
+    if lines.complete {
+        let why = format!("{job} ended: there is nothing to go on with");
+        return Err(WriteError::Journal(why).into());
+    }
+    if let Some(other) = paused_job(env.data_dir, &storage)?.filter(|j| j != job) {
+        return Err(DeviceError::Busy { job: other });
+    }
+    let card = hold_to_read(db, &storage, &env.write)?;
+    let shelves = Shelves::of(db, env, &card.path)?;
+    let mut leg = saved(env.data_dir, job)?;
+    is_its_location(db, env, job, &lines, &leg)?;
+    is_elsewhere(&lines.root, &card.path)?;
+    let came = lines.files.iter().filter_map(|f| match f.came {
+        Came::Done(fp) => Some(fp.size),
+        _ => None,
+    });
+    has_room(&leg, came.sum())?;
+    settle(db, env)?;
+
+    // Where the card is now, and not where the journal says it was.
+    leg.plan.source_root.clone_from(&card.path);
+    let import = lines.import.as_ref().map(|tag| tag.import_id.clone());
+    let row = (import.as_ref())
+        .map(|id| db.import(id))
+        .transpose()?
+        .filter(|row| row.job_id.as_deref().is_none_or(|j| j == job));
+    let _import = (row.as_ref())
+        .map(|row| db.reclaim_import(&row.id))
+        .transpose()?;
+    let import = row.as_ref().map(|row| &*row.id);
+    let writer = match Writer::resume_bring(&lines.root, Some(&card.path), env.data_dir, job) {
+        Ok(writer) => writer,
+        Err(e) => {
+            if let Some(row) = &row {
+                let counts = row.counts.clone().unwrap_or_default();
+                db.finish_import(&row.id, ImportStatus::Paused, &counts, now_unix())?;
+            }
+            return Err(e.into());
+        }
+    };
+    if let Some(import) = import {
+        db.set_import_job(import, job)?;
+    }
+    let mut report = BringReport {
+        group: lines.group.clone(),
+        ..BringReport::default()
+    };
+    let legs = [leg];
+    let bar = Bar::of(env, &legs);
+    let run = Run {
+        env,
+        card: &card,
+        shelves: &shelves,
+        brought: names_of(&legs),
+        bar: &bar,
+    };
+    run.go(db, &legs[0], writer, Some(&lines), import, &mut report)?;
+    pair_again(db, &device, env, &mut report);
+    Ok(report)
+}
+
+/// The device and the card of `tag` as they are known now. One whose device was forgotten and
+/// added again is the same only if its disk says so.
+fn its_storage(db: &LibraryDb, tag: &DeviceTag) -> Result<(String, String), DeviceError> {
+    let (device, id) = storage_of(db, tag)?;
+    let now = db.device_storage(&id)?;
+    match id == tag.storage || now.volume_serial == tag.serial {
+        true => Ok((device.id, id)),
+        false => Err(DeviceError::NotTheSame),
+    }
+}
+
+/// The location is connected where it was, and its disk is the one that the
+/// job wrote on.
+fn is_its_location(
+    db: &LibraryDb,
+    env: &BringEnv,
+    job: &str,
+    lines: &BringLines,
+    leg: &BringLeg,
+) -> Result<(), DeviceError> {
+    if leg.plan.target_root != lines.root {
+        return Err(DeviceError::ListLost);
+    }
+    check_place(db, env.write.resolver, &leg.root_id, &lines.root)?;
+    let all = list_jobs(env.data_dir)?;
+    let summary = (all.into_iter().find(|j| j.job == job)).ok_or(DeviceError::NotFound)?;
+    // The card is asked about by its tag, and not by its path.
+    let of_library = JobSummary {
+        source_root: None,
+        ..summary
+    };
+    check_job_places(db, env.write.resolver, &of_library)?;
+    Ok(())
 }
 
 /// An import that a program left when it died would stop this one for ever.
@@ -508,7 +623,8 @@ impl Run<'_> {
         };
         let mut kept = Some(job.clone());
         if ended.paused.is_none() {
-            if writer.has_entries() {
+            // One that goes on had them before, and ends.
+            if writer.has_entries() || before.is_some() {
                 if writer.finish().is_err() {
                     ended.paused = Some(BringPaused::ComputerFull);
                 }

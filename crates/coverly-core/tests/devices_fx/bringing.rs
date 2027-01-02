@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 use coverly_core::consoles::testing::ps3_sfo;
 use coverly_core::dedupe::source::NoDats;
 use coverly_core::devices::bring::{plan_bring, BringPlan, BringQuery, BroughtGame, NotBrought};
-use coverly_core::devices::bring_job::{bring_games, not_yet, BringEnv, BringOrder, BringReport};
+use coverly_core::devices::bring_job::{
+    bring_games, not_yet, resume_bring, BringEnv, BringOrder, BringReport,
+};
 use coverly_core::devices::card_file::WriteEnv;
-use coverly_core::devices::copy::{Act, Step};
+use coverly_core::devices::copy::{set_copy_cut, Act, Step};
 use coverly_core::devices::gather::Again;
 use coverly_core::devices::pairs::check_game;
 use coverly_core::devices::read::ReadEnv;
@@ -359,4 +361,41 @@ pub fn pulled(c: &mut Copying, step: Step, n: usize) -> BringReport {
     let report = try_bring(c).unwrap();
     drop(w);
     report
+}
+
+/// The program is killed at the time `n` of `step`. `false`: it never was.
+pub fn killed(c: &mut Copying, step: Step, n: usize) -> bool {
+    set_copy_cut(Some((step, n)));
+    let done = try_bring(c);
+    set_copy_cut(None);
+    done.is_err()
+}
+
+pub fn try_resume(c: &mut Copying, job: &str) -> Result<BringReport, DeviceError> {
+    bring_env(c, |db, env| resume_bring(db, job, env))
+}
+
+/// Goes on with the last job, and ends it.
+pub fn resume(c: &mut Copying) -> BringReport {
+    let job = last_job(c).job;
+    let report = try_resume(c, &job).unwrap();
+    assert_eq!(report.paused, None, "{report:?}");
+    report
+}
+
+/// The card, that is in the folder `from` now, is connected in `to`.
+pub fn plugged(c: &Copying, from: &str, to: &str) {
+    std::fs::rename(c.p.path(from), c.p.path(to)).unwrap();
+    c.p.f.fake.unmount(&c.card());
+    c.p.f.fake.unmount(&c.p.path(from));
+    c.p.f.fake.mount(&c.p.path(to), "uuid:console");
+}
+
+/// The last `n` lines of the journal of `job` were never written.
+pub fn forget_lines(c: &Copying, job: &str, n: usize) {
+    let path = c.data().join("jobs").join(format!("{job}.jsonl"));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let all: Vec<&str> = text.lines().collect();
+    let kept = all[..all.len() - n].join("\n") + "\n";
+    std::fs::write(&path, kept).unwrap();
 }
