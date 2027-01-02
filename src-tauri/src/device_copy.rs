@@ -1311,7 +1311,8 @@ fn finish(
             Err(e) => log::info!("device {}: not read after: {}", device.id, code(&e)),
         }
     }
-    end.not_kept |= end.paused == Some(Paused::CardFailed);
+    // What a removal took off the card is not what the card did not keep.
+    end.not_kept |= task != Task::Remove && end.paused == Some(Paused::CardFailed);
     let is_undo = matches!(done, Done::Undo(_) | Done::PutBack(_));
     let still = match is_undo {
         // One that was undone whole has no journal any more.

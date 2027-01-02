@@ -9,7 +9,7 @@ use std::fs;
 
 use coverly_core::consoles::testing::ps3_sfo;
 use coverly_core::devices::change::Order;
-use coverly_core::devices::copy::Paused;
+use coverly_core::devices::copy::{set_copy_hook, Act, Paused, Step};
 use coverly_core::devices::removal::NotOut;
 use coverly_core::devices::view::RowsQuery;
 use coverly_core::library::LibraryDb;
@@ -349,6 +349,45 @@ fn only_what_is_known_of_a_folder_goes_if_it_is_said() {
     assert_eq!(f.end().end.unwrap().done.len(), 1);
     assert!(game.join("mine.dat").is_file());
     assert!(!game.join("PS3_GAME").exists());
+}
+
+/// What a card did not keep of a copy is still told when a removal stops
+/// because the card gives errors: the games that left it are not of those.
+#[test]
+fn a_removal_that_a_bad_card_stops_leaves_the_warning_of_the_copy() {
+    let f = Fx::new(4, true);
+    let card = f.card();
+    f.during(move |v| {
+        if v.state == CopyState::Finishing {
+            let file = card.join("roms/snes/Game 000.sfc");
+            let size = fs::metadata(&file).unwrap().len() as usize;
+            fs::write(&file, vec![7; size]).unwrap();
+        }
+    });
+    assert!(f.copy().not_kept);
+    let warned = f.device().not_kept;
+    assert_eq!(warned.len(), 4);
+
+    // The events come from the thread of the job, as its hook has to.
+    f.during(|v| {
+        if v.state == CopyState::Running && v.game == 2 {
+            set_copy_hook(Some(Box::new(|step, _| match step {
+                Step::Opened => Act::Fail(std::io::ErrorKind::Other.into()),
+                _ => Act::Go,
+            })));
+        }
+    });
+    let games = [there(&f, "Stock 00"), there(&f, "Stock 01")].concat();
+    let end = remove(&f, games).end.unwrap();
+    assert_eq!(end.paused, Some(Paused::CardFailed));
+    assert_eq!(end.done.len(), 1);
+    assert!(!end.not_kept && end.not_kept_games.is_empty());
+    assert_eq!(f.device().not_kept, warned);
+
+    f.during(|_| {});
+    let end = f.go_with_yes(JobGoes::On, &end.job);
+    assert_eq!((end.done.len(), end.paused), (2, None));
+    assert_eq!(f.device().not_kept, warned);
 }
 
 /// As if the names had said that they are two versions of one game.
