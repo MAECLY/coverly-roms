@@ -1,8 +1,8 @@
 //! `coverly device all`: the games of the library and of every device in one
 //! table, as they were last read (devices spec §9.3). It needs no card.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use clap::Args;
 use coverly_core::cache::Cache;
@@ -15,6 +15,7 @@ use coverly_core::utc_date;
 use serde_json::json;
 
 use crate::device::{device, failure, print_json, system_id};
+use crate::library_check::open_cache;
 use crate::table::{self, one_line};
 use crate::{print_stdout, Failure};
 
@@ -99,7 +100,7 @@ pub(crate) fn all(db: &mut LibraryDb, cache: &Cache, args: &AllArgs) -> Result<(
         (_, total) => format!("{}\n", games(total)),
     });
     for d in &table.devices {
-        if args.nowhere || matches!(&query.only, Only::In(id) if *id == d.id) {
+        if args.nowhere || args.different || matches!(&query.only, Only::In(id) if *id == d.id) {
             out.push_str(&not_known(d));
         }
         if args.only_on_devices && d.unsettled > 0 {
@@ -111,6 +112,7 @@ pub(crate) fn all(db: &mut LibraryDb, cache: &Cache, args: &AllArgs) -> Result<(
             );
         }
         out.push_str(&links(d));
+        out.push_str(&folders(d));
     }
     print_stdout(&out)
 }
@@ -155,13 +157,14 @@ fn not_known(d: &Column) -> String {
 /// The same, of every device that has any.
 fn not_known_json(table: &Overview) -> Vec<serde_json::Value> {
     (table.devices.iter())
-        .filter(|d| !not_known(d).is_empty())
+        .filter(|d| d.last_read_at.is_none() || d.maybe.len() + d.unsettled > 0)
         .map(|d| {
             json!({
                 "id": d.id,
                 "nickname": d.nickname,
                 "never_read": d.last_read_at.is_none(),
                 "maybe": d.maybe.len(),
+                "unsettled": d.unsettled,
             })
         })
         .collect()
@@ -181,43 +184,71 @@ fn links(d: &Column) -> String {
     out
 }
 
-/// The devices of `table` that have the game, and the ones that may.
-fn places<'t>(table: &'t Overview, game: &str) -> (Vec<&'t Column>, Vec<&'t Column>) {
-    let of: HashMap<&str, Cell> = (table.rows.iter())
-        .find(|l| l.game.as_deref() == Some(game))
-        .map(|l| (table.devices.iter().zip(&l.cells)).map(|(d, c)| (&*d.id, *c)))
-        .into_iter()
-        .flatten()
-        .collect();
+fn folders(d: &Column) -> String {
+    if d.unknown_folders.is_empty() {
+        return String::new();
+    }
+    let mut out = format!(
+        "Not read on {} because no system has them (what is in them may show as not there; say \
+         it with `coverly device set {} --folder SYSTEM=NAME`):\n",
+        one_line(&d.nickname),
+        d.id
+    );
+    for name in &d.unknown_folders {
+        let _ = writeln!(out, "  {}", one_line(name));
+    }
+    out
+}
+
+/// The devices that have a game, and the ones that may.
+pub(crate) struct Places {
+    on: Vec<(String, String)>,
+    maybe: Vec<(String, String)>,
+}
+
+/// As they are now: the cache is only opened if one has to be compared again.
+pub(crate) fn places(
+    db: &mut LibraryDb,
+    cache_dir: Option<&Path>,
+    game: &str,
+) -> Result<Places, Failure> {
+    let mut table = overview(db).map_err(failure)?;
+    if !table.outdated.is_empty() {
+        table = now(db, &open_cache(cache_dir)?, &SystemDb::builtin())?;
+    }
+    let line = table.rows.iter().find(|l| l.game.as_deref() == Some(game));
+    let cells = line.map_or(&[][..], |l| &l.cells);
     let with = |is: fn(Cell) -> bool| {
-        (table.devices.iter())
-            .filter(|d| of.get(&*d.id).is_some_and(|c| is(*c)))
+        (table.devices.iter().zip(cells))
+            .filter(|(_, c)| is(**c))
+            .map(|(d, _)| (d.id.clone(), d.nickname.clone()))
             .collect()
     };
-    (with(Cell::is_there), with(Cell::may_be_there))
+    Ok(Places {
+        on: with(Cell::is_there),
+        maybe: with(Cell::may_be_there),
+    })
 }
 
-pub(crate) fn places_json(db: &LibraryDb, game: &str) -> Result<serde_json::Value, Failure> {
-    let table = overview(db).map_err(failure)?;
-    let (on, maybe) = places(&table, game);
-    let of = |list: Vec<&Column>| -> Vec<_> {
-        (list.iter())
-            .map(|d| json!({ "id": d.id, "nickname": d.nickname }))
-            .collect()
-    };
-    Ok(json!({ "on": of(on), "maybe": of(maybe) }))
-}
+impl Places {
+    pub(crate) fn json(&self) -> serde_json::Value {
+        let of = |list: &[(String, String)]| -> Vec<_> {
+            (list.iter())
+                .map(|(id, nickname)| json!({ "id": id, "nickname": nickname }))
+                .collect()
+        };
+        json!({ "on": of(&self.on), "maybe": of(&self.maybe) })
+    }
 
-/// `On: …` and `Maybe on: …`, each one only if there is any.
-pub(crate) fn places_text(db: &LibraryDb, game: &str) -> Result<String, Failure> {
-    let table = overview(db).map_err(failure)?;
-    let (on, maybe) = places(&table, game);
-    let line = |what: &str, list: Vec<&Column>| {
-        let names: Vec<String> = list.iter().map(|d| one_line(&d.nickname)).collect();
-        match names.is_empty() {
-            true => String::new(),
-            false => format!("{what}: {}\n", names.join(", ")),
-        }
-    };
-    Ok(line("On", on) + &line("Maybe on", maybe))
+    /// `On: …` and `Maybe on: …`, each one only if there is any.
+    pub(crate) fn text(&self) -> String {
+        let line = |what: &str, list: &[(String, String)]| {
+            let names: Vec<String> = list.iter().map(|(_, name)| one_line(name)).collect();
+            match names.is_empty() {
+                true => String::new(),
+                false => format!("{what}: {}\n", names.join(", ")),
+            }
+        };
+        line("On", &self.on) + &line("Maybe on", &self.maybe)
+    }
 }

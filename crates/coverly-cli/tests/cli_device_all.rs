@@ -236,7 +236,9 @@ fn a_device_that_was_never_read_is_not_empty() {
     let v = Cards::value(c.all(&["--nowhere"]));
     assert_eq!(
         v["not_known"],
-        json!([{ "id": dos, "nickname": "Dos", "never_read": true, "maybe": 0 }])
+        json!([{
+            "id": dos, "nickname": "Dos", "never_read": true, "maybe": 0, "unsettled": 0
+        }])
     );
 }
 
@@ -270,7 +272,52 @@ fn a_game_that_the_library_may_have_is_left_out_and_told() {
     assert!(c.titles(&["--only-on-devices"]).is_empty());
     let text = contains("The library may have 2 games of Uno.");
     (c.all(&["--only-on-devices"]).assert().success()).stdout(text);
+    // A script cannot take the list for complete.
+    let v = Cards::value(c.all(&["--only-on-devices"]));
+    let uno_json = (v["not_known"].as_array().unwrap().iter()).find(|d| d["id"] == *uno);
+    assert_eq!(uno_json.unwrap()["unsettled"], 2);
     assert_eq!(c.titles(&["--in", &uno]), ["A", "Hack", "Loose"]);
+}
+
+/// With one device read and another not, nothing is different for certain.
+#[test]
+fn what_is_different_says_what_is_not_known() {
+    let (c, ..) = two();
+    let text = contains("No games to show").and(contains("Dos was never read"));
+    (c.all(&["--different"]).assert().success()).stdout(text);
+}
+
+/// The sheet does not need that somebody saw the table first.
+#[test]
+fn the_sheet_compares_again_by_itself() {
+    let (c, ..) = two();
+    let rows = Cards::value(c.all(&[]))["rows"].clone();
+    let a = rows[0]["game"].as_str().unwrap();
+    // As after a change of the library: what was said is not of these games.
+    let db = LibraryDb::open(&c.base.join("app/library")).unwrap();
+    let sql = "UPDATE device_games SET facts = NULL";
+    assert_eq!(db.conn().execute(sql, []).unwrap(), 2);
+    drop(db);
+    let mut show = c.run(&["library", "game", "show", "--game", a]);
+    show.arg("--cache-dir").arg(c.base.join("app/cache"));
+    let v = Cards::value(show);
+    assert_eq!(v["devices"]["on"][0]["nickname"], "Uno");
+    assert_eq!(v["devices"]["maybe"], json!([]));
+}
+
+#[test]
+fn the_folders_of_no_system_are_told() {
+    let c = Cards::new();
+    c.put("Uno", "roms/gba/A.gba", 500);
+    c.put("Uno", "roms/Mis juegos/B.gba", 600);
+    c.add("Uno", "Uno", true);
+    for args in [&[][..], &["--nowhere"]] {
+        let text =
+            contains("Not read on Uno because no system has them").and(contains("Mis juegos"));
+        c.all(args).assert().success().stdout(text);
+    }
+    let v = Cards::value(c.all(&[]));
+    assert_eq!(v["devices"][0]["unknown_folders"], json!(["Mis juegos"]));
 }
 
 #[cfg(unix)]
