@@ -1185,7 +1185,7 @@ Cada juego de la biblioteca tiene sus carpetas fijas (2.1): el juego base, `Upda
   - La ficha y «Ver todos» van por revisión, y el filtro de la biblioteca por juego.
   - Lo que se buscó en «Ver todos» se pierde al ir a Ajustes y volver.
   - `coverly library game show` construye la tabla entera para un solo juego.
-  - El primer filtro después de bajar unas 1.900 filas tarda de 176 a 185 ms; el objetivo es 100.
+  - El primer filtro después de bajar unas 1.900 filas y parar un par de segundos tarda de 152 a 185 ms; el objetivo es 100. Medio segundo después de bajar son 46 ms. Causa sin averiguar.
 
 ## 5. Partidas guardadas (saves)
 
