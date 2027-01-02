@@ -425,6 +425,7 @@ impl From<DeviceError> for IpcError {
             DeviceError::NoSpace { needed, free, .. } => {
                 IpcError::NoSpace(format!("{needed}/{free}"))
             }
+            e @ DeviceError::Ended { .. } => IpcError::BadRequest(e.to_string()),
             DeviceError::WasUndoing { .. } => IpcError::DeviceWasUndoing,
             DeviceError::NeedsAnswer(_) | DeviceError::AskAgain => IpcError::DeviceNeedsAnswer,
             DeviceError::NotTheSame | DeviceError::Changed | DeviceError::NotDoneHere { .. } => {

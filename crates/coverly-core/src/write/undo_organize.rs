@@ -305,6 +305,7 @@ pub(super) fn undo_entry(
         | Op::GameUndoing
         | Op::GameUndone
         | Op::GameOut { .. }
+        | Op::BringSettled
         | Op::Unknown => {
             unreachable!("only organise ops reach here")
         }

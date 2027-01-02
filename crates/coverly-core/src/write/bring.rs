@@ -11,8 +11,8 @@ use std::path::{Component, Path, PathBuf};
 use super::undo_log::{note_undoing, undoing_path};
 use super::undo_organize::remove_empty_dir;
 use super::{
-    header_kind_group, journals, map_io, parse, undo_refusal, valid_job_id, Disks, Fingerprint,
-    JobKind, Line, LocationTag, Op, WriteError, Writer,
+    header_kind_group, journals, map_io, moved_root, parse, undo_refusal, valid_job_id, Disks,
+    Fingerprint, JobKind, Line, LocationTag, Op, WriteError, Writer,
 };
 use crate::devices::journal::DeviceTag;
 use crate::organize::ImportTag;
@@ -55,6 +55,31 @@ pub(crate) struct BringLines {
     /// The folders it made, the outer ones first.
     pub dirs: Vec<PathBuf>,
     pub complete: bool,
+}
+
+impl BringLines {
+    /// The location is at `root` now.
+    pub(crate) fn move_to(&mut self, root: &Path) {
+        let was = std::mem::replace(&mut self.root, root.to_path_buf());
+        let targets = self.files.iter_mut().map(|f| &mut f.target);
+        for path in targets.chain(&mut self.dirs) {
+            *path = moved_root(path, &was, root);
+        }
+    }
+}
+
+/// Whether an undo got to its end, and what stayed is whole.
+pub(super) fn is_settled(entries: &[Line]) -> bool {
+    let settled = |l: &Line| {
+        matches!(
+            l,
+            Line::Entry {
+                op: Op::BringSettled,
+                ..
+            }
+        )
+    };
+    entries.iter().any(settled)
 }
 
 /// The lines of `job`, an import from a card that is not undone.
@@ -131,6 +156,7 @@ pub(crate) fn bring_lines(data_dir: &Path, job: &str) -> Result<BringLines, Writ
                     files[n].came = Came::Back;
                 }
             }
+            Op::BringSettled => {}
             _ => return Err(bad("a line is not of an import from a device")),
         }
     }
@@ -212,22 +238,34 @@ impl Writer {
         }
     }
 
-    /// Goes on with `job`, an import, with its card at `card` now: whoever
-    /// calls knows that it is that card. `None`: it is not there, and nothing
-    /// is copied.
+    /// `target` as the journal has it.
+    pub(super) fn as_named(&self, target: PathBuf) -> PathBuf {
+        match &self.named_root {
+            Some(was) => moved_root(&target, &self.root, was),
+            None => target,
+        }
+    }
+
+    /// Goes on with `job`, an import, with its location at `root` and its
+    /// card at `card` now: whoever calls knows that they are those. `None`:
+    /// the card is not there, and nothing is copied.
     pub(crate) fn resume_bring(
         root: &Path,
         card: Option<&Path>,
         data_dir: &Path,
         job: &str,
     ) -> Result<Writer, WriteError> {
-        let mut writer = Writer::resume(root, data_dir, job)?;
+        let mut writer = Writer::resume_at(root, data_dir, job, true)?;
         if writer.kind != JobKind::Bring {
             return Err(WriteError::Journal(format!("{job} is not an import")));
         }
         writer.source_root = card.unwrap_or(root).to_path_buf();
         writer.disks = Disks::of([Some(root), card].into_iter().flatten());
         writer.prior_copies.clear();
+        if let Some(was) = &writer.named_root {
+            let dirs = writer.prior_dirs.iter();
+            writer.prior_dirs = dirs.map(|d| moved_root(d, was, root)).collect();
+        }
         Ok(writer)
     }
 
@@ -255,6 +293,12 @@ impl Writer {
         let temp = String::new();
         let op = Op::RolledBack { temp };
         self.append_entry(target.to_path_buf(), op, None, None, Some(item))
+    }
+
+    /// The undo got to its end, and what it kept is whole.
+    pub(crate) fn note_settled(&mut self) -> Result<(), WriteError> {
+        let journal = self.journal_path.clone();
+        self.append_entry(journal, Op::BringSettled, None, None, None)
     }
 
     /// Deletes those of `dirs`, which the job made, that hold nothing of

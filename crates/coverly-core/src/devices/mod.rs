@@ -422,6 +422,9 @@ pub enum DeviceError {
     /// To go on with a copy whose undo stopped would copy it again.
     #[error("that copy was being undone")]
     WasUndoing { job: String },
+    /// Of an import from a card.
+    #[error("that import ended already: there is nothing to go on with")]
+    Ended { job: String },
     /// Other jobs wrote over the same folders after it.
     #[error("newer jobs changed the same folder: {}", .jobs.join(", "))]
     LaterJobs { jobs: Vec<String> },

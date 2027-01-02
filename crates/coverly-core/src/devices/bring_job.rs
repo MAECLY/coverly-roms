@@ -3,7 +3,7 @@
 //! on it. A game is in the library when all its files are.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -34,7 +34,7 @@ use crate::library::import::{resumable_job, ImportCounts, ImportMode, ImportStat
 use crate::library::job_disks::{check_job_places, confirm_claimed, job_disks, same_time};
 use crate::library::moves::check_place;
 use crate::library::snapshot::{scan_root, sync_checked};
-use crate::library::LibraryDb;
+use crate::library::{LibraryDb, LibraryDbError};
 use crate::organize::apply::free_space;
 use crate::organize::{ImportTag, OrganizeItem, OrganizePlan};
 use crate::profiles::Profile;
@@ -45,9 +45,9 @@ use crate::write::bring::{
     bring_jobs, bring_lines, is_undoing, saved_plan, BringLines, Came, CameFile,
 };
 use crate::write::{
-    list_jobs, mtime_ns, name_key, new_group_id, same_folder, Collision, Fingerprint, HeldDisks,
-    JobDisks, JobKind, JobMeta, JobSummary, JournalTag, LocationTag, MoveOutcome, WriteError,
-    Writer,
+    list_jobs, mtime_ns, name_key, new_group_id, put_asides_back, same_folder, Collision,
+    Fingerprint, HeldDisks, JobDisks, JobKind, JobMeta, JobSummary, JournalTag, LocationTag,
+    MoveOutcome, WriteError, Writer,
 };
 
 /// What the user saw and said yes to. It is planned again right before, and
@@ -284,13 +284,12 @@ pub fn resume_bring(
     };
     let _lease = StorageLease::take(env.library_dir, &storage)?;
     // Nobody else goes on with it from here.
-    let lines = bring_lines(env.data_dir, job)?;
+    let mut lines = bring_lines(env.data_dir, job)?;
     if is_undoing(env.data_dir, job) {
         return Err(DeviceError::WasUndoing { job: job.into() });
     }
     if lines.complete {
-        let why = format!("{job} ended: there is nothing to go on with");
-        return Err(WriteError::Journal(why).into());
+        return Err(DeviceError::Ended { job: job.into() });
     }
     if let Some(other) = paused_job(env.data_dir, &storage)?.filter(|j| j != job) {
         return Err(DeviceError::Busy { job: other });
@@ -298,7 +297,12 @@ pub fn resume_bring(
     let card = hold_to_read(db, &storage, &env.write)?;
     let shelves = Shelves::of(db, env, Some(&card.path))?;
     let mut leg = saved(env.data_dir, job)?;
-    is_its_location(db, env, job, &lines, &leg)?;
+    if leg.plan.target_root != lines.root {
+        return Err(DeviceError::ListLost);
+    }
+    let (root, disk) = find_location(db, env, job, &lines.root)?;
+    lines.move_to(&root);
+    leg.plan.target_root = root;
     is_elsewhere(&lines.root, &card.path)?;
     let came = lines.files.iter().filter_map(|f| match f.came {
         Came::Done(fp) => Some(fp.size),
@@ -344,6 +348,15 @@ pub fn resume_bring(
         brought: names_of(&legs),
         bar: &bar,
     };
+    disk.still_there()?;
+    for (item, path) in names_back(job, &lines) {
+        let game = legs[0].games.iter().find(|g| g.item == item);
+        report.only_copies.push(OnlyCopy {
+            id: game.map_or(String::new(), |g| g.id.clone()),
+            title: game.map_or(String::new(), |g| g.title.clone()),
+            files: vec![crate::library::snapshot::rel(&path, &lines.root)],
+        });
+    }
     run.go(db, &legs[0], writer, Some(&lines), import, &mut report)?;
     pair_again(db, &device, env, &mut report);
     Ok(report)
@@ -363,24 +376,15 @@ pub(super) fn its_storage(
     }
 }
 
-/// The location is connected where it was, and its disk is the one that the
-/// job wrote on.
-fn is_its_location(
+/// Where the location of `job`, that was at `root`, is now: its disk, the one
+/// that the job wrote on, may have come back at another path. It is held from
+/// before it was asked about.
+pub(super) fn find_location(
     db: &LibraryDb,
     env: &BringEnv,
     job: &str,
-    lines: &BringLines,
-    leg: &BringLeg,
-) -> Result<(), DeviceError> {
-    if leg.plan.target_root != lines.root {
-        return Err(DeviceError::ListLost);
-    }
-    check_place(db, env.write.resolver, &leg.root_id, &lines.root)?;
-    check_location(db, env, job)
-}
-
-/// The disk where `job` wrote is the one that is there.
-pub(super) fn check_location(db: &LibraryDb, env: &BringEnv, job: &str) -> Result<(), DeviceError> {
+    root: &Path,
+) -> Result<(PathBuf, HeldDisks), DeviceError> {
     let all = list_jobs(env.data_dir)?;
     let summary = (all.into_iter().find(|j| j.job == job)).ok_or(DeviceError::NotFound)?;
     // The card is asked about by its tag, and not by its path.
@@ -388,8 +392,33 @@ pub(super) fn check_location(db: &LibraryDb, env: &BringEnv, job: &str) -> Resul
         source_root: None,
         ..summary
     };
-    check_job_places(db, env.write.resolver, &of_library)?;
-    Ok(())
+    let r = env.write.resolver;
+    let held = HeldDisks::of(root, root);
+    match check_job_places(db, r, &of_library) {
+        Ok(()) => Ok((root.to_path_buf(), held)),
+        Err(LibraryDbError::LocationMoved { path, .. }) => {
+            let held = HeldDisks::of(&path, &path);
+            check_job_places(db, r, &of_library.at(&path))?;
+            Ok((path, held))
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Gives the files that `job` was about to delete when it stopped their names
+/// again. The ones whose name another file has by now, by their items: where
+/// they are.
+pub(super) fn names_back(job: &str, lines: &BringLines) -> Vec<(usize, PathBuf)> {
+    let mut items: BTreeMap<usize, Vec<PathBuf>> = BTreeMap::new();
+    for f in &lines.files {
+        items.entry(f.item).or_default().push(f.target.clone());
+    }
+    (items.into_iter())
+        .flat_map(|(item, files)| {
+            let renamed = put_asides_back(job, &files);
+            renamed.into_iter().map(move |path| (item, path))
+        })
+        .collect()
 }
 
 /// An import that a program left when it died would stop this one for ever.

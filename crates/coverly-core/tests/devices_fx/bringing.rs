@@ -410,3 +410,56 @@ pub fn undo(c: &mut Copying) -> BringUndo {
     let job = last_job(c).job;
     try_undo(c, &job).unwrap()
 }
+
+/// The undo of `job` is killed when its file number `n` has the name that it
+/// gets right before it is deleted. Where it was; `None`: there are fewer.
+pub fn undo_killed_aside(c: &mut Copying, job: &str, n: usize) -> Option<PathBuf> {
+    killed_aside(c, job, n, try_undo)
+}
+
+/// The same of anything that deletes files of `job`.
+pub fn killed_aside<R>(
+    c: &mut Copying,
+    job: &str,
+    n: usize,
+    f: impl FnOnce(&mut Copying, &str) -> R,
+) -> Option<PathBuf> {
+    let was = c.p.path("was");
+    let at = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let (told, keeps) = (at.clone(), was.clone());
+    let seen = std::cell::Cell::new(0);
+    let w = crate::copying::at_each(move |step, path| {
+        if step == Step::LookedAgain {
+            std::fs::copy(path, &keeps).unwrap();
+            let date = std::fs::metadata(path).unwrap().modified().unwrap();
+            let file = std::fs::File::options().write(true).open(&keeps).unwrap();
+            file.set_modified(date).unwrap();
+        }
+        if step != Step::Deleted || seen.replace(seen.get() + 1) != n {
+            return Act::Go;
+        }
+        *told.borrow_mut() = Some(path.to_path_buf());
+        Act::Kill
+    });
+    f(c, job);
+    drop(w);
+    let target: Option<PathBuf> = at.borrow_mut().take();
+    if let Some(target) = &target {
+        let name = target.file_name().unwrap().to_str().unwrap();
+        let aside = target.with_file_name(format!(".coverly-{job}-aside-{name}"));
+        std::fs::rename(&was, aside).unwrap();
+    }
+    target
+}
+
+/// The disk of the library comes back at the folder `to`, and another one is
+/// where it was.
+pub fn library_moves(c: &mut Copying, to: &str) {
+    let (from, to) = (c.p.f.card.clone(), c.p.path(to));
+    std::fs::rename(&from, &to).unwrap();
+    c.p.f.fake.unmount(&from);
+    c.p.f.fake.mount(&to, "uuid:CARD");
+    std::fs::create_dir_all(from.join("R")).unwrap();
+    c.p.f.fake.mount(&from, "uuid:decoy");
+    c.p.f.card = to;
+}

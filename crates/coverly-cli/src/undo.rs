@@ -128,12 +128,17 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
         }
         None => {
             // The newest not undone. A copy to a device needs its card, so
-            // it is only undone by its name.
-            let last = (jobs.iter()).find(|j| !j.undone && j.kind != JobKind::Device);
+            // it is only undone by its name; what an import kept was told.
+            let undone = |j: &JobSummary| j.undone || j.settled || j.kind == JobKind::Device;
+            let last = (jobs.iter()).find(|j| !undone(j));
             let last = last.ok_or_else(|| fail(WriteError::NothingToUndo))?;
             // Nor is it passed over, to undo an older one in silence.
             if last.kind == JobKind::Bring {
-                return Err(fail(WriteError::NeedsDevice(last.job.clone())));
+                return Err(fail(format!(
+                    "the last job brought games from a device; undo it with `coverly undo --job \
+                     {}`",
+                    last.job
+                )));
             }
             vec![last.job.clone()]
         }
@@ -142,7 +147,8 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
 }
 
 /// Undoes `id` after the newer ones over the same folders, the newest first
-/// and each one its own way. It ends at the first one that is not undone whole.
+/// and each one its own way. It ends at the first one that waits. One that
+/// kept games, and told them, is over.
 fn undo_in_order(args: &UndoArgs, data: &Path, id: &str, depth: usize) -> Result<(), Failure> {
     let jobs = list_jobs(data).map_err(fail)?;
     let job = jobs.iter().find(|j| j.job == id && !j.undone);
@@ -184,7 +190,8 @@ fn undo_in_order(args: &UndoArgs, data: &Path, id: &str, depth: usize) -> Result
         }
     }
     let now = list_jobs(data).map_err(fail)?;
-    match depth > 0 && now.iter().any(|j| j.job == id && !j.undone) {
+    let is_left = |j: &JobSummary| j.job == id && !j.undone && !j.settled;
+    match depth > 0 && now.iter().any(is_left) {
         true => Err(fail(format!(
             "{id} could not be undone whole, so the older ones were not undone"
         ))),

@@ -21,11 +21,11 @@ use std::sync::{Arc, Mutex};
 
 use bringing::{
     all_of_it, bodies, bring, disc, forget_lines, job_of, journal_full_after, killed, last_job,
-    listed, own_files, places, plan, plugged, ps3_game, pulled, rescan_at, rescan_by_hand,
-    second_location, try_resume, try_undo, undo, with,
+    library_moves, listed, own_files, places, plan, plugged, ps3_game, pulled, rescan_at,
+    rescan_by_hand, second_location, try_resume, try_undo, undo, undo_killed_aside, with,
 };
 use copying::{at_each, borrowed, once_at, spoil, Copying};
-use coverly_core::devices::bring_undo::{BringUndo, StaysHere};
+use coverly_core::devices::bring_undo::{BringUndo, KeptHere, StaysHere};
 use coverly_core::devices::copy::{set_copy_cut, Act, Step};
 use coverly_core::devices::journal::paused_job;
 use coverly_core::devices::lease::StorageLease;
@@ -338,6 +338,189 @@ fn a_cut_anywhere_and_the_undo_goes_on() {
     assert!(cuts >= 20, "{cuts}");
 }
 
+/// Killed between the name that a file gets to be deleted and the delete.
+#[test]
+fn a_file_that_was_about_to_be_deleted_has_its_name_again() {
+    for n in 0.. {
+        let mut c = all_of_it();
+        let job = job_of(&bring(&mut c));
+        if undo_killed_aside(&mut c, &job, n).is_none() {
+            assert!(n > 5, "{n}");
+            break;
+        }
+        let undone = undo(&mut c);
+        all_gone(&mut c, &job, &undone, &format!("{n}"));
+    }
+}
+
+#[test]
+fn the_only_copy_is_told_also_when_it_was_about_to_be_deleted() {
+    for taken in [false, true] {
+        // The last one: what goes before it is no matter.
+        let mut c = with_more();
+        let job = job_of(&bring(&mut c));
+        let at = undo_killed_aside(&mut c, &job, 9).unwrap();
+        let body = std::fs::read(at.with_file_name(format!(
+            ".coverly-{job}-aside-{}",
+            at.file_name().unwrap().to_str().unwrap()
+        )))
+        .unwrap();
+        let name = at.file_name().unwrap();
+        std::fs::remove_file(c.card().join("roms/nes").join(name)).unwrap();
+        if taken {
+            std::fs::write(&at, noise(33)).unwrap();
+        }
+        let undone = undo(&mut c);
+        assert!(!is_undone(&c, &job));
+        let has_it = |k: &&KeptHere| std::fs::read(&k.path).is_ok_and(|b| b == body);
+        let kept = undone.kept.iter().find(has_it).expect("told");
+        assert!(!kept
+            .path
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with('.'));
+        if !taken {
+            assert_eq!((&kept.path, kept.why), (&at, StaysHere::OnlyCopy));
+            assert_eq!(listed(&c).len(), 1);
+        } else {
+            assert!(std::fs::read(&at).unwrap() == noise(33));
+        }
+    }
+}
+
+/// Its disk is there, at another path, and another one is where it was.
+#[test]
+fn the_library_may_be_at_another_path() {
+    for ended in [true, false] {
+        let mut c = all_of_it();
+        let job = match ended {
+            true => job_of(&bring(&mut c)),
+            false => {
+                assert!(killed(&mut c, Step::Written, 2));
+                last_job(&c).job
+            }
+        };
+        let old = c.p.f.card.clone();
+        library_moves(&mut c, "Card 1");
+        let decoy = old.join("R/nes/Only.nes");
+        put(&old.join("R"), "nes/Only.nes", &noise(700), T);
+        // Cut in the middle: what the journal says next is of the same files.
+        set_copy_cut(Some((Step::Deleted, 0)));
+        assert!(try_undo(&mut c, &job).is_err());
+        set_copy_cut(None);
+        if ended {
+            // And it comes back to where it was.
+            std::fs::remove_dir_all(&old).unwrap();
+            std::fs::rename(&c.p.f.card, &old).unwrap();
+            c.p.f.fake.unmount(&c.p.f.card);
+            c.p.f.fake.mount(&old, "uuid:CARD");
+            c.p.f.card = old;
+        }
+        let undone = undo(&mut c);
+        all_gone(&mut c, &job, &undone, &format!("{ended}"));
+        assert!(ended || decoy.is_file());
+    }
+}
+
+/// The location is now a folder of another disk with the same things.
+#[test]
+fn a_copy_of_the_library_is_not_its_disk() {
+    let mut c = all_of_it();
+    let job = job_of(&bring(&mut c));
+    let (old, new) = (c.p.f.card.clone(), c.p.path("Copy"));
+    copy_tree(&old, &new);
+    std::fs::rename(&old, c.p.path("gone")).unwrap();
+    c.p.f.fake.unmount(&old);
+    c.p.f.fake.mount(&new, "uuid:copy");
+    c.p.f
+        .db
+        .conn()
+        .execute("UPDATE roots SET volume_id = 'uuid:copy'", [])
+        .unwrap();
+    let before = tree(&new);
+    let undone = undo(&mut c);
+    assert_eq!(undone.waits.len(), 3, "{undone:?}");
+    assert!(tree(&new) == before && !is_undone(&c, &job));
+}
+
+/// What stays whole is of the user: older jobs do not wait for it.
+#[test]
+fn one_that_kept_a_game_lets_the_older_ones_go() {
+    let mut c = with_more();
+    let first = job_of(&bring(&mut c));
+    put(&c.card(), "roms/nes/Second.nes", &noise(1720), T);
+    bringing::look(&mut c);
+    let second = job_of(&bring(&mut c));
+    let (there, away) = (c.card().join("roms/nes/Second.nes"), c.p.path("Second.nes"));
+    std::fs::rename(&there, &away).unwrap();
+
+    // One that waits does stop them.
+    std::fs::rename(c.card(), c.p.path("away")).unwrap();
+    c.p.f.fake.unmount(&c.card());
+    assert_eq!(try_undo(&mut c, &second).unwrap().waits.len(), 1);
+    let refused = try_undo(&mut c, &first);
+    assert!(
+        matches!(refused, Err(DeviceError::LaterJobs { .. })),
+        "{refused:?}"
+    );
+    plugged(&c, "away", "console");
+
+    assert_eq!(try_undo(&mut c, &second).unwrap().kept.len(), 1);
+    let undone = try_undo(&mut c, &first).unwrap();
+    assert_eq!(undone.gone.len(), 16, "{undone:?}");
+    assert!(is_undone(&c, &first) && !is_undone(&c, &second));
+    // And it can still be undone, when the card has it again.
+    std::fs::rename(&away, &there).unwrap();
+    let undone = try_undo(&mut c, &second).unwrap();
+    assert_eq!(undone.gone.len(), 1, "{undone:?}");
+    assert!(is_undone(&c, &second));
+}
+
+/// An import that stopped goes on waiting when its undo could not look at
+/// the card.
+#[test]
+fn an_undo_without_the_card_does_not_end_a_paused_import() {
+    for deleted in [false, true] {
+        let mut c = all_of_it();
+        let want = bodies(&c.card());
+        assert!(killed(&mut c, Step::Written, 3));
+        let job = last_job(&c).job;
+        if deleted {
+            set_copy_cut(Some((Step::Deleted, 0)));
+            assert!(try_undo(&mut c, &job).is_err());
+            set_copy_cut(None);
+        }
+        std::fs::rename(c.card(), c.p.path("away")).unwrap();
+        c.p.f.fake.unmount(&c.card());
+        let before = bodies(&c.p.root());
+        let undone = undo(&mut c);
+        assert!(!undone.waits.is_empty(), "{undone:?}");
+        assert!(bodies(&c.p.root()) == before);
+        assert_eq!(status(&c, &job), ImportStatus::Paused);
+        let paused = paused_job(&c.data(), &c.storage()).unwrap();
+        assert_eq!(paused, Some(job.clone()));
+        let whole = listed(&c);
+        rescan_by_hand(&mut c);
+        assert_eq!(listed(&c), whole);
+        let halves = list_jobs(&c.data()).unwrap();
+        assert!(!halves[0].complete);
+        plugged(&c, "away", "other");
+        let on = try_resume(&mut c, &job);
+        if deleted {
+            assert!(matches!(on, Err(DeviceError::WasUndoing { .. })), "{on:?}");
+            let undone = undo(&mut c);
+            all_gone(&mut c, &job, &undone, "after");
+        } else {
+            let on = on.unwrap();
+            assert!(on.paused.is_none() && on.left.is_empty(), "{on:?}");
+            assert!(bodies(&c.p.root()) == want);
+            assert_eq!(listed(&c).len(), 3);
+        }
+    }
+}
+
 /// The program died between the name and the closing line, and the import is
 /// undone.
 fn unfinished() -> (Copying, String, PathBuf) {
@@ -376,6 +559,7 @@ fn one_that_had_only_its_name_is_asked_about_too() {
     let undone = undo(&mut c);
     assert_eq!(undone.waits.len(), 1, "{undone:?}");
     assert!(std::fs::read(&to).unwrap() == body && !is_undone(&c, &job));
+    assert!(!last_job(&c).complete);
     std::fs::remove_dir_all(c.card()).unwrap();
     plugged(&c, "away", "other");
     let undone = undo(&mut c);

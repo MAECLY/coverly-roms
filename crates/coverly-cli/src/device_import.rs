@@ -231,7 +231,7 @@ pub fn import(
         });
         print_stdout(&out)?;
     }
-    match args.apply {
+    match args.apply && !plan.left.is_empty() {
         true => Err(fail(format!("{} not brought", games_text(plan.left.len())))),
         false => Ok(()),
     }
@@ -283,6 +283,10 @@ fn stopped(db: &LibraryDb, e: DeviceError) -> Failure {
         DeviceError::WasUndoing { job } => fail(format!(
             "that import was being undone, so it does not go on; finish undoing it with \
              `coverly undo --job {job}`"
+        )),
+        DeviceError::Ended { job } => fail(format!(
+            "that import ended already: there is nothing to go on with. To undo it: `coverly \
+             undo --job {job}`"
         )),
         DeviceError::ChoiceChanged => {
             fail("the device or the library changed meanwhile. Nothing was written; try again")

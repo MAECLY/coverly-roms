@@ -16,9 +16,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use bringing::{
-    all_of_it, bodies, bring, disc, each, forget_lines, job_of, killed, last_job, listed,
-    own_files, places, plan, plugged, pulled, rescan_by_hand, resume, second_location, there,
-    try_bring, try_resume, with,
+    all_of_it, bodies, bring, disc, each, forget_lines, job_of, killed, killed_aside, last_job,
+    library_moves, listed, own_files, places, plan, plugged, pulled, rescan_by_hand, resume,
+    second_location, there, try_bring, try_resume, with,
 };
 use copying::{once_at, spoil, Copying};
 use coverly_core::devices::bring::NotBrought;
@@ -187,8 +187,9 @@ fn the_old_path_is_not_read() {
 /// The games that are not the disc.
 const REST: usize = 15;
 
-/// The disc came up to its first file, and then `f` happens to the card.
-fn disc_then(f: impl FnOnce(&mut Copying, &[String])) -> (Copying, BringReport, Vec<String>) {
+/// The disc came up to its first file, and the card is at another path. Its
+/// files, in the order they are copied.
+fn disc_stopped() -> (Copying, Vec<String>) {
     let files: Vec<(String, Vec<u8>)> = each();
     let mut files: Vec<_> = (files.into_iter())
         .filter(|(r, _)| !r.contains("ps3"))
@@ -216,6 +217,12 @@ fn disc_then(f: impl FnOnce(&mut Copying, &[String])) -> (Copying, BringReport, 
     drop(w);
     assert_eq!(report.paused, Some(BringPaused::Card));
     plugged(&c, "away", "other");
+    (c, order)
+}
+
+/// The same, and then `f` happens to the card.
+fn disc_then(f: impl FnOnce(&mut Copying, &[String])) -> (Copying, BringReport, Vec<String>) {
+    let (mut c, order) = disc_stopped();
     f(&mut c, &order);
     let report = resume(&mut c);
     (c, report, order)
@@ -311,6 +318,61 @@ fn a_file_that_leaves_after_the_look_takes_back_the_rest() {
     drop(held);
     the_rest_came(&c, &report, NotBrought::NotThere);
     nothing_of_the_disc(&c, &report);
+}
+
+/// Killed while it took back a game, between the name that a file gets to be
+/// deleted and the delete.
+#[test]
+fn a_file_that_was_about_to_be_taken_back_has_its_name_again() {
+    for back in [false, true] {
+        let (mut c, order) = disc_stopped();
+        let want = bodies(&c.p.path("other"));
+        // The last track is not there when it goes on.
+        let (last, away) = (c.p.path("other").join(&order[2]), c.p.path("last"));
+        std::fs::rename(&last, &away).unwrap();
+        let job = last_job(&c).job;
+        let at = killed_aside(&mut c, &job, 0, try_resume).expect("taken back");
+        assert!(!at.exists());
+        if back {
+            std::fs::rename(&away, &last).unwrap();
+        }
+        let report = try_resume(&mut c, &job).unwrap();
+        let hidden = |c: &Copying| {
+            let all = own_files(&c.p.root());
+            all.into_iter().filter(|f| f.contains(".coverly")).count()
+        };
+        assert_eq!(hidden(&c), 0, "{back}");
+        if back {
+            assert_eq!(report.games.len(), REST + 1, "{report:?}");
+            assert!(bodies(&c.p.root()) == want);
+        } else {
+            nothing_of_the_disc(&c, &report);
+        }
+    }
+}
+
+/// The disk of the library is at another path, and another one is where it
+/// was.
+#[test]
+fn the_library_may_be_at_another_path() {
+    for n in 0..5 {
+        let mut c = all_of_it();
+        let want = bodies(&c.card());
+        pulled(&mut c, Step::Written, n);
+        plugged(&c, "away", "other");
+        let old = c.p.f.card.clone();
+        library_moves(&mut c, "Card 1");
+        // Cut again there, and it comes back to another one.
+        coverly_core::devices::copy::set_copy_cut(Some((Step::Written, 0)));
+        let job = last_job(&c).job;
+        assert!(try_resume(&mut c, &job).is_err());
+        coverly_core::devices::copy::set_copy_cut(None);
+        rescan_by_hand(&mut c);
+        library_moves(&mut c, "Card 2");
+        let report = resume(&mut c);
+        all_came(&mut c, &report, &want, &format!("{n}"));
+        assert!(own_files(&old).is_empty());
+    }
 }
 
 /// It had its name and no closing line: it is the copy only if it is what the
@@ -424,6 +486,11 @@ fn only_an_import_that_did_not_end_goes_on() {
         let refused = try_resume(&mut c, id);
         assert!(refused.is_err(), "{id} {refused:?}");
     }
+    let ended = try_resume(&mut c, &job);
+    assert!(
+        matches!(&ended, Err(DeviceError::Ended { job: j }) if *j == job),
+        "{ended:?}"
+    );
     assert!(tree(&c.p.root()) == before);
     assert_eq!(status(&c, &job), ImportStatus::Done);
     assert_eq!(there(&c).len(), 3);

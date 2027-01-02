@@ -236,6 +236,16 @@ fn exit_codes() {
         .assert())
     .code(1);
     assert!(c.state() == before);
+    // Nothing is left to bring, and nothing went wrong.
+    let job = job_of(&Cards::value(c.import(&big)));
+    (c.import(&big).assert().success()).stdout(contains("Nothing would be brought"));
+    Cards::value(c.import(&big));
+    let ended = ["--apply", "--resume", &job];
+    (c.import(&ended).assert().code(1)).stderr(
+        contains("ended already")
+            .and(contains(format!("coverly undo --job {job}")))
+            .and(contains("damaged").not()),
+    );
     c.unplug();
     c.import(&[]).assert().code(3);
     c.import(&["--all", "--apply"]).assert().code(3);
@@ -428,9 +438,29 @@ fn an_undo_stops_at_the_one_that_waits() {
     assert_eq!(c.games().len(), 4);
     c.plug();
     std::fs::remove_file(c.card().join("roms/gba/Game 1.gba")).unwrap();
-    (c.undo(&first).arg("--include-later").assert().code(1))
-        .stderr(contains("the older ones were not undone"));
-    assert_eq!(c.games().len(), 4);
+    // One that stays, whole and told, stops nothing.
+    (c.undo(&first).arg("--include-later").assert().success())
+        .stdout(contains("kept Game 1: it is the only copy"));
+    assert_eq!(c.games(), ["A.gba", "Game 1.gba", "Same.gba"]);
+}
+
+/// Nor does it stop the undo of the older ones later.
+#[test]
+fn an_import_that_kept_a_game_is_not_in_the_way() {
+    let c = Cards::new();
+    let first = job_of(&Cards::value(c.import(&["--game", GAME, "--apply"])));
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let other = ["--game", "roms/gba/Game 1.gba", "--apply"];
+    let second = job_of(&Cards::value(c.import(&other)));
+    std::fs::remove_file(c.card().join("roms/gba/Game 1.gba")).unwrap();
+    c.undo(&second).assert().success();
+    // The last one that can be undone is the older one now.
+    (c.writes(&["undo"]).assert().code(1)).stderr(contains(format!("coverly undo --job {first}")));
+    c.undo(&first).assert().success();
+    assert_eq!(c.games(), ["A.gba", "Game 1.gba", "Same.gba"]);
+    c.put("Uno", "roms/gba/Game 1.gba", 701);
+    c.undo(&second).assert().success();
+    assert_eq!(c.games(), ["A.gba", "Same.gba"]);
 }
 
 /// Undoing the last job never takes what came from a card in silence.

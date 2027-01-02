@@ -10,9 +10,9 @@ use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 
-use super::bring::BesideGame;
+use super::bring::{BesideGame, BroughtGame};
 use super::bring_job::{
-    check_location, its_storage, rescan, saved, settle, take_one, BringEnv, Shelves,
+    find_location, its_storage, names_back, rescan, saved, settle, take_one, BringEnv, Shelves,
 };
 use super::copy::{act, Act, Step};
 use super::journal::paused_job;
@@ -25,9 +25,9 @@ use crate::library::import::{ImportCounts, ImportStatus};
 use crate::library::{LibraryDb, LibraryDbError};
 use crate::time::now_unix;
 use crate::write::bring::{
-    begin_undoing, bring_jobs, bring_lines, end_undoing, BringLines, Came, CameFile,
+    begin_undoing, bring_jobs, bring_lines, end_undoing, is_undoing, BringLines, Came, CameFile,
 };
-use crate::write::{later_jobs, name_key, HeldDisks, WriteError, Writer};
+use crate::write::{later_jobs_at, name_key, HeldDisks, WriteError, Writer};
 
 /// Why a game stays in the library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -83,6 +83,9 @@ pub struct BringUndo {
 struct Part {
     job: String,
     lines: BringLines,
+    /// The disk of its location, which is where `lines` says. `None`: it is
+    /// not connected, or it cannot be told.
+    disk: Option<HeldDisks>,
 }
 
 /// Undoes `job` and the others of the same import. Newer jobs over the same
@@ -97,14 +100,17 @@ pub fn undo_bring(db: &mut LibraryDb, job: &str, env: &BringEnv) -> Result<Bring
     };
     let storage = (known.as_ref()).map_or(&first.tag.storage, |(_, storage)| storage);
     let _lease = StorageLease::take(env.library_dir, storage)?;
-    let parts = parts_of(env.data_dir, job)?;
+    let mut parts = parts_of(env.data_dir, job)?;
+    for part in &mut parts {
+        part.find(db, env)?;
+    }
     let is_part = |id: &str| parts.iter().any(|p| p.job == id);
     if let Some(job) = paused_job(env.data_dir, storage)?.filter(|j| !is_part(j)) {
         return Err(DeviceError::Busy { job });
     }
     let mut later: Vec<String> = Vec::new();
     for part in &parts {
-        for j in later_jobs(env.data_dir, &part.job)? {
+        for j in later_jobs_at(env.data_dir, &part.job, Some(&part.lines.root))? {
             if !is_part(&j.job) && !later.contains(&j.job) {
                 later.push(j.job);
             }
@@ -132,7 +138,8 @@ pub fn undo_bring(db: &mut LibraryDb, job: &str, env: &BringEnv) -> Result<Bring
             .collect(),
         shelves: &shelves,
     };
-    let beside: Vec<CameBeside> = (parts.iter())
+    // Of a disk that is away nobody knows what left.
+    let beside: Vec<CameBeside> = (parts.iter().filter(|p| p.disk.is_some()))
         .flat_map(|p| beside_of(env.data_dir, p))
         .collect();
     let mut out = BringUndo::default();
@@ -164,10 +171,36 @@ fn parts_of(data_dir: &Path, job: &str) -> Result<Vec<Part>, DeviceError> {
             Err(_) => continue,
         };
         if id == job || (group.is_some() && lines.group == group) {
-            parts.push(Part { job: id, lines });
+            let disk = None;
+            parts.push(Part {
+                job: id,
+                lines,
+                disk,
+            });
         }
     }
     Ok(parts)
+}
+
+impl Part {
+    /// Looks for its location, wherever its disk is connected now.
+    fn find(&mut self, db: &LibraryDb, env: &BringEnv) -> Result<(), DeviceError> {
+        match find_location(db, env, &self.job, &self.lines.root) {
+            Ok((root, disk)) if root.is_dir() => {
+                self.lines.move_to(&root);
+                self.disk = Some(disk);
+                Ok(())
+            }
+            Ok(_)
+            | Err(DeviceError::Db(
+                LibraryDbError::LocationOffline { .. }
+                | LibraryDbError::LocationMoved { .. }
+                | LibraryDbError::DiskUnconfirmed { .. }
+                | LibraryDbError::NotFound,
+            )) => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
 }
 
 struct Undo<'a> {
@@ -195,19 +228,11 @@ impl Undo<'_> {
         out: &mut BringUndo,
     ) -> Result<(), DeviceError> {
         let (env, lines) = (self.env, &part.lines);
-        let disk = HeldDisks::of(&lines.root, &lines.root);
-        let games = games_of(env.data_dir, part);
-        match check_location(db, env, &part.job) {
-            Ok(()) if lines.root.is_dir() => {}
-            Ok(()) => return self.waits(games, out),
-            Err(DeviceError::Db(
-                LibraryDbError::LocationOffline { .. }
-                | LibraryDbError::LocationMoved { .. }
-                | LibraryDbError::DiskUnconfirmed { .. }
-                | LibraryDbError::NotFound,
-            )) => return self.waits(games, out),
-            Err(e) => return Err(e),
-        }
+        let Some(disk) = &part.disk else {
+            let games = games_of(env.data_dir, part);
+            out.waits.extend(games.into_iter().map(|g| g.title));
+            return Ok(());
+        };
         let row = (lines.import.as_ref())
             .map(|tag| db.import(&tag.import_id))
             .transpose();
@@ -225,8 +250,14 @@ impl Undo<'_> {
             Some(row) => db.finish_import(&row.id, status, counts, now_unix()),
             None => Ok(()),
         };
-        let done = self.games(db, part, &disk, games);
-        let (writer, mut ended) = match done {
+        disk.still_there()?;
+        // What an undo that stopped was about to delete, before it is looked
+        // for.
+        let renamed = names_back(&part.job, lines);
+        let games = games_of(env.data_dir, part);
+        let began = is_undoing(env.data_dir, &part.job);
+        let done = self.games(db, part, disk, games);
+        let (mut writer, mut ended) = match done {
             Ok(done) => done,
             // As when the program dies.
             Err(Broken::Kill) => return Err(DeviceError::Cancelled),
@@ -236,18 +267,41 @@ impl Undo<'_> {
                 return Err(e);
             }
         };
+        let titles = saved(env.data_dir, &part.job).map_or(Vec::new(), |leg| leg.games);
+        ended
+            .kept
+            .extend(renamed.into_iter().map(|(item, path)| KeptHere {
+                title: title_of(&titles, item, &path, &lines.root),
+                files: vec![path.clone()],
+                path,
+                // Its name is of another file now.
+                why: StaysHere::Changed,
+            }));
         let closes = ended.kept.is_empty() && ended.waits.is_empty();
+        // An import that had not ended does not end here: half a game would
+        // be taken for a whole one.
+        let stops = !lines.complete && !ended.waits.is_empty();
+        let whole = |k: &KeptHere| k.why != StaysHere::Unknown;
         let closed = match closes {
             true => writer.finish_undone(),
+            false if stops => Ok(()),
             // It ended, and it can be undone again.
-            false => writer.finish().map(|_| ()),
+            false => match ended.waits.is_empty() && ended.kept.iter().all(whole) {
+                true => writer.note_settled(),
+                false => Ok(()),
+            }
+            .and_then(|()| writer.finish().map(|_| ())),
         };
         if let Err(e) = closed {
             note(db, ImportStatus::Paused, &counts)?;
             return Err(e.into());
         }
-        end_undoing(env.data_dir, &part.job);
+        // One that deleted something cannot be gone on with, only undone.
+        if !stops || (!began && !took_some(env.data_dir, part)) {
+            end_undoing(env.data_dir, &part.job);
+        }
         match closes {
+            _ if stops => note(db, ImportStatus::Paused, &counts)?,
             true => {
                 note(db, ImportStatus::Done, &counts)?;
                 db.mark_undone(&part.job, now_unix())?;
@@ -260,12 +314,6 @@ impl Undo<'_> {
         out.not_there.append(&mut ended.not_there);
         out.waits.append(&mut ended.waits);
         self.look_again(db, lines, out);
-        Ok(())
-    }
-
-    /// Its disk is not there, and nothing of it is known.
-    fn waits(&self, games: Vec<Game>, out: &mut BringUndo) -> Result<(), DeviceError> {
-        out.waits.extend(games.into_iter().map(|g| g.title));
         Ok(())
     }
 
@@ -429,6 +477,19 @@ fn beside_of(data_dir: &Path, part: &Part) -> Vec<CameBeside> {
         .collect()
 }
 
+/// Whether a file of `part` was taken back since its journal was read.
+fn took_some(data_dir: &Path, part: &Part) -> bool {
+    let back = |lines: &BringLines| lines.files.iter().filter(|f| f.came == Came::Back).count();
+    bring_lines(data_dir, &part.job).map_or(true, |now| back(&now) > back(&part.lines))
+}
+
+fn title_of(games: &[BroughtGame], item: usize, path: &Path, root: &Path) -> String {
+    (games.iter().find(|g| g.item == item)).map_or_else(
+        || crate::library::snapshot::rel(path, root),
+        |g| g.title.clone(),
+    )
+}
+
 /// The files of `part` by their games, without what nobody has to look at:
 /// what was taken back and is not there, and what was never of the job.
 fn games_of<'a>(data_dir: &Path, part: &'a Part) -> Vec<Game<'a>> {
@@ -447,10 +508,7 @@ fn games_of<'a>(data_dir: &Path, part: &'a Part) -> Vec<Game<'a>> {
         }
         let game = games.entry(f.item).or_insert_with(|| Game {
             item: f.item,
-            title: (titles.iter().find(|g| g.item == f.item)).map_or_else(
-                || crate::library::snapshot::rel(&f.target, &part.lines.root),
-                |g| g.title.clone(),
-            ),
+            title: title_of(&titles, f.item, &f.target, &part.lines.root),
             there: Vec::new(),
             missing: Vec::new(),
         });
