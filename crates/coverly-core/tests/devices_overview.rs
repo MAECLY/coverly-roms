@@ -212,6 +212,20 @@ fn games_of_no_library_are_never_joined_by_their_name() {
     assert!(!titles(&o, Only::Different).contains(&"Hack".to_string()));
 }
 
+/// The `A` of `gba` is not the `A` of `nes`.
+#[test]
+fn nor_with_a_game_of_the_library_that_it_is_not() {
+    let mut p = Pair::new(&[("gba/A.gba", &noise(500))]);
+    put(&p.path("One"), "roms/nes/A.nes", &noise(900), T);
+    p.compared("One");
+    let o = of(&p);
+    assert_eq!(
+        cells(&o),
+        [("A", vec![Cell::NotThere]), ("A", vec![Cell::OnlyDevice])]
+    );
+    assert_eq!(o.rows[1].game, None);
+}
+
 #[test]
 fn two_cards_of_a_device_are_one_column() {
     let (p, [one, two, _]) = three();
