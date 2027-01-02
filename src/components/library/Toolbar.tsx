@@ -42,6 +42,7 @@ import { Tip } from './Tip';
 import { ViewOptions } from './ViewOptions';
 import { ViewSwitcher } from './ViewSwitcher';
 import { looseFilesLocations, viewOffline } from '@/lib/locations';
+import { shownPath } from '@/lib/shownPath';
 import { cn } from '@/lib/utils';
 
 export function Toolbar({
@@ -127,7 +128,7 @@ export function Toolbar({
         </Button>
       </Tip>
       <div className="toolbar-title">
-        <h1 className="toolbar-name truncate" title={view.root}>
+        <h1 className="toolbar-name truncate" title={shownPath(view.root)}>
           {view.library?.name ?? view.name}
         </h1>
         <span

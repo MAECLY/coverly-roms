@@ -5397,6 +5397,7 @@
         "compare": "Antes comparamos el de ahora con tu biblioteca. Si no está igual, guardamos una copia en este ordenador. Puedes deshacerlo."
       },
       "otherFormat": "Es otro formato, y la consola puede no encontrar tu partida. La partida se queda en la tarjeta.",
+      "otherName": "El nuevo se llama de otra forma, y la consola puede no encontrar tu partida. La partida se queda en la tarjeta.",
       "savesStay": "Tu partida se queda en la tarjeta.",
       "do": {
         "remove": "Quitar {n} juegos",

@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { pickLocale } from './core';
+import { pickLocale, translate } from './core';
 import { I18nProvider } from './I18nProvider';
 import { useT } from './useT';
 
@@ -40,6 +40,12 @@ describe('i18n', () => {
     expect(
       screen.getByText('Find and add the missing cover art in your ROMs'),
     ).toBeInTheDocument();
+  });
+
+  it('a path of Windows is said without its prefix', () => {
+    expect(
+      translate('en', 'dedupe.undo.notInTrash', { path: '\\\\?\\E:\\a.gba' }),
+    ).toContain(' E:\\a.gba');
   });
 
   it('interpolates variables', () => {

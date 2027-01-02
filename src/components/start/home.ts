@@ -1,5 +1,6 @@
 /** What Inicio's library pieces share: paths, roots and devices. */
 import type { LibraryHome, LibraryRoot, Volume } from '@/ipc/types';
+import { shownPath } from '@/lib/shownPath';
 
 /** The master layout every new library starts with (D5). */
 export const MASTER_LAYOUT = 'coverly-library';
@@ -13,7 +14,7 @@ export function folderName(path: string): string {
 
 /** `/Users/ana/Documents/ROMS` → `~/Documents/ROMS`. */
 export function shortPath(path: string): string {
-  return path.replace(/^\/Users\/[^/]+(?=\/|$)/, '~');
+  return shownPath(path).replace(/^\/Users\/[^/]+(?=\/|$)/, '~');
 }
 
 /** The root imports go to: the main one when it can take them, else the
@@ -48,8 +49,9 @@ export function importBlocked(home: LibraryHome): {
 
 /** Whether `path` is `dir` or inside it. */
 function within(path: string, dir: string): boolean {
-  const base = dir.replace(/\/+$/, '');
-  return path === base || path.startsWith(`${base}/`);
+  const plain = (p: string) => shownPath(p).replace(/\\/g, '/');
+  const [at, base] = [plain(path), plain(dir).replace(/\/+$/, '')];
+  return at === base || at.startsWith(`${base}/`);
 }
 
 /** A device holds a folder of the library: importing it would import the

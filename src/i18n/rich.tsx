@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useContext, type ReactNode } from 'react';
 
 import { LocaleContext, translate, type TranslateVars } from './core';
+import { shownPath } from '../lib/shownPath';
 
 export type RichTFunction = (
   key: string,
@@ -27,7 +28,7 @@ export function useRichT(): RichTFunction {
         if (!name || !Object.prototype.hasOwnProperty.call(vars, name)) {
           return <Fragment key={i}>{part}</Fragment>;
         }
-        const value = String(vars[name]);
+        const value = shownPath(String(vars[name]));
         const title = titles?.[name];
         return !mono || mono.includes(name) ? (
           <span key={i} className="mono tabular-nums" title={title}>

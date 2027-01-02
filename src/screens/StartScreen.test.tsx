@@ -83,6 +83,38 @@ describe('Start screen', () => {
     expect(within(ejected).getByText('Not connected')).toBeInTheDocument();
   });
 
+  it('lists a drive of Windows once, and not one that is a device', async () => {
+    const sample = createMockBackend({
+      delayMs: 0,
+      now: FIXTURE_NOW,
+      devices: 'file-there',
+    });
+    const list = await sample.listDevices();
+    backend.mountedVolumes = () =>
+      Promise.resolve([
+        { path: 'V:\\', name: 'CARD' },
+        { path: 'D:\\', name: 'STICK' },
+      ]);
+    backend.listDevices = () =>
+      Promise.resolve({
+        ...list,
+        devices: [{ ...list.devices[0]!, path: '\\\\?\\V:\\' }],
+        volumes: [
+          {
+            path: '\\\\?\\D:\\',
+            label: 'STICK',
+            total: null,
+            profile_id: null,
+            boot: false,
+            games_first: false,
+          },
+        ],
+      });
+    renderApp();
+    expect(await screen.findAllByText('STICK')).toHaveLength(1);
+    expect(screen.queryByText('CARD')).not.toBeInTheDocument();
+  });
+
   it('opens a recent library', async () => {
     renderApp();
     await userEvent.click(
