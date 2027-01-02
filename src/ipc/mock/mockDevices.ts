@@ -1440,7 +1440,7 @@ export function createMockDevices(
         const side = (r.library ?? r.device)!;
         const empty = (c: OverviewCell): OverviewLine => ({
           game: r.library?.id ?? null,
-          device_game: r.library ? null : r.device!.id,
+          device_game: r.library ? null : `${d.id}:${r.device!.id}`,
           system_id: r.system_id,
           title: side.title,
           cells: devices.map((x) =>

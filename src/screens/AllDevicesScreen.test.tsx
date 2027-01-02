@@ -562,6 +562,19 @@ describe('the pages are of one table', () => {
     expect(store().at).toEqual({ row: 2, column: 0 });
   });
 
+  it('the second copy of a game keeps the keys when nothing changes', async () => {
+    await open('two');
+    await act(() => store().setQuery({ only: 'only-on-devices' }));
+    const { rows } = store().page!;
+    const ids = rows.map((r) => r.device_game);
+    expect(new Set(ids).size).toBe(ids.length);
+    const row = rows.findIndex((r) => r.cells[0] === 'blank');
+    expect(row).toBeGreaterThan(0);
+    act(() => store().setAt({ row, column: 1 }));
+    await act(() => store().refresh());
+    expect(store().at).toEqual({ row, column: 1 });
+  });
+
   it('the active row follows its game when the table changes', async () => {
     let first = 0;
     await open('two', () =>
