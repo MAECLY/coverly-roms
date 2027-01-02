@@ -2,11 +2,18 @@
  * Copying to a device (devices spec §11.4), as `src-tauri/src/device_copy.rs`
  * and the core say it.
  */
+import type { BackWhy, ChangeWhy } from './deviceOutTypes';
 import type { DeviceSpace, WireError } from './deviceTypes';
+
+/** What a job does on the card: it copies games, removes them, or changes
+ * them for the library's version. */
+export const DEVICE_TASKS = ['copy', 'remove', 'change'] as const;
+export type DeviceTask = (typeof DEVICE_TASKS)[number];
 
 /** A copy that stopped before its end. */
 export interface DeviceJob {
   job: string;
+  task: DeviceTask;
   /** Games copied; or undone, of an undo that stopped. */
   done: number;
   /** 0: its list cannot be read, and it cannot go on. */
@@ -20,6 +27,7 @@ export interface DeviceJob {
 
 /** «Is it this card?», with what is on it now. */
 export interface DeviceCopyQuestion {
+  task: DeviceTask;
   nickname: string;
   face: {
     name: string | null;
@@ -28,7 +36,8 @@ export interface DeviceCopyQuestion {
     /** Up to three. */
     games: string[];
   };
-  /** How many games an undo would take out; null: it is not one. */
+  /** How many games an undo would take out, or put back if they were
+   * removed or changed; null: it is not one. */
   undo: number | null;
   /** And how many pictures. */
   pictures: number;
@@ -206,10 +215,21 @@ export type CopyWhy = (typeof COPY_WHYS)[number];
 /** How it ended, by the titles of the games. */
 export interface DeviceCopyEnd {
   job: string;
+  task: DeviceTask;
   of: number;
   /** Copied, or undone. */
   done: string[];
   failed: { title: string; why: CopyWhy }[];
+  /** They could not be removed or changed, and stay as they were. */
+  not_taken: { title: string; why: ChangeWhy }[];
+  /** Of how many games this computer keeps a copy. */
+  kept: number;
+  /** Files of games that left, that could not be deleted. */
+  stayed: string[];
+  /** Of an undo, the ones that did not go back. */
+  not_back: { title: string; system: string; why: BackWhy }[];
+  /** Pictures of games that changed, that were not copied. */
+  change_pictures_failed: number;
   /** They were not on the card any more. */
   gone: string[];
   /** These stay on the card. */
@@ -249,7 +269,9 @@ export interface DeviceCopyView {
   /** The device. */
   id: string;
   nickname: string;
+  /** `copy`: it does its task, whichever it is. */
   kind: 'copy' | 'undo';
+  task: DeviceTask;
   /** `finishing`: all is copied, and it is being checked. */
   state: 'running' | 'finishing' | 'ended';
   /** From 1; 0 before the first one. */
@@ -264,6 +286,7 @@ export interface DeviceCopyView {
 
 /** Of a job of the history. */
 export interface DeviceHistory {
+  task: DeviceTask;
   /** Its name when they were copied. */
   nickname: string;
   /** The device that has that card now; null for a forgotten one. */

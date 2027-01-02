@@ -193,6 +193,7 @@ export function CopyEnd({
   const there = device.state === 'connected';
   const job = {
     job: end.job,
+    task: end.task,
     done: end.done.length,
     of: end.of,
     undoing,

@@ -44,6 +44,14 @@ import type {
   DeviceJobRequest,
 } from './deviceCopyTypes';
 import type {
+  DeviceOutAnswer,
+  DeviceOutGames,
+  DeviceRemoval,
+  DeviceVersionChange,
+  EmptiedKept,
+  KeptCard,
+} from './deviceOutTypes';
+import type {
   AddChoice,
   AddFinishedEvent,
   AddPlanView,
@@ -346,6 +354,30 @@ export interface Backend {
     saidYes: boolean,
     large: boolean,
   ): Promise<DeviceCopyAnswer>;
+  /** What removing those games would do (`closeDeviceSync` lets go of the
+   * card, as with a copy). */
+  planDeviceRemoval(id: string, of: DeviceOutGames): Promise<DeviceRemoval>;
+  /** Removes that list; how it goes is told by `onDeviceCopy`. */
+  applyDeviceRemoval(
+    id: string,
+    token: string,
+    saidYes: boolean,
+  ): Promise<DeviceOutAnswer<DeviceRemoval>>;
+  /** What changing those games, by their ids there, for the library's
+   * version would do. */
+  planDeviceChange(id: string, games: string[]): Promise<DeviceVersionChange>;
+  applyDeviceChange(
+    id: string,
+    token: string,
+    saidYes: boolean,
+  ): Promise<DeviceOutAnswer<DeviceVersionChange>>;
+  /** What this computer keeps of games that left a card, the newest first. */
+  keptFiles(): Promise<KeptCard[]>;
+  /** Deletes for good what those jobs keep; what has no other copy stays
+   * unless it is asked for. */
+  emptyKeptFiles(jobs: string[], alsoOnlyCopies: boolean): Promise<EmptiedKept>;
+  /** Of two versions, the one that works with RetroAchievements goes. */
+  preferDeviceRa(id: string, on: boolean): Promise<void>;
   closeDeviceSync(): Promise<void>;
   stopDeviceSync(): Promise<void>;
   resumeDeviceSync(request: DeviceJobRequest): Promise<DeviceCopyAnswer>;

@@ -73,6 +73,7 @@ const some = async (n: number) => {
     status: 'only-library' as const,
     todo: null,
     chosen: false,
+    there: false,
     system: null,
     text: '',
     by_size: false,

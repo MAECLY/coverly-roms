@@ -112,6 +112,7 @@ it('a «no» to a game whose system does not go is told', async () => {
     status: 'only-library',
     todo: null,
     chosen: false,
+    there: false,
     system: null,
     text: '',
     by_size: false,

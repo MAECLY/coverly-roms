@@ -14,6 +14,7 @@ const QUERY = {
   status: null,
   todo: null,
   chosen: false,
+  there: false,
   system: null,
   text: '',
   by_size: false,

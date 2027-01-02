@@ -61,6 +61,7 @@ export const NO_FILTER: DeviceFilter = {
   status: null,
   todo: null,
   chosen: false,
+  there: false,
   system: null,
   text: '',
   by_size: false,
