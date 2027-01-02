@@ -1339,7 +1339,8 @@
     "deviceNeverRead": "Not read",
     "maybe": "{n} games may be there: compare them on their device.",
     "maybeOne": "1 game may be there: compare it on its device.",
-    "deviceLinks": "{name} has links that were not read: their games may be missing here."
+    "deviceLinks": "{name} has links that were not read: their games may be missing here.",
+    "deviceFolders": "{name} has folders we do not recognise: their games may be missing here."
   },
   "regions": {
     "world": "World",
@@ -5436,6 +5437,7 @@
     },
     "sheet": {
       "isOn": "It is on {names}.",
+      "otherIsOn": "Another version is on {names}.",
       "title": "On {name}",
       "take": {
         "latest": "The newest",
@@ -5830,6 +5832,8 @@
       "unsettledOne": "1 game of {name} may be in the library.",
       "links": "{name} has {n} links that were not read ({names}): their games may show as “Not there”.",
       "linksOne": "{name} has a link that was not read ({names}): its games may show as “Not there”.",
+      "folders": "{name} has {n} folders we do not recognise ({names}): their games may show as “Not there”.",
+      "foldersOne": "{name} has a folder we do not recognise ({names}): its games may show as “Not there”.",
       "only": {
         "all": "All",
         "in": "On {name}",

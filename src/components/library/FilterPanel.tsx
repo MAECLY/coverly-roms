@@ -212,13 +212,20 @@ function DeviceGroup({
         </p>
       )}
       {devices
-        .filter((d) => d.skipped_links.length > 0)
-        .map((d) => (
+        .flatMap((d) => [
+          ...(d.skipped_links.length > 0
+            ? [t('filters.deviceLinks', { name: d.nickname })]
+            : []),
+          ...(d.unknown_folders.length > 0
+            ? [t('filters.deviceFolders', { name: d.nickname })]
+            : []),
+        ])
+        .map((text, i) => (
           <p
-            key={d.id}
+            key={i}
             className="m-0 max-w-56 break-words pl-2 text-caption text-cr-text-secondary"
           >
-            {t('filters.deviceLinks', { name: d.nickname })}
+            {text}
           </p>
         ))}
     </Group>

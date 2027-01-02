@@ -1,12 +1,5 @@
 import { Search } from 'lucide-react';
-import {
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type JSX,
-} from 'react';
+import { useContext, useEffect, useMemo, useState, type JSX } from 'react';
 
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/select';
@@ -40,22 +33,13 @@ export function AllDevicesFilters({
   const query = useAllDevicesStore((s) => s.query);
   const { setQuery } = useAllDevicesStore.getState();
   const [text, setText] = useState(query.text);
-  const asked = useRef(query.text);
 
-  // What is typed; and «Quitar filtros» empties it from outside.
+  // Only what is typed here changes it; «Quitar filtros» mounts it again.
   useEffect(() => {
-    if (text === asked.current) return;
-    const timer = setTimeout(() => {
-      asked.current = text;
-      void setQuery({ text });
-    }, PAUSE);
+    if (text === query.text) return;
+    const timer = setTimeout(() => void setQuery({ text }), PAUSE);
     return () => clearTimeout(timer);
-  }, [text, setQuery]);
-  useEffect(() => {
-    if (query.text === asked.current) return;
-    asked.current = query.text;
-    setText(query.text);
-  }, [query.text]);
+  }, [text, query.text, setQuery]);
 
   const systems = useMemo(() => {
     const { compare } = new Intl.Collator(locale, { sensitivity: 'base' });

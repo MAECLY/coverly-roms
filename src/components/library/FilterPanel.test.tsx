@@ -237,7 +237,12 @@ describe('FilterPanel devices', () => {
   });
   const show = (
     maybe: number,
-    opts: { read?: boolean; folder?: boolean; links?: string[] } = {},
+    opts: {
+      read?: boolean;
+      folder?: boolean;
+      links?: string[];
+      folders?: string[];
+    } = {},
   ) => {
     useOnDevicesStore.setState({
       devices: [
@@ -249,6 +254,7 @@ describe('FilterPanel devices', () => {
         on: new Set(),
         maybe: new Set(),
         skipped_links: d.id === 'a' ? (opts.links ?? []) : [],
+        unknown_folders: d.id === 'a' ? (opts.folders ?? []) : [],
       })),
     });
     render(
@@ -300,6 +306,16 @@ describe('FilterPanel devices', () => {
     expect(
       screen.getByText(
         'Uno tiene enlaces sin leer: sus juegos pueden faltar aquí.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Dos tiene/)).toBeNull();
+  });
+
+  it('the folders that nobody knows are told', () => {
+    show(0, { folders: ['Mis juegos'] });
+    expect(
+      screen.getByText(
+        'Uno tiene carpetas que no reconocemos: sus juegos pueden faltar aquí.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^Dos tiene/)).toBeNull();

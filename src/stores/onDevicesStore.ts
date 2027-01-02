@@ -22,6 +22,8 @@ export interface DeviceOn extends DeviceGames {
   icon: string;
   /** The links that were not followed: what is in them is not known. */
   skipped_links: readonly string[];
+  /** The folders that no system claims: nor is what is in these. */
+  unknown_folders: readonly string[];
 }
 
 interface OnDevicesState {

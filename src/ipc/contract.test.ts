@@ -2284,6 +2284,7 @@ describe('wire contract', () => {
       'on',
       'read',
       'skipped_links',
+      'unknown_folders',
     ]);
     const overview = sample.devices_overview as unknown as OverviewPage;
     expect(keys(overview)).toEqual([
@@ -2301,10 +2302,12 @@ describe('wire contract', () => {
       'nickname',
       'off',
       'skipped_links',
+      'unknown_folders',
       'unsettled',
     ]);
     expect(keys(overview.rows[0]!)).toEqual([
       'cells',
+      'device_game',
       'game',
       'system_id',
       'title',

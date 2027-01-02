@@ -1339,7 +1339,8 @@
     "deviceNeverRead": "Sin leer",
     "maybe": "{n} juegos pueden estar: compáralos en su dispositivo.",
     "maybeOne": "1 juego puede estar: compáralo en su dispositivo.",
-    "deviceLinks": "{name} tiene enlaces sin leer: sus juegos pueden faltar aquí."
+    "deviceLinks": "{name} tiene enlaces sin leer: sus juegos pueden faltar aquí.",
+    "deviceFolders": "{name} tiene carpetas que no reconocemos: sus juegos pueden faltar aquí."
   },
   "regions": {
     "world": "Mundo",
@@ -5436,6 +5437,7 @@
     },
     "sheet": {
       "isOn": "Está en {names}.",
+      "otherIsOn": "Otra versión está en {names}.",
       "title": "En {name}",
       "take": {
         "latest": "La última",
@@ -5830,6 +5832,8 @@
       "unsettledOne": "1 juego de {name} puede estar en la biblioteca.",
       "links": "{name} tiene {n} enlaces sin leer ({names}): sus juegos pueden salir como «No está».",
       "linksOne": "{name} tiene un enlace sin leer ({names}): sus juegos pueden salir como «No está».",
+      "folders": "{name} tiene {n} carpetas que no reconocemos ({names}): sus juegos pueden salir como «No está».",
+      "foldersOne": "{name} tiene una carpeta que no reconocemos ({names}): sus juegos pueden salir como «No está».",
       "only": {
         "all": "Todos",
         "in": "En {name}",

@@ -111,10 +111,25 @@ describe('mock devices', () => {
     );
     const next = await b.devicesOverview(ALL, 200, 200, all.token);
     expect(next.token).toBe(all.token);
+    expect(next.rows).not.toHaveLength(0);
     expect(next.rows[0]).not.toEqual(all.rows[0]);
     const sheet = await b.gameOnDevices('any');
     expect(sheet[unread]!.there).toBe(false);
     const links = await make('links').devicesOverview(ALL, 0, 1, null);
     expect(links.devices[0]!.skipped_links).toHaveLength(2);
+    const two = make('two');
+    const folders = ['Mis juegos de PS1', 'Homebrew'];
+    const { devices } = await two.devicesOverview(ALL, 0, 1, null);
+    expect(devices[0]!.unknown_folders).toEqual(folders);
+    const on = await two.gamesOnDevices();
+    expect(on.devices[0]!.unknown_folders).toEqual(folders);
+  });
+
+  it('a device that was read and has nothing has none of the games', async () => {
+    const b = make('empty');
+    await b.openMyLibrary();
+    const { devices } = await b.gamesOnDevices();
+    expect(devices[0]).toMatchObject({ read: true, on: [], maybe: [] });
+    expect(devices[1]!.on.length).toBeGreaterThan(0);
   });
 });

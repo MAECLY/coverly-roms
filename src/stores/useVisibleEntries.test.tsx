@@ -457,6 +457,7 @@ describe('the devices of a game', () => {
             on: new Set([old.game_id!]),
             maybe: new Set<string>(),
             skipped_links: [],
+            unknown_folders: [],
           },
         ],
       });
@@ -492,6 +493,7 @@ describe('the devices of a game', () => {
             on: new Set<string>(),
             maybe: new Set<string>(),
             skipped_links: [],
+            unknown_folders: [],
           },
         ],
       });

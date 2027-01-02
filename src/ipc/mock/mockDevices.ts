@@ -1098,15 +1098,19 @@ export function createMockDevices(
 
   /** The mock's library names its games in another way: any of them is
    * one of the rows, always the same. */
-  function rowOf(id: string, game: string): DeviceRow {
+  function rowOf(id: string, game: string): DeviceRow | undefined {
     const mine = (rows.get(id) ?? []).filter((r) => r.library);
     const all = mine.filter((r) => !r.alone);
     const same = mine.find((r) => r.library!.id === game);
     const n = [...game].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
-    return same ?? all[n % all.length]!;
+    return same ?? all[n % all.length];
   }
 
-  const gameOf = (id: string, game: string) => rowOf(id, game).library!.id;
+  const gameOf = (id: string, game: string) => {
+    const row = rowOf(id, game);
+    if (!row) throw new BackendError('bad-request', 'unknown device or game');
+    return row.library!.id;
+  };
   const bringOf = (id: string, game: string) =>
     brought.get(`${id}|${game}`) ?? [];
   const isOff = (id: string, r: DeviceRow) =>
@@ -1114,8 +1118,9 @@ export function createMockDevices(
       (s) => s.system_id === r.system_id && s.accepted === false,
     );
 
-  function sheetOf(d: DeviceCard, game: string): GameOnDevice {
+  function sheetOf(d: DeviceCard, game: string): GameOnDevice | null {
     const r = rowOf(d.id, game);
+    if (!r) return null;
     const id = r.library!.id;
     const rules = rulesOf(d.id);
     const items = mayBring(d.id)(r);
@@ -1435,6 +1440,7 @@ export function createMockDevices(
         const side = (r.library ?? r.device)!;
         const empty = (c: OverviewCell): OverviewLine => ({
           game: r.library?.id ?? null,
+          device_game: r.library ? null : r.device!.id,
           system_id: r.system_id,
           title: side.title,
           cells: devices.map((x) =>
@@ -1867,8 +1873,12 @@ export function createMockDevices(
       return {
         devices: devices.map((d) => {
           const read = d.last_read_at !== null;
+          const cell = (game: string): OverviewCell => {
+            const row = rowOf(d.id, game);
+            return row ? cellOf(d, row) : 'not-there';
+          };
           const of = (is: (c: OverviewCell) => boolean) =>
-            read ? games.filter((g) => is(cellOf(d, rowOf(d.id, g)))) : [];
+            read ? games.filter((g) => is(cell(g))) : [];
           return {
             id: d.id,
             nickname: d.nickname,
@@ -1877,6 +1887,7 @@ export function createMockDevices(
             on: of((c) => THERE.includes(c)),
             maybe: of((c) => MAYBE.includes(c)),
             skipped_links: [...d.skipped_links],
+            unknown_folders: [...d.unknown_folders],
           };
         }),
       };
@@ -1931,6 +1942,7 @@ export function createMockDevices(
             (l) => l.game === null && MAYBE.includes(l.cells[i]!),
           ).length,
           skipped_links: [...d.skipped_links],
+          unknown_folders: [...d.unknown_folders],
           off: d.systems
             .filter((s) => s.accepted === false)
             .map((s) => s.system_id),
@@ -1942,7 +1954,7 @@ export function createMockDevices(
     },
     async gameOnDevices(game) {
       await host.tick();
-      return clone(devices.map((d) => sheetOf(d, game)));
+      return clone(devices.flatMap((d) => sheetOf(d, game) ?? []));
     },
     async forgetDeviceAnswers(id, game) {
       await host.tick();

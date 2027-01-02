@@ -19,6 +19,7 @@ const on = (id: string, games: string[], read = true) => ({
   on: games,
   maybe: [],
   skipped_links: [],
+  unknown_folders: [],
 });
 const store = useOnDevicesStore.getState;
 const filters = () => useFilterStore.getState().filters;

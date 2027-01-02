@@ -17,7 +17,7 @@ import { errorKey } from '@/ipc/errors';
 import type { OverviewPage } from '@/ipc/types';
 import { someNames } from '@/lib/devices';
 import { counted } from '@/lib/storage';
-import { ALL_LINES, useAllDevicesStore } from '@/stores/allDevicesStore';
+import { useAllDevicesStore } from '@/stores/allDevicesStore';
 import { useDevicesStore } from '@/stores/devicesStore';
 import { useLibraryStore } from '@/stores/libraryStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
@@ -31,6 +31,7 @@ export function AllDevicesScreen(): JSX.Element {
   const page = useAllDevicesStore((s) => s.page);
   const error = useAllDevicesStore((s) => s.error);
   const query = useAllDevicesStore((s) => s.query);
+  const cleared = useAllDevicesStore((s) => s.cleared);
   const view = useDevicesStore((s) => s.view);
   const reading = useDevicesStore((s) => Object.keys(s.reading).length);
   const inLibrary = useLibraryStore((s) => s.status === 'ready');
@@ -74,7 +75,7 @@ export function AllDevicesScreen(): JSX.Element {
       )}
       {page && page.devices.length > 0 && (
         <div className="all-tools">
-          <AllDevicesFilters page={page} />
+          <AllDevicesFilters key={cleared} page={page} />
           <NotKnown page={page} />
         </div>
       )}
@@ -130,13 +131,13 @@ function NotKnown({ page }: { page: OverviewPage }): JSX.Element | null {
       texts.push(
         counted(t, 'devices.all.unsettled', d.unsettled, locale, { name }),
       );
-    if (d.skipped_links.length > 0)
-      texts.push(
-        counted(t, 'devices.all.links', d.skipped_links.length, locale, {
-          name,
-          names: someNames(t, d.skipped_links, locale, 3),
-        }),
-      );
+    const unseen = (key: string, names: string[]) => {
+      if (names.length === 0) return;
+      const some = someNames(t, names, locale, 3);
+      texts.push(counted(t, key, names.length, locale, { name, names: some }));
+    };
+    unseen('devices.all.links', d.skipped_links);
+    unseen('devices.all.folders', d.unknown_folders);
     return texts.map((text, i) => <span key={`${d.id}-${i}`}>{text}</span>);
   });
   return says.length === 0 ? null : <p className="all-tools__says">{says}</p>;
@@ -152,7 +153,7 @@ function Nothing({
 }): JSX.Element {
   const t = useT();
   const { only } = useAllDevicesStore((s) => s.query);
-  const { setQuery } = useAllDevicesStore.getState();
+  const { clear } = useAllDevicesStore.getState();
   const unread = page.devices.find(
     (d) =>
       typeof only === 'object' && d.id === only.in && d.last_read_at === null,
@@ -179,7 +180,7 @@ function Nothing({
             </Button>
           )}
           {filtered && (
-            <Button onClick={() => void setQuery(ALL_LINES)}>
+            <Button onClick={() => void clear()}>
               {t('devices.clearFilters')}
             </Button>
           )}

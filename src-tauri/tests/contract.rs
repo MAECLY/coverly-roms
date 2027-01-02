@@ -5157,6 +5157,8 @@ fn device_samples() -> Value {
         finished: false,
         error: None,
     };
+    let mut alone = Line::new(None, "gba".into(), "Hack".into(), vec![Cell::OnlyDevice]);
+    alone.device_game = Some("dg1".into());
     json!({
         "devices_view": view,
         "device_questions": [
@@ -5303,6 +5305,7 @@ fn device_samples() -> Value {
                 on: vec!["g1".into()],
                 maybe: vec!["g2".into()],
                 skipped_links: vec!["roms/gba".into()],
+                unknown_folders: vec!["Mis juegos".into()],
             }],
         },
         "devices_overview": OverviewView {
@@ -5315,14 +5318,18 @@ fn device_samples() -> Value {
                 maybe: 1,
                 unsettled: 2,
                 skipped_links: vec!["roms/gba".into()],
+                unknown_folders: vec!["Mis juegos".into()],
                 off: vec!["nes".into()],
             }],
-            rows: vec![Line::new(
-                Some("g1".into()),
-                "gba".into(),
-                "A".into(),
-                vec![Cell::NeverRead],
-            )],
+            rows: vec![
+                Line::new(
+                    Some("g1".into()),
+                    "gba".into(),
+                    "A".into(),
+                    vec![Cell::NeverRead],
+                ),
+                alone,
+            ],
             total: 1,
             systems: vec![("gba".into(), 1)],
         },

@@ -85,10 +85,12 @@ const device = (id: string, last_read_at: number | null = 1, maybe = 0) => ({
   maybe,
   unsettled: 0,
   skipped_links: [] as string[],
+  unknown_folders: [] as string[],
   off: [] as string[],
 });
 const line = (n: number, cells: OverviewCell[] = ['same']): OverviewLine => ({
   game: `g${n}`,
+  device_game: null,
   system_id: 'snes',
   title: `Juego ${n}`,
   cells,
@@ -275,7 +277,30 @@ describe('all the devices in one table', () => {
     expect(await screen.findByText('Ningún juego coincide')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Quitar filtros' }));
     await grid();
-    expect(search).toHaveValue('');
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+  });
+
+  it('what was just typed goes with the filters', async () => {
+    await open('three', (q) =>
+      q.only === 'all'
+        ? page({ devices: [device('a', null)] })
+        : page({ devices: [device('a', null)], rows: [], total: 0 }),
+    );
+    show('in:a');
+    const clear = await screen.findByRole('button', { name: 'Quitar filtros' });
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(screen.getByRole('searchbox'), {
+        target: { value: 'zzzz' },
+      });
+      fireEvent.click(clear);
+      expect(screen.getByRole('searchbox')).toHaveValue('');
+      act(() => void vi.advanceTimersByTime(1000));
+    } finally {
+      vi.useRealTimers();
+    }
+    await grid();
+    expect(store().query).toEqual({ system: null, text: '', only: 'all' });
   });
 
   it('«En ningún dispositivo» says what it does not know', async () => {
@@ -336,6 +361,28 @@ describe('all the devices in one table', () => {
     expect(
       screen.getByText(
         'B tiene 2 enlaces sin leer (x, y): sus juegos pueden salir como «No está».',
+      ),
+    ).toBeVisible();
+    show('different');
+    expect(screen.getByText(one)).toBeVisible();
+  });
+
+  it('the folders that nobody knows are told in every filter', async () => {
+    await open('three', () =>
+      page({
+        devices: [
+          { ...device('a'), unknown_folders: ['Mis juegos'] },
+          { ...device('b'), unknown_folders: ['x', 'y'] },
+        ],
+        rows: [line(0, ['not-there', 'not-there'])],
+      }),
+    );
+    const one =
+      'A tiene una carpeta que no reconocemos (Mis juegos): sus juegos pueden salir como «No está».';
+    expect(await screen.findByText(one)).toBeVisible();
+    expect(
+      screen.getByText(
+        'B tiene 2 carpetas que no reconocemos (x, y): sus juegos pueden salir como «No está».',
       ),
     ).toBeVisible();
     show('different');
@@ -473,6 +520,46 @@ describe('the pages are of one table', () => {
     await act(() => store().more());
     expect(store().page!.rows.length).toBeGreaterThanOrEqual(400);
     expect([...tables()]).toEqual(['t2']);
+  });
+
+  it('the rows of a filter that failed do not go after the ones of before', async () => {
+    await open('two', () => page());
+    b.devicesOverview = async (q, offset, limit) => {
+      if (q.text !== '' && offset === 0) throw new Error('busy');
+      return { ...many(q.text === '' ? 1 : 2, offset, limit), token: 1 };
+    };
+    await act(() => store().refresh());
+    await act(() => store().setQuery({ text: 'x' }));
+    expect(store().error).not.toBeNull();
+    await act(() => store().more());
+    expect([...tables()]).toEqual(['t1']);
+    expect(store().page!.rows).toHaveLength(200);
+  });
+
+  it('a page that comes after an error takes it off', async () => {
+    await open('two', (_, offset, limit) => many(1, offset, limit));
+    const good = b.devicesOverview;
+    b.devicesOverview = () => Promise.reject(new Error('busy'));
+    await act(() => store().more());
+    expect(store().error).not.toBeNull();
+    b.devicesOverview = good;
+    await act(() => store().more());
+    expect(store().page!.rows).toHaveLength(400);
+    expect(store().error).toBeNull();
+  });
+
+  it('two games with one title are not the same one', async () => {
+    const hack = (id: string): OverviewLine => ({
+      ...line(0),
+      game: null,
+      device_game: id,
+    });
+    let rows = [hack('x'), hack('y')];
+    await open('two', () => page({ rows, total: rows.length }));
+    act(() => store().setAt({ row: 1, column: 0 }));
+    rows = [line(1), hack('x'), hack('y')];
+    await act(() => store().refresh());
+    expect(store().at).toEqual({ row: 2, column: 0 });
   });
 
   it('the active row follows its game when the table changes', async () => {

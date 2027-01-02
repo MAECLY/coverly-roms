@@ -27,12 +27,17 @@ interface AllDevicesState {
   page: OverviewPage | null;
   error: BackendError | null;
   query: OverviewQuery;
+  /** What `page` is of: after one that failed, not what is asked for now. */
+  pageOf: OverviewQuery | null;
   at: CellAt;
   /** How far it was scrolled, to go back to it. */
   scroll: { top: number; left: number };
   /** A device was opened from the table: the keys go on there. */
   left: boolean;
+  /** Goes up when the filters are taken off: what is half typed goes too. */
+  cleared: number;
   setQuery(patch: Partial<OverviewQuery>): Promise<void>;
+  clear(): Promise<void>;
   /** The same rows, as they are now. */
   refresh(): Promise<void>;
   /** The next page. */
@@ -46,6 +51,8 @@ const INITIAL = {
   page: null as OverviewPage | null,
   error: null as BackendError | null,
   query: ALL_LINES,
+  pageOf: null as OverviewQuery | null,
+  cleared: 0,
   left: false,
   ...START,
 };
@@ -54,14 +61,8 @@ let seq = 0;
 /** Rows are being asked for: the next page waits for them. */
 let paging = false;
 
-/** The column of a line that is about the game of one device. */
-const deviceOf = (l: OverviewLine) => l.cells.findIndex((c) => c !== 'blank');
 const same = (a: OverviewLine, b: OverviewLine) =>
-  a.game !== null || b.game !== null
-    ? a.game === b.game
-    : a.title === b.title &&
-      a.system_id === b.system_id &&
-      deviceOf(a) === deviceOf(b);
+  a.game === b.game && a.device_game === b.device_game;
 
 export const useAllDevicesStore = create<AllDevicesState>()((set, get) => {
   /** The first `count` rows, in the backend's pages and of one table. */
@@ -106,6 +107,7 @@ export const useAllDevicesStore = create<AllDevicesState>()((set, get) => {
       const row = was ? all.rows.findIndex((r) => same(r, was)) : at.row;
       set({
         page: all,
+        pageOf: get().query,
         error: null,
         at: row >= 0 && row !== at.row ? { ...at, row } : at,
       });
@@ -123,10 +125,15 @@ export const useAllDevicesStore = create<AllDevicesState>()((set, get) => {
       set((s) => ({ query: { ...s.query, ...patch }, ...START }));
       await fetch(OVERVIEW_PAGE, false);
     },
+    clear() {
+      set((s) => ({ cleared: s.cleared + 1 }));
+      return get().setQuery(ALL_LINES);
+    },
     refresh: () => fetch(Math.max(OVERVIEW_PAGE, get().page?.rows.length ?? 0)),
     async more() {
-      const { page, query } = get();
-      if (paging || !page || page.rows.length >= page.total) return;
+      const { page, pageOf, query } = get();
+      if (paging || !page || pageOf !== query) return;
+      if (page.rows.length >= page.total) return;
       const mine = seq;
       paging = true;
       try {
@@ -136,7 +143,11 @@ export const useAllDevicesStore = create<AllDevicesState>()((set, get) => {
         if (mine !== seq) return;
         if (next.token !== page.token)
           await fetch(page.rows.length + OVERVIEW_PAGE);
-        else set({ page: { ...next, rows: [...page.rows, ...next.rows] } });
+        else
+          set({
+            page: { ...next, rows: [...page.rows, ...next.rows] },
+            error: null,
+          });
       } catch (e) {
         if (mine === seq) set({ error: toBackendError(e) });
       } finally {

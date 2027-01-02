@@ -675,6 +675,8 @@ export interface OnDevice {
   maybe: string[];
   /** The links that were not followed: what is in them is not known. */
   skipped_links: string[];
+  /** The folders that no system claims: nor is what is in these. */
+  unknown_folders: string[];
 }
 export interface OnDevicesView {
   devices: OnDevice[];
@@ -710,6 +712,8 @@ export interface OverviewDevice {
   unsettled: number;
   /** The links that were not followed: what is in them is not known. */
   skipped_links: string[];
+  /** The folders that no system claims: nor is what is in these. */
+  unknown_folders: string[];
   /** The systems that the user does not take there. */
   off: string[];
 }
@@ -717,6 +721,8 @@ export interface OverviewDevice {
 export interface OverviewLine {
   /** Of the library; null: it is only on a device. */
   game: string | null;
+  /** Without one, the game of the device: its title may be of two. */
+  device_game: string | null;
   system_id: string;
   title: string;
   /** One for each device. */

@@ -8311,7 +8311,8 @@
         "read": true,
         "on": ["g1"],
         "maybe": ["g2"],
-        "skipped_links": ["roms/gba"]
+        "skipped_links": ["roms/gba"],
+        "unknown_folders": ["Mis juegos"]
       }
     ]
   },
@@ -8326,15 +8327,24 @@
         "maybe": 1,
         "unsettled": 2,
         "skipped_links": ["roms/gba"],
+        "unknown_folders": ["Mis juegos"],
         "off": ["nes"]
       }
     ],
     "rows": [
       {
         "game": "g1",
+        "device_game": null,
         "system_id": "gba",
         "title": "A",
         "cells": ["never-read"]
+      },
+      {
+        "game": null,
+        "device_game": "dg1",
+        "system_id": "gba",
+        "title": "Hack",
+        "cells": ["only-device"]
       }
     ],
     "total": 1,
