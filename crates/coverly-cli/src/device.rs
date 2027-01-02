@@ -24,6 +24,7 @@ use coverly_core::devices::detect::{device_profiles, places_for, probe, ProfileG
 use coverly_core::devices::follow::{evaluate, followed_collections, needs_art, Art, Followed};
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
+use coverly_core::devices::journal::{paused_of, PausedJob};
 use coverly_core::devices::kept::{confirm_answer, index_entries, store_read, Stored};
 use coverly_core::devices::pairs::{check_files_with, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
@@ -43,7 +44,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::translate::EmulatorId;
 use coverly_core::utc_date;
 use coverly_core::volumes::OsVolumeResolver;
-use coverly_core::write::same_written;
+use coverly_core::write::{same_written, JobKind};
 use serde_json::json;
 
 use crate::device_choice::{self, MissingArgs, PickArgs, RulesArgs};
@@ -85,7 +86,7 @@ enum DeviceCommand {
     /// Correct the name, the frontend or the folders of a device.
     Set(SetArgs),
     /// Forget a device. None of its files is touched.
-    Forget(IdArgs),
+    Forget(ForgetArgs),
     /// Read a device and show its games beside the library's.
     Compare(CompareArgs),
     /// Show, write or delete the small file that Coverly can keep on a card.
@@ -127,9 +128,12 @@ struct ListArgs {
 }
 
 #[derive(Debug, Args)]
-struct IdArgs {
+struct ForgetArgs {
     /// The device id (see `coverly device list`).
     id: String,
+    /// The app data folder, with the journals (default: the app's).
+    #[arg(long, value_name = "DIR")]
+    data_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -295,14 +299,7 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
         DeviceCommand::List(a) => list(&db, a),
         DeviceCommand::Add(a) => add(&mut db, &dir, a),
         DeviceCommand::Set(a) => set(&mut db, a),
-        DeviceCommand::Forget(a) => {
-            let device = device(&db, &a.id)?;
-            db.forget_device(&a.id).map_err(failure)?;
-            print_stdout(&format!(
-                "Forgot {}. None of its files was touched.\n",
-                one_line(&device.nickname)
-            ))
-        }
+        DeviceCommand::Forget(a) => forget(&mut db, a),
         DeviceCommand::Compare(a) => compare(&mut db, &dir, &cache()?, a),
         DeviceCommand::CardFile(a) => card_file(&mut db, &dir, &cache()?, a),
         DeviceCommand::Pick(a) => device_choice::pick(&mut db, &cache()?, a),
@@ -687,6 +684,35 @@ fn set(db: &mut LibraryDb, args: &SetArgs) -> Result<(), Failure> {
     let device = db.update_device(&args.id, &patch).map_err(failure)?;
     print_stdout(&format!(
         "Changed {} in Coverly. Nothing was written on it.\n",
+        one_line(&device.nickname)
+    ))
+}
+
+/// Refused while a job of any of its cards is halfway: its journal is of a
+/// card that nothing would know any more (spec V44).
+fn forget(db: &mut LibraryDb, args: &ForgetArgs) -> Result<(), Failure> {
+    let device = device(db, &args.id)?;
+    let data = device_remove::data_dir(args.data_dir.as_deref())?;
+    for storage in &device.storages {
+        let paused = paused_of(&data, &storage.id).map_err(|e| failure(e.into()))?;
+        let Some(PausedJob { job, kind }) = paused else {
+            continue;
+        };
+        let how = match kind {
+            JobKind::Bring => "import",
+            _ => "sync",
+        };
+        return Err(fail(format!(
+            "a job of {}, or its undo, is not finished: go on with it with \
+             `coverly device {how} {} --apply --resume {job}`, or undo it with \
+             `coverly undo --job {job}`",
+            one_line(&device.nickname),
+            device.id,
+        )));
+    }
+    db.forget_device(&device.id).map_err(failure)?;
+    print_stdout(&format!(
+        "Forgot {}. None of its files was touched.\n",
         one_line(&device.nickname)
     ))
 }

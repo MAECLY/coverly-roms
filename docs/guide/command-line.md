@@ -150,7 +150,8 @@ library. **`device compare`:** `--stored` (the last read, without the card),
 `--fresh` (read every file again), `--same-as ID`/`--not-same` (which card it
 is, for this command), `--accept-missing` (many games are gone, and that is
 right), `--json`. **`device set`**, **`split`** and **`forget`** correct a
-device, part two games and forget a device; none of its files is touched.
+device, part two games and forget a device; none of its files is touched. One
+with a job halfway is not forgotten: finish the job, or undo it, first.
 `set --emulator SYSTEM=ID` says which emulator opens a system there: without
 it, Coverly may not know if its updates and DLC can go.
 

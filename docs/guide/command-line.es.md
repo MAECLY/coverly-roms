@@ -154,7 +154,8 @@ tarjeta), `--fresh` (lee otra vez todos los archivos),
 `--same-as ID`/`--not-same` (qué tarjeta es, para este comando),
 `--accept-missing` (faltan muchos juegos, y es correcto), `--json`.
 **`device set`**, **`split`** y **`forget`** corrigen un dispositivo, separan
-dos juegos y olvidan un dispositivo; no se toca ninguno de sus archivos.
+dos juegos y olvidan un dispositivo; no se toca ninguno de sus archivos. Uno
+con un trabajo a medias no se olvida: antes hay que terminarlo o deshacerlo.
 `set --emulator SISTEMA=ID` dice qué emulador abre un sistema en él: sin eso,
 puede que Coverly no sepa si sus actualizaciones y DLC pueden ir.
 
