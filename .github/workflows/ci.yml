@@ -123,7 +123,7 @@ jobs:
       - name: Test
         env:
           SHARD: ${{ matrix.shard }}
-        run: pnpm test --shard="$SHARD/2"
+        run: pnpm run test --shard="$SHARD/2"
 
   # Only documents changed: the Rust tests that read them. The list is in
   # scripts/ci/check-test-lists.py, which looks for others.
