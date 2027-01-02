@@ -100,10 +100,20 @@ export function DevicesSection({
         >
           {t('start.devices.heading')}
         </h2>
+        {hasLibrary && devices.length > 1 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto"
+            onClick={() => useNavStore.getState().openDevices()}
+          >
+            {t('devices.all.see')}
+          </Button>
+        )}
         {hasLibrary && (
           <Button
             size="sm"
-            className="ml-auto"
+            className={devices.length > 1 ? undefined : 'ml-auto'}
             onClick={() => setAdding({ path: null })}
           >
             <Plus aria-hidden />

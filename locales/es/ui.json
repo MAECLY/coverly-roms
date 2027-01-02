@@ -5815,6 +5815,38 @@
       "broughtPart": "Traídos a la biblioteca",
       "doPics": "Copiar {what} y traer {m}",
       "sameNone": "Hacer lo mismo con los demás"
+    },
+    "all": {
+      "see": "Ver todos",
+      "title": "Todos los dispositivos",
+      "neverRead": "Sin leer",
+      "readToday": "Leído hoy",
+      "unread": "{name} está sin leer.",
+      "noneRead": "Todavía no se ha leído ningún dispositivo.",
+      "maybe": "{n} juegos pueden estar en {name}.",
+      "maybeOne": "1 juego puede estar en {name}.",
+      "only": {
+        "all": "Todos",
+        "in": "En {name}",
+        "nowhere": "En ningún dispositivo",
+        "onlyOnDevices": "Solo en dispositivos",
+        "different": "Distintos"
+      },
+      "cellName": "{title}, {name}, {state}",
+      "cell": {
+        "same": "Al día",
+        "changed": "Cambió",
+        "other-format": "Otro formato",
+        "other-version": "Otra versión",
+        "incomplete": "Parece incompleto",
+        "only-device": "Fuera de la biblioteca",
+        "unsure": "Puede ser el mismo",
+        "compare-again": "Por comparar",
+        "not-there": "No está",
+        "system-off": "Sistema quitado",
+        "never-read": "Sin leer",
+        "blank": "No se sabe"
+      }
     }
   }
 }
