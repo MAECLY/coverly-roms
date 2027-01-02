@@ -1622,6 +1622,39 @@ fn a_table_that_could_not_be_compared_again_is_not_up_to_date() {
     assert_eq!(ask(None).token, now.token);
 }
 
+/// The read compares it when it ends: until then the table is not built for
+/// each question, and if it was stopped it is compared then.
+#[test]
+fn a_device_that_is_being_read_does_not_build_the_table_each_time() {
+    use coverly_core::devices::overview::OverviewQuery;
+    let f = Fx::new();
+    f.put("Uno", "roms/gba/A.gba", 500);
+    f.card("Uno", "uuid:UNO", 4);
+    let id = f.add("Uno");
+    fs::remove_file(f.path("Library").join("GBA/A.gba")).unwrap();
+    f.st.open_my_library(&mut |_| {}).unwrap();
+    let ask = |st: &AppState| {
+        let view = st.devices_overview(&OverviewQuery::default(), 0, 9, None);
+        let view = view.unwrap();
+        (view.token, view.devices[0].unsettled)
+    };
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (st, device, told) = (Arc::clone(&f.st), id.clone(), Arc::clone(&seen));
+    f.during(move |e| {
+        if e.step == Step::Listing && !e.finished {
+            told.lock().unwrap().extend([ask(&st), ask(&st)]);
+            st.stop_device_read(&device);
+        }
+    });
+    f.read(&id);
+    f.during(|_| {});
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen[0], seen[1]);
+    assert_eq!(seen[0].1, 1);
+    wait_until(|| ask(&f.st).1 == 0);
+    assert_ne!(ask(&f.st).0, seen[0].0);
+}
+
 /// Opening the library checks all of it, which a filter cannot wait for.
 #[test]
 fn the_kept_table_comes_before_the_library() {

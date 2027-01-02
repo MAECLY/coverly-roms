@@ -21,9 +21,10 @@ type Mark = [Option<(u64, SystemTime)>; 2];
 
 struct Built {
     from: PathBuf,
-    /// `None`: it is only for its own pages, as some device could not be
-    /// compared again with the library.
-    mark: Option<Mark>,
+    mark: Mark,
+    /// `None`: it is only for its own pages, as some device is not compared
+    /// with the library as it is now.
+    awaits: Option<Vec<String>>,
     token: u64,
     table: Arc<Overview>,
 }
@@ -116,11 +117,26 @@ fn mark(library_dir: &Path) -> Mark {
 impl State {
     /// The kept table of the library of `dir`: the one of `token`, or the
     /// last one if nothing changed since.
-    fn of(&self, dir: &Path, token: Option<u64>) -> Option<(u64, Arc<Overview>)> {
+    fn of(
+        &self,
+        dir: &Path,
+        token: Option<u64>,
+        reading: impl Fn(&str) -> bool,
+    ) -> Option<(u64, Arc<Overview>)> {
         let b = self.1.as_ref().filter(|b| b.from == dir)?;
-        let now = token == Some(b.token) || (b.mark.is_some() && b.mark == Some(mark(dir)));
-        now.then(|| (b.token, b.table.clone()))
+        let holds = || {
+            let awaits = b.awaits.as_ref();
+            awaits.is_some_and(|ids| ids.iter().all(|id| reading(id))) && b.mark == mark(dir)
+        };
+        (token == Some(b.token) || holds()).then(|| (b.token, b.table.clone()))
     }
+}
+
+/// The devices whose read will compare them, of the ones that are still
+/// `outdated`. `None`: another one is, as its comparison failed or somebody
+/// wrote after it, and has to be tried again.
+fn awaits(outdated: &[String], reading: impl Fn(&str) -> bool) -> Option<Vec<String>> {
+    (outdated.iter().all(|id| reading(id))).then(|| outdated.to_vec())
 }
 
 impl AppState {
@@ -133,26 +149,24 @@ impl AppState {
     fn overview_table(&self, token: Option<u64>) -> Result<(u64, Arc<Overview>), IpcError> {
         let dir = self.library_dir().to_path_buf();
         let mut kept = self.kept_overview();
-        if let Some(known) = kept.of(&dir, token) {
+        // A read pairs by itself as it learns.
+        let reading = |id: &str| self.devices.lock().is_reading(id);
+        if let Some(known) = kept.of(&dir, token, reading) {
             return Ok(known);
         }
         let (mut db, _) = self.require_library_db()?;
         let mut from = mark(&dir);
         let mut table = overview(&db)?;
-        // A read pairs by itself as it learns.
-        let reading = |id: &String| self.devices.lock().is_reading(id);
         let old: Vec<String> = (table.outdated.iter())
             .filter(|id| !reading(id))
             .cloned()
             .collect();
-        let mut all_compared = old.len() == table.outdated.len();
         if !old.is_empty() {
             self.with_dats(|dats| {
                 for id in &old {
                     if let Err(e) = pair_games(&mut db, id, dats) {
                         // Its cells say only what still holds.
                         log::warn!("device {id} not compared again: {}", code(&e.into()));
-                        all_compared = false;
                     }
                 }
             });
@@ -165,7 +179,8 @@ impl AppState {
         kept.0 += 1;
         let built = Built {
             from: dir,
-            mark: all_compared.then_some(from),
+            mark: from,
+            awaits: awaits(&table.outdated, reading),
             token: kept.0,
             table: Arc::new(table),
         };
@@ -197,7 +212,8 @@ impl AppState {
     /// Which games of the library each device has, for its filter and its
     /// sheets. Without a library, no device.
     pub fn games_on_devices(&self) -> Result<OnDevicesView, IpcError> {
-        let known = self.kept_overview().of(self.library_dir(), None);
+        let reading = |id: &str| self.devices.lock().is_reading(id);
+        let known = (self.kept_overview()).of(self.library_dir(), None, reading);
         let (_, table) = match known {
             Some(known) => known,
             None => {
@@ -224,5 +240,20 @@ impl AppState {
         Ok(OnDevicesView {
             devices: table.devices.iter().map(of).collect(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::awaits;
+
+    /// Another program may write between the comparison and the mark.
+    #[test]
+    fn a_table_with_an_old_device_is_not_up_to_date() {
+        let ids = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        let reading = |id: &str| id == "read";
+        assert_eq!(awaits(&[], reading), Some(vec![]));
+        assert_eq!(awaits(&ids(&["read"]), reading), Some(ids(&["read"])));
+        assert_eq!(awaits(&ids(&["read", "old"]), reading), None);
     }
 }
