@@ -26,6 +26,7 @@ mod dedupe;
 mod device;
 mod device_choice;
 mod device_copy;
+mod device_import;
 mod device_remove;
 mod device_sync;
 mod device_template;

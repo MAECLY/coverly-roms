@@ -146,16 +146,16 @@ struct Row {
 }
 
 /// A location the plan reads or writes, with its layout as it is there.
-struct Place {
+pub(crate) struct Place {
     status: RootStatus,
     path: PathBuf,
-    profile: Profile,
+    pub profile: Profile,
     /// The ROMs folder relative to `path` (empty: `path` itself).
     roms: String,
 }
 
 impl Place {
-    fn new(status: &RootStatus, path: &Path, layout: &Profile, systems: &SystemDb) -> Place {
+    pub fn new(status: &RootStatus, path: &Path, layout: &Profile, systems: &SystemDb) -> Place {
         let profile = fit_to_root(layout, path, systems);
         // As the snapshot reads it: a location without the layout's ROMs
         // folder holds the system folders itself (D8).
@@ -171,7 +171,7 @@ impl Place {
         }
     }
 
-    fn roms_path(&self) -> PathBuf {
+    pub fn roms_path(&self) -> PathBuf {
         join(&self.path, &self.roms)
     }
 

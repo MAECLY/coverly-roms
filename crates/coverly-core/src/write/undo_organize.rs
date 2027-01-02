@@ -305,6 +305,7 @@ pub(super) fn undo_entry(
         | Op::GameUndoing
         | Op::GameUndone
         | Op::GameOut { .. }
+        | Op::BringSettled
         | Op::Unknown => {
             unreachable!("only organise ops reach here")
         }
@@ -1593,22 +1594,31 @@ fn remove_created_dir(ctx: &Ctx<'_>, dir: &Path, report: &mut UndoReport) {
     let Ok(dir) = within_either(ctx, dir) else {
         return;
     };
-    if !fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir()) {
-        return;
+    match remove_empty_dir(ctx.job, &dir) {
+        Some(true) => report.dirs_removed.push(dir),
+        Some(false) => report.dirs_kept.push(dir),
+        None => {}
     }
-    clean_job_temps(ctx.job, std::slice::from_ref(&dir));
-    if !only_litter(&dir, LITTER_DEPTH) {
-        report.dirs_kept.push(dir);
-        return;
+}
+
+/// Deletes the folder `dir`, which `job` made, when it holds nothing of the
+/// user's: `Some(false)` when it does, `None` when it is not there or could
+/// not go.
+pub(super) fn remove_empty_dir(job: &str, dir: &Path) -> Option<bool> {
+    if !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
+        return None;
     }
-    remove_litter(&dir);
-    if noclobber::remove_dir(&dir).is_ok() {
-        // The folder's own sidecar in its parent is the job's too.
-        if let Some(sidecar) = apple_double(&dir) {
-            let _ = noclobber::remove_file(&sidecar);
-        }
-        report.dirs_removed.push(dir);
+    clean_job_temps(job, &[dir.to_path_buf()]);
+    if !only_litter(dir, LITTER_DEPTH) {
+        return Some(false);
     }
+    remove_litter(dir);
+    noclobber::remove_dir(dir).ok()?;
+    // The folder's own sidecar in its parent is the job's too.
+    if let Some(sidecar) = apple_double(dir) {
+        let _ = noclobber::remove_file(&sidecar);
+    }
+    Some(true)
 }
 
 /// The target folders apply created before the job began (D19), removed

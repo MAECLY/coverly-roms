@@ -1132,6 +1132,20 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [ ] Reconocer el dispositivo al volver a conectarlo: UUID de volumen para SD y discos; número de serie USB / identificador MTP para Android.
 - [ ] Perfil por dispositivo: qué frontend usa (Anbernic stock, muOS, Knulli, Batocera, ES-DE, RetroArch Android…), qué sistemas acepta y dónde guarda las partidas (bloque 5). Detección automática como la actual de perfiles, con corrección manual.
 - [ ] **Android por USB (MTP)**: un dispositivo Android conectado por USB no aparece como disco en macOS, así que hace falta MTP. Opción en Rust puro: [`mtp-rs`](https://docs.rs/crate/mtp-rs/0.32.0) (sin dependencias de C, listar / subir / bajar / mover; no cubre Android anterior a 5.0). Alternativa: [libmtp](https://manpages.debian.org/bookworm/libmtp-doc/mtp_basic.3), que además lee el «friendly name» del dispositivo para proponerlo como nombre inicial. Investigar permisos en macOS (Android File Transfer bloquea el acceso exclusivo), Windows y Linux.
+- [ ] Detalles conocidos, pequeños:
+  - «Connect it again to continue.» se queda en pantalla al volver a conectar la tarjeta, aunque «Continuar» ya funciona.
+  - Un dispositivo añadido desde una subcarpeta también sale en la lista de conectados como si no estuviera añadido.
+  - En Windows, una unidad de red asignada puede salir dos veces en la lista.
+  - Un juego de DOS o ScummVM se compara solo por el archivo que lo abre: `device compare` puede decir «an equal copy» aunque el resto de su carpeta sea distinto o falte. Ya pasaba antes de D1. Traerlo sí se niega si hay archivos que Coverly no conoce.
+  - `coverly audit` con una ruta relativa cuenta también los juegos que una importación dejó a medias.
+  - `coverly library scan` no mira el ajuste de juegos ocultos y los da por desaparecidos (`sync_root`; ya pasaba antes de D1).
+  - `undo --include-later` no puede con una importación posterior que se quedó en pausa: dice que el dispositivo está ocupado, y hay que deshacer esa antes.
+  - Deshacer una importación pisa dos cosas que el usuario cambió después a mano: un «no» a llevar el juego (`choice.rs`) y una pareja separada (`pairs.rs`).
+  - Quitar duplicados e importar a la vez en dos procesos: solo se mira un momento que no haya otro (`no_import_runs`).
+  - Si el disco de la biblioteca cambió de ruta dos veces, deshacer puede no ver un trabajo posterior hecho en la ruta de en medio (`later_jobs_at`).
+  - Si el programa muere al empezar a deshacer una importación terminada, antes de borrar nada, la limpieza de trabajos viejos puede quitar su registro y ya no se puede deshacer.
+  - Un juego que se quedó al deshacer y que el usuario mueve a mano deja ese trabajo esperando, y los anteriores también.
+  - Una carpeta o unidad de red sin identidad, ni archivo de Coverly, a la que le falta más del 20 % de la muestra de juegos sale como «no conectada», también con `--same-as`.
 - [ ] Alternativas a MTP para Android: carpeta compartida por red (SMB/WebDAV) o un modo «cable» con ADB, si MTP resulta poco fiable.
 
 ### Qué se lleva a cada dispositivo (elección del usuario)
@@ -1155,7 +1169,12 @@ Cada juego de la biblioteca tiene sus carpetas fijas (2.1): el juego base, `Upda
 - [ ] Vista de diferencias: reutilizar las vistas actuales (Detalles, Columnas) con un filtro por estado de sincronización, o una pantalla nueva de dos columnas «Biblioteca ↔ Dispositivo». Investigar UX de herramientas de sincronización (FreeFileSync, Syncthing, Beyond Compare, la de iTunes / Finder con iPhone) antes de decidir.
 - [ ] Selección de qué llevar: por colección («lo que quiero en la Anbernic»), por sistema o juego a juego. Avisar del espacio libre.
 - [ ] Llevar al dispositivo con su formato: carpetas del perfil, arte en el sitio del frontend, `gamelist.xml` o equivalentes, y conversión si el dispositivo no acepta el formato (p. ej. extraer un 7z).
-- [ ] Traer del dispositivo a la biblioteca los juegos que solo están allí (importación del bloque 3).
+- [ ] Traer del dispositivo a la biblioteca los juegos que solo están allí (importación del bloque 3). **Motor y línea de comandos hechos (D1-1, 2027-01-02).** Falta:
+  - Las pantallas (D1-2).
+  - Copiar a la tarjeta con otro nombre, cuando allí ya hay algo con el mismo.
+  - «Usar la de la biblioteca» para una carátula distinta: ahora solo se cuentan.
+  - Un juego traído no guarda cómo estaba en los dos lados: si luego cambia en la consola sale como «otra versión», no como «cambiado».
+  - Si Coverly se cierra justo al acabar de deshacer, el juego de la biblioteca no recupera su sitio en la elección del dispositivo. No se pierde ningún archivo.
 - [ ] Dirección y conflictos: biblioteca → dispositivo, dispositivo → biblioteca, o en los dos sentidos; nunca borrar en el destino sin confirmación; todo con deshacer y registro, como los trabajos actuales.
 - [ ] Sincronizar varios dispositivos con la misma biblioteca y ver de un vistazo qué tiene cada uno.
 

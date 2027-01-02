@@ -840,6 +840,7 @@ mod apply_phases {
             playlist: None,
             title_source: None,
             read_at: None,
+            own_folder: None,
         }
     }
 

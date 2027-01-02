@@ -12,6 +12,7 @@ use super::roots::is_within;
 use super::{is_new_id, new_id, Library, LibraryDb, LibraryDbError};
 use crate::organize::{ImportRules, OrganizeOptions, OrganizeReport, TransferMode};
 use crate::settings::OrganizeDedupeMode;
+use crate::write::{JobKind, JobSummary};
 
 /// How an import takes files from its source.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,10 +204,16 @@ pub fn resumable_job(data_dir: &Path, import_id: &str, job: Option<&str>) -> Opt
         Some(job) => job.to_string(),
         None => crate::write::job_for_import(data_dir, import_id).ok()??,
     };
+    // One from a card whose undo was cut did not fail either: its journal may
+    // be whole, when nothing had been deleted yet.
+    let undoing = |j: &JobSummary| {
+        j.kind == JobKind::Bring && crate::write::bring::is_undoing(data_dir, &j.job)
+    };
+    let may = |j: &JobSummary| !j.complete || undoing(j);
     crate::write::list_jobs(data_dir)
         .ok()?
         .into_iter()
-        .any(|j| j.job == job && !j.undone && !j.complete)
+        .any(|j| j.job == job && !j.undone && may(&j))
         .then_some(job)
 }
 
@@ -388,6 +395,20 @@ impl LibraryDb {
         )?;
         tx.commit()?;
         Ok(lease)
+    }
+
+    /// Refuses while an import, or the undo of one from a card, is running in
+    /// this program or another: one may take for the copy that stays what the
+    /// other deletes.
+    pub fn no_import_runs(&self) -> Result<(), LibraryDbError> {
+        let mut query = (self.conn).prepare("SELECT id FROM imports WHERE status = 'applying'")?;
+        let ids = query
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        match ids.iter().any(|id| ImportLease::held(&self.dir, id)) {
+            true => Err(LibraryDbError::ImportRunning),
+            false => Ok(()),
+        }
     }
 
     /// One import row.

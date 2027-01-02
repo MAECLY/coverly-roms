@@ -196,6 +196,7 @@ impl From<&WriteError> for ItemErrorKind {
             | WriteError::Journal(_)
             | WriteError::Unfinished { .. }
             | WriteError::DeviceJob(_)
+            | WriteError::NeedsDevice(_)
             | WriteError::InUse(_)
             | WriteError::Io(_) => ItemErrorKind::Io,
         }

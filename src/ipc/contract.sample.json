@@ -7274,6 +7274,7 @@
     },
     "chosen": 4,
     "counts": {
+      "changed": 1,
       "incomplete": 1,
       "only-device": 1,
       "only-library": 1,
@@ -7315,6 +7316,7 @@
           "updates": 0
         },
         "by_user": false,
+        "changed_both": false,
         "collection": null,
         "device": {
           "bytes": 1000,
@@ -7349,6 +7351,7 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
+        "was_in_library": false,
         "whole": false,
         "will": "decide"
       },
@@ -7363,6 +7366,7 @@
           "updates": 0
         },
         "by_user": false,
+        "changed_both": false,
         "collection": null,
         "device": {
           "bytes": 1000,
@@ -7409,6 +7413,7 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
+        "was_in_library": false,
         "whole": true,
         "will": "complete"
       },
@@ -7423,6 +7428,7 @@
           "updates": 0
         },
         "by_user": false,
+        "changed_both": false,
         "collection": "c1",
         "device": {
           "bytes": 1000,
@@ -7457,6 +7463,7 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
+        "was_in_library": false,
         "whole": false,
         "will": "nothing"
       },
@@ -7471,6 +7478,7 @@
           "updates": 0
         },
         "by_user": false,
+        "changed_both": false,
         "collection": null,
         "device": {
           "bytes": 1000,
@@ -7517,6 +7525,7 @@
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
+        "was_in_library": false,
         "whole": false,
         "will": "copy"
       },
@@ -7531,6 +7540,7 @@
           "updates": 0
         },
         "by_user": false,
+        "changed_both": true,
         "collection": null,
         "device": {
           "bytes": 1000,
@@ -7560,11 +7570,12 @@
         "odd_sheet": false,
         "proof": null,
         "read_at": 1700000000,
-        "status": "unsure",
+        "status": "changed",
         "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
+        "was_in_library": false,
         "whole": false,
         "will": "held"
       },
@@ -7579,8 +7590,17 @@
           "updates": 0
         },
         "by_user": false,
+        "changed_both": false,
         "collection": null,
-        "device": null,
+        "device": {
+          "bytes": 1000,
+          "files": 1,
+          "format": "gba",
+          "id": "dg1",
+          "incomplete": false,
+          "rel_path": "gba/Aurora Tales.gba",
+          "title": "Aurora Tales"
+        },
         "for_ra": null,
         "from_card": false,
         "goes": "refused",
@@ -7600,11 +7620,12 @@
         "odd_sheet": false,
         "proof": "full",
         "read_at": 1700000000,
-        "status": "only-library",
+        "status": "unsure",
         "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
+        "was_in_library": false,
         "whole": false,
         "will": "decide"
       },
@@ -7619,22 +7640,23 @@
           "updates": 0
         },
         "by_user": false,
+        "changed_both": false,
         "collection": null,
-        "device": {
-          "bytes": 1000,
-          "files": 1,
-          "format": "gba",
-          "id": "dg1",
-          "incomplete": false,
-          "rel_path": "gba/Aurora Tales.gba",
-          "title": "Aurora Tales"
-        },
+        "device": null,
         "for_ra": null,
         "from_card": false,
         "goes": "system-no",
         "held_since": null,
         "instead": null,
-        "library": null,
+        "library": {
+          "bytes": 1000,
+          "files": 1,
+          "format": "gba",
+          "id": "g1",
+          "incomplete": false,
+          "rel_path": "gba/Aurora Tales.gba",
+          "title": "Aurora Tales"
+        },
         "library_offline": false,
         "missing": [
           {
@@ -7652,11 +7674,12 @@
         "odd_sheet": false,
         "proof": "declared",
         "read_at": 1700000000,
-        "status": "only-device",
+        "status": "only-library",
         "stays": [],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": null,
+        "was_in_library": false,
         "whole": false,
         "will": "complete"
       },
@@ -7671,6 +7694,7 @@
           "updates": 0
         },
         "by_user": false,
+        "changed_both": false,
         "collection": null,
         "device": {
           "bytes": 1000,
@@ -7686,6 +7710,48 @@
         "goes": "no",
         "held_since": null,
         "instead": "Aurora Tales (Rev 2)",
+        "library": null,
+        "library_offline": false,
+        "missing": [],
+        "odd_sheet": false,
+        "proof": "title",
+        "read_at": 1700000000,
+        "status": "only-device",
+        "stays": [],
+        "system_id": "gba",
+        "unread_device": null,
+        "unread_library": null,
+        "was_in_library": true,
+        "whole": false,
+        "will": "nothing"
+      },
+      {
+        "all_updates": false,
+        "alone": false,
+        "also_on": ["RG SP"],
+        "both": null,
+        "brings": {
+          "dlc": 0,
+          "mods": 0,
+          "updates": 0
+        },
+        "by_user": false,
+        "changed_both": false,
+        "collection": null,
+        "device": {
+          "bytes": 1000,
+          "files": 1,
+          "format": "gba",
+          "id": "dg1",
+          "incomplete": false,
+          "rel_path": "gba/Aurora Tales.gba",
+          "title": "Aurora Tales"
+        },
+        "for_ra": "Aurora Tales (Rev 3)",
+        "from_card": true,
+        "goes": "picked",
+        "held_since": null,
+        "instead": null,
         "library": {
           "bytes": 1000,
           "files": 1,
@@ -7698,15 +7764,28 @@
         "library_offline": false,
         "missing": [],
         "odd_sheet": false,
-        "proof": "title",
+        "proof": "prefix",
         "read_at": 1700000000,
         "status": "unchecked",
-        "stays": [],
+        "stays": [
+          {
+            "bytes": 3000,
+            "fit": {
+              "kind": "installed-in-emulator"
+            },
+            "newest": true,
+            "on_device": false,
+            "part": "updates",
+            "rel": "Updates/v2.wua",
+            "version": "2"
+          }
+        ],
         "system_id": "gba",
         "unread_device": null,
         "unread_library": "gba/B.gba",
+        "was_in_library": false,
         "whole": false,
-        "will": "nothing"
+        "will": "copy"
       }
     ],
     "space": {
@@ -7775,12 +7854,12 @@
         "updates": 1
       }
     },
-    "systems": [["gba", 8]],
+    "systems": [["gba", 9]],
     "takeable": 7,
     "to_copy": 2,
     "to_decide": 2,
     "to_update": 2,
-    "total": 8,
+    "total": 9,
     "with_each": [
       ["updates", "latest"],
       ["dlc", "all"]
@@ -8847,7 +8926,7 @@
       "token": "1",
       "tried": false
     },
-    "tasks": ["copy", "remove", "change"],
+    "tasks": ["copy", "remove", "change", "bring"],
     "views": [
       {
         "bytes": 1000,

@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
+use super::bring::is_left_as_save;
 use super::evidence::Evidence;
 use super::whole::extension;
 use super::{is_aside, is_left_out};
@@ -160,6 +161,14 @@ struct Side<'a> {
     name: String,
 }
 
+/// A save inside a game that is a folder. It does not come with its game, and
+/// playing it does not make it another one: only a comparison leaves it out,
+/// never a removal. No system with folder games opens one as a game.
+fn is_kept_save(game: &SideGame, f: &SideFile) -> bool {
+    let inner = f.rel_path.strip_prefix(&game.rel_path);
+    inner.is_some_and(|inner| !inner.is_empty() && is_left_as_save(None, inner))
+}
+
 impl<'a> Side<'a> {
     fn new(game: &'a SideGame) -> Side<'a> {
         let part = |f: &SideFile| {
@@ -171,7 +180,7 @@ impl<'a> Side<'a> {
             folder && inner.is_some_and(|inner| is_aside(&game.system_id, inner))
         };
         let content = (game.files.iter())
-            .filter(|f| !part(f) && !aside(f))
+            .filter(|f| !part(f) && !aside(f) && !is_kept_save(game, f))
             .filter(|f| !is_list_extension(&extension(&f.rel_path)))
             .filter(|f| !is_left_out(&f.rel_path))
             .collect();
@@ -243,6 +252,7 @@ impl<'a> Side<'a> {
         }
         let files = (self.game.files.iter())
             .filter(|f| !is_list_extension(&extension(&f.rel_path)) && !is_left_out(&f.rel_path))
+            .filter(|f| !is_kept_save(self.game, f))
             .map(says_whole);
         let mut all = Whole::Yes;
         let mut any = false;
@@ -322,6 +332,14 @@ pub(super) fn checksums(game: &SideGame) -> Option<Vec<(u32, u64)>> {
         .map(|f| content(f))
         .collect();
     all.filter(|all| !all.is_empty())
+}
+
+/// The files that are a game, by their sizes: without its updates, its DLC,
+/// its sheets and what is beside it.
+pub(super) fn contents(game: &SideGame) -> Vec<&SideFile> {
+    let mut files = Side::new(game).content;
+    files.sort_by_key(|f| f.size);
+    files
 }
 
 type Key = fn(&Side) -> Option<String>;
@@ -495,6 +513,45 @@ fn files(a: &SideFile, b: &SideFile) -> Files {
 /// Two files have the same content, in any container.
 pub(super) fn same_file(a: &SideFile, b: &SideFile) -> bool {
     matches!(files(a, b), Files::Same(_) | Files::Format)
+}
+
+/// How a file of one side is another of the other, the surest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Like {
+    /// Both were read whole, and are equal.
+    Read,
+    /// The same content in another container.
+    Format,
+    /// It looks like it, or nobody has read the loose one that an archive
+    /// lists the size of.
+    Maybe,
+}
+
+/// `None`: it is not it, or nothing says so.
+pub(super) fn like(a: &SideFile, b: &SideFile) -> Option<Like> {
+    match files(a, b) {
+        Files::Same(Proof::Full) => Some(Like::Read),
+        Files::Same(_) => Some(Like::Maybe),
+        Files::Format => Some(Like::Format),
+        Files::Version => None,
+        Files::No => {
+            let listed = |f| matches!(declared(f), Some(Declared::Listed(..)));
+            let unread = |f| declared(f).is_none() && full(f).is_none();
+            let apart = title(a)
+                .zip(title(b))
+                .is_some_and(|((x, _), (y, _))| x != y);
+            let one = listed(a) && unread(b) || listed(b) && unread(a);
+            (one && !apart && content_size(a) == content_size(b)).then_some(Like::Maybe)
+        }
+    }
+}
+
+/// The size of what is played: of what an archive lists, or of the file.
+pub(super) fn content_size(f: &SideFile) -> u64 {
+    match declared(f) {
+        Some(Declared::Listed(_, size)) => size,
+        _ => f.size,
+    }
 }
 
 /// More files than this are compared in their order.

@@ -48,6 +48,7 @@ fn item(id: usize, sources: &[&str], system: &str, kind: ItemKind, size: u64) ->
         title_source: None,
         game: None,
         read_at: None,
+        own_folder: None,
     }
 }
 

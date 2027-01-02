@@ -12,7 +12,7 @@ import type {
   DeviceCard,
   DeviceCopyView,
   DeviceJob,
-  DeviceTask,
+  CardTask,
 } from '@/ipc/types';
 import { counted } from '@/lib/storage';
 import { useDeviceCopyStore, type JobGoes } from '@/stores/deviceCopyStore';
@@ -96,7 +96,7 @@ export function JobButtons({
   primary = false,
 }: {
   device: DeviceCard;
-  job: DeviceJob;
+  job: DeviceJob & { task: CardTask };
   primary?: boolean;
 }): JSX.Element {
   const t = useT();
@@ -141,11 +141,18 @@ export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
   const n = (v: number) => new Intl.NumberFormat(locale).format(v);
-  const job = device.job!;
+  const { task, ...job } = device.job!;
   const left = job.pictures_left;
-  const out = job.task === 'copy' ? null : job.task;
   const far = { done: n(job.done), of: n(job.of) };
   const key = job.undoing ? 'waitingUndo' : 'waiting';
+  // It wrote nothing on the card, and it is not one of its jobs.
+  if (task === 'bring')
+    return (
+      <div className="device-question">
+        <p>{t(`devices.bring.${key}${job.of === 0 ? 'Unread' : ''}`, far)}</p>
+      </div>
+    );
+  const out = task === 'copy' ? null : task;
   return (
     <div className="device-question">
       <p>
@@ -161,8 +168,8 @@ export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
                 )}{' '}
         {device.path === null && t('devices.copy.next.card')}
       </p>
-      <JobButtons device={device} job={job} />
-      <p className="device-note">{closeHint(t, job.task)}</p>
+      <JobButtons device={device} job={{ ...job, task }} />
+      <p className="device-note">{closeHint(t, task)}</p>
     </div>
   );
 }
@@ -182,7 +189,7 @@ function OutEnd({
   task,
 }: {
   view: DeviceCopyView;
-  task: Exclude<DeviceTask, 'copy'>;
+  task: Exclude<CardTask, 'copy'>;
 }): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);

@@ -39,15 +39,15 @@ export function CopyHistory({
   const running = useDeviceCopyStore(
     (s) => s.view !== null && s.view.state !== 'ended',
   );
-  if (h.undone) return null;
+  // An import goes on and back by its own way.
+  const { task } = h.device;
+  if (h.undone || task === 'bring') return null;
   const label = (key: string) =>
     `${t(`devices.copy.${key}`)}: ${copiedText(t, h.device, locale)}`;
   const go = (goes: JobGoes) => {
     onLeave();
     useNavStore.getState().openDevice(id!);
-    void useDeviceCopyStore
-      .getState()
-      .go(id!, goes, h.job, { task: h.device.task });
+    void useDeviceCopyStore.getState().go(id!, goes, h.job, { task });
   };
   const undo = undoing ? 'undoRest' : 'undo';
   const off = disabled || busy || running;

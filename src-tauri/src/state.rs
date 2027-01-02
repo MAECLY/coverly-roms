@@ -24,6 +24,7 @@ use coverly_core::credentials::{
     store_secret, CredentialError, CredentialKey, CredentialStatus, CredentialStore, MemoryStore,
     Presence, SourceKeys,
 };
+use coverly_core::devices::bring_job::not_yet_anywhere;
 use coverly_core::fill::{
     read_children_art, remove_art_and, write_child_image, write_local_image, ArtError,
     FillSettings, ManualOptions, RomRef,
@@ -63,7 +64,7 @@ use coverly_core::systems::SystemDb;
 use coverly_core::write::{
     group_members, job_targets, later_jobs, list_jobs, new_group_id, undo_group,
     undo_jobs_until_error, undone_jobs, HeldDisks, JobDisks, JobKind, JobSummary, JournalTag,
-    LocationTag, OverwritePolicy,
+    LocationTag, OverwritePolicy, WriteError,
 };
 
 use crate::error::IpcError;
@@ -800,9 +801,11 @@ impl AppState {
     /// How a scan goes: with the settings in use, and what the cache knows of
     /// the archives.
     pub(crate) fn scan_options(&self) -> ScanOptions {
+        let settings = self.settings();
         ScanOptions {
             archive_notes: Some(self.base.cache_dir.join(CACHE_FILE)),
-            ..self.settings().scan_options()
+            not_yet: not_yet_anywhere(&settings.data_dir(&self.base.data_dir)),
+            ..settings.scan_options()
         }
     }
 
@@ -3723,6 +3726,10 @@ impl AppState {
                 "job {job} has nothing left to resume"
             )));
         }
+        // Its card is asked for, and the import stays as it is.
+        if summary.kind == JobKind::Bring {
+            return Err(WriteError::NeedsDevice(job.to_string()).into());
+        }
         check_organize_data_dir(&cfg, &[&plan.source_root, &plan.target_root])?;
         self.check_job_places(&summary)?;
         let guard = self.organize_guard()?;
@@ -3808,6 +3815,10 @@ impl AppState {
             return Err(IpcError::LaterJobs(ids.join(", ")));
         }
         let jobs: Vec<JobSummary> = later.iter().chain(&members).cloned().collect();
+        // Only with its card: none is undone.
+        if let Some(j) = jobs.iter().find(|j| j.kind == JobKind::Bring) {
+            return Err(WriteError::NeedsDevice(j.job.clone()).into());
+        }
         // Every disk of every job, before any is undone.
         for j in &jobs {
             self.check_job_places(j)?;

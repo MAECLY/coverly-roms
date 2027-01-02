@@ -10,7 +10,7 @@ import type {
   DeviceRowSide,
 } from '@/ipc/types';
 import { bringNotes, bringOf, collectionName } from '@/lib/deviceChoice';
-import { cutWhere } from '@/lib/deviceStatus';
+import { cutWhere, isAnother } from '@/lib/deviceStatus';
 import { formatOf } from '@/lib/devices';
 import { formatDate, formatDecimalSize } from '@/lib/format';
 import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
@@ -83,6 +83,13 @@ export function CompareDetail({
     if (row.proof === 'declared') notes.push(t('devices.detail.declared'));
     if (row.proof === 'title') notes.push(t('devices.detail.title'));
   } else if (row.status === 'unsure') notes.push(t('devices.detail.unsure'));
+  else if (row.status === 'changed')
+    notes.push(
+      t(`devices.detail.${row.changed_both ? 'changedBoth' : 'changed'}`, {
+        name,
+      }),
+    );
+  else if (row.was_in_library) notes.push(t('devices.detail.wasInLibrary'));
   else if (row.status === 'unchecked') {
     const { unread_library, unread_device } = row;
     if (!own && unread_device !== null)
@@ -120,8 +127,7 @@ export function CompareDetail({
   const otherThere =
     row.will === 'decide' && !own && !lib?.incomplete && row.instead !== null;
   if (row.will === 'decide') {
-    const known =
-      row.status === 'other-version' || row.status === 'other-format';
+    const known = isAnother(row);
     const why =
       !own && lib?.incomplete
         ? 'broken'
@@ -197,7 +203,7 @@ export function CompareDetail({
     lib !== null &&
     !lib.incomplete &&
     !row.library_offline &&
-    (row.status === 'other-version' || row.status === 'other-format');
+    isAnother(row);
 
   const line = (label: string, side: DeviceRowSide | null) => (
     <>

@@ -13,6 +13,7 @@ use clap::Args;
 use coverly_core::devices::identity::Answers;
 use coverly_core::library::LibraryDb;
 use coverly_core::paths::AppDirs;
+use coverly_core::volumes::shown_path;
 use coverly_core::write::trash::process_trash;
 use coverly_core::write::{
     job_archive_steps, later_jobs, list_jobs, undo_jobs_until_error, ArchiveStep, JobKind,
@@ -20,6 +21,7 @@ use coverly_core::write::{
 };
 
 use crate::device_copy::Writing;
+use crate::device_import::Undone;
 use crate::{print_stdout, table, Failure};
 
 #[derive(Debug, Args)]
@@ -46,8 +48,9 @@ pub struct UndoArgs {
     /// one, and may be written on (only for this command).
     #[arg(long, requires = "job")]
     yes_this_card: bool,
-    /// With --job of a copy to a device: the card that is connected is of
-    /// this device, when Coverly cannot tell (only for this command).
+    /// With --job of a copy to a device, or of an import from one: the card
+    /// that is connected is of this device, when Coverly cannot tell (only for
+    /// this command).
     #[arg(long, value_name = "DEVICE_ID", requires = "job")]
     same_as: Option<String>,
     /// With --job of a copy to a device: undo what is there of it, although
@@ -83,6 +86,13 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
         if !jobs.iter().any(|j| &j.job == job) && undo_kept(args, &dirs.data, job)? {
             return Ok(());
         }
+        let is_import = |j: &&JobSummary| &j.job == job && j.kind == JobKind::Bring;
+        if let Some(j) = jobs.iter().find(is_import) {
+            if j.undone {
+                return Err(fail(WriteError::NothingToUndo));
+            }
+            return undo_in_order(args, &dirs.data, job, 0);
+        }
         if args.same_as.is_some() {
             return Err(Failure::usage(format!(
                 "--same-as is only for a copy to a device, and {} is not one (see --list)",
@@ -90,7 +100,6 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             )));
         }
     }
-    let trash = process_trash();
     let ids = match &args.job {
         Some(id) => {
             // Undoing a job under newer ones that wrote below its folder
@@ -109,34 +118,111 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
                     ids.join(", ")
                 )));
             }
+            // One that came from a card is undone its own way, in its turn.
+            if later.iter().any(|j| j.kind == JobKind::Bring) {
+                return undo_in_order(args, &dirs.data, id, 0);
+            }
             let mut ids: Vec<String> = later.into_iter().map(|j| j.job).collect();
             ids.push(id.clone());
             ids
         }
         None => {
             // The newest not undone. A copy to a device needs its card, so
-            // it is only undone by its name.
-            let last = (jobs.iter()).find(|j| !j.undone && j.kind != JobKind::Device);
+            // it is only undone by its name; what an import kept was told.
+            let undone = |j: &JobSummary| j.undone || j.settled || j.kind == JobKind::Device;
+            let last = (jobs.iter()).find(|j| !undone(j));
             let last = last.ok_or_else(|| fail(WriteError::NothingToUndo))?;
+            // Nor is it passed over, to undo an older one in silence.
+            if last.kind == JobKind::Bring {
+                return Err(fail(format!(
+                    "the last job brought games from a device; undo it with `coverly undo --job \
+                     {}`",
+                    last.job
+                )));
+            }
             vec![last.job.clone()]
         }
     };
+    undo_ids(args, &dirs.data, &jobs, &ids)
+}
+
+/// Undoes `id` after the newer ones over the same folders, the newest first
+/// and each one its own way. It ends at the first one that waits. One that
+/// kept games, and told them, is over.
+fn undo_in_order(args: &UndoArgs, data: &Path, id: &str, depth: usize) -> Result<(), Failure> {
+    let jobs = list_jobs(data).map_err(fail)?;
+    let job = jobs.iter().find(|j| j.job == id && !j.undone);
+    let job = job.ok_or_else(|| fail(WriteError::NothingToUndo))?;
+    let refuse = |later: &[String]| {
+        fail(format!(
+            "newer jobs changed the same folder: {}; undo them first, or pass --include-later to \
+             undo them too",
+            later.join(", ")
+        ))
+    };
+    let mut tries = 0;
+    loop {
+        let later: Vec<String> = match job.kind {
+            JobKind::Bring => match undo_import(args, data, id)? {
+                Undone::Yes => break,
+                Undone::Later(later) => later,
+            },
+            _ => {
+                let later = later_jobs(data, id).map_err(fail)?;
+                if later.is_empty() {
+                    undo_ids(args, data, &jobs, &[id.to_string()])?;
+                    break;
+                }
+                later.into_iter().map(|j| j.job).collect()
+            }
+        };
+        // They only get fewer.
+        if !args.include_later || tries == 1 || depth > jobs.len() {
+            return Err(refuse(&later));
+        }
+        tries += 1;
+        for id in &later {
+            // One may have gone with the others of its import.
+            let now = list_jobs(data).map_err(fail)?;
+            if now.iter().any(|j| &j.job == id && !j.undone) {
+                undo_in_order(args, data, id, depth + 1)?;
+            }
+        }
+    }
+    let now = list_jobs(data).map_err(fail)?;
+    let is_left = |j: &JobSummary| j.job == id && !j.undone && !j.settled;
+    match depth > 0 && now.iter().any(is_left) {
+        true => Err(fail(format!(
+            "{id} could not be undone whole, so the older ones were not undone"
+        ))),
+        false => Ok(()),
+    }
+}
+
+/// Undoes `ids` in that order. None of them is of a card.
+fn undo_ids(
+    args: &UndoArgs,
+    data: &Path,
+    jobs: &[JobSummary],
+    ids: &[String],
+) -> Result<(), Failure> {
+    let trash = process_trash();
     // Every disk of every job, before any is undone.
     let library = args.library_dir.as_deref();
     let undoing = jobs.iter().filter(|j| ids.contains(&j.job));
-    crate::library::check_places(library, &dirs.data, undoing)?;
-    let trashed = trashed_archives(&dirs.data, &ids);
-    let (reports, stopped) = undo_jobs_until_error(&dirs.data, &ids, &*trash);
+    crate::library::check_places(library, data, undoing)?;
+    let trashed = trashed_archives(data, ids);
+    let (reports, stopped) = undo_jobs_until_error(data, ids, &*trash);
     if stopped.is_some() {
         for id in ids
             .iter()
             .filter(|id| !reports.iter().any(|r| r.job == **id))
         {
-            crate::library::note_half_undone(library, &dirs.data, id);
+            crate::library::note_half_undone(library, data, id);
         }
     }
     for r in &reports {
-        crate::library::note_undone(library, &dirs.data, &r.job);
+        crate::library::note_undone(library, data, &r.job);
     }
     let kind_of = |job: &str| {
         jobs.iter()
@@ -154,7 +240,7 @@ pub fn run(args: &UndoArgs) -> Result<(), Failure> {
             JobKind::Structure => structure_text(r),
             JobKind::Covers => covers_text(r),
             // Its own undo tells it.
-            JobKind::Device => String::new(),
+            JobKind::Device | JobKind::Bring => String::new(),
         })
         .collect();
     print_stdout(&text)?;
@@ -166,6 +252,15 @@ fn undo_copy_to_device(args: &UndoArgs, data: &Path, job: &str) -> Result<(), Fa
     on_device(args, data, |db, writing| {
         let same_as = args.same_as.as_deref();
         crate::device_copy::undo(db, job, args.only_what_matches, same_as, writing)
+    })
+}
+
+/// A job that brought games from a card: what has no other copy stays.
+fn undo_import(args: &UndoArgs, data: &Path, job: &str) -> Result<Undone, Failure> {
+    on_device(args, data, |db, w| {
+        // The answer is about the card of the job that was asked for.
+        let same_as = (args.same_as.as_deref()).filter(|_| args.job.as_deref() == Some(job));
+        crate::device_import::undo(db, job, same_as, w.library_dir, w.data_dir, w.cache)
     })
 }
 
@@ -209,6 +304,7 @@ fn kind_name(kind: JobKind) -> &'static str {
         JobKind::Structure => "structure",
         JobKind::Covers => "covers",
         JobKind::Device => "device",
+        JobKind::Bring => "bring",
     }
 }
 
@@ -392,7 +488,14 @@ fn jobs_table(jobs: &[JobSummary]) -> String {
             j.job.clone(),
             kind_name(j.kind).into(),
             j.created_at.clone(),
-            j.root.display().to_string(),
+            match j.device.as_ref().filter(|_| j.kind == JobKind::Bring) {
+                Some(tag) => format!(
+                    "{} (brought from {})",
+                    shown_path(&j.root),
+                    table::one_line(&tag.nickname)
+                ),
+                None => shown_path(&j.root),
+            },
             j.entries.to_string(),
             state.into(),
         ]);

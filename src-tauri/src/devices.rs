@@ -421,6 +421,11 @@ impl From<DeviceError> for IpcError {
             DeviceError::NotFound => IpcError::BadRequest("unknown device or game".into()),
             DeviceError::NotConnected => IpcError::DeviceNotConnected,
             DeviceError::ListLost => IpcError::DeviceListLost,
+            DeviceError::LaterJobs { jobs } => IpcError::LaterJobs(jobs.join(", ")),
+            DeviceError::NoSpace { needed, free, .. } => {
+                IpcError::NoSpace(format!("{needed}/{free}"))
+            }
+            e @ DeviceError::Ended { .. } => IpcError::BadRequest(e.to_string()),
             DeviceError::WasUndoing { .. } => IpcError::DeviceWasUndoing,
             DeviceError::NeedsAnswer(_) | DeviceError::AskAgain => IpcError::DeviceNeedsAnswer,
             DeviceError::NotTheSame | DeviceError::Changed | DeviceError::NotDoneHere { .. } => {
@@ -441,7 +446,9 @@ impl From<DeviceError> for IpcError {
             DeviceError::NoTemplate => IpcError::BadRequest("unknown template".into()),
             DeviceError::BadProfile => IpcError::BadRequest("unknown frontend".into()),
             DeviceError::BadFolder(folder) => IpcError::DeviceBadFolder { folder },
-            DeviceError::BadChoice => IpcError::BadRequest("that cannot be chosen".into()),
+            DeviceError::BadChoice | DeviceError::NotOffered { .. } => {
+                IpcError::BadRequest("that cannot be chosen".into())
+            }
             DeviceError::ChoiceChanged => IpcError::DeviceChoiceChanged,
             DeviceError::Working => IpcError::JobRunning,
             DeviceError::Busy { .. } => IpcError::DeviceJobWaiting,

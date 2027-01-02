@@ -186,6 +186,28 @@ change_back.rs  the undo of a change
 - **`resume_copy` and `undo_copy` refuse these jobs**, and the other way round.
 - **In the app** ([`device_out.rs`](../../src-tauri/src/device_out.rs), [`device_kept.rs`](../../src-tauri/src/device_kept.rs)) a removal and a change use the slot, the question about the card and the panel of a copy; `task` says which one it is. A list is applied by its token, and one that is no longer true comes back instead (`expired`). The games to remove are chosen in the same table with `RowsQuery::there`, and ticked by their ids on the device, so that one that the library does not have can go too.
 
+## How a game comes back to the library
+
+```text
+bring.rs       plan_bring: what comes, where it goes, and why the rest stays
+bring_job.rs   bring_games and resume_bring: a journal (JobKind::Bring) for each location
+bring_undo.rs  undo_bring: takes back what has another copy
+both.rs        plan_both, keep_answers, then_bring: the two directions at once, and the answers
+```
+
+- **Nothing is written on the card,** not even Coverly's own file. Its games are copied, never moved.
+- **Nothing of the library is replaced.** A name that is taken leaves the game out (`NotBrought::NameTaken`), unless the user asks for another name. Only a game of one file, or with a folder of its own, can have one: the tracks of a disc are named in its sheet.
+- **Saves, licences, keys and BIOS files stay,** known by their names, and are counted in the plan. In a folder game the files with names of saves stay too, and the plan warns about it.
+- **Half a game does not come.** The scan lists what opens a game (`.EXE`, `.scummvm`), not its data. If the folder of a game, at any depth below the one of its system, has files of no game that Coverly does not know, it stays and says how many (`NotBrought::OtherFiles`). Saves, licences, pictures and texts do not count.
+- **What the library has is looked for in all of it,** file by file, by the size of the content (`Shelf`): the disc of a playlist and the same game in an archive are found too. `InLibrary` is only said of files read whole; the rest is `MayBeThere`, and `compare --check` reads them (`twins_to_read`).
+- **What is shown is what comes.** `BringOrder.stamp` is the one of the plan; if the card or the library changed since, nothing is written (`ChoiceChanged`).
+- **The library does not list a game until it is whole.** `not_yet` gives the scan the files of an import that did not end, and it leaves them out. If an import ended and had to keep half a game, because its bytes are nowhere else, that half stays out too, until the missing files are there or what came is another thing. It needs the journal: once that one is pruned, the half is listed.
+- **It needs its card, held.** The generic ways of going on and undoing refuse a `Bring` job (`WriteError::NeedsDevice`).
+- **The undo never deletes the only copy.** Before a file goes, its bytes are found on the card or elsewhere in the library. If they are nowhere else, or the file changed, the game stays and is told. If the disk that should have them is away, it waits and can be undone again. What a cut left set aside gets its name back before anything is looked at.
+- **An undo that ended does not stop the older ones,** also with games that stay: the journal says so (`Op::BringSettled`).
+- **The path of the library's disk is not part of who it is** either. If that disk comes back elsewhere, the import goes on or is undone there (`find_location`), and the journal keeps the paths of its header.
+- **Both ways** is a copy first and an import after it, each with its own journal. The import is planned again after the copy and does not run if the copy stopped or the plan is another one. Every conflict has an answer, and without one each side stays as it is. An answer for a kind is for the games that offer it, and an error only if none does; one said of a game that does not offer it is always an error. The preview writes the answers in temporary tables and never in the library (`shadow_answers`). `change` and `remove` are not done there: they have their own preview.
+
 ## The formats of a disk
 
 `devices_images.rs` runs by itself on each format in CI (the `disks` jobs), on image files: [`device-copy-loop.sh`](../../scripts/dev/device-copy-loop.sh) on Linux, [`device-copy-vhd.ps1`](../../scripts/dev/device-copy-vhd.ps1) on Windows and [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh) on macOS. `COVERLY_IMAGES_KINDS` says which ones. A system that lacks a format fails and says what it lacks.
@@ -226,5 +248,9 @@ change_back.rs  the undo of a change
 ## Limits
 
 - Tried on folders, synthetic files and disk images only: no console has been tried yet. [`scripts/dev/check-device.sh`](../../scripts/dev/check-device.sh) is the first check on a spare card; with `--ficha` it tries its own file too, and [`check-device-copy.sh`](../../scripts/dev/check-device-copy.sh) a copy. [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh) writes it on FAT32 and exFAT images (macOS).
+- A game that came from a card has no record of what both sides had then. If it changes on the console later, it is told as another version, and not as «changed».
+- The files of an import that stopped are on the disk of the library. Coverly does not list them, and another program sees them.
+- Covers do not come, and a cover that is not the library's is only counted. An older Coverly can prune the journal of an import, and then it cannot be undone.
+- If Coverly is closed between the end of an undo and its last note in the database, the library's game does not get back its place in the choice of the device. No file is lost.
 - What the comparison cannot tell yet is listed in [TODO](../../TODO.md), block 4.
 - Scale: 12,000 games on each side, `src-tauri/tests/devices_scale.rs`, and `crates/coverly-core/tests/devices_copy_scale.rs` for the copy; figures in the [tracker](../TRACKER.md).

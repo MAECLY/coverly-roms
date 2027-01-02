@@ -6,9 +6,12 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
-use super::choice::{pick_what_is_there, unpick_what_was_there};
+use super::bring::BesideGame;
+use super::choice::{
+    leave_its_place, pick_what_is_there, take_its_place_again, unpick_what_was_there,
+};
 use super::compare::{
     checksums, compare, GamePair, PairHints, PairState, Proof, SideFile, SideGame, Whole,
 };
@@ -159,7 +162,7 @@ impl Proof {
     }
 }
 
-fn device_side(g: &KeptGame, dats: &dyn DatLookup) -> SideGame {
+pub(super) fn device_side(g: &KeptGame, dats: &dyn DatLookup) -> SideGame {
     let files = (g.files.iter())
         .map(|f| SideFile {
             rel_path: f.rel_path.clone(),
@@ -207,7 +210,7 @@ fn named(mut game: SideGame, dats: &dyn DatLookup) -> SideGame {
 
 /// The library's games of `systems` that are there, with what is known of
 /// their files as they are now.
-fn library_games(
+pub(super) fn library_games(
     db: &LibraryDb,
     systems: &HashSet<&str>,
     dats: &dyn DatLookup,
@@ -301,6 +304,18 @@ pub fn check_files(
     env: &ReadEnv,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<String, DeviceError> {
+    check_files_with(db, device_game_id, &[], env, progress)
+}
+
+/// [`check_files`], and the games `also` of the library: what was not read
+/// whole of them.
+pub fn check_files_with(
+    db: &mut LibraryDb,
+    device_game_id: &str,
+    also: &[String],
+    env: &ReadEnv,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<String, DeviceError> {
     let storage_id: String = (db.conn())
         .query_row(
             "SELECT storage_id FROM device_games WHERE id = ?1 AND missing_since IS NULL",
@@ -332,6 +347,18 @@ pub fn check_files(
         let only = only_track(&game.system_id, library.iter().map(|t| &*t.rel_path));
         library.iter_mut().for_each(|t| t.only_track = only);
         todo.extend(library);
+    }
+    for id in also.iter().filter(|id| game.game_id.as_ref() != Some(id)) {
+        let mut library = library_whole(db, id, env)?;
+        let only = only_track(&game.system_id, library.iter().map(|t| &*t.rel_path));
+        library.iter_mut().for_each(|t| t.only_track = only);
+        let read = |t: &ToRead| {
+            let known = t.known.iter().flat_map(|k| &k.items);
+            known
+                .into_iter()
+                .any(|e| matches!(e, Evidence::Full { .. }))
+        };
+        todo.extend(library.into_iter().filter(|t| !read(t)));
     }
     let total = todo.iter().map(|t| t.size).sum();
     let mut done = 0;
@@ -369,36 +396,96 @@ pub(super) fn read_and_keep(
     if !still_there(db, storage_id, env, path)? {
         return Err(DeviceError::Changed);
     }
+    let crc32 = match crc {
+        Evidence::Full { crc32, .. } => crc32,
+        _ => 0,
+    };
+    note_evidence(system, t, crc)?.store(db.conn(), &Rows::Card(storage_id))?;
+    Ok(crc32)
+}
+
+/// What is known of a file, to be stored.
+pub(super) struct Noted {
+    root: Option<String>,
+    rel_path: String,
+    size: i64,
+    mtime_ns: i64,
+    json: Option<String>,
+}
+
+/// Which rows of a file of a card: a disc of two lists has one in each game.
+pub(super) enum Rows<'a> {
+    /// All of this card, which takes longer the more games it has.
+    Card(&'a str),
+    /// The ones of these games of the card.
+    Games(&'a [String]),
+}
+
+/// The checksum `full` of a file with what its kind says, for which it is
+/// opened only if it was not known. Nothing is stored.
+pub(super) fn note_evidence(system: &str, t: ToRead, full: Evidence) -> Result<Noted, DeviceError> {
     let mut known = match t.known.filter(FileEvidence::is_read) {
         Some(known) => known,
         None => learn_file(&t.at, system, t.size, t.mtime_ns, t.only_track)?
             .ok_or(DeviceError::Changed)?,
     };
     known.items.retain(|e| !matches!(e, Evidence::Full { .. }));
-    let crc32 = match crc {
-        Evidence::Full { crc32, .. } => crc32,
-        _ => 0,
-    };
-    known.items.push(crc);
-    let json = evidence_json(&Some(known))?;
-    let size = i64::try_from(t.size).unwrap_or(i64::MAX);
-    match t.root {
-        // A disc of two lists has a row in each.
-        None => db.conn().execute(
-            "UPDATE device_files SET evidence_json = ?1, evidence_from = 'read'
-                 WHERE rel_path = ?2 AND size = ?3 AND mtime_ns = ?4 AND device_game_id IN
-                   (SELECT id FROM device_games WHERE storage_id = ?5)",
-            params![json, t.rel_path, size, t.mtime_ns, storage_id],
-        )?,
-        Some(root) => db.conn().execute(
-            "INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
-                 SELECT id, ?2, ?3, ?4, ?1 FROM roots WHERE id = ?5
-                 ON CONFLICT (root_id, rel_path) DO UPDATE SET size = excluded.size,
-                   mtime_ns = excluded.mtime_ns, evidence_json = excluded.evidence_json",
-            params![json, t.rel_path, size, t.mtime_ns, root],
-        )?,
-    };
-    Ok(crc32)
+    known.items.push(full);
+    Ok(Noted {
+        json: evidence_json(&Some(known))?,
+        size: i64::try_from(t.size).unwrap_or(i64::MAX),
+        root: t.root,
+        rel_path: t.rel_path,
+        mtime_ns: t.mtime_ns,
+    })
+}
+
+impl Noted {
+    /// Stores it: of a file of the card in `rows`, if they still say that it
+    /// is that one.
+    pub(super) fn store(&self, conn: &Connection, rows: &Rows<'_>) -> Result<(), DeviceError> {
+        let (json, rel, size, mtime) = (&self.json, &self.rel_path, self.size, self.mtime_ns);
+        if let Some(root) = &self.root {
+            conn.prepare_cached(
+                "INSERT INTO file_evidence (root_id, rel_path, size, mtime_ns, evidence_json)
+                   SELECT id, ?2, ?3, ?4, ?1 FROM roots WHERE id = ?5
+                   ON CONFLICT (root_id, rel_path) DO UPDATE SET size = excluded.size,
+                     mtime_ns = excluded.mtime_ns, evidence_json = excluded.evidence_json",
+            )?
+            .execute(params![json, rel, size, mtime, root])?;
+            return Ok(());
+        }
+        match rows {
+            Rows::Card(storage) => {
+                conn.prepare_cached(
+                    "UPDATE device_files SET evidence_json = ?1, evidence_from = 'read'
+                       WHERE rel_path = ?2 AND size = ?3 AND mtime_ns = ?4 AND device_game_id IN
+                         (SELECT id FROM device_games WHERE storage_id = ?5)",
+                )?
+                .execute(params![json, rel, size, mtime, storage])?;
+            }
+            Rows::Games(games) => {
+                let mut one = conn.prepare_cached(
+                    "UPDATE device_files SET evidence_json = ?1, evidence_from = 'read'
+                       WHERE device_game_id = ?5 AND rel_path = ?2 AND size = ?3
+                         AND mtime_ns = ?4",
+                )?;
+                for game in *games {
+                    one.execute(params![json, rel, size, mtime, game])?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The locations that are connected, and where.
+pub(super) fn connected_roots(
+    db: &LibraryDb,
+    env: &ReadEnv,
+) -> Result<HashMap<String, PathBuf>, DeviceError> {
+    let all = db.roots(env.resolver)?.into_iter();
+    Ok(all.filter_map(|r| Some((r.id, r.path?))).collect())
 }
 
 /// The files of a game of the library whose location is connected.
@@ -407,10 +494,16 @@ pub(super) fn library_whole(
     id: &str,
     env: &ReadEnv,
 ) -> Result<Vec<ToRead>, DeviceError> {
-    let roots: HashMap<String, PathBuf> = (db.roots(env.resolver)?.into_iter())
-        .filter_map(|r| Some((r.id, r.path?)))
-        .collect();
-    let mut query = db.conn().prepare(
+    library_files(db, id, &connected_roots(db, env)?)
+}
+
+/// [`library_whole`], with the locations already found.
+pub(super) fn library_files(
+    db: &LibraryDb,
+    id: &str,
+    roots: &HashMap<String, PathBuf>,
+) -> Result<Vec<ToRead>, DeviceError> {
+    let mut query = db.conn().prepare_cached(
         "SELECT f.root_id, f.rel_path, f.size, f.mtime_ns, e.evidence_json
          FROM files f LEFT JOIN file_evidence e ON e.root_id = f.root_id
            AND e.rel_path = f.rel_path AND e.size = f.size AND e.mtime_ns = f.mtime_ns
@@ -502,4 +595,69 @@ pub fn pair_by_hand(
     )?;
     tx.commit()?;
     Ok(())
+}
+
+/// The game `id` of the card is `new` from now on, which came from it, and not
+/// the one it was beside. What the pair is, [`pair_games`] says after it. Once
+/// it is so, doing it again changes nothing that the user said since.
+pub(super) fn pass_to(
+    tx: &Transaction<'_>,
+    id: &str,
+    beside: &BesideGame,
+    new: &str,
+) -> Result<(), DeviceError> {
+    // An update that came into the folder of its game is no other game.
+    if beside.game == new {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE device_games SET game_id = ?2, by_user = 0, proof = NULL, whole = NULL,
+           facts = NULL, relation = 'unsure' WHERE id = ?1 AND game_id = ?3",
+        params![id, new, beside.game],
+    )?;
+    // Somebody may have compared them before this: then it is that one already.
+    let is_it: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM device_games WHERE id = ?1 AND game_id = ?2)",
+        [id, new],
+        |r| r.get(0),
+    )?;
+    if is_it {
+        leave_its_place(tx, &device_of(tx, id)?, beside, new)?;
+    }
+    Ok(())
+}
+
+/// What came of it is not in the library any more: it is beside the one of
+/// before again.
+pub(super) fn pass_back(
+    tx: &Transaction<'_>,
+    id: &str,
+    beside: &BesideGame,
+) -> Result<(), DeviceError> {
+    let is_free: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM device_games g WHERE g.id = ?1 AND NOT EXISTS (
+                          SELECT 1 FROM games o WHERE o.id = g.game_id AND o.missing_since IS NULL))
+            AND EXISTS (SELECT 1 FROM games WHERE id = ?2 AND missing_since IS NULL)",
+        [id, &beside.game],
+        |r| r.get(0),
+    )?;
+    if !is_free {
+        return Ok(());
+    }
+    // Without the user's word, the comparison says it again.
+    tx.execute(
+        "UPDATE device_games SET game_id = iif(?3, ?2, NULL), by_user = ?3, proof = NULL,
+           whole = NULL, facts = NULL, relation = iif(?3, 'unsure', NULL) WHERE id = ?1",
+        params![id, beside.game, beside.by_user],
+    )?;
+    take_its_place_again(tx, &device_of(tx, id)?, beside)
+}
+
+fn device_of(tx: &Transaction<'_>, id: &str) -> Result<String, DeviceError> {
+    Ok(tx.query_row(
+        "SELECT s.device_id FROM device_games g JOIN device_storages s ON s.id = g.storage_id
+         WHERE g.id = ?1",
+        [id],
+        |r| r.get(0),
+    )?)
 }

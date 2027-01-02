@@ -293,7 +293,12 @@ pub fn run(args: &FillArgs) -> Result<(), Failure> {
         }
     }
     let db = SystemDb::builtin();
-    let scan = scan_library(&root, profile, &db, &s.scan_options());
+    let scan = scan_library(
+        &root,
+        profile,
+        &db,
+        &crate::settings::scan_options(s, args.data_dir.as_deref()),
+    );
     let art = resolve_art(&scan, profile, &db, &media);
     let elsewhere = plan_covers(&root, &art).moves.len();
     let mention = || {

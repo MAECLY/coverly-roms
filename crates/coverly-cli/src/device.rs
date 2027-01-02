@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::{Args, Subcommand};
 use coverly_core::cache::Cache;
 use coverly_core::dedupe::source::CacheDats;
+use coverly_core::devices::bring::twins_to_read;
 use coverly_core::devices::card_file::{
     delete_card_file, look_at_card_file, update_card_file, How, WriteEnv,
 };
@@ -24,7 +25,7 @@ use coverly_core::devices::follow::{evaluate, followed_collections, needs_art, A
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::kept::{confirm_answer, index_entries, store_read, Stored};
-use coverly_core::devices::pairs::{check_files, pair_by_hand, pair_games};
+use coverly_core::devices::pairs::{check_files_with, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
 use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv};
 use coverly_core::devices::space::Versions;
@@ -42,9 +43,11 @@ use coverly_core::systems::SystemDb;
 use coverly_core::translate::EmulatorId;
 use coverly_core::utc_date;
 use coverly_core::volumes::OsVolumeResolver;
+use coverly_core::write::same_written;
 use serde_json::json;
 
 use crate::device_choice::{self, MissingArgs, PickArgs, RulesArgs};
+use crate::device_import::{self, ImportArgs};
 use crate::device_remove::{self, ChangeArgs, KeptArgs, RemoveArgs};
 use crate::device_sync::{self, SyncArgs};
 use crate::device_template::{self, TemplateCommand};
@@ -58,8 +61,9 @@ use crate::{print_stdout, table, Failure};
 /// Consoles and cards: what each one has, compared with the library. These
 /// commands change Coverly's database. On the device, `sync --apply` adds
 /// games and never replaces nor deletes any, `remove --apply` and `change
-/// --apply` take off only the ones that are said, and Coverly's own file is
-/// written with `card-file --apply` or `compare --update-card-file`.
+/// --apply` take off only the ones that are said, `import` writes nothing
+/// there, and Coverly's own file is written with `card-file --apply` or
+/// `compare --update-card-file`.
 #[derive(Debug, Args)]
 pub struct DeviceArgs {
     /// Folder of the library database (default: the app's).
@@ -91,6 +95,9 @@ enum DeviceCommand {
     Pick(PickArgs),
     /// Show what a copy to a device would write, and copy it with --apply.
     Sync(SyncArgs),
+    /// Bring to the library games that are on a device. Nothing on the device
+    /// changes.
+    Import(ImportArgs),
     /// Take games off a device. What the library does not have is copied to
     /// this computer first.
     Remove(RemoveArgs),
@@ -189,7 +196,8 @@ struct CompareArgs {
     /// Only the games of this system.
     #[arg(long, value_name = "SYSTEM_ID")]
     system: Option<String>,
-    /// Read whole, on both sides, the games shown that are in both.
+    /// Read whole, on both sides, the games shown that are in both, and the
+    /// ones of the device that the library may have.
     #[arg(long, conflicts_with = "stored")]
     check: bool,
     /// Show the last read, without looking at the device.
@@ -299,6 +307,7 @@ pub fn run(args: &DeviceArgs) -> Result<(), Failure> {
         DeviceCommand::CardFile(a) => card_file(&mut db, &dir, &cache()?, a),
         DeviceCommand::Pick(a) => device_choice::pick(&mut db, &cache()?, a),
         DeviceCommand::Sync(a) => device_sync::sync(&mut db, &dir, &cache()?, a),
+        DeviceCommand::Import(a) => device_import::import(&mut db, &dir, &cache()?, a),
         DeviceCommand::Remove(a) => device_remove::remove(&mut db, &dir, &cache()?, a),
         DeviceCommand::Change(a) => device_remove::change(&mut db, &dir, &cache()?, a),
         DeviceCommand::Kept(a) => device_remove::kept(&db, &dir, a),
@@ -325,6 +334,7 @@ pub(crate) fn failure(e: DeviceError) -> Failure {
         | DeviceError::NoTemplate
         | DeviceError::BadProfile
         | DeviceError::BadFolder(_)
+        | DeviceError::NotOffered { .. }
         | DeviceError::BadChoice => 2,
         _ => 1,
     };
@@ -1033,18 +1043,25 @@ fn compare(
                 answers: &answers,
                 cancel: &AtomicBool::new(false),
             };
-            let both: Vec<RowSide> = (rows(db, &target.id, &query)?.rows.into_iter())
-                .filter(|r| r.library.is_some())
-                .filter_map(|r| r.device)
+            // And the ones with no pair that the library may have.
+            let now = device(db, &args.id)?;
+            let mut twins = twins_to_read(db, &now).map_err(failure)?;
+            let both: Vec<(RowSide, Vec<String>)> = (rows(db, &target.id, &query)?.rows)
+                .into_iter()
+                .filter_map(|r| {
+                    let (paired, game) = (r.library.is_some(), r.device?);
+                    let twin = twins.remove(&game.id);
+                    (paired || twin.is_some()).then(|| (game, twin.unwrap_or_default()))
+                })
                 .collect();
-            for (i, game) in both.iter().enumerate() {
+            for (i, (game, also)) in both.iter().enumerate() {
                 eprintln!(
                     "checking {}/{} {}",
                     i + 1,
                     both.len(),
                     one_line(&game.title)
                 );
-                check_files(db, &game.id, &env, &mut |_, _| {}).map_err(failure)?;
+                check_files_with(db, &game.id, also, &env, &mut |_, _| {}).map_err(failure)?;
             }
             let dats = CacheDats::new(cache, &systems);
             pair_games(db, &target.id, &dats).map_err(failure)?;
@@ -1143,6 +1160,52 @@ fn rows(db: &LibraryDb, id: &str, query: &RowsQuery) -> Result<DeviceRows, Failu
     device_rows(db, id, &offline, &query).map_err(failure)
 }
 
+/// The games of the device that were said, each one once: by its path on the
+/// card, by its id there or by the one of its game in the library.
+pub(crate) fn find_games(
+    rows: &[DeviceRow],
+    said: &[String],
+    device: &str,
+) -> Result<Vec<String>, Failure> {
+    let mut games: Vec<String> = Vec::new();
+    for said in said {
+        let mut found = false;
+        let mut of_path: Vec<&str> = Vec::new();
+        for row in rows {
+            let Some(there) = &row.device else { continue };
+            let of_library = row.library.as_ref().is_some_and(|l| l.id == *said);
+            let is_path = same_written(&there.rel_path, said);
+            if there.id != *said && !is_path && !of_library {
+                continue;
+            }
+            found = true;
+            if is_path && !of_path.contains(&&*there.id) {
+                of_path.push(&there.id);
+            }
+            if !games.contains(&there.id) {
+                games.push(there.id.clone());
+            }
+        }
+        // A Linux card can have both, and they are seen as one.
+        if of_path.len() > 1 {
+            return Err(Failure::usage(format!(
+                "{} games of the device have the path {}, with its accents written in another \
+                 way; say which one by its id: {}",
+                of_path.len(),
+                one_line(said),
+                of_path.join(", ")
+            )));
+        }
+        if !found {
+            return Err(Failure::usage(format!(
+                "no game {} on the device; see `coverly device compare {device} --json`",
+                one_line(said)
+            )));
+        }
+    }
+    Ok(games)
+}
+
 /// The same, compared again if the library changed since the last time.
 pub(crate) fn rows_now(
     db: &mut LibraryDb,
@@ -1221,6 +1284,15 @@ fn how(r: &DeviceRow) -> String {
     }
     if cut(&r.device) {
         out.push("seems cut on the device".into());
+    }
+    if r.status == Status::Changed {
+        out.push(match r.changed_both {
+            true => "Coverly copied it, and both changed since".into(),
+            false => "Coverly copied it, and it changed there since".into(),
+        });
+    }
+    if r.was_in_library {
+        out.push("it was in the library, and is not any more".into());
     }
     if r.odd_sheet {
         out.push("its disc list names files that are not in its folder".into());

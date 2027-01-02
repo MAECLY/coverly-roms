@@ -1994,6 +1994,7 @@ describe('wire contract', () => {
       'both',
       'brings',
       'by_user',
+      'changed_both',
       'collection',
       'device',
       'for_ra',
@@ -2012,6 +2013,7 @@ describe('wire contract', () => {
       'system_id',
       'unread_device',
       'unread_library',
+      'was_in_library',
       'whole',
       'will',
     ] satisfies (keyof DeviceRow)[]);

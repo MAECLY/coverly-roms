@@ -23,7 +23,8 @@ use super::space::{device_space_needed, Going, Space};
 use super::view::{matching, whole, DeviceRow, RowsQuery, Status, Will};
 use super::whole::extension;
 use super::{
-    inside, is_aside, list_dir, real_dir, real_file, Device, DeviceError, NoWay, PlaceRole,
+    inside, is_aside, list_dir, real_dir, real_file, snapshot, Device, DeviceError, NoWay,
+    PlaceRole,
 };
 use crate::archive::{file_entries, open_archive, ContainerKind, Limits};
 use crate::consoles::never_travels;
@@ -295,6 +296,7 @@ impl DevicePlan {
 }
 
 /// What a plan needs to know besides the database.
+#[derive(Clone, Copy)]
 pub struct PlanQuery<'a> {
     pub systems: &'a SystemDb,
     pub resolver: &'a dyn VolumeResolver,
@@ -352,7 +354,7 @@ pub(super) fn plan_with(
 ) -> Result<DevicePlan, DeviceError> {
     let storage = device.storages.first().ok_or(DeviceError::NotFound)?;
     // The rows and what is planned of them are of one moment.
-    let _snapshot = db.conn().unchecked_transaction()?;
+    let _snapshot = snapshot(db.conn())?;
     let mut ids = db.conn().prepare_cached("SELECT id FROM roots")?;
     let offline: HashSet<String> = (ids.query_map([], |r| r.get::<_, String>(0))?)
         .filter(|id| !id.as_ref().is_ok_and(|id| q.roots.contains_key(id)))
@@ -513,6 +515,46 @@ pub(super) fn plan_with(
         space,
         stamp: stamp(all.iter().map(String::as_str)),
     })
+}
+
+/// How many games of `rows` have on the card a cover that Coverly did not
+/// leave, where the one of the library would go. It opens none.
+pub(super) fn with_other_cover(
+    db: &LibraryDb,
+    device: &Device,
+    card: &Path,
+    systems: &SystemDb,
+    rows: &[DeviceRow],
+) -> Result<usize, DeviceError> {
+    let storage = device.storages.first().ok_or(DeviceError::NotFound)?;
+    let folders = Folders::of(db, device, card, systems)?;
+    if NoPictures::of(&folders.profile, card).is_some() {
+        return Ok(0);
+    }
+    let slots = Slots::of(&folders.profile, card);
+    let mut names = Names::new(card, None);
+    let mut query = (db.conn()).prepare_cached(
+        "SELECT rel_path FROM device_left WHERE storage_id = ?1 AND part = 'art'",
+    )?;
+    let ours: HashSet<String> = (query.query_map([&storage.id], |r| r.get::<_, String>(0))?)
+        .map(|rel| rel.map(|rel| name_key(&rel)))
+        .collect::<rusqlite::Result<_>>()?;
+    let mut count = 0;
+    for row in rows {
+        let Some((there, _)) = row.device.as_ref().zip(row.library.as_ref()) else {
+            continue;
+        };
+        let is_dir = names.at(&there.rel_path).is_some_and(|(_, dir)| dir);
+        let Some(shown) = Shown::of(&folders, &row.system_id, &there.rel_path, is_dir) else {
+            continue;
+        };
+        let places = shown.places(&slots, systems);
+        let mut covers = (places.iter()).filter(|(spec, _)| spec.media == Media::Cover);
+        let is_theirs =
+            covers.any(|(_, to)| names.has_picture(to) && !ours.contains(&name_key(to)));
+        count += usize::from(is_theirs);
+    }
+    Ok(count)
 }
 
 /// The games of the rows with something to do.
@@ -1317,12 +1359,12 @@ impl Planner<'_> {
 }
 
 /// Whether files of this extension need others beside them.
-fn is_sheet(ext: &str) -> bool {
+pub(super) fn is_sheet(ext: &str) -> bool {
     is_list_extension(ext) || ext == "ccd"
 }
 
 /// Whether the archive `rel` has nothing that stays, going by its list.
-fn only_games(root: &Path, rel: &str, system: Option<&System>) -> Left<()> {
+pub(super) fn only_games(root: &Path, rel: &str, system: Option<&System>) -> Left<()> {
     if !matches!(&*extension(rel), "zip" | "7z" | "rar") {
         return Ok(());
     }

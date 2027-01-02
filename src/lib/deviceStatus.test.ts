@@ -43,6 +43,8 @@ const same = (
   instead: null,
   for_ra: null,
   held_since: null,
+  changed_both: false,
+  was_in_library: false,
   both: null,
   ...over,
 });
@@ -105,6 +107,7 @@ describe('statusText', () => {
   it.each([
     ['other-format', 'otherFormat'],
     ['other-version', 'otherVersion'],
+    ['changed', 'changed'],
     ['unsure', 'unsure'],
     ['only-library', 'onlyLibrary'],
     ['only-device', 'onlyDevice'],

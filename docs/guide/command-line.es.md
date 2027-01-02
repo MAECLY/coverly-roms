@@ -91,7 +91,7 @@ coverly device add /Volumes/TARJETA --name "Mi Anbernic"       # una tarjeta o c
 coverly device list                                           # tus dispositivos, conectados o no
 coverly device compare ID                                     # lo lee y muestra sus juegos junto a los de la biblioteca
 coverly device compare ID --status only-library               # lo que no tiene
-coverly device compare ID --check --system gba                # lee enteros, en los dos sitios, los juegos que están en ambos
+coverly device compare ID --check --system gba                # lee enteros, en los dos sitios, los juegos que están en ambos y los que quizá tenga tu biblioteca
 coverly device pair ID GAME_ID GAME_ID_BIBLIOTECA             # estos dos son el mismo juego
 coverly device pick ID --system gba                           # elige qué va en él y mira si cabe; no se copia nada
 coverly device pick ID --collection "Para el tren"             # sigue una colección: van sus juegos, también los que entren después
@@ -100,6 +100,8 @@ coverly device sync ID                                        # lo lee y enseña
 coverly device sync ID --apply --yes-this-card                # lo copia, con sus carátulas: solo archivos nuevos, sin cambiar ni borrar nada de allí
 coverly device remove ID --game roms/gba/Juego.gba            # enseña qué borraría y qué guardaría quitar un juego; --apply lo hace
 coverly device change ID --game roms/gba/Juego.zip            # lo mismo, para tener la versión de la biblioteca en vez de la de allí
+coverly device import ID                                      # enseña los juegos que solo tiene el dispositivo; --all --apply los trae a la biblioteca
+coverly device sync ID --both-ways                            # en los dos sentidos: qué iría, qué vendría y qué necesita respuesta
 coverly device kept                                           # qué guarda este ordenador de los juegos que salieron de una tarjeta
 coverly device missing ID --take updates,dlc                  # elige las actualizaciones y los DLC que les faltan a sus juegos
 coverly device rules ID --skip dlc                            # qué va con cada juego; con --system o --game, con esos
@@ -217,6 +219,28 @@ la copia falla. Las dos órdenes necesitan `--yes-this-card` igual que `sync`,
 siguen con `device sync ID --apply --resume ID_TRABAJO` y se deshacen con
 `coverly undo --job ID_TRABAJO --yes-this-card`. Terminan con 1 si algún juego
 se quedó como estaba, y con 3 si el dispositivo no está.
+**`device import`:** copia juegos del dispositivo a tu biblioteca. En el
+dispositivo no cambia nada y en la biblioteca no se sustituye nada. Sin `--apply`
+solo los muestra. `--game` es la ruta de un juego en la tarjeta, o su id (se puede
+repetir), y `--all` son todos los que solo tiene el dispositivo.
+`--also-incomplete` trae los que parecen incompletos, y `--other-name JUEGO`
+añade el nombre del dispositivo a uno cuyo nombre ya está ocupado. Partidas,
+licencias, claves y BIOS se quedan en el dispositivo, y las carátulas no vienen.
+Un juego con archivos en su carpeta que Coverly no conoce también se queda, y dice
+cuántos son: quizá no funcione sin ellos. Si la biblioteca quizá tiene un juego,
+`device compare --check` lee los dos y lo dice. Si se detiene, sigue con `--apply
+--resume ID_TRABAJO`, y se deshace con `coverly undo --job ID_TRABAJO`, también si
+el sistema conecta la tarjeta o el disco de la biblioteca con otro nombre: hace
+falta la tarjeta, y un juego sin otra copia se queda. Lista los juegos que no
+vinieron, y acaba con 1 si hay alguno. Los que la biblioteca ya tiene, también en
+otro formato, salen en la lista pero no cuentan. Acaba con 0 si no había nada que
+traer, y con 3 si el dispositivo no está.
+**`device sync --both-ways`:** copia lo que elegiste y después trae lo que digan
+tus respuestas. Sin respuestas enseña en qué no coinciden los dos lados, y cada
+juego se queda como está. `--answer only-device=bring` es para todos los de un
+tipo, y `--answer-game JUEGO=leave` para uno. Los de un tipo que no pueden venir
+salen con el motivo, y los demás vienen. Si la copia se detiene, no se trae
+nada. Sustituir y quitar juegos no se hace aquí: muestra la orden que lo hace.
 **`device kept`:** las copias que hacen falta para deshacer. `--empty --apply`
 las borra para siempre, menos las que no tienen otra copia: esas necesitan
 también `--also-only-copies`. `--job ID_TRABAJO` para algunas.

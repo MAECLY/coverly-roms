@@ -8,6 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
+use super::changed::tell_what_was_left;
 use super::choice::{
     load_rules, pick_in, resolve, ChoicePart, GameAnswer, Goes, Picked, Rules, Take,
 };
@@ -40,6 +41,8 @@ pub enum Status {
     Same,
     OtherFormat,
     OtherVersion,
+    /// Coverly left it there, and its bytes are others now: they were read.
+    Changed,
     Unsure,
     OnlyLibrary,
     OnlyDevice,
@@ -49,11 +52,12 @@ pub enum Status {
 }
 
 impl Status {
-    pub const ALL: [Status; 8] = [
+    pub const ALL: [Status; 9] = [
         Status::Incomplete,
         Status::Same,
         Status::OtherFormat,
         Status::OtherVersion,
+        Status::Changed,
         Status::Unsure,
         Status::OnlyLibrary,
         Status::OnlyDevice,
@@ -66,6 +70,7 @@ impl Status {
             Status::Same => "same",
             Status::OtherFormat => "other-format",
             Status::OtherVersion => "other-version",
+            Status::Changed => "changed",
             Status::Unsure => "unsure",
             Status::OnlyLibrary => "only-library",
             Status::OnlyDevice => "only-device",
@@ -248,6 +253,10 @@ pub struct DeviceRow {
     pub for_ra: Option<String>,
     /// When it was seen that the user had removed it there, or `instead`.
     pub held_since: Option<i64>,
+    /// Of a changed one: the library's is not what was left there either.
+    pub changed_both: bool,
+    /// Only there: Coverly left it, and the library has it no more.
+    pub was_in_library: bool,
 }
 
 impl DeviceRow {
@@ -630,6 +639,8 @@ pub(super) fn matching(
             instead: None,
             for_ra: None,
             held_since: None,
+            changed_both: false,
+            was_in_library: false,
         });
     }
     for lib in library.values() {
@@ -687,8 +698,12 @@ pub(super) fn matching(
             instead: None,
             for_ra: None,
             held_since: None,
+            changed_both: false,
+            was_in_library: false,
         });
     }
+
+    tell_what_was_left(db.conn(), &device.id, &mut rows)?;
 
     // The systems the user turned off are not compared.
     let off: HashSet<String> = (db.device_systems(device_id)?.into_iter())
@@ -981,13 +996,16 @@ fn decide(
 
 /// The games of the library that Coverly left on a device, and that are still
 /// there with their size. What was read of them says if they are the same.
+///
+/// `CROSS JOIN` keeps the order, each table by its key. On its own, SQLite
+/// tried every file that was left with every game: 47 s with 12,000.
 pub(super) fn left_there(conn: &Connection, device: &str) -> Result<HashSet<String>, DeviceError> {
     let mut query = conn.prepare_cached(
-        "SELECT l.game_id FROM device_left l
-         JOIN device_storages s ON s.id = l.storage_id
-         JOIN device_games g ON g.storage_id = l.storage_id AND g.missing_since IS NULL
-         JOIN device_files f ON f.device_game_id = g.id AND f.rel_path = l.rel_path
-           AND f.size = l.size
+        "SELECT l.game_id FROM device_storages s
+         CROSS JOIN device_games g ON g.storage_id = s.id AND g.missing_since IS NULL
+         CROSS JOIN device_files f ON f.device_game_id = g.id
+         CROSS JOIN device_left l ON l.storage_id = g.storage_id AND l.rel_path = f.rel_path
+           AND l.size = f.size
          WHERE s.device_id = ?1 AND l.part = 'rom' AND l.verified = 1
            AND l.game_id IS NOT NULL",
     )?;
@@ -1142,26 +1160,38 @@ pub fn decide_games(
             continue;
         }
         out.done += 1;
-        match decision {
-            // It is not there: what goes is the other one.
-            Decision::KeepTheirs if r.device.is_none() => tx
-                .prepare_cached("DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2")?
-                .execute([device_id, id])?,
-            _ => tx
-                .prepare_cached(
-                    "INSERT INTO device_picks (device_id, game_id, take, as_is, beside)
-                       VALUES (?1, ?2, 1, ?3, 1 - ?3)
-                     ON CONFLICT (device_id, game_id) DO UPDATE
-                       SET take = 1, as_is = excluded.as_is, beside = excluded.beside",
-                )?
-                .execute(params![device_id, id, decision == Decision::KeepTheirs])?,
-        };
+        decide_one(&tx, device_id, id, r.device.is_some(), decision)?;
     }
     if let Some(shown) = seen {
         out.seen = Some(now(&shown)?);
     }
     tx.commit()?;
     Ok(out)
+}
+
+/// Writes what the user says of `game`, one to decide.
+pub(super) fn decide_one(
+    tx: &Transaction<'_>,
+    device: &str,
+    game: &str,
+    is_there: bool,
+    decision: Decision,
+) -> Result<(), DeviceError> {
+    match decision {
+        // It is not there: what goes is the other one.
+        Decision::KeepTheirs if !is_there => tx
+            .prepare_cached("DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2")?
+            .execute([device, game])?,
+        _ => tx
+            .prepare_cached(
+                "INSERT INTO device_picks (device_id, game_id, take, as_is, beside)
+                   VALUES (?1, ?2, 1, ?3, 1 - ?3)
+                 ON CONFLICT (device_id, game_id) DO UPDATE
+                   SET take = 1, as_is = excluded.as_is, beside = excluded.beside",
+            )?
+            .execute(params![device, game, decision == Decision::KeepTheirs])?,
+    };
+    Ok(())
 }
 
 /// Without accents or capitals.

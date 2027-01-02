@@ -3,7 +3,7 @@ import type {
   DeviceCopyEnd,
   DeviceCopyView,
   DeviceHistory,
-  DeviceTask,
+  CardTask,
   PictureTally,
 } from '@/ipc/types';
 import { undoneOf } from '@/lib/deviceCopy';
@@ -169,7 +169,7 @@ function outText(
 /** What the panel is about; `n` of its list, when there is one. */
 export function outTitle(
   t: TFunction,
-  task: Exclude<DeviceTask, 'copy'>,
+  task: Exclude<CardTask, 'copy'>,
   name: string,
   locale: string,
   { back = false, n = 0 } = {},
@@ -191,6 +191,14 @@ export function copiedText(
   locale: string,
 ): string {
   const n = new Intl.NumberFormat(locale);
+  if (task === 'bring')
+    return undoing || games < of
+      ? t(`jobs.${undoing ? 'broughtUndoing' : 'broughtPartly'}`, {
+          name,
+          done: n.format(games),
+          of: n.format(of),
+        })
+      : counted(t, 'jobs.brought', games, locale, { name });
   if (task !== 'copy') {
     const key = task === 'remove' ? 'removed' : 'changed';
     return undoing || games < of
@@ -220,7 +228,7 @@ export const systemsText = (
   new Intl.ListFormat(locale).format(ids.map((id) => names[id] ?? id));
 
 /** What «Darlo por terminado» leaves as it is. */
-export const closeHint = (t: TFunction, task: DeviceTask) =>
+export const closeHint = (t: TFunction, task: CardTask) =>
   t(
     task === 'copy'
       ? 'devices.copy.closeHint'

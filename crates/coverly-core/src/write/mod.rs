@@ -31,6 +31,7 @@ use crate::identify::hash::hex_upper;
 use crate::time::{compact_utc, parse_compact_utc, rfc3339_utc};
 
 mod beside;
+pub(crate) mod bring;
 mod disks;
 mod filled;
 #[cfg(windows)]
@@ -61,7 +62,7 @@ pub(crate) use transfer::crc_of;
 #[doc(hidden)]
 pub use transfer::set_copy_fault;
 pub(crate) use transfer::{is_junk_name, mtime_ns, put_asides_back, same_entry, same_file};
-pub(crate) use transfer::{remove_known, Known};
+pub(crate) use transfer::{remove_known, same_folder, Known};
 pub use transfer::{Collision, CopyFault, CopyStage, DirOutcome, MoveOutcome};
 pub(crate) use undo_log::{half_undone_jobs, half_undone_seen, Back, MoveTrace, There};
 pub(crate) use undo_organize::file_matches_fp;
@@ -137,6 +138,10 @@ pub enum WriteError {
     /// nothing else. It names the job.
     #[error("{0} copied games to a device: it is undone from that device")]
     DeviceJob(String),
+    /// What was brought from a device goes on and is undone with that device
+    /// looked at, and by nothing else. It names the job.
+    #[error("{0} brought games from a device: that device says what can be undone")]
+    NeedsDevice(String),
     /// A program has the file open, and what it writes in it would be lost.
     #[error("{0} is open in another program: close it")]
     InUse(PathBuf),
@@ -364,6 +369,11 @@ pub enum JobKind {
     /// Games copied to a device (block 4, C1a). Only its own undo touches
     /// the card ([`crate::devices::journal`]).
     Device,
+    /// Games brought from a device to the library (block 4, D1). Only with
+    /// that card identified can it go on or be undone
+    /// ([`crate::devices::bring_job`]): its copies may be the only ones by
+    /// now. Older builds refuse it whole.
+    Bring,
 }
 
 /// The library location a journal's root is (library A.2 D45).
@@ -688,6 +698,9 @@ enum Op {
         #[serde(flatten)]
         out: OutStep,
     },
+    /// The undo of an import from a card got to its end: what is still there
+    /// was looked at, is whole and stays. `target` is the journal.
+    BringSettled,
     /// An op this build does not know (a journal from a newer Coverly):
     /// the job is listed but cannot be undone.
     #[serde(other)]
@@ -902,6 +915,9 @@ pub struct Writer {
     root: PathBuf,
     /// Where moved and copied files come from; the root for fill jobs.
     source_root: PathBuf,
+    /// The root as the journal names it, when its disk is at another path
+    /// now: its lines go on naming that one.
+    named_root: Option<PathBuf>,
     kind: JobKind,
     job: String,
     backups: PathBuf,
@@ -990,6 +1006,7 @@ impl Writer {
         };
         let mut writer = Writer {
             root: root.to_path_buf(),
+            named_root: None,
             source_root: meta
                 .source_root
                 .clone()
@@ -1090,7 +1107,8 @@ impl Writer {
         else {
             unreachable!("parse returns a header first")
         };
-        if journal_root != root && !(moves && kind == JobKind::Device) {
+        let may_move = moves && matches!(kind, JobKind::Device | JobKind::Bring);
+        if journal_root != root && !may_move {
             return Err(WriteError::Journal(format!(
                 "{} belongs to {}",
                 path.display(),
@@ -1133,6 +1151,7 @@ impl Writer {
             beside: import.map(|_| beside::BesideLog::after(&entries)),
             root: root.to_path_buf(),
             source_root: source_root.unwrap_or_else(|| root.to_path_buf()),
+            named_root: (kind == JobKind::Bring && journal_root != root).then_some(journal_root),
             kind,
             job: job.to_string(),
             backups: data_dir.join("backups").join(job),
@@ -1785,6 +1804,7 @@ impl Writer {
         fp: Option<Fingerprint>,
         item: Option<usize>,
     ) -> Result<(), WriteError> {
+        let (made, op) = (target.clone(), self.as_journaled(op));
         let ino = match &op {
             Op::Moved {
                 from,
@@ -1798,10 +1818,10 @@ impl Writer {
             _ => Vec::new(),
         };
         if let (Op::Copied { .. }, Some(fp)) = (&op, fp) {
-            self.copied.insert(target.clone(), fp);
+            self.copied.insert(made, fp);
         }
         self.append(&Line::Entry {
-            target,
+            target: self.as_named(target),
             op,
             sha1,
             fp,
@@ -2121,6 +2141,10 @@ pub struct JobSummary {
     /// What tells the disks of the job from a copy of one of them.
     #[serde(skip)]
     pub trace: JobTrace,
+    /// An import from a device whose undo got to its end, and what stayed is
+    /// whole: older jobs do not wait for it any more.
+    #[serde(skip)]
+    pub settled: bool,
 }
 
 /// The files and folders a job is sure to have moved, less the ones a
@@ -2225,6 +2249,16 @@ impl JobTrace {
 }
 
 impl JobSummary {
+    /// The same job with its disk at `root` now. Not for one that wrote or
+    /// took anywhere else.
+    pub(crate) fn at(mut self, root: &Path) -> JobSummary {
+        let was = std::mem::replace(&mut self.root, root.to_path_buf());
+        let now = |p: &mut PathBuf| *p = moved_root(p, &was, root);
+        (self.left.iter_mut().chain(&mut self.aside)).for_each(|(p, _)| now(p));
+        self.trace.made.iter_mut().for_each(now);
+        self
+    }
+
     /// Whether one of its disks has no identity.
     fn is_weak(&self) -> bool {
         self.disks.as_ref().is_some_and(|d| {
@@ -2263,6 +2297,15 @@ impl Touched {
     fn has(&self, path: &Path) -> bool {
         path.ancestors()
             .any(|p| self.0.contains(&name_key(&p.to_string_lossy())))
+    }
+}
+
+/// `path` of the folder `was`, which is at `now`. Any other stays as it is.
+pub(crate) fn moved_root(path: &Path, was: &Path, now: &Path) -> PathBuf {
+    match path.strip_prefix(was) {
+        Ok(rel) if rel.as_os_str().is_empty() => now.to_path_buf(),
+        Ok(rel) => now.join(rel),
+        Err(_) => path.to_path_buf(),
     }
 }
 
@@ -2736,6 +2779,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 entries,
                 done,
             )) => {
+                let job = journal.job.clone();
                 let from = source_root.as_deref().unwrap_or(&root);
                 touched.note(from, &entries);
                 let mut trace = JobTrace::default();
@@ -2744,7 +2788,8 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     trace.made.retain(|p| !newer.has(p));
                     trace.took.retain(|p| !newer.has(p));
                     trace.moves.retain(|_, to| !newer.has(to));
-                    trace.undo_began = undo_log::began(data_dir, &journal.job);
+                    trace.undo_began = undo_log::began(data_dir, &journal.job)
+                        || (kind == JobKind::Bring && bring::is_undoing(data_dir, &journal.job));
                     trace.back_since = undo_log::undoing_since(data_dir, &journal.job)
                         .or_else(|| (!done).then(|| created_at.clone()));
                 }
@@ -2761,7 +2806,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     } else {
                         Vec::new()
                     },
-                    job: journal.job,
+                    job: job.clone(),
                     root,
                     created_at,
                     // A move of pictures also journals folders: what it
@@ -2800,6 +2845,9 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                         }
                         _ => Vec::new(),
                     },
+                    settled: kind == JobKind::Bring
+                        && bring::is_settled(&entries)
+                        && !bring::is_undoing(data_dir, &job),
                     trace,
                     disks: disks.map(|d| *d),
                     device: device.map(|d| *d),
@@ -2823,6 +2871,7 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                 left: Vec::new(),
                 aside: Vec::new(),
                 trace: JobTrace::default(),
+                settled: false,
             },
         };
         out.push(summary);
@@ -3081,14 +3130,8 @@ fn undo_journal(
     trash: &dyn trash::TrashBackend,
 ) -> Result<UndoReport, WriteError> {
     let (header, entries, _) = parse(&journal.path)?;
-    if matches!(
-        header,
-        Line::Header {
-            kind: JobKind::Device,
-            ..
-        }
-    ) {
-        return Err(WriteError::DeviceJob(journal.job.clone()));
+    if let Line::Header { kind, .. } = &header {
+        not_of_a_card(*kind, &journal.job)?;
     }
     if (entries.iter()).any(|l| matches!(l, Line::Entry { op, .. } if op.is_of_device())) {
         let why = format!("{}: a line is of a device", journal.path.display());
@@ -3458,6 +3501,7 @@ fn undo_line(
             | Op::GameUndoing
             | Op::GameUndone
             | Op::GameOut { .. }
+            | Op::BringSettled
             | Op::Unknown,
             _,
         ) => unreachable!("handled or refused before reading the target"),
@@ -3471,23 +3515,38 @@ fn undo_line(
 /// moved on (art and gamelists of ROMs an organise undo moves back, ROMs
 /// already moved elsewhere). Newest first.
 pub fn later_jobs(data_dir: &Path, job: &str) -> Result<Vec<JobSummary>, WriteError> {
+    later_jobs_at(data_dir, job, None)
+}
+
+/// [`later_jobs`] when the root of `job` may be at the path `now`.
+pub(crate) fn later_jobs_at(
+    data_dir: &Path,
+    job: &str,
+    now: Option<&Path>,
+) -> Result<Vec<JobSummary>, WriteError> {
     let jobs = list_jobs(data_dir)?;
     let this = jobs
         .iter()
         .find(|j| j.job == job)
         .ok_or(WriteError::NothingToUndo)?;
-    let root = this.root.clone();
+    let roots: Vec<PathBuf> = [Some(&*this.root), now]
+        .into_iter()
+        .flatten()
+        .map(Path::to_path_buf)
+        .collect();
     Ok(jobs
         .into_iter()
         .filter(|j| {
             j.job.as_str() > job
                 && !j.undone
+                && !j.settled
                 && !j.root.as_os_str().is_empty()
                 // It only added to a card, and reads the library.
                 && j.kind != JobKind::Device
                 && std::iter::once(&j.root)
-                    .chain(j.source_root.as_ref())
-                    .any(|p| p.starts_with(&root) || root.starts_with(p))
+                    // That one is of a card, and it only read it.
+                    .chain(j.source_root.as_ref().filter(|_| j.kind != JobKind::Bring))
+                    .any(|p| roots.iter().any(|r| p.starts_with(r) || r.starts_with(p)))
         })
         .collect())
 }
@@ -3524,12 +3583,18 @@ fn undo_order<'j>(data_dir: &Path, jobs: &'j [String]) -> Result<Vec<&'j str>, W
         return Err(WriteError::NothingToUndo);
     }
     // Nothing of the others is undone either.
-    let of_device = |j: &&Journal| {
-        !j.undone && ids.contains(&&*j.job) && header_kind_group(&j.path).0 == JobKind::Device
-    };
-    match known.iter().find(of_device) {
-        Some(j) => Err(WriteError::DeviceJob(j.job.clone())),
-        None => Ok(ids),
+    for j in known.iter().filter(|j| !j.undone && ids.contains(&&*j.job)) {
+        not_of_a_card(header_kind_group(&j.path).0, &j.job)?;
+    }
+    Ok(ids)
+}
+
+/// What a card has to be asked about is not undone without it.
+fn not_of_a_card(kind: JobKind, job: &str) -> Result<(), WriteError> {
+    match kind {
+        JobKind::Device => Err(WriteError::DeviceJob(job.to_string())),
+        JobKind::Bring => Err(WriteError::NeedsDevice(job.to_string())),
+        _ => Ok(()),
     }
 }
 
@@ -3681,8 +3746,8 @@ pub fn undo_group_with(
     trash: &dyn trash::TrashBackend,
 ) -> Result<Vec<UndoReport>, WriteError> {
     let members = group_members(data_dir, job)?;
-    if let Some(m) = members.iter().find(|m| m.kind == JobKind::Device) {
-        return Err(WriteError::DeviceJob(m.job.clone()));
+    for m in &members {
+        not_of_a_card(m.kind, &m.job)?;
     }
     if let Some(missing) = members.iter().find(|m| !m.root.is_dir()) {
         return Err(WriteError::Denied(missing.root.clone()));
@@ -3742,8 +3807,9 @@ pub fn prune_jobs_at(
             None => decide(),
         };
         // A copy that did not end is the only one that knows what it left
-        // half written on a card.
-        let paused = || kind == JobKind::Device && !journal.undone && !is_complete(&journal.path);
+        // half written on a card, and so is an import from one.
+        let of_card = matches!(kind, JobKind::Device | JobKind::Bring);
+        let paused = || of_card && !journal.undone && !is_complete(&journal.path);
         // Nor is what a card had, and is kept on the computer, without the
         // journal that says all of it.
         let kept = kept || paused() || with_files.contains(&journal.job);

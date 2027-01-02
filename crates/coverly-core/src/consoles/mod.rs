@@ -967,6 +967,20 @@ pub fn base_title_id(id: &ConsoleId) -> Option<String> {
     }
 }
 
+/// [`base_title_id`] of a title known only by its id. Of PS4 and PS5, the
+/// id may be the one of its content, which has the one of the title in it.
+pub fn base_of_title(system: &str, id: &str) -> Option<String> {
+    let of_content = (id.split('-').nth(1)).and_then(|rest| rest.split('_').next());
+    let title_id = match system {
+        "ps4" | "ps5" => of_content.unwrap_or(id),
+        _ => id,
+    };
+    base_title_id(&ConsoleId {
+        title_id: Some(title_id.to_string()),
+        ..ConsoleId::with(system, 1.0, "")
+    })
+}
+
 /// The 4-character game code a Wii title belongs to (game folders spec
 /// D14 d): a WAD's low 32 bits as ASCII, a disc's first four ID6
 /// characters, upper-cased. A DLC's code is its base's with the first

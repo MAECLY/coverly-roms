@@ -642,6 +642,7 @@ fn organize_plan_sample() -> coverly_core::organize::OrganizePlan {
         action,
         game: None,
         read_at: None,
+        own_folder: None,
     };
     let auto = OrganizeItem {
         target: Some("/Users/me/ROMs-Downloaded/ROMS/GBA/Tetris Worlds (USA).zip".into()),
@@ -808,6 +809,7 @@ fn organize_extract_item_sample() -> coverly_core::organize::OrganizeItem {
         action: OrganizeAction::Auto,
         game: None,
         read_at: None,
+        own_folder: None,
     }
 }
 
@@ -1432,6 +1434,7 @@ fn organise_set_aside_views_match_the_shared_sample() {
         },
         game: None,
         read_at: None,
+        own_folder: None,
     };
     let actual = json!({
         "organize_set_aside_item": item,
@@ -1602,6 +1605,7 @@ fn systems_batch_2_items_match_the_shared_sample() {
         action: OrganizeAction::Auto,
         game: None,
         read_at: None,
+        own_folder: None,
     };
     let sources: Vec<IdSource> = vec![
         IdSource::ParamSfo,
@@ -1706,6 +1710,7 @@ fn systems_batch_3_items_match_the_shared_sample() {
         action: OrganizeAction::Auto,
         game: None,
         read_at: None,
+        own_folder: None,
     };
     let folder: Value = serde_json::from_str(&serde_json::to_string(&folder).unwrap()).unwrap();
     let actual = json!({
@@ -1775,6 +1780,7 @@ fn adjustment_values_match_the_shared_sample() {
         action: OrganizeAction::Auto,
         game: None,
         read_at: None,
+        own_folder: None,
     };
     let cartridge: Value =
         serde_json::from_str(&serde_json::to_string(&cartridge).unwrap()).unwrap();
@@ -1925,6 +1931,7 @@ fn game_folder_values_match_the_shared_sample() {
         game: Some(link),
         action: OrganizeAction::Auto,
         read_at: None,
+        own_folder: None,
     };
     let update: Value = serde_json::from_str(&serde_json::to_string(&update).unwrap()).unwrap();
     let actual = json!({
@@ -2195,6 +2202,7 @@ fn addon_values_match_the_shared_sample() {
         game: Some(link),
         action: OrganizeAction::Auto,
         read_at: None,
+        own_folder: None,
     };
     let cheat: Value = serde_json::from_str(&serde_json::to_string(&cheat).unwrap()).unwrap();
     let actual = json!({
@@ -3352,6 +3360,7 @@ fn extras_organize_and_media_values_match_the_shared_sample() {
         game: Some(link),
         action: OrganizeAction::Auto,
         read_at: None,
+        own_folder: None,
     };
     let extra: Value = serde_json::from_str(&serde_json::to_string(&extra).unwrap()).unwrap();
     let actual = json!({
@@ -5070,6 +5079,8 @@ fn device_samples() -> Value {
             instead: (will == Will::Nothing).then(|| "Aurora Tales (Rev 2)".into()),
             for_ra: (will == Will::Copy).then(|| "Aurora Tales (Rev 3)".into()),
             held_since: (will == Will::Held).then_some(1_700_000_000),
+            changed_both: status == Status::Changed,
+            was_in_library: status == Status::OnlyDevice,
             stays: (will == Will::Copy)
                 .then(|| Item {
                     part: ChoicePart::Updates,
@@ -5813,7 +5824,7 @@ fn device_copy_samples() -> Value {
         error: None,
     };
     json!({
-        "tasks": [Task::Copy, Task::Remove, Task::Change],
+        "tasks": [Task::Copy, Task::Remove, Task::Change, Task::Bring],
         "plan": plan,
         "answers": [
             CopyAnswer::<CopyPlan>::Started,

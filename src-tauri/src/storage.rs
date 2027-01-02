@@ -255,7 +255,14 @@ impl LegEnd {
             .as_ref()
             .map_or_else(|_| Vec::new(), |r| set_aside_rels(plan, r));
         let done = lib.open().and_then(|mut db| {
-            rescan_root(&mut db, root_id, layout, &lib.scan, &*lib.resolver)?;
+            rescan_root(
+                &mut db,
+                root_id,
+                layout,
+                &lib.scan,
+                &lib.data_dir,
+                &*lib.resolver,
+            )?;
             db.forget_set_aside(root_id, &gone)
         });
         if let Err(e) = done {
@@ -635,7 +642,14 @@ impl AppState {
         self.settle_imports(&mut db);
         let root = db.require_online(id, &*self.resolver())?;
         let scan = self.scan_options();
-        let outcome = rescan_root(&mut db, id, &layout, &scan, &*self.resolver())?;
+        let outcome = rescan_root(
+            &mut db,
+            id,
+            &layout,
+            &scan,
+            &self.fill_config().data_dir,
+            &*self.resolver(),
+        )?;
         if outcome == snapshot::SyncOutcome::Skipped {
             return Err(IpcError::LocationOffline {
                 volume: location_label(&root),

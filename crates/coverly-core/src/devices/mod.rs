@@ -3,12 +3,17 @@
 //! device, not even a date, and only its own places are ever listed.
 
 pub mod answers;
+pub mod both;
+pub mod bring;
+pub mod bring_job;
+pub mod bring_undo;
 pub mod card_file;
 pub mod card_format;
 mod card_io;
 pub mod card_store;
 pub mod change;
 mod change_back;
+mod changed;
 pub mod choice;
 pub mod compare;
 pub mod copy;
@@ -30,6 +35,7 @@ pub mod lease;
 pub mod leave;
 pub mod listing;
 mod lists;
+mod may_go;
 mod mods;
 mod packed;
 pub mod pairs;
@@ -67,6 +73,16 @@ use crate::paths::is_plain_name;
 use crate::profiles::{art_is_here, Profile};
 use crate::scan::classify::is_bios_name;
 use crate::write::{is_junk_name, WriteError};
+
+/// One moment for all that is read, when no transaction has it already.
+pub(super) fn snapshot(
+    conn: &rusqlite::Connection,
+) -> Result<Option<rusqlite::Transaction<'_>>, DeviceError> {
+    Ok(match conn.is_autocommit() {
+        true => Some(conn.unchecked_transaction()?),
+        false => None,
+    })
+}
 
 /// A file in the folder of a game that is no part of it: a licence, or what
 /// a system leaves in the folders it shows.
@@ -382,11 +398,21 @@ pub enum DeviceError {
     /// games.
     #[error("that cannot be chosen")]
     BadChoice,
+    /// An answer that is not one of those of that game, by its title.
+    #[error("that is not an answer for {game}")]
+    NotOffered { game: String },
     #[error("the games on screen are no longer those")]
     ChoiceChanged,
     /// A copy to it stopped halfway: it goes on, is undone or is closed first.
     #[error("the copy {job} to that card did not end")]
     Busy { job: String },
+    /// A location has no room for what would come.
+    #[error("not enough free space: {needed} bytes needed, {free} free")]
+    NoSpace {
+        root_id: String,
+        needed: u64,
+        free: u64,
+    },
     /// Few of the files that the job left are on it.
     #[error("that copy was not made on this card: {there} of {of} files are there")]
     NotDoneHere { there: usize, of: usize },
@@ -396,6 +422,12 @@ pub enum DeviceError {
     /// To go on with a copy whose undo stopped would copy it again.
     #[error("that copy was being undone")]
     WasUndoing { job: String },
+    /// Of an import from a card.
+    #[error("that import ended already: there is nothing to go on with")]
+    Ended { job: String },
+    /// Other jobs wrote over the same folders after it.
+    #[error("newer jobs changed the same folder: {}", .jobs.join(", "))]
+    LaterJobs { jobs: Vec<String> },
     /// Another program, or another window of this one, is writing on it.
     #[error("something else is copying to that card")]
     Working,

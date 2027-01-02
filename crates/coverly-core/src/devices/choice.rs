@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
+use super::bring::BesideGame;
 use super::follow::Followed;
 use super::held::let_go;
 use super::mods::{excludes, is_mod};
@@ -178,12 +179,14 @@ impl Goes {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Pick {
-    take: bool,
-    as_is: bool,
+/// What the user said of one game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pick {
+    pub take: bool,
+    /// It goes because it was there.
+    pub as_is: bool,
     /// It goes beside the other version that is there.
-    beside: bool,
+    pub beside: bool,
 }
 
 /// Everything the user said of a device.
@@ -243,6 +246,10 @@ pub(crate) fn item_key(item: &str) -> String {
 }
 
 impl Rules {
+    pub(super) fn into_picks(self) -> HashMap<String, Pick> {
+        self.picks
+    }
+
     /// With what the followed collections hold, which is worked out apart.
     pub fn with_members(self, followed: Followed) -> Rules {
         Rules { followed, ..self }
@@ -967,4 +974,79 @@ pub(super) fn unpick_what_was_there(
         params![device_game, now],
     )?;
     Ok(())
+}
+
+/// The game `beside` of the library is not what the card has any more: `new`
+/// came from there and takes its place. It is not chosen any more, and nothing
+/// else takes it. One that goes beside, and one of which the user said
+/// something since, stay as they are.
+pub(super) fn leave_its_place(
+    tx: &Transaction<'_>,
+    device: &str,
+    beside: &BesideGame,
+    new: &str,
+) -> Result<(), DeviceError> {
+    let game = &*beside.game;
+    let elsewhere: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM device_games g JOIN device_storages s ON s.id = g.storage_id
+                        WHERE s.device_id = ?1 AND g.game_id = ?2 AND g.missing_since IS NULL)",
+        [device, game],
+        |r| r.get(0),
+    )?;
+    let now = pick_of(tx, device, game)?;
+    if !elsewhere && now == beside.pick && !now.is_some_and(|p| p.beside) {
+        tx.execute(
+            "DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2",
+            [device, game],
+        )?;
+        // A «no» only where something may take it.
+        tx.execute(
+            "INSERT INTO device_picks (device_id, game_id, take, as_is)
+             SELECT id, ?2, 0, 0 FROM devices WHERE id = ?1
+               AND (take_all = 1
+                    OR EXISTS (SELECT 1 FROM device_collections WHERE device_id = ?1))",
+            [device, game],
+        )?;
+    }
+    tx.execute(
+        "INSERT OR IGNORE INTO device_picks (device_id, game_id, take, as_is) VALUES (?1, ?2, 1, 1)",
+        [device, new],
+    )?;
+    Ok(())
+}
+
+/// Undoes [`leave_its_place`], unless the user chose it since.
+pub(super) fn take_its_place_again(
+    tx: &Transaction<'_>,
+    device: &str,
+    beside: &BesideGame,
+) -> Result<(), DeviceError> {
+    let game = &*beside.game;
+    if pick_of(tx, device, game)?.is_some_and(|p| p.take) {
+        return Ok(());
+    }
+    tx.execute(
+        "DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2",
+        [device, game],
+    )?;
+    if let Some(pick) = beside.pick {
+        tx.execute(
+            "INSERT INTO device_picks (device_id, game_id, take, as_is, beside)
+             SELECT ?1, id, ?3, ?4, ?5 FROM games WHERE id = ?2",
+            params![device, game, pick.take, pick.as_is, pick.beside],
+        )?;
+    }
+    Ok(())
+}
+
+fn pick_of(tx: &Transaction<'_>, device: &str, game: &str) -> Result<Option<Pick>, DeviceError> {
+    let sql = "SELECT take, as_is, beside FROM device_picks WHERE device_id = ?1 AND game_id = ?2";
+    let pick = tx.query_row(sql, [device, game], |r| {
+        Ok(Pick {
+            take: r.get(0)?,
+            as_is: r.get(1)?,
+            beside: r.get(2)?,
+        })
+    });
+    Ok(pick.optional()?)
 }

@@ -10,7 +10,7 @@ import type {
   DeviceCopyQuestion,
   DeviceCopyView,
   DeviceJobRequest,
-  DeviceTask,
+  CardTask,
   LeftGame,
   PictureTally,
 } from '../deviceCopyTypes';
@@ -190,7 +190,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     id: string,
     undo: number | null = null,
     pictures = 0,
-    task: DeviceTask = 'copy',
+    task: CardTask = 'copy',
   ): DeviceCopyQuestion {
     const d = find(id);
     return {
@@ -342,7 +342,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     id: string,
     kind: DeviceCopyView['kind'],
     games: number,
-    task: DeviceTask = 'copy',
+    task: CardTask = 'copy',
   ) =>
     ({
       task,

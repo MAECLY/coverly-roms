@@ -443,7 +443,15 @@ pub(crate) fn verify(dir: &Path, args: &VerifyArgs) -> Result<(), Failure> {
     let root = location_in(&roots, &args.id)?;
     let label = one_line(&location_name(&roots, &args.id)?);
     let layout = layout_of(&library)?;
-    match sync_root(&mut db, root, &layout, &SystemDb::builtin())? {
+    let cli = crate::settings::load_cli_settings();
+    let data = crate::settings::data_dir(None, &cli.settings);
+    match sync_root(
+        &mut db,
+        root,
+        &layout,
+        &SystemDb::builtin(),
+        data.as_deref(),
+    )? {
         SyncOutcome::Synced { .. } => {}
         SyncOutcome::Skipped => {
             return Err(Failure {
@@ -599,7 +607,7 @@ pub(crate) fn reclaim(dir: &Path, args: &ReclaimArgs) -> Result<(), Failure> {
         let fresh = db
             .resolve_root(root_id, &OsVolumeResolver)
             .map_err(library_failure)?;
-        sync_root(&mut db, &fresh, &layout, &SystemDb::builtin())?;
+        sync_root(&mut db, &fresh, &layout, &SystemDb::builtin(), Some(&data))?;
         // Set aside by the user: not missing files.
         db.forget_set_aside(root_id, &set_aside_rels(plan, &report))
             .map_err(library_failure)?;
@@ -796,7 +804,7 @@ fn record_move(
     let layout = layout_of(library)?;
     for id in [row.from_root, row.root_id].into_iter().flatten() {
         if let Ok(fresh) = db.resolve_root(&id, &OsVolumeResolver) {
-            sync_root(db, &fresh, &layout, &SystemDb::builtin())?;
+            sync_root(db, &fresh, &layout, &SystemDb::builtin(), Some(data))?;
         }
     }
     Ok(())

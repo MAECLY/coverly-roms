@@ -766,6 +766,7 @@ mod tests {
             aside: Vec::new(),
             left: Vec::new(),
             trace: Default::default(),
+            settled: false,
             undoable: true,
             group: None,
             location: None,
