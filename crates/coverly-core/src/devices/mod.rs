@@ -53,6 +53,7 @@ pub mod shows;
 pub mod space;
 pub mod store;
 pub mod template;
+pub(crate) mod travel;
 pub mod twins;
 pub mod undo;
 pub mod view;
@@ -162,6 +163,14 @@ pub struct DeviceStorage {
     pub android: Option<bool>,
     /// The first copy that the user said yes to (Unix seconds).
     pub accepted_at: Option<i64>,
+}
+
+impl DeviceStorage {
+    /// It came in a copy of a library, without its volume, and the user has
+    /// not said yet which card it is.
+    pub fn is_imported(&self) -> bool {
+        self.volume_id.is_empty()
+    }
 }
 
 /// Where the frontend of a card keeps the covers (spec V18, V19).
@@ -331,6 +340,9 @@ pub enum AskWhy {
     OlderCopy,
     /// Its index is newer, and does not come from the one remembered.
     OtherBranch,
+    /// Its device came in a copy of a library: nobody has said on this
+    /// computer which card it is.
+    Imported,
 }
 
 /// Which card is it? `options` are the storages it may be.

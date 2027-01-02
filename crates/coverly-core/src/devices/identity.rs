@@ -178,6 +178,16 @@ pub fn judge(target: &str, scores: &[Score]) -> Verdict {
     }
 }
 
+/// Some games of `target`, which has no volume to say it, are in a card that
+/// is of nobody else: it may be that one, with others since.
+fn may_be_changed(target: &str, scores: &[Score]) -> bool {
+    let of_another = |s: &Score| s.id == IdClue::Same || s.card == CardClue::Same || s.reaches();
+    (scores.iter()).all(|s| match s.storage_id == target {
+        true => s.found >= ENOUGH && s.card != CardClue::Other,
+        false => !of_another(s),
+    })
+}
+
 /// What Coverly's own file settles (spec V45). It never does alone: a
 /// folder can be copied with it.
 fn by_card(t: &Score, scores: &[Score], changed: AskWhy) -> Option<Verdict> {
@@ -435,7 +445,7 @@ pub(super) fn id_clue(s: &DeviceStorage, v: &VolumeIdentity, serial: Option<u32>
         return clue(then == now);
     }
     let kind = |id: &str| id.split(':').next().map(str::to_string);
-    if s.volume_weak || v.weak || kind(&s.volume_id) != kind(&v.id) {
+    if s.is_imported() || s.volume_weak || v.weak || kind(&s.volume_id) != kind(&v.id) {
         return IdClue::Unknown;
     }
     clue(s.volume_id == v.id)
@@ -461,7 +471,8 @@ pub fn take_sample(games: &[SampleFile], others: &[&DeviceStorage]) -> Vec<Sampl
 
 /// Where the storage `storage_id` is connected, if it is certain. The only
 /// way from a stored storage to a path. It writes nothing, and looks only
-/// at the files of the samples.
+/// at the files of the samples. One that came in a copy of a library is
+/// never certain before the user says it, whatever the card has.
 pub fn resolve_storage(
     db: &LibraryDb,
     r: &dyn VolumeResolver,
@@ -516,13 +527,25 @@ pub fn resolve_storage(
             }
         }
         let own = scores.iter().find(|s| s.storage_id == target.id);
-        let named = v.id == target.volume_id;
+        let named = !target.is_imported() && v.id == target.volume_id;
         if !own.is_some_and(|s| {
             s.found > 0 || s.id == IdClue::Same || s.card == CardClue::Same || named
         }) {
             continue;
         }
-        match judge(&target.id, &scores) {
+        let verdict = match judge(&target.id, &scores) {
+            Verdict::Sure if target.is_imported() => {
+                Verdict::Ask(AskWhy::Imported, vec![target.id.clone()])
+            }
+            Verdict::Ask(_, options) if target.is_imported() => {
+                Verdict::Ask(AskWhy::Imported, options)
+            }
+            Verdict::No if target.is_imported() && may_be_changed(&target.id, &scores) => {
+                Verdict::Ask(AskWhy::Imported, vec![target.id.clone()])
+            }
+            verdict => verdict,
+        };
+        match verdict {
             Verdict::Sure => sure.push((place, !denied.is_empty())),
             Verdict::Ask(why, options) => {
                 asked.get_or_insert(Question {

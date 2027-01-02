@@ -60,6 +60,11 @@ impl DeviceTag {
             card_id: s.card_id,
         })
     }
+
+    /// Two that nobody knows the volume of are not on the same one.
+    pub(super) fn is_on(&self, volume_id: &str) -> bool {
+        !volume_id.is_empty() && self.volume_id == volume_id
+    }
 }
 
 /// A game that is about to be written. The paths of the card are from its
@@ -624,9 +629,7 @@ pub(super) fn later_places(
     let same_card = |t: &DeviceTag| {
         t.storage == mine.storage
             || t.storage == storage
-            || (t.volume_id == mine.volume_id
-                && t.serial == mine.serial
-                && t.rel_path == mine.rel_path)
+            || (t.is_on(&mine.volume_id) && t.serial == mine.serial && t.rel_path == mine.rel_path)
     };
     let mut places = HashSet::new();
     let newest_first = list_jobs(data_dir)?.into_iter();

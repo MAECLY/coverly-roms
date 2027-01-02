@@ -10,7 +10,9 @@ use coverly_core::credentials::{CredentialKey, CredentialStore, MemoryStore};
 use coverly_core::library::art_origins::ArtOrigin;
 use coverly_core::library::art_store::{self, KeptArt};
 use coverly_core::library::collections::NewCollection;
-use coverly_core::library::export::{ExportError, Manifest, EXPORT_FORMAT, EXPORT_VERSION};
+use coverly_core::library::export::{
+    ExportError, ExportParts, Manifest, EXPORT_FORMAT, EXPORT_VERSION,
+};
 use coverly_core::library::snapshot::{
     self, FileRole, GameKind, ScannedFile, ScannedGame, ScannedRoot,
 };
@@ -19,6 +21,11 @@ use coverly_core::profiles::Media;
 use coverly_core::volumes::testing::FakeResolver;
 use sha1::{Digest, Sha1};
 use tempfile::TempDir;
+
+const ART: ExportParts = ExportParts {
+    art: true,
+    devices: false,
+};
 
 pub struct Fx {
     pub tmp: TempDir,
@@ -187,7 +194,10 @@ fn export(f: &Fx, with_art: bool) -> PathBuf {
     let dest = out_dir(f).join("Mi biblioteca.coverly-library");
     f.db.export_to(
         &dest,
-        with_art,
+        ExportParts {
+            art: with_art,
+            devices: false,
+        },
         &ForbiddenDirs::default(),
         std::slice::from_ref(&f.root),
         false,
@@ -331,8 +341,8 @@ fn without_art_option() {
     let m = manifest_of(&file);
     assert!(m.art.is_empty());
     assert_eq!(m.counts.art, 0);
-    let with = f.db.export_size(true).unwrap();
-    let without = f.db.export_size(false).unwrap();
+    let with = f.db.export_size(ART).unwrap();
+    let without = f.db.export_size(ExportParts::default()).unwrap();
     assert_eq!(with - without, png(9).len() as u64);
 }
 
@@ -343,7 +353,7 @@ fn refuses_inside_location_and_never_replaces() {
     let err =
         f.db.export_to(
             &inside,
-            true,
+            ART,
             &ForbiddenDirs::default(),
             std::slice::from_ref(&f.root),
             false,
@@ -358,7 +368,7 @@ fn refuses_inside_location_and_never_replaces() {
         app: vec![app.clone()],
     };
     let err =
-        f.db.export_to(&app.join("x.coverly-library"), true, &forbidden, &[], false)
+        f.db.export_to(&app.join("x.coverly-library"), ART, &forbidden, &[], false)
             .unwrap_err();
     assert!(matches!(err, ExportError::ForbiddenDir));
 
@@ -371,7 +381,7 @@ fn refuses_inside_location_and_never_replaces() {
     );
     assert_eq!(std::fs::read(&first).unwrap(), b"precious");
     let forced =
-        f.db.export_to(&first, true, &ForbiddenDirs::default(), &[], true)
+        f.db.export_to(&first, ART, &ForbiddenDirs::default(), &[], true)
             .unwrap();
     assert_eq!(forced.path, first);
     assert_ne!(std::fs::read(&first).unwrap(), b"precious");

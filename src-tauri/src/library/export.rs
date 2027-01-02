@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use coverly_core::library::export::{
-    apply_import, discard_preview, inspect, undo_import, ImportPreview, MatchState, EXPORT_EXT,
-    IMPORT_TOKEN_SECS,
+    apply_import, discard_preview, inspect, undo_import, ExportParts, ImportPreview, MatchState,
+    EXPORT_EXT, IMPORT_TOKEN_SECS,
 };
 use serde::Serialize;
 
@@ -210,7 +210,10 @@ impl AppState {
     /// How many bytes an export would write about (the database and,
     /// when asked, the art).
     pub fn library_export_size(&self, with_art: bool) -> Result<u64, IpcError> {
-        Ok(self.collections_db()?.export_size(with_art)?)
+        Ok(self.collections_db()?.export_size(ExportParts {
+            art: with_art,
+            devices: false,
+        })?)
     }
 
     /// «Exportar biblioteca…» to `dest` (chosen in the save dialog, which
@@ -225,7 +228,10 @@ impl AppState {
         let locations = self.location_paths(&db)?;
         let report = db.export_to(
             dest,
-            with_art,
+            ExportParts {
+                art: with_art,
+                devices: false,
+            },
             &self.forbidden_dirs(),
             &locations,
             overwrite,

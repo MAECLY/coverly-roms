@@ -1993,3 +1993,62 @@ fn rules_of_a_system() {
         c.device(bad).assert().code(2);
     }
 }
+
+/// To another computer, with `--devices` and without it.
+#[test]
+fn devices_go_in_a_library_copy_only_when_asked() {
+    let mut c = Cards::new();
+    c.card("Uno", 4);
+    c.put("Uno", "roms/gba/A.gba", 500);
+    let id = c.add("Uno", &[]);
+    c.json(&["compare", &id]);
+    let file = |name: &str| c.base.join(format!("{name}.coverly-library"));
+    let (with, without) = (file("with"), file("without"));
+    (c.run(&["library", "export", "--devices"]).arg(&with))
+        .assert()
+        .success()
+        .stdout(contains("exported 2 games, 1 devices and 0 images"));
+    (c.run(&["library", "export"]).arg(&without))
+        .assert()
+        .success()
+        .stdout(contains("exported 2 games and 0 images"));
+
+    c.app = "second";
+    (c.run(&["library", "import"]).arg(&without))
+        .assert()
+        .success()
+        .stdout(contains("your devices are not in this file"));
+    (c.run(&["library", "import", "--apply"]).arg(&with))
+        .assert()
+        .success()
+        .stdout(contains(
+            "1 devices: when you connect each card, Coverly asks which one it is",
+        ));
+    let before = tree(&c.path("Uno"));
+    let list = c.json(&["list"]);
+    assert_eq!(list["devices"][0]["nickname"], "Uno");
+    assert_eq!(list["devices"][0]["state"], "needs-answer");
+    // What it had is there without the card.
+    let stored = c.json(&["compare", &id, "--stored"]);
+    assert_eq!(stored["counts"]["same"], 1);
+    (c.device(&["compare", &id]).assert().code(1))
+        .stderr(contains("came in a library copy").and(contains(format!("--same-as {id}"))));
+    let read = c.json(&["compare", &id, "--same-as", &id]);
+    assert_eq!(read["counts"]["same"], 1);
+    assert_eq!(tree(&c.path("Uno")), before);
+
+    // One without games keeps its devices, and says that they go aside.
+    c.app = "third";
+    (c.run(&["library", "import", "--apply"]).arg(&with))
+        .assert()
+        .success();
+    let db = coverly_core::library::LibraryDb::open(&c.base.join("third/library")).unwrap();
+    db.conn().execute("DELETE FROM games", []).unwrap();
+    drop(db);
+    let out = (c.run(&["library", "import", "--json"]).arg(&without))
+        .output()
+        .unwrap();
+    let preview: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(preview["devices"], Value::Null);
+    assert_eq!(preview["devices_here"], 1);
+}

@@ -357,7 +357,7 @@ fn older_missing_row_is_parked_and_keeps_its_tags() {
     );
     // A library export of it is still one a computer accepts.
     let file = f.base.join("lib.coverly");
-    f.db.export_to(&file, false, &Default::default(), &[], false)
+    f.db.export_to(&file, Default::default(), &Default::default(), &[], false)
         .unwrap();
     coverly_core::library::export::inspect(&file, &f.base.join("new"), &f.fake, 1).unwrap();
 }

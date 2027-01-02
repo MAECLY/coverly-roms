@@ -1,7 +1,7 @@
 //! `coverly library export FILE` and `coverly library import
 //! FILE.coverly-library` (tanda D spec T19–T24). The export holds the
-//! library database and, unless `--no-art`, the chosen images; never a
-//! game file, a console key or a credential. The import shows a preview
+//! library database, unless `--no-art` the chosen images, and with
+//! `--devices` the user's devices; never a game file, a console key or a credential. The import shows a preview
 //! and writes nothing unless `--apply`; it only goes into a new or empty
 //! library and sets the previous database file aside (never deleted).
 
@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use coverly_core::library::export::{
-    apply_import, discard_preview, inspect, ExportError, ImportPreview, MatchState, EXPORT_EXT,
+    apply_import, discard_preview, inspect, ExportError, ExportParts, ImportPreview, MatchState,
+    EXPORT_EXT,
 };
 use coverly_core::volumes::OsVolumeResolver;
 use serde_json::json;
@@ -24,6 +25,10 @@ pub(crate) struct ExportArgs {
     /// Leave the chosen images out (smaller file).
     #[arg(long)]
     no_art: bool,
+    /// Take your devices along: their names, their games and what you chose
+    /// for them. No serial number nor path of this computer goes.
+    #[arg(long)]
+    devices: bool,
     /// Replace FILE when it exists.
     #[arg(long)]
     force: bool,
@@ -103,7 +108,10 @@ pub(crate) fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
     let report = db
         .export_to(
             &dest,
-            !args.no_art,
+            ExportParts {
+                art: !args.no_art,
+                devices: args.devices,
+            },
             &crate::library::forbidden(dir),
             &locations,
             args.force,
@@ -113,8 +121,9 @@ pub(crate) fn export(dir: &Path, args: &ExportArgs) -> Result<(), Failure> {
         let text = serde_json::to_string_pretty(&report).map_err(|e| fail(e.to_string()))?;
         return print_stdout(&format!("{text}\n"));
     }
+    let devices = (report.devices).map_or(String::new(), |n| format!(", {n} devices"));
     print_stdout(&format!(
-        "exported {} games and {} images ({} bytes) to {}\n",
+        "exported {} games{devices} and {} images ({} bytes) to {}\n",
         report.games,
         report.art,
         report.bytes,
@@ -148,6 +157,20 @@ fn preview_text(p: &ImportPreview) -> String {
         };
         let _ = writeln!(out, "  {label} ({} games): {state}", l.games);
     }
+    let _ = match p.devices.filter(|n| *n > 0) {
+        Some(n) => writeln!(
+            out,
+            "{n} devices: when you connect each card, Coverly asks which one it is"
+        ),
+        None => writeln!(out, "your devices are not in this file: add them again"),
+    };
+    if p.devices_here > 0 {
+        let _ = writeln!(
+            out,
+            "{} devices of the library that is here are set aside with it",
+            p.devices_here
+        );
+    }
     if p.art_bad > 0 {
         let _ = writeln!(
             out,
@@ -165,6 +188,8 @@ fn preview_json(p: &ImportPreview) -> serde_json::Value {
         "app_version": p.manifest.app_version,
         "counts": p.counts,
         "locations": p.locations,
+        "devices": p.devices,
+        "devices_here": p.devices_here,
         "art_bad": p.art_bad,
     })
 }

@@ -830,6 +830,9 @@ fn why(q: &Question) -> String {
         AskWhy::MaybeCopy => "it has Coverly's file of a known one, but it is another card".into(),
         AskWhy::OlderCopy => "Coverly's file on it is older than the last one seen".into(),
         AskWhy::OtherBranch => "it looks like a copy used on another computer".into(),
+        AskWhy::Imported => {
+            "its device came in a library copy, and nobody has said here which card it is".into()
+        }
     }
 }
 

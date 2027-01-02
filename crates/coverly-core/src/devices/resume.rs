@@ -99,7 +99,7 @@ pub fn storage_of(db: &LibraryDb, tag: &DeviceTag) -> Result<(Device, String), D
             if s.id == tag.storage {
                 return Ok((device.clone(), s.id.clone()));
             }
-            if s.volume_id == tag.volume_id && s.rel_path == tag.rel_path {
+            if tag.is_on(&s.volume_id) && s.rel_path == tag.rel_path {
                 same = Some((device.clone(), s.id.clone()));
             }
         }
@@ -123,7 +123,7 @@ pub(super) fn is_its_card(
             db.device_storage(&job.tag.storage),
             Err(DeviceError::NotFound)
         );
-        let alike = now.volume_id == job.tag.volume_id
+        let alike = job.tag.is_on(&now.volume_id)
             && now.volume_serial == job.tag.serial
             && now.rel_path == job.tag.rel_path;
         if !forgotten || !alike {

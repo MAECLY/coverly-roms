@@ -21,6 +21,7 @@ use super::{
     set_aside, ForbiddenDirs, LibraryDb, LibraryDbError, LocationRow, RootState, LIBRARY_FILE,
     SCHEMA_VERSION,
 };
+use crate::devices::{travel, DeviceError};
 use crate::paths::is_plain_name;
 use crate::volumes::VolumeResolver;
 
@@ -120,12 +121,14 @@ pub const KNOWN_TABLES: &[&str] = &[
     "file_evidence",
 ];
 
-/// The rows that never leave this computer nor come from another: the
-/// user's devices hold nicknames, volume ids and paths, and `file_evidence`
-/// is worked out again (devices spec V43). The templates are for those devices
-/// and stay too. The rest of the device tables go with `devices`.
-const DEVICE_ROWS: &str =
-    "DELETE FROM devices; DELETE FROM device_templates; DELETE FROM file_evidence;";
+/// What goes in a copy beside the library itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ExportParts {
+    /// The stored images it uses.
+    pub art: bool,
+    /// The user's devices, as [`crate::devices::travel`] leaves them.
+    pub devices: bool,
+}
 
 /// The manifest's library identity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +184,10 @@ pub struct Manifest {
     pub db_sha1: String,
     pub art: Vec<ManifestArt>,
     pub locations: Vec<ManifestLocation>,
+    /// How many devices it has. `None`: they did not go, and any row of
+    /// theirs is taken out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<u64>,
 }
 
 /// What an export wrote.
@@ -190,6 +197,9 @@ pub struct ExportReport {
     pub bytes: u64,
     pub art: usize,
     pub games: usize,
+    /// `None`: they did not go.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub devices: Option<u64>,
 }
 
 /// Why an export or an import did nothing. No user-facing text: the CLI
@@ -365,8 +375,8 @@ impl LibraryDb {
     }
 
     /// About how many bytes an export writes before compression: the
-    /// database and, with `with_art`, the stored images it uses.
-    pub fn export_size(&self, with_art: bool) -> Result<u64, ExportError> {
+    /// database, and the `parts` that go.
+    pub fn export_size(&self, parts: ExportParts) -> Result<u64, ExportError> {
         let pages: i64 = self
             .conn()
             .pragma_query_value(None, "page_count", |r| r.get(0))?;
@@ -374,7 +384,10 @@ impl LibraryDb {
             .conn()
             .pragma_query_value(None, "page_size", |r| r.get(0))?;
         let mut total = (pages.max(0) as u64) * (size.max(0) as u64);
-        if with_art {
+        if !parts.devices {
+            total = total.saturating_sub(travel::bytes(self.conn())?);
+        }
+        if parts.art {
             total += self.exported_art()?.iter().map(|a| a.3).sum::<u64>();
         }
         Ok(total)
@@ -389,7 +402,7 @@ impl LibraryDb {
     pub fn export_to(
         &self,
         dest: &Path,
-        with_art: bool,
+        parts: ExportParts,
         forbidden: &ForbiddenDirs,
         locations: &[PathBuf],
         overwrite: bool,
@@ -405,13 +418,20 @@ impl LibraryDb {
         )));
         self.conn()
             .execute("VACUUM INTO ?1", [snap.0.to_string_lossy().as_ref()])?;
-        without_devices(&snap.0)?;
+        let devices = {
+            let mut conn = rusqlite::Connection::open(&snap.0)?;
+            travel::pack(&mut conn, parts.devices).map_err(|e| match e {
+                DeviceError::Db(e) => ExportError::Db(e),
+                e => ExportError::Io(e.to_string()),
+            })?;
+            parts.devices.then(|| travel::count(&conn)).transpose()?
+        };
         let (db_sha1, db_bytes) = sha1_of_file(&snap.0)?;
         let schema: i32 = self
             .conn()
             .pragma_query_value(None, "user_version", |r| r.get(0))?;
         let (mut counts, locs) = read_counts(self.conn())?;
-        let art = if with_art {
+        let art = if parts.art {
             self.exported_art()?
         } else {
             Vec::new()
@@ -451,6 +471,7 @@ impl LibraryDb {
             db_sha1,
             art: listed.iter().map(|(a, _)| a.clone()).collect(),
             locations: locs,
+            devices,
         };
         let manifest_json =
             serde_json::to_vec(&manifest).map_err(|e| ExportError::Io(e.to_string()))?;
@@ -481,6 +502,7 @@ impl LibraryDb {
             bytes,
             art: listed.len(),
             games: counts.games as usize,
+            devices,
         })
     }
 }
@@ -602,6 +624,10 @@ pub struct ImportPreview {
     /// counted here, never taken from the manifest.
     pub counts: ManifestCounts,
     pub locations: Vec<LocationMatch>,
+    /// The devices that come with it; `None`: the file has none to give.
+    pub devices: Option<u64>,
+    /// The ones of the library that is here, which are set aside with it.
+    pub devices_here: u64,
     /// Images that passed their SHA-1 check and are ones the store keeps.
     pub art_ok: usize,
     /// Images that did not, and will not be copied.
@@ -624,19 +650,35 @@ pub struct ImportReport {
     pub art_skipped: usize,
 }
 
-/// Whether `library_dir` may receive an import (T22): no database, or
-/// one with no games, no collections but the system ones and no tags.
-/// Nothing is written.
-pub fn library_is_empty(library_dir: &Path) -> Result<bool, ExportError> {
+/// The database of `library_dir` as it is, without migrating it.
+fn open_existing(library_dir: &Path) -> Result<Option<rusqlite::Connection>, ExportError> {
     let path = LibraryDb::path_in(library_dir);
     if !path.is_file() {
-        return Ok(true);
+        return Ok(None);
     }
     let conn = rusqlite::Connection::open_with_flags(
         &path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    Ok(Some(conn))
+}
+
+/// The devices of the library in `library_dir`. An empty one may have them.
+fn devices_here(library_dir: &Path) -> Result<u64, ExportError> {
+    Ok(match open_existing(library_dir)? {
+        Some(conn) => travel::count(&conn)?,
+        None => 0,
+    })
+}
+
+/// Whether `library_dir` may receive an import (T22): no database, or
+/// one with no games, no collections but the system ones and no tags.
+/// Nothing is written.
+pub fn library_is_empty(library_dir: &Path) -> Result<bool, ExportError> {
+    let Some(conn) = open_existing(library_dir)? else {
+        return Ok(true);
+    };
     let has = |t: &str| -> Result<bool, ExportError> {
         Ok(conn.query_row(
             "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
@@ -731,11 +773,12 @@ fn extract_bounded(
 /// Opens a staged database read-only and checks it (T22): schema not
 /// newer, `quick_check`, foreign keys, only known tables and indexes, one
 /// library, no path that leaves its location, no import id that is not
-/// ours. Returns what it holds and
-/// its locations.
+/// ours, and the `devices` that the manifest announces. Returns what it
+/// holds and its locations.
 fn check_staged_db(
     path: &Path,
     schema: i32,
+    devices: Option<u64>,
 ) -> Result<(ManifestCounts, Vec<ManifestLocation>), ExportError> {
     let conn = rusqlite::Connection::open_with_flags(
         path,
@@ -806,13 +849,7 @@ fn check_staged_db(
         let mut rows = st.query([]).map_err(fail)?;
         while let Some(r) = rows.next().map_err(fail)? {
             let rel: String = r.get(0).map_err(fail)?;
-            if !stays_inside(&rel, root) {
-                return Err(if cfg!(windows) && rel.contains(['\\', ':']) {
-                    ExportError::WindowsName(rel)
-                } else {
-                    bad("a path leaves its location")
-                });
-            }
+            check_path(&rel, root, "a path leaves its location")?;
         }
     }
     // An import's id names its lock file. Every version made it with
@@ -832,16 +869,27 @@ fn check_staged_db(
             return Err(bad("an import has a job that is not Coverly's"));
         }
     }
+    if let Some(devices) = devices {
+        // No version before it writes them.
+        if version < travel::SINCE {
+            return Err(bad("its database is too old to have devices"));
+        }
+        travel::check(&conn, devices)?;
+    }
     read_counts(&conn)
 }
 
-/// Takes the devices out of the copy at `db`, and out of its free pages.
-fn without_devices(db: &Path) -> Result<(), ExportError> {
-    let conn = rusqlite::Connection::open(db)?;
-    conn.execute_batch(&format!(
-        "PRAGMA foreign_keys = ON; PRAGMA secure_delete = ON; {DEVICE_ROWS} VACUUM;"
-    ))?;
-    Ok(())
+/// `rel`, of a file that anybody may have written, [`stays_inside`]; `why`
+/// it is refused if it does not.
+pub(crate) fn check_path(rel: &str, root: bool, why: &str) -> Result<(), ExportError> {
+    if stays_inside(rel, root) {
+        return Ok(());
+    }
+    Err(if cfg!(windows) && rel.contains(['\\', ':']) {
+        ExportError::WindowsName(rel.into())
+    } else {
+        bad(why)
+    })
 }
 
 /// Whether `rel` names something below the folder it is joined to: plain
@@ -1145,13 +1193,15 @@ pub fn inspect(
             art_bad += 1;
         }
     }
-    let (mut counts, locations) = check_staged_db(&staged, manifest.schema)?;
+    let (mut counts, locations) = check_staged_db(&staged, manifest.schema, manifest.devices)?;
     counts.art = art_ok as u64;
     let locations = match_locations(&staged, &locations, resolver)?;
     let mut staging = staging;
     staging.keep = true;
     Ok(ImportPreview {
         token,
+        devices: manifest.devices,
+        devices_here: devices_here(library_dir)?,
         manifest,
         counts,
         locations,
@@ -1197,6 +1247,15 @@ pub fn apply_import(
     if sha1_of_file(&staged)?.0 != preview.manifest.db_sha1 {
         return Err(bad("the staged database changed"));
     }
+    // What the preview said that would be set aside.
+    if devices_here(library_dir)? != preview.devices_here {
+        return Err(ExportError::Expired);
+    }
+    // Before it is the library: no card of the file is ever taken for known.
+    travel::unpack(
+        &mut rusqlite::Connection::open(&staged)?,
+        preview.devices.is_some(),
+    )?;
     let aside = set_aside(library_dir, now)?;
     // The library as it was, when the copy cannot take its place.
     let put_back = || {
@@ -1220,14 +1279,13 @@ pub fn apply_import(
     };
     // What only means something on the computer that made the copy: the
     // moves it had half done and the disks it saw (storage spec §5).
-    if let Err(e) = db.conn_mut().execute_batch(&format!(
+    if let Err(e) = db.conn_mut().execute_batch(
         "BEGIN IMMEDIATE;
          DELETE FROM import_games;
          UPDATE imports SET settled = 1 WHERE settled <> 1;
          UPDATE roots SET disk_total = NULL, disk_free = NULL, disk_seen_at = NULL;
-         {DEVICE_ROWS}
-         COMMIT;"
-    )) {
+         COMMIT;",
+    ) {
         drop(db);
         put_back();
         return Err(super::LibraryDbError::from(e).into());

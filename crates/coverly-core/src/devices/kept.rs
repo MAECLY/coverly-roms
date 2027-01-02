@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use super::card_format::IndexEntry;
@@ -81,8 +81,11 @@ struct Before {
     unknown_folders: Option<Vec<String>>,
     /// Who the card of the answer says it is, for when the user confirms it.
     #[serde(default)]
-    card: Option<(String, Option<Lineage>)>,
+    card: Option<SaidCard>,
 }
+
+/// The id in the file of a card, and its index.
+type SaidCard = (String, Option<Lineage>);
 
 /// The last index of the card that was taken or written here: after an
 /// answer, the one of the card that the answer was for.
@@ -766,6 +769,31 @@ pub fn restore_sure(db: &mut LibraryDb, storage_id: &str) -> Result<(), DeviceEr
     Ok(())
 }
 
+/// Every card goes back to its last sure read, and nothing that was said of
+/// another counts: for a copy of the library.
+pub(super) fn back_to_sure(conn: &mut Connection) -> Result<(), DeviceError> {
+    let waiting: Vec<(String, String)> = conn
+        .prepare("SELECT id, before_json FROM device_storages WHERE before_json IS NOT NULL")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for (id, json) in waiting {
+        if before_from(&json).is_ok() {
+            go_back(&tx, &id)?;
+            continue;
+        }
+        // Nobody can say what it had: as one that was never read.
+        tx.execute("DELETE FROM device_games WHERE storage_id = ?1", [&id])?;
+        tx.execute(
+            "UPDATE device_storages SET before_json = NULL, sample_json = '[]',
+               last_read_at = NULL WHERE id = ?1",
+            [&id],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 fn go_back(tx: &Transaction<'_>, storage_id: &str) -> Result<(), DeviceError> {
     let json: Option<String> = tx.query_row(
         "SELECT before_json FROM device_storages WHERE id = ?1",
@@ -808,39 +836,30 @@ pub fn is_unconfirmed(db: &LibraryDb, storage_id: &str) -> Result<bool, DeviceEr
 
 /// «Yes, it is this one»: there is nothing to go back to, and from now on
 /// the card is known by what it has. `at` is where it is, if it still is:
-/// then its volume is the one of the storage too.
+/// then its volume is the one of the storage too. Of one that came in a copy
+/// of a library that is all there is to keep before it is read.
 pub fn confirm_answer(
     db: &mut LibraryDb,
     storage_id: &str,
     at: Option<(&dyn VolumeResolver, &Path)>,
 ) -> Result<(), DeviceError> {
-    if !is_unconfirmed(db, storage_id)? {
+    let unconfirmed = is_unconfirmed(db, storage_id)?;
+    if !unconfirmed && !db.device_storage(storage_id)?.is_imported() {
         return Ok(());
     }
-    let all: Vec<DeviceStorage> = (db.devices()?.into_iter())
-        .flat_map(|d| d.storages)
-        .collect();
-    let games = kept_games(db, storage_id)?;
-    let files = (games.iter().filter(|g| g.missing_since.is_none()))
-        .flat_map(|g| &g.files)
-        .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
-    let sample = to_json(&sample_of(files, &all, storage_id))?;
-    let before: String = db.conn().query_row(
-        "SELECT before_json FROM device_storages WHERE id = ?1",
-        [storage_id],
-        |r| r.get(0),
-    )?;
-    let card = before_from(&before)?.card;
+    let sure = unconfirmed.then(|| sure_now(db, storage_id)).transpose()?;
     let tx = db
         .conn_mut()
         .transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute(
-        "UPDATE device_storages SET before_json = NULL, said_json = NULL, sample_json = ?2
-         WHERE id = ?1",
-        params![storage_id, sample],
-    )?;
-    if let Some((id, line)) = card {
-        set_card(&tx, storage_id, &id, line.as_ref())?;
+    if let Some((sample, card)) = sure {
+        tx.execute(
+            "UPDATE device_storages SET before_json = NULL, said_json = NULL, sample_json = ?2
+             WHERE id = ?1",
+            params![storage_id, sample],
+        )?;
+        if let Some((id, line)) = card {
+            set_card(&tx, storage_id, &id, line.as_ref())?;
+        }
     }
     if let Some((r, path)) = at {
         if let Some(v) = r.identity(path) {
@@ -863,4 +882,23 @@ pub fn confirm_answer(
     }
     tx.commit()?;
     Ok(())
+}
+
+/// The sample of what an answer put in a storage, and who its card says it
+/// is.
+fn sure_now(db: &LibraryDb, storage_id: &str) -> Result<(String, Option<SaidCard>), DeviceError> {
+    let all: Vec<DeviceStorage> = (db.devices()?.into_iter())
+        .flat_map(|d| d.storages)
+        .collect();
+    let games = kept_games(db, storage_id)?;
+    let files = (games.iter().filter(|g| g.missing_since.is_none()))
+        .flat_map(|g| &g.files)
+        .map(|f| (f.rel_path.as_str(), f.size, f.mtime_ns));
+    let sample = to_json(&sample_of(files, &all, storage_id))?;
+    let before: String = db.conn().query_row(
+        "SELECT before_json FROM device_storages WHERE id = ?1",
+        [storage_id],
+        |r| r.get(0),
+    )?;
+    Ok((sample, before_from(&before)?.card))
 }

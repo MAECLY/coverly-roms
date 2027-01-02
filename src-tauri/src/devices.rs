@@ -1221,6 +1221,7 @@ fn question_view(db: &LibraryDb, q: &Question) -> Result<QuestionView, IpcError>
         AskWhy::MaybeCopy => ("maybe-copy", None, None),
         AskWhy::OlderCopy => ("older-copy", None, None),
         AskWhy::OtherBranch => ("other-branch", None, None),
+        AskWhy::Imported => ("imported", None, None),
     };
     let mut options = Vec::new();
     for d in db.devices()? {
