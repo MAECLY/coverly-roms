@@ -1049,6 +1049,21 @@ fn copy_args(target: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The name that the app gives to the disk of `path`. On Windows, a drive that
+/// is not the one of the system has its letter: CI has its temporary folder on
+/// `D:`. Everywhere else it is the folder's own name.
+fn disk_name(path: &Path) -> String {
+    if cfg!(windows) {
+        let drive = path.components().next().unwrap().as_os_str();
+        let drive = drive.to_string_lossy().to_uppercase();
+        let system = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        if drive != system.to_uppercase() {
+            return drive;
+        }
+    }
+    path.file_name().unwrap().to_string_lossy().into_owned()
+}
+
 #[test]
 fn a_large_apply_without_yes_large_writes_nothing_and_fails_like_no_space() {
     let (p, data, cache) = (pile(), TempDir::new().unwrap(), TempDir::new().unwrap());
@@ -1056,14 +1071,14 @@ fn a_large_apply_without_yes_large_writes_nothing_and_fails_like_no_space() {
     let before = tree_digest(p.path());
     let args = copy_args(other.path());
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let volume = other.path().file_name().unwrap().to_string_lossy();
+    let volume = disk_name(other.path());
     coverly(data.path(), cache.path(), &args)
         .env(LARGE_TRANSFER_ENV, "1")
         .arg(p.path())
         .assert()
         .code(1)
         .stderr(contains("bytes (≥ 10 GB) to "))
-        .stderr(contains(volume.as_ref()))
+        .stderr(contains(format!(" to {volume}; ")))
         .stderr(contains(
             "re-run with --yes-large to confirm; nothing was written",
         ));
