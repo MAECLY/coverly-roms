@@ -273,6 +273,42 @@ fn what_came_of_a_game_that_left_the_card_stays() {
     the_first_stays(&c, &report, body);
 }
 
+/// The import ended, and the half of a game that it had to leave is no game.
+/// It is when the user makes it whole.
+#[test]
+fn half_a_game_that_stays_is_not_in_the_library() {
+    let bytes = disc();
+    let (mut c, report, _) = disc_then(|c, _| {
+        std::fs::remove_dir_all(c.p.path("other").join("roms/psx/Disc")).unwrap();
+    });
+    let half = report.only_copies[0].files[0].clone();
+    assert_eq!(listed(&c).len(), REST, "{:?}", listed(&c));
+    rescan_by_hand(&mut c);
+    assert_eq!(listed(&c).len(), REST, "{:?}", listed(&c));
+    let dir = half.rsplit_once('/').unwrap().0.to_string();
+
+    // The user puts the rest there.
+    for (rel, body) in &bytes {
+        let name = rel.rsplit('/').next().unwrap();
+        put(&c.p.root(), &format!("{dir}/{name}"), body, T);
+    }
+    rescan_by_hand(&mut c);
+    assert_eq!(listed(&c).len(), REST + 1, "{:?}", listed(&c));
+
+    // Or something else, where it was.
+    std::fs::remove_dir_all(c.p.root().join(&dir)).unwrap();
+    rescan_by_hand(&mut c);
+    assert_eq!(listed(&c).len(), REST);
+    put(
+        &c.p.root(),
+        &format!("{dir}/Other.chd"),
+        &devices_fx::chd(7, 900),
+        T,
+    );
+    rescan_by_hand(&mut c);
+    assert_eq!(listed(&c).len(), REST + 1, "{:?}", listed(&c));
+}
+
 #[test]
 fn a_track_that_left_keeps_the_game_out() {
     let (c, report, _) = disc_then(|c, order| {

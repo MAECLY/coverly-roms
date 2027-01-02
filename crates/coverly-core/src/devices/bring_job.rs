@@ -16,6 +16,7 @@ use super::bring::{
     only_litter, plan_bring, BesideGame, BringLeg, BringPlan, BringQuery, BroughtGame, NotBrought,
     NotBroughtGame,
 };
+use super::bring_undo::is_gone;
 use super::card_file::WriteEnv;
 use super::copy::{act, Act, Step};
 use super::evidence::Evidence;
@@ -1353,7 +1354,8 @@ pub fn how_far(data_dir: &Path, job: &str) -> Option<BringFar> {
 
 /// What a scan of the location `root_id`, at `path`, must not see: the games
 /// that an import did not finish to bring, or that its undo did not finish to
-/// take away.
+/// take away. Of one that ended, the half of a game that had to stay, until
+/// somebody makes it whole.
 pub fn not_yet(data_dir: &Path, root_id: &str, path: &Path) -> NotYet {
     unfinished(data_dir, Some((root_id, path)))
 }
@@ -1376,13 +1378,12 @@ fn unfinished(data_dir: &Path, of: Option<(&str, &Path)>) -> NotYet {
             Some(_) => continue,
             None => &*lines.root,
         };
-        if lines.complete {
-            continue;
-        }
         let now = |p: &Path| Some(path.join(p.strip_prefix(&lines.root).ok()?));
         let Ok(leg) = saved(data_dir, &job) else {
             // Which ones are whole cannot be told.
-            out.extend(lines.files.iter().filter_map(|f| now(&f.target)));
+            if !lines.complete {
+                out.extend(lines.files.iter().filter_map(|f| now(&f.target)));
+            }
             continue;
         };
         let mut files: HashMap<usize, Vec<&CameFile>> = HashMap::new();
@@ -1398,6 +1399,15 @@ fn unfinished(data_dir: &Path, of: Option<(&str, &Path)>) -> NotYet {
             if done.count() == item.sources.len() || back.count() == files.len() {
                 continue;
             }
+            let to = item.target.iter().chain(&item.set_targets);
+            let lacks = || to.map(|to| path.join(to)).any(|to| is_gone(&to));
+            let as_it_came = |f: &&CameFile| match f.came {
+                Came::Done(fp) => now(&f.target).is_some_and(|p| seems(&p, &fp)),
+                _ => false,
+            };
+            if lines.complete && !(lacks() && files.iter().any(as_it_came)) {
+                continue;
+            }
             match &item.own_folder {
                 Some(own) => out.push(path.join(own)),
                 None => out.extend(files.iter().filter_map(|f| now(&f.target))),
@@ -1405,4 +1415,11 @@ fn unfinished(data_dir: &Path, of: Option<(&str, &Path)>) -> NotYet {
         }
     }
     out.into_iter().collect()
+}
+
+/// The file at `path` has the size and the date of `fp`.
+fn seems(path: &Path, fp: &Fingerprint) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| {
+        m.len() == fp.size && (m.modified()).is_ok_and(|t| same_time(mtime_ns(t), fp.mtime_ns))
+    })
 }
