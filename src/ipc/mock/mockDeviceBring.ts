@@ -59,6 +59,7 @@ export const MOCK_BRING_SCENARIOS = [
   'both-expired',
   'both-slow',
   'both-changed',
+  'both-broke',
 ] as const;
 export type MockBringScenario = (typeof MOCK_BRING_SCENARIOS)[number];
 
@@ -713,6 +714,15 @@ export function createMockDeviceBring(host: MockBringHost) {
                   of: now.left.length,
                   not_started: not,
                 };
+          say({ ...first, both, end: { ...end, bring } });
+          host.tell();
+        } else if (scenario === 'both-broke') {
+          const bring: BringEnd = {
+            ...NO_END,
+            jobs: [],
+            of: now.left.length,
+            error: { code: 'io', detail: 'broken' },
+          };
           say({ ...first, both, end: { ...end, bring } });
           host.tell();
         } else void run(now, plan.bring.left, { ...first, both });

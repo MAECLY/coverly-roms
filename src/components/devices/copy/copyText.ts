@@ -110,7 +110,11 @@ export function copyText(
       broughtText(t, both, view.nickname, locale),
     ];
     const stays =
-      ejected || view.end!.paused || view.end!.not_kept || both.paused;
+      ejected ||
+      view.end!.paused ||
+      view.end!.not_kept ||
+      both.paused ||
+      both.error;
     if (!stays) says.push(t('devices.copy.canEject'));
     return says.join(' ').trim();
   }
@@ -202,6 +206,7 @@ export function broughtText(
       : done < end.of
         ? say('partly', { done: n.format(done), of: n.format(end.of) })
         : count('done', done);
+  if (end.error) return `${say('broke', { name })} ${how}`;
   return end.paused
     ? `${say(`paused.${end.paused.kind}`, {
         name,

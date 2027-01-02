@@ -16,7 +16,7 @@ use coverly_core::devices::bring::{
     plan_bring, BringPlan, BringQuery, NotBrought, NotBroughtGame, Stays,
 };
 use coverly_core::devices::bring_job::{
-    bring_games, how_far, resume_bring, titles_of, BringEnv, BringOrder, BringPaused,
+    bring_games, how_far, resume_bring, titles_of, what_came, BringEnv, BringOrder, BringPaused,
     BringProgress, BringReport, OnlyCopy,
 };
 use coverly_core::devices::bring_undo::{still_in, undo_bring, BringUndo, StaysHere};
@@ -699,10 +699,16 @@ pub(crate) fn with_later(
             if members.iter().chain(&later).any(|k| k.job == j.job) {
                 continue;
             }
-            if j.kind == JobKind::Bring {
-                look.push(j.job.clone());
+            if j.kind != JobKind::Bring {
+                later.push(j);
+                continue;
             }
-            later.push(j);
+            // It is undone in all its locations, and the newer ones of each
+            // go before it.
+            for part in group_members(data_dir, &j.job)? {
+                look.push(part.job.clone());
+                later.push(part);
+            }
         }
     }
     later.sort_by(|a, b| b.job.cmp(&a.job));
@@ -710,6 +716,14 @@ pub(crate) fn with_later(
 }
 
 impl BothAnswers {
+    fn as_answers(&self) -> Answers {
+        Answers {
+            of_kind: self.of_kind.clone(),
+            of_game: self.of_game.clone(),
+            seen: self.seen.clone(),
+        }
+    }
+
     /// Keeps the answers that `now` offers. The games of the others. One that
     /// is still there is left: the answer of its kind was not said of it.
     fn keep_offered(&mut self, now: &[Shown]) -> Vec<String> {
@@ -1127,8 +1141,15 @@ pub(crate) fn both(
         // What was copied is told all the same.
         Err(e) if copied.is_some() => {
             log::warn!("import after a copy to {}: {}", device.id, code(&e));
+            // And what came until then.
+            let jobs: Vec<String> = (imports().into_iter().rev())
+                .filter(|j| !before.contains(j))
+                .collect();
+            let came = jobs.iter().flat_map(|j| what_came(&data_dir, j));
             Some(Box::new(BringEnd {
                 of,
+                done: came.collect(),
+                jobs,
                 error: Some(e),
                 ..BringEnd::default()
             }))

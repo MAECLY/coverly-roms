@@ -5,7 +5,7 @@ mod device_app;
 #[path = "../../crates/coverly-core/tests/devices_fx/mod.rs"]
 mod devices_fx;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -772,4 +772,119 @@ fn an_own_answer_does_not_become_the_one_of_its_kind() {
     let list = both(&f, said);
     assert!(list.bring.games.iter().all(|g| g.id != own));
     assert_eq!(list.bring.games.len(), 19);
+}
+
+/// What was on screen when the kinds were answered.
+fn seen_in(list: &BothView) -> Option<BTreeMap<Conflict, HashSet<String>>> {
+    let mut seen: BTreeMap<Conflict, HashSet<String>> = BTreeMap::new();
+    for c in &list.conflicts {
+        seen.entry(c.conflict).or_default().insert(c.id.clone());
+    }
+    Some(seen)
+}
+
+/// A game that is of another kind now has no answer: nobody said that of it.
+#[test]
+fn the_answer_of_a_kind_is_not_for_a_game_seen_under_another() {
+    let f = Fx::new(1, true);
+    let list = both(&f, BothAnswers::default());
+    let said = BothAnswers {
+        of_kind: BTreeMap::from([
+            (Conflict::OnlyDevice, Answer::Bring),
+            (Conflict::OtherVersion, Answer::Bring),
+            (Conflict::NameTaken, Answer::BringOtherName),
+        ]),
+        seen: seen_in(&list),
+        ..BothAnswers::default()
+    };
+    assert_eq!(both(&f, said.clone()).bring.games.len(), 20);
+    let library = f.base.join("Library");
+    put(&library, "gba/Stock 03.gba", &noise(4_000), T);
+    f.st.open_my_library(&mut |_| {}).unwrap();
+    let list = both(&f, said);
+    let now = list.conflicts.iter().find(|c| c.title == "Stock 03");
+    let now = now.unwrap();
+    assert_ne!(now.conflict, Conflict::OnlyDevice);
+    assert!(now.offers.len() > 1, "{now:?}");
+    assert_eq!((now.answer, list.bring.games.len()), (Answer::Leave, 19));
+}
+
+/// The games that were not on screen do not keep the answer of a kind that
+/// none of the others offers any more.
+#[test]
+fn a_kind_that_nobody_seen_offers_is_let_go() {
+    let f = Fx::new(1, true);
+    let list = both(&f, BothAnswers::default());
+    let one = list.conflicts[3].clone();
+    let only = BothView {
+        conflicts: vec![one.clone()],
+        ..list
+    };
+    let said = BothAnswers {
+        seen: seen_in(&only),
+        ..bring_all()
+    };
+    assert_eq!(both(&f, said.clone()).bring.games.len(), 1);
+    let file = f.card().join(format!("roms/gba/{}.gba", one.title));
+    fs::remove_file(&file).unwrap();
+    let list = both(&f, said);
+    assert!(list.bring.games.is_empty());
+}
+
+/// The newer jobs of the other location of a newer import are asked about.
+#[test]
+fn the_newer_jobs_of_every_location_are_asked_about() {
+    let f = in_two_places();
+    let first = bring(&f, &some(&f, "Stock 00")).jobs[0].clone();
+    let end = bring(
+        &f,
+        &BringGames {
+            of: OutGames {
+                games: [some(&f, "Stock 01"), some(&f, "Stock S01")]
+                    .into_iter()
+                    .flat_map(|b| b.of.games)
+                    .collect(),
+                ..OutGames::default()
+            },
+            ..BringGames::default()
+        },
+    );
+    assert_eq!(end.jobs.len(), 2);
+    let last = bring(&f, &some(&f, "Stock S02")).jobs[0].clone();
+    let Ok(CopyAnswer::AskBack { question, .. }) = f.go(JobGoes::Back, &request(&first)) else {
+        panic!("it is asked");
+    };
+    let mut all = [end.jobs, vec![last]].concat();
+    all.sort_by(|a, b| b.cmp(a));
+    assert_eq!(question.later, all);
+    let end = f.go_with_yes(JobGoes::Back, &first).bring.unwrap();
+    assert_eq!((end.later, end.back.unwrap().gone.len()), (3, 4));
+}
+
+/// The second part breaks halfway: what came until then is told.
+#[cfg(unix)]
+#[test]
+fn what_came_before_an_error_is_told() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = in_two_places();
+    f.choose();
+    let list = both(&f, bring_all());
+    assert!(!list.copy.games.is_empty());
+    let jobs = f.base.join("data/jobs");
+    let lock = |dir: &std::path::Path, mode| {
+        fs::set_permissions(dir, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    // The first location goes on, and the second one cannot begin.
+    let at = jobs.clone();
+    f.during(move |v| {
+        if v.task == Task::Bring && v.game == 5 {
+            lock(&at, 0o555);
+        }
+    });
+    let end = go_both(&f, &list);
+    f.during(|_| {});
+    lock(&jobs, 0o755);
+    let came = end.bring.unwrap();
+    assert!(came.error.is_some(), "{came:?}");
+    assert_eq!((came.of, came.done.len(), came.jobs.len()), (20, 10, 1));
 }

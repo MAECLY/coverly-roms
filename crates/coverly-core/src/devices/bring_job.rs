@@ -1355,15 +1355,12 @@ pub fn how_far(data_dir: &Path, job: &str) -> Option<BringFar> {
     let lines = bring_lines(data_dir, job).ok()?;
     let (leg, rest) = saved_with_rest(data_dir, job).ok()?;
     let undoing = is_undoing(data_dir, job);
-    let is_done = |item: &&OrganizeItem| {
-        let mut files = lines.files.iter().filter(|f| f.item == item.id).peekable();
-        match undoing {
-            true => files.peek().is_some() && files.all(|f| f.came == Came::Back),
-            false => {
-                let came = files.filter(|f| matches!(f.came, Came::Done(_)));
-                came.count() == item.sources.len()
-            }
+    let is_done = |item: &&OrganizeItem| match undoing {
+        true => {
+            let mut files = lines.files.iter().filter(|f| f.item == item.id).peekable();
+            files.peek().is_some() && files.all(|f| f.came == Came::Back)
         }
+        false => came_whole(&lines, item),
     };
     Some(BringFar {
         done: leg.plan.items.iter().filter(is_done).count(),
@@ -1371,6 +1368,24 @@ pub fn how_far(data_dir: &Path, job: &str) -> Option<BringFar> {
         rest: if lines.complete || undoing { 0 } else { rest },
         undoing,
     })
+}
+
+fn came_whole(lines: &BringLines, item: &OrganizeItem) -> bool {
+    let came = |f: &&CameFile| f.item == item.id && matches!(f.came, Came::Done(_));
+    lines.files.iter().filter(came).count() == item.sources.len()
+}
+
+/// The titles of the games of `job` that came whole, by its journal.
+pub fn what_came(data_dir: &Path, job: &str) -> Vec<String> {
+    let (Ok(lines), Ok(leg)) = (bring_lines(data_dir, job), saved(data_dir, job)) else {
+        return Vec::new();
+    };
+    let whole = |g: &&BroughtGame| {
+        let mut items = leg.plan.items.iter().filter(|i| i.id == g.item);
+        items.any(|i| came_whole(&lines, i))
+    };
+    let came = leg.games.iter().filter(whole);
+    came.map(|g| g.title.clone()).collect()
 }
 
 /// The titles of the games that `job` brings, by their ids on the card. None

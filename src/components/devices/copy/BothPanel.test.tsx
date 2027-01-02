@@ -445,6 +445,14 @@ describe('running both', () => {
     ).toBeNull();
   });
 
+  it('when the second one breaks, it says so and what came', async () => {
+    await ready('both-broke');
+    await press(RUN);
+    await said(
+      /^\d+ juegos copiados\..*No se pudo seguir trayendo juegos de Mi Anbernic\. No se trajo ningún juego\.$/,
+    );
+  });
+
   it('what was to be brought is still said when it did not start', async () => {
     await ready('both-changed');
     await press(RUN);
