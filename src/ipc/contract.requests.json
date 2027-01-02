@@ -13,7 +13,10 @@
     "regions": ["usa"],
     "overwrite": "backup",
     "refresh_sources": ["libretro"],
-    "pending": { "job": 4, "sources": ["libretro"] }
+    "pending": {
+      "job": 4,
+      "sources": ["libretro"]
+    }
   },
   "decisions": [
     {
@@ -672,5 +675,35 @@
       "limit": 200
     },
     "except": ["dg2"]
+  },
+  "device_bring_games": {
+    "games": ["dg1"],
+    "also_incomplete": ["dg1"],
+    "other_name": []
+  },
+  "device_bring_filter": {
+    "filter": {
+      "status": "only-device",
+      "todo": null,
+      "chosen": false,
+      "there": true,
+      "system": null,
+      "text": "",
+      "by_size": false,
+      "offset": 0,
+      "limit": 200
+    },
+    "except": ["dg2"],
+    "also_incomplete": [],
+    "other_name": ["dg3"]
+  },
+  "device_both_answers": {
+    "of_kind": {
+      "only-device": "bring"
+    },
+    "of_game": {
+      "dg1": "bring-other-name"
+    },
+    "seen": ["dg1"]
   }
 }

@@ -16,8 +16,8 @@ use coverly_core::systems::SystemDb;
 use serde::{Deserialize, Serialize};
 
 use crate::device_copy::{
-    begin, forget_view, run, which_card, CopyAnswer, CopyKind, CopyQuestion, Job, List, ListOf, Of,
-    Question, Task,
+    begin, forget_view, run, which_card, CopyAnswer, CopyKind, CopyQuestion, Doing, Job, List,
+    ListOf, Of, Question, Task,
 };
 use crate::devices::{storage, DeviceEvents};
 use crate::error::IpcError;
@@ -114,7 +114,7 @@ impl OutPlan for RemovalPlan {
             systems: &SystemDb::builtin(),
             resolver: &*state.resolver(),
             roots: &state.connected_roots(db)?,
-            data_dir: state.data_dir(),
+            data_dir: &state.data_dir(),
             only_known: *only_known,
             cancel: &AtomicBool::new(false),
         };
@@ -150,7 +150,7 @@ impl OutPlan for ChangePlan {
         state.with_plan_query(db, device, false, |plan| {
             let query = ChangeQuery {
                 plan,
-                data_dir: state.data_dir(),
+                data_dir: &state.data_dir(),
             };
             plan_change(db, device, asked.path(), games, &query)
         })
@@ -189,8 +189,10 @@ impl From<Made<ChangePlan>> for ChangeView {
 }
 
 impl AppState {
-    pub(crate) fn data_dir(&self) -> &std::path::Path {
-        self.base_dirs().1
+    /// Where the journals are, also the ones of the devices: the user may
+    /// have said another folder for them.
+    pub(crate) fn data_dir(&self) -> std::path::PathBuf {
+        self.fill_config().data_dir.clone()
     }
 
     /// What removing those games of `id` would do. Nothing is written.
@@ -211,7 +213,7 @@ impl AppState {
     }
 
     /// The ids on the device of the games that were said.
-    fn out_games(&self, id: &str, of: &OutGames) -> Result<Vec<String>, IpcError> {
+    pub(crate) fn out_games(&self, id: &str, of: &OutGames) -> Result<Vec<String>, IpcError> {
         let (db, _) = self.require_library_db()?;
         let device = db.device(id)?;
         let stored = &storage(&device)?.id;
@@ -338,6 +340,6 @@ where
     let running = begin(host, &device, CopyKind::Copy, P::TASK, plan.games())?;
     let leave = state.accept(&mut db, asked, &stored, said_yes);
     let leave = leave.inspect_err(|_| forget_view(state))?;
-    run(running, device, leave, plan.job(), events);
+    run(running, device, Doing::Writes(leave, plan.job()), events);
     Ok(CopyAnswer::Started)
 }

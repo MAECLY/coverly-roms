@@ -8929,6 +8929,7 @@
     "tasks": ["copy", "remove", "change", "bring"],
     "views": [
       {
+        "both": false,
         "bytes": 1000,
         "end": null,
         "error": null,
@@ -8943,6 +8944,7 @@
         "total": 2000
       },
       {
+        "both": false,
         "bytes": 1000,
         "end": null,
         "error": null,
@@ -8957,8 +8959,10 @@
         "total": 2000
       },
       {
+        "both": false,
         "bytes": 1000,
         "end": {
+          "bring": null,
           "change_pictures_failed": 0,
           "changed": [],
           "done": ["Copper Fields"],
@@ -9054,6 +9058,7 @@
         "total": 2000
       },
       {
+        "both": false,
         "bytes": 1000,
         "end": null,
         "error": {
@@ -9730,5 +9735,661 @@
         }
       }
     ]
+  },
+  "device_bring": {
+    "answers": [
+      {
+        "kind": "started"
+      },
+      {
+        "kind": "expired",
+        "plan": {
+          "plan": {
+            "bytes": 2097152,
+            "games": [
+              {
+                "bytes": 2097152,
+                "files": 1,
+                "id": "dg1",
+                "incomplete": false,
+                "is_parts": false,
+                "may_need": 0,
+                "other_name": true,
+                "root_id": "r1",
+                "system": "snes",
+                "title": "Copper Fields",
+                "to": "SNES/Copper Fields (2).sfc"
+              }
+            ],
+            "large": false,
+            "left": [
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "in-library",
+                  "path": "SNES/Copper Fields.sfc",
+                  "root_id": "r1"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "file": "Copper Fields.sfc",
+                  "kind": "may-be-there"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "other-format",
+                  "path": "SNES/Copper Fields.sfc",
+                  "root_id": "r1"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "odd-sheet"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "file": null,
+                  "kind": "incomplete"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "name-taken",
+                  "path": "SNES/Copper Fields.sfc"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "file": "Copper Fields.sfc",
+                  "kind": "bad-name"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "file": "Copper Fields.sfc",
+                  "kind": "too-big"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "folder-full"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "licence"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "unreadable"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "link"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "changed"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "not-there"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "no-location"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "location-offline",
+                  "root_id": "r1"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "location-read-only",
+                  "root_id": "r1"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "files": 3,
+                  "kind": "other-files"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "no-folder"
+                }
+              },
+              {
+                "id": "dg2",
+                "system": "ps3",
+                "title": "Aurora Tales",
+                "why": {
+                  "kind": "no-game"
+                }
+              }
+            ],
+            "places": [
+              {
+                "free": 64000000000,
+                "label": "Disco",
+                "needed": 2118124,
+                "path": "/Volumes/Disco/Games",
+                "root_id": "r1"
+              }
+            ],
+            "stays": {
+              "bios": 0,
+              "licences": 1,
+              "saves": 2
+            }
+          },
+          "token": "5"
+        }
+      },
+      {
+        "kind": "kept"
+      },
+      {
+        "kind": "ask-back",
+        "question": {
+          "away": true,
+          "games": 12,
+          "later": ["20270102-111500-000000000"],
+          "nickname": "RG Rotate"
+        },
+        "token": "7"
+      }
+    ],
+    "both": {
+      "bring": {
+        "bytes": 0,
+        "games": [],
+        "large": false,
+        "left": [],
+        "places": [],
+        "stays": {
+          "bios": 0,
+          "licences": 0,
+          "saves": 0
+        }
+      },
+      "conflicts": [
+        {
+          "answer": "leave",
+          "conflict": "changed",
+          "id": "dg1",
+          "library": "g1",
+          "not_brought": {
+            "kind": "name-taken",
+            "path": "SNES/Copper Fields.sfc"
+          },
+          "offers": ["leave", "bring-other-name", "put-back"],
+          "system": "snes",
+          "title": "Copper Fields"
+        }
+      ],
+      "copy": {
+        "art": {
+          "covers": 0,
+          "none": null,
+          "offered": 0,
+          "others": 0,
+          "taken": 0,
+          "without": 0
+        },
+        "bad_lists": [],
+        "by_ra": [],
+        "console_unseen": false,
+        "games": [],
+        "left": [],
+        "lists": [],
+        "never": {
+          "bios": 0,
+          "licences": 0,
+          "saves": 0
+        },
+        "space": {
+          "adds": 0,
+          "art": 0,
+          "art_place": null,
+          "free": null,
+          "games": 0,
+          "need": 0,
+          "short_by": 0,
+          "sure": false,
+          "systems": [],
+          "total": null,
+          "waiting": 0
+        },
+        "stamp": "50",
+        "storage": "s1",
+        "unsaved_lists": []
+      },
+      "dropped": ["dg9"],
+      "large": false,
+      "other_covers": 3,
+      "question": null,
+      "token": "6",
+      "tried": true
+    },
+    "conflicts": [
+      "only-device",
+      "was-in-library",
+      "changed",
+      "changed-both",
+      "other-version",
+      "other-format",
+      "incomplete",
+      "gone-from-device",
+      "unsure",
+      "name-taken"
+    ],
+    "copy": {
+      "both": true,
+      "bytes": 1000,
+      "end": {
+        "bring": {
+          "back": {
+            "away": true,
+            "gone": ["Copper Fields"],
+            "kept": [
+              {
+                "title": "Aurora Tales",
+                "why": "only-copy"
+              }
+            ],
+            "nickname": "RG Rotate",
+            "not_there": 1,
+            "unread": false,
+            "waits": ["Lunar Harbor"]
+          },
+          "done": ["Copper Fields"],
+          "error": {
+            "code": "device-not-connected"
+          },
+          "had": 1,
+          "jobs": ["20270102-101500-000000000"],
+          "later": 1,
+          "left": [
+            {
+              "title": "Aurora Tales",
+              "why": {
+                "kind": "changed"
+              }
+            }
+          ],
+          "library": "Disco",
+          "not_started": "changed",
+          "of": 3,
+          "only_copies": [
+            {
+              "files": ["GBA/Lunar Harbor.gba"],
+              "id": "dg3",
+              "title": "Lunar Harbor"
+            }
+          ],
+          "paused": {
+            "kind": "full",
+            "root_id": "r1"
+          },
+          "unread": true,
+          "waiting": 1
+        },
+        "change_pictures_failed": 0,
+        "changed": [],
+        "done": [],
+        "failed": [],
+        "gone": [],
+        "in_use": [],
+        "job": "20270102-101500-000000000",
+        "kept": 0,
+        "left": 0,
+        "library": null,
+        "lists_failed": [],
+        "lists_kept": [],
+        "not_back": [],
+        "not_kept": false,
+        "not_kept_games": [],
+        "not_taken": [],
+        "of": 0,
+        "only_copy": [],
+        "only_covers": false,
+        "only_pictures": false,
+        "partly": [],
+        "paused": null,
+        "pictures": 0,
+        "pictures_failed": [],
+        "pictures_kept": [],
+        "pictures_left": 0,
+        "stayed": [],
+        "task": "bring",
+        "waiting": []
+      },
+      "error": null,
+      "game": 2,
+      "games": 3,
+      "id": "d1",
+      "kind": "copy",
+      "nickname": "RG Rotate",
+      "state": "ended",
+      "task": "bring",
+      "title": "Copper Fields",
+      "total": 1000
+    },
+    "not_started": ["copy-stopped", "changed", "stopped"],
+    "pauses": [
+      {
+        "kind": "card"
+      },
+      {
+        "kind": "library",
+        "root_id": "r1"
+      },
+      {
+        "kind": "full",
+        "root_id": "r1"
+      },
+      {
+        "kind": "denied",
+        "root_id": "r1"
+      },
+      {
+        "kind": "computer-full"
+      },
+      {
+        "kind": "stopped"
+      }
+    ],
+    "said": [
+      "leave",
+      "bring",
+      "bring-other-name",
+      "put-back",
+      "keep-theirs",
+      "both",
+      "remove",
+      "copy-again",
+      "stop-picking",
+      "pair"
+    ],
+    "stays_here": ["only-copy", "changed", "unknown"],
+    "view": {
+      "plan": {
+        "bytes": 2097152,
+        "games": [
+          {
+            "bytes": 2097152,
+            "files": 1,
+            "id": "dg1",
+            "incomplete": false,
+            "is_parts": false,
+            "may_need": 0,
+            "other_name": true,
+            "root_id": "r1",
+            "system": "snes",
+            "title": "Copper Fields",
+            "to": "SNES/Copper Fields (2).sfc"
+          }
+        ],
+        "large": false,
+        "left": [
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "in-library",
+              "path": "SNES/Copper Fields.sfc",
+              "root_id": "r1"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "file": "Copper Fields.sfc",
+              "kind": "may-be-there"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "other-format",
+              "path": "SNES/Copper Fields.sfc",
+              "root_id": "r1"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "odd-sheet"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "file": null,
+              "kind": "incomplete"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "name-taken",
+              "path": "SNES/Copper Fields.sfc"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "file": "Copper Fields.sfc",
+              "kind": "bad-name"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "file": "Copper Fields.sfc",
+              "kind": "too-big"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "folder-full"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "licence"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "unreadable"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "link"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "changed"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "not-there"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "no-location"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "location-offline",
+              "root_id": "r1"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "location-read-only",
+              "root_id": "r1"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "files": 3,
+              "kind": "other-files"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "no-folder"
+            }
+          },
+          {
+            "id": "dg2",
+            "system": "ps3",
+            "title": "Aurora Tales",
+            "why": {
+              "kind": "no-game"
+            }
+          }
+        ],
+        "places": [
+          {
+            "free": 64000000000,
+            "label": "Disco",
+            "needed": 2118124,
+            "path": "/Volumes/Disco/Games",
+            "root_id": "r1"
+          }
+        ],
+        "stays": {
+          "bios": 0,
+          "licences": 1,
+          "saves": 2
+        }
+      },
+      "token": "5"
+    }
   }
 }

@@ -1352,6 +1352,14 @@ pub fn how_far(data_dir: &Path, job: &str) -> Option<BringFar> {
     })
 }
 
+/// The titles of the games that `job` brings, by their ids on the card. None
+/// when its list cannot be read.
+pub fn titles_of(data_dir: &Path, job: &str) -> HashMap<String, String> {
+    let leg = saved(data_dir, job).ok();
+    let games = leg.into_iter().flat_map(|l| l.games);
+    games.map(|g| (g.id, g.title)).collect()
+}
+
 /// What a scan of the location `root_id`, at `path`, must not see: the games
 /// that an import did not finish to bring, or that its undo did not finish to
 /// take away. Of one that ended, the half of a game that had to stay, until

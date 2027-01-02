@@ -985,6 +985,7 @@ fn organise_views_match_the_shared_sample() {
                 dirs_kept: vec![],
                 archive_lost: vec![],
             }],
+            brought: Vec::new(),
             later_jobs: vec![JobHistoryView {
                 moved: None,
                 reclaimed: Some(2),
@@ -5447,6 +5448,212 @@ fn device_samples() -> Value {
         },
         "device_copy": device_copy_samples(),
         "device_out": device_out_samples(),
+        "device_bring": device_bring_samples(),
+    })
+}
+
+/// Bringing games of a device to the library, and both directions (devices
+/// spec §9 and V36).
+fn device_bring_samples() -> Value {
+    use coverly_core::devices::both::{Answer, Conflict, Shown};
+    use coverly_core::devices::bring::{NotBrought, NotBroughtGame, Stays};
+    use coverly_core::devices::bring_job::{BringPaused, OnlyCopy};
+    use coverly_core::devices::bring_undo::StaysHere;
+    use coverly_core::devices::plan::DevicePlan;
+    use coverly_roms_lib::device_bring::{
+        BackQuestion, BothView, BringEnd, BringGame, BringList, BringPlace, BringView, BroughtBack,
+        KeptBack, NotCame, NotStarted,
+    };
+    use coverly_roms_lib::device_copy::{
+        CopyAnswer, CopyEnd, CopyKind, CopyState, DeviceCopyView, Task,
+    };
+
+    let root_id = || "r1".to_string();
+    let path = || "SNES/Copper Fields.sfc".to_string();
+    let file = || "Copper Fields.sfc".to_string();
+    let whys = vec![
+        NotBrought::InLibrary {
+            root_id: root_id(),
+            path: path(),
+        },
+        NotBrought::MayBeThere { file: Some(file()) },
+        NotBrought::OtherFormat {
+            root_id: root_id(),
+            path: path(),
+        },
+        NotBrought::OddSheet,
+        NotBrought::Incomplete { file: None },
+        NotBrought::NameTaken { path: path() },
+        NotBrought::BadName { file: file() },
+        NotBrought::TooBig { file: file() },
+        NotBrought::FolderFull,
+        NotBrought::Licence,
+        NotBrought::Unreadable,
+        NotBrought::Link,
+        NotBrought::Changed,
+        NotBrought::NotThere,
+        NotBrought::NoLocation,
+        NotBrought::LocationOffline { root_id: root_id() },
+        NotBrought::LocationReadOnly { root_id: root_id() },
+        NotBrought::OtherFiles { files: 3 },
+        NotBrought::NoFolder,
+        NotBrought::NoGame,
+    ];
+    let list = BringList {
+        games: vec![BringGame {
+            id: "dg1".into(),
+            title: "Copper Fields".into(),
+            system: "snes".into(),
+            root_id: root_id(),
+            to: "SNES/Copper Fields (2).sfc".into(),
+            files: 1,
+            bytes: 2_097_152,
+            other_name: true,
+            incomplete: false,
+            is_parts: false,
+            may_need: 0,
+        }],
+        bytes: 2_097_152,
+        left: (whys.into_iter())
+            .map(|why| NotBroughtGame {
+                id: "dg2".into(),
+                title: "Aurora Tales".into(),
+                system: "ps3".into(),
+                why,
+            })
+            .collect(),
+        stays: Stays {
+            saves: 2,
+            licences: 1,
+            bios: 0,
+        },
+        places: vec![BringPlace {
+            root_id: root_id(),
+            label: "Disco".into(),
+            path: "/Volumes/Disco/Games".into(),
+            needed: 2_118_124,
+            free: Some(64_000_000_000),
+        }],
+        large: false,
+    };
+    let view = BringView {
+        token: "5".into(),
+        plan: list.clone(),
+    };
+    let both = BothView {
+        token: "6".into(),
+        copy: DevicePlan {
+            storage: "s1".into(),
+            games: Vec::new(),
+            pictures: Vec::new(),
+            lists: Vec::new(),
+            by_ra: Vec::new(),
+            bad_lists: Vec::new(),
+            unsaved_lists: Vec::new(),
+            console_unseen: false,
+            art: Default::default(),
+            left: Vec::new(),
+            never: Default::default(),
+            space: Default::default(),
+            stamp: "50".into(),
+        },
+        bring: BringList::default(),
+        conflicts: vec![Shown {
+            id: "dg1".into(),
+            library: Some("g1".into()),
+            title: "Copper Fields".into(),
+            system: "snes".into(),
+            conflict: Conflict::Changed,
+            offers: vec![Answer::Leave, Answer::BringOtherName, Answer::PutBack],
+            answer: Answer::Leave,
+            not_brought: Some(NotBrought::NameTaken { path: path() }),
+        }],
+        other_covers: 3,
+        dropped: vec!["dg9".into()],
+        question: None,
+        large: false,
+        tried: true,
+    };
+    let copy = DeviceCopyView {
+        id: "d1".into(),
+        nickname: "RG Rotate".into(),
+        kind: CopyKind::Copy,
+        task: Task::Bring,
+        both: true,
+        state: CopyState::Ended,
+        game: 2,
+        games: 3,
+        title: "Copper Fields".into(),
+        bytes: 1_000,
+        total: 1_000,
+        end: Some(CopyEnd {
+            job: "20270102-101500-000000000".into(),
+            task: Task::Bring,
+            bring: Some(Box::new(BringEnd {
+                jobs: vec!["20270102-101500-000000000".into()],
+                of: 3,
+                done: vec!["Copper Fields".into()],
+                left: vec![NotCame {
+                    title: "Aurora Tales".into(),
+                    why: NotBrought::Changed,
+                }],
+                had: 1,
+                only_copies: vec![OnlyCopy {
+                    id: "dg3".into(),
+                    title: "Lunar Harbor".into(),
+                    files: vec!["GBA/Lunar Harbor.gba".into()],
+                }],
+                waiting: 1,
+                paused: Some(BringPaused::Full { root_id: root_id() }),
+                library: Some("Disco".into()),
+                unread: true,
+                not_started: Some(NotStarted::Changed),
+                error: Some(IpcError::DeviceNotConnected),
+                back: Some(BroughtBack {
+                    nickname: "RG Rotate".into(),
+                    gone: vec!["Copper Fields".into()],
+                    kept: vec![KeptBack {
+                        title: "Aurora Tales".into(),
+                        why: StaysHere::OnlyCopy,
+                    }],
+                    not_there: 1,
+                    waits: vec!["Lunar Harbor".into()],
+                    away: true,
+                    unread: false,
+                }),
+                later: 1,
+            })),
+            ..CopyEnd::default()
+        }),
+        error: None,
+    };
+    json!({
+        "view": view,
+        "answers": [
+            CopyAnswer::<BringView>::Started,
+            CopyAnswer::Expired { plan: Box::new(view.clone()) },
+            CopyAnswer::<BringView>::Kept,
+            CopyAnswer::<BringView>::AskBack {
+                token: "7".into(),
+                question: BackQuestion {
+                    nickname: "RG Rotate".into(),
+                    games: 12,
+                    away: true,
+                    later: vec!["20270102-111500-000000000".into()],
+                },
+            },
+        ],
+        "both": both,
+        "copy": copy,
+        "pauses": [
+            BringPaused::Card, BringPaused::Library { root_id: root_id() },
+            BringPaused::Full { root_id: root_id() }, BringPaused::Denied { root_id: root_id() },
+            BringPaused::ComputerFull, BringPaused::Stopped,
+        ],
+        "not_started": [NotStarted::CopyStopped, NotStarted::Changed, NotStarted::Stopped],
+        "stays_here": [StaysHere::OnlyCopy, StaysHere::Changed, StaysHere::Unknown],
+        "conflicts": Conflict::ALL,
+        "said": Answer::ALL,
     })
 }
 
@@ -5814,6 +6021,7 @@ fn device_copy_samples() -> Value {
         nickname: "RG Rotate".into(),
         kind: CopyKind::Copy,
         task: Task::Copy,
+        both: false,
         state: CopyState::Running,
         game: 3,
         games: 12,
@@ -6016,4 +6224,21 @@ fn rust_reads_the_shared_device_requests() {
     let all = out("device_out_filter");
     assert_eq!(all.except, ["dg2"]);
     assert!(!all.only_known && all.filter.unwrap().there);
+
+    use coverly_core::devices::both::{Answer as Said, Conflict};
+    use coverly_roms_lib::device_bring::{BothAnswers, BringGames};
+    let named: BringGames = serde_json::from_value(req["device_bring_games"].clone()).unwrap();
+    assert_eq!(named.of.games, ["dg1"]);
+    assert_eq!(named.also_incomplete, ["dg1"]);
+    assert!(named.of.filter.is_none() && named.other_name.is_empty());
+    let all: BringGames = serde_json::from_value(req["device_bring_filter"].clone()).unwrap();
+    assert_eq!(all.of.filter.unwrap().status, Some(Status::OnlyDevice));
+    assert_eq!(
+        (all.of.except, all.other_name),
+        (vec!["dg2".into()], vec!["dg3".into()])
+    );
+    let said: BothAnswers = serde_json::from_value(req["device_both_answers"].clone()).unwrap();
+    assert_eq!(said.of_kind[&Conflict::OnlyDevice], Said::Bring);
+    assert_eq!(said.of_game["dg1"], Said::BringOtherName);
+    assert!(said.seen.unwrap().contains("dg1"));
 }

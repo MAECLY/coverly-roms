@@ -11,8 +11,8 @@ use coverly_core::write::list_jobs;
 use serde::Serialize;
 
 use crate::device_copy::{
-    begin, forget_view, run, CopyAnswer, CopyKind, CopyQuestion, Job, JobRequest, Of, Question,
-    Task,
+    begin, forget_view, run, CopyAnswer, CopyKind, CopyQuestion, Doing, Job, JobRequest, Of,
+    Question, Task,
 };
 use crate::devices::DeviceEvents;
 use crate::error::IpcError;
@@ -107,8 +107,8 @@ impl AppState {
         let Some(db) = self.library_db()? else {
             return Ok(Vec::new());
         };
-        let all = list_kept(self.data_dir(), &self.connected_roots(&db)?)?;
-        let jobs = list_jobs(self.data_dir())?.into_iter();
+        let all = list_kept(&self.data_dir(), &self.connected_roots(&db)?)?;
+        let jobs = list_jobs(&self.data_dir())?.into_iter();
         let undone: HashSet<String> = jobs.filter(|j| j.undone).map(|j| j.job).collect();
         let cards = all.into_iter().map(|k| {
             let back = undone.contains(&k.job);
@@ -132,7 +132,7 @@ impl AppState {
         let roots = self.connected_roots(&db)?;
         let gone = empty_kept(
             self.library_dir(),
-            self.data_dir(),
+            &self.data_dir(),
             &roots,
             jobs,
             also_only_copies,
@@ -154,7 +154,7 @@ pub(crate) fn put_back<H: StateHost + Clone>(
 ) -> Result<CopyAnswer, IpcError> {
     let state = host.state();
     let (mut db, _) = state.require_library_db()?;
-    let all = list_kept(state.data_dir(), &state.connected_roots(&db)?)?;
+    let all = list_kept(&state.data_dir(), &state.connected_roots(&db)?)?;
     let kept = all.into_iter().find(|k| k.job == request.job);
     let Some((kept, tag)) = kept.and_then(|k| k.tag.clone().map(|tag| (k, tag))) else {
         return Err(why);
@@ -188,8 +188,7 @@ pub(crate) fn put_back<H: StateHost + Clone>(
     run(
         running,
         device,
-        leave,
-        Job::Kept(request.job.clone()),
+        Doing::Writes(leave, Job::Kept(request.job.clone())),
         events,
     );
     Ok(CopyAnswer::Started)

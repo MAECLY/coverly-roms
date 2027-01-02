@@ -1,6 +1,7 @@
 //! Tauri shell of Coverly ROMs: a thin IPC layer over `coverly-core`.
 
 pub mod dedupe;
+pub mod device_bring;
 pub mod device_choice;
 pub mod device_copy;
 pub mod device_follow;
@@ -184,6 +185,10 @@ pub fn run() {
             ipc::apply_device_removal,
             ipc::plan_device_change,
             ipc::apply_device_change,
+            ipc::plan_device_import,
+            ipc::apply_device_import,
+            ipc::plan_device_both,
+            ipc::apply_device_both,
             ipc::kept_files,
             ipc::empty_kept_files,
             ipc::prefer_device_ra,

@@ -23,6 +23,7 @@ use crate::dedupe::view::{
     DEDUPE_PROGRESS_EVENT,
 };
 use crate::dedupe::DedupeEvents;
+use crate::device_bring::{self, BothAnswers, BothView, BringGames, BringView};
 use crate::device_choice::{ChoiceOf, GameOnDevice};
 use crate::device_copy::{self, CopyAnswer, CopyPlan, DeviceCopyView, JobGoes, JobRequest};
 use crate::device_follow::{follow_collections, look_again};
@@ -728,6 +729,60 @@ pub async fn apply_device_change(
     blocking(move || {
         let (host, events) = device_host(&app);
         device_out::apply_device_change(&host, &id, &token, said_yes, &events)
+    })
+    .await
+}
+
+/// What bringing games of a device to the library would do. Nothing is
+/// written.
+#[tauri::command]
+pub async fn plan_device_import(
+    app: AppHandle,
+    id: String,
+    of: BringGames,
+) -> Result<BringView, IpcError> {
+    blocking(move || app.state::<AppState>().plan_device_import(&id, &of)).await
+}
+
+/// Brings the games of the list `token`, telling `device-copy`.
+#[tauri::command]
+pub async fn apply_device_import(
+    app: AppHandle,
+    id: String,
+    token: String,
+    large: bool,
+) -> Result<CopyAnswer<BringView>, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        device_bring::apply_device_import(&host, &id, &token, large, &events)
+    })
+    .await
+}
+
+/// What both directions would do with those answers, and what is asked.
+/// Nothing is written, nor are the answers kept.
+#[tauri::command]
+pub async fn plan_device_both(
+    app: AppHandle,
+    id: String,
+    answers: BothAnswers,
+) -> Result<BothView, IpcError> {
+    blocking(move || app.state::<AppState>().plan_device_both(&id, answers)).await
+}
+
+/// Copies to the device and then brings to the library, as the list `token`
+/// says, telling `device-copy`. `said_yes`: to «is it this card?».
+#[tauri::command]
+pub async fn apply_device_both(
+    app: AppHandle,
+    id: String,
+    token: String,
+    said_yes: bool,
+    large: bool,
+) -> Result<CopyAnswer<BothView>, IpcError> {
+    blocking(move || {
+        let (host, events) = device_host(&app);
+        device_bring::apply_device_both(&host, &id, &token, said_yes, large, &events)
     })
     .await
 }

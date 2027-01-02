@@ -62,11 +62,12 @@ use coverly_core::sources::screenscraper::{ScreenScraperSource, SsConfig};
 use coverly_core::sources::{Candidate, SourceTrouble, TroubleKind};
 use coverly_core::systems::SystemDb;
 use coverly_core::write::{
-    group_members, job_targets, later_jobs, list_jobs, new_group_id, undo_group,
-    undo_jobs_until_error, undone_jobs, HeldDisks, JobDisks, JobKind, JobSummary, JournalTag,
-    LocationTag, OverwritePolicy, WriteError,
+    group_members, job_targets, list_jobs, new_group_id, undo_group, undo_jobs_until_error,
+    undone_jobs, HeldDisks, JobDisks, JobKind, JobSummary, JournalTag, LocationTag,
+    OverwritePolicy, WriteError,
 };
 
+use crate::device_bring::{with_later, Undone};
 use crate::error::IpcError;
 use crate::integrations::board::{Asking, Observer};
 use crate::jobs::view::{
@@ -626,6 +627,15 @@ impl AppState {
     /// The play-import previews (tanda C C11).
     pub fn play_previews(&self) -> &Mutex<crate::library::player::PlayPreviews> {
         &self.play_previews
+    }
+
+    pub(crate) fn trash(&self) -> &dyn TrashBackend {
+        &*self.trash
+    }
+
+    /// The name of a location, as it is shown.
+    pub(crate) fn location_label(&self, id: &str) -> Option<String> {
+        self.location_labels().remove(id)
     }
 
     pub(crate) fn resolver(&self) -> Arc<dyn coverly_core::volumes::VolumeResolver> {
@@ -3800,24 +3810,26 @@ impl AppState {
         let data_dir = self.fill_config().data_dir.clone();
         // A move from several locations is one job of the user's: its whole
         // group goes back.
-        let members = group_members(&data_dir, job)?;
-        let mut later: Vec<JobSummary> = Vec::new();
-        for m in &members {
-            for j in later_jobs(&data_dir, &m.job)? {
-                if !members.iter().chain(&later).any(|k| k.job == j.job) {
-                    later.push(j);
-                }
-            }
-        }
-        later.sort_by(|a, b| b.job.cmp(&a.job));
+        let (members, later) = with_later(&data_dir, job)?;
         if !later.is_empty() && !include_later {
             let ids: Vec<&str> = later.iter().map(|j| j.job.as_str()).collect();
             return Err(IpcError::LaterJobs(ids.join(", ")));
         }
         let jobs: Vec<JobSummary> = later.iter().chain(&members).cloned().collect();
-        // Only with its card: none is undone.
-        if let Some(j) = jobs.iter().find(|j| j.kind == JobKind::Bring) {
-            return Err(WriteError::NeedsDevice(j.job.clone()).into());
+        // What came from a device goes back by its own way.
+        if jobs.iter().any(|j| j.kind == JobKind::Bring) {
+            let mut out = Undone {
+                may_undo: later.iter().map(|j| j.job.clone()).collect(),
+                ..Undone::default()
+            };
+            self.forget_library_plans();
+            let never = AtomicBool::new(false);
+            self.undo_in_turn(&data_dir, &jobs, &never, &|_| {}, &mut out)?;
+            return Ok(OrganizeUndoView {
+                report: out.reports,
+                brought: out.brought,
+                later_jobs: later.into_iter().map(JobHistoryView::from).collect(),
+            });
         }
         // Every disk of every job, before any is undone.
         for j in &jobs {
@@ -3849,6 +3861,7 @@ impl AppState {
         }
         Ok(OrganizeUndoView {
             report,
+            brought: Vec::new(),
             later_jobs: later.into_iter().map(JobHistoryView::from).collect(),
         })
     }

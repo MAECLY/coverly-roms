@@ -247,6 +247,9 @@ pub struct OrganizeJobView {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct OrganizeUndoView {
     pub report: Vec<UndoReport>,
+    /// What had come from a device, and left the library or stays in it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub brought: Vec<crate::device_bring::BroughtBack>,
     pub later_jobs: Vec<JobHistoryView>,
 }
 
