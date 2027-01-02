@@ -787,7 +787,7 @@
     "device-not-allowed": "This folder cannot be a device.",
     "device-bad-folder": "That folder does not work: {detail}. It has to be inside the card.",
     "device-card-file": "The card's file could not be deleted. Your games are fine.",
-    "device-read-only": "The card is write-protected. Nothing was changed.",
+    "device-read-only": "The card cannot be written to. Nothing was changed.",
     "device-job-waiting": "A copy was left halfway on this device. Continue it, undo it or consider it finished.",
     "device-list-lost": "The list of that copy cannot be read, so it cannot continue. Undo it or consider it finished.",
     "device-was-undoing": "That copy was being undone. Finish undoing it or consider it finished.",
@@ -4623,7 +4623,7 @@
       "confirmYes": "Yes, it is this one",
       "problem": {
         "full": "The card is full. Its file could not be updated; your games are fine.",
-        "read-only": "The card is write-protected. Check its lock tab.",
+        "read-only": "The card cannot be written to. Check its lock tab, or whether its files belong to another user.",
         "failed": "The card's file could not be updated. Your games are fine."
       }
     },
@@ -5147,7 +5147,7 @@
         "card": "{name} was disconnected.",
         "card-failed": "{name} gives errors when it is written.",
         "full": "There is no room left.",
-        "read-only": "{name} is write-protected.",
+        "read-only": "{name} cannot be written to.",
         "computer-full": "The disk of your computer is full.",
         "library": "{library} was disconnected.",
         "libraryNoName": "A disk of your library was disconnected.",

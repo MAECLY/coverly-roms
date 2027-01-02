@@ -1454,7 +1454,7 @@ Tanda A1: `list_devices`, `probe_device`, `add_device`, `update_device`, `forget
 | `LooksLikeLibrary` | The question of V9 |
 | `NotAllowed` | «Esta carpeta no puede ser un dispositivo.» with the reason of V9 |
 | `Busy` | «{name} tiene una copia a medias. Continúala o deshazla primero.» (V44) |
-| `ReadOnly` | «La tarjeta está protegida contra escritura. Mira su pestaña de bloqueo.» |
+| `ReadOnly` | «No se puede escribir en la tarjeta. Mira su pestaña de bloqueo, o si sus archivos son de otro usuario.» |
 | `CardFile` | «La ficha de la tarjeta no se pudo actualizar. Tus juegos están bien.» It is a notice, never stops anything |
 | `ConsoleRefused`, `ConsoleBusy`, `ConsoleNoPermission` (E) | The texts of V39 |
 | `NotDoneHere` (C1a) | «Este trabajo no se hizo en esta tarjeta, o ha cambiado mucho desde entonces.» (V8) |

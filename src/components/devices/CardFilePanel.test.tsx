@@ -98,7 +98,7 @@ describe('«Ficha de la tarjeta»', () => {
     ],
     [
       'read-only',
-      'La tarjeta está protegida contra escritura. Mira su pestaña de bloqueo.',
+      'No se puede escribir en la tarjeta. Mira su pestaña de bloqueo, o si sus archivos son de otro usuario.',
     ],
     [
       'failed',

@@ -384,7 +384,7 @@ describe('how a copy ends', () => {
 
   it.each([
     ['card-failed', 'Mi Anbernic da errores al escribir.'],
-    ['read-only', 'Mi Anbernic está protegida contra escritura.'],
+    ['read-only', 'No se puede escribir en Mi Anbernic.'],
     ['computer-full', 'El disco de tu ordenador está lleno.'],
     ['library', 'Se desconectó Disco.'],
   ] as const)('a copy that stopped by %s says so', async (kind, text) => {

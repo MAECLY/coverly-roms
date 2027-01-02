@@ -570,7 +570,9 @@ pub(crate) fn paused(why: &Paused, name: &str, doing: &str) -> Failure {
         Paused::Card => format!("{name} is not there any more, or another card is in its place"),
         Paused::CardFailed => format!("{name} gives errors or does not keep what is written"),
         Paused::Full => format!("{name} is full"),
-        Paused::ReadOnly => format!("nothing can be written on {name}: it is locked"),
+        Paused::ReadOnly => format!(
+            "nothing can be written on {name}: it is locked, or its files are of another user"
+        ),
         Paused::ComputerFull => "the disk of this computer is full".into(),
         Paused::Library { .. } => "a disk of the library is not connected".into(),
         Paused::Stopped => "it was stopped".into(),
