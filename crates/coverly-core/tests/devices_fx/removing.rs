@@ -109,6 +109,15 @@ pub fn kept(c: &Copying) -> Vec<KeptFile> {
     jobs.into_iter().flat_map(|k| k.files).collect()
 }
 
+/// What a system keeps on a disk by itself, and writes when it likes.
+const OF_THE_SYSTEM: [&str; 5] = [
+    ".fseventsd",
+    ".Spotlight-V100",
+    ".Trashes",
+    "System Volume Information",
+    "lost+found",
+];
+
 /// The bytes of all the files of a folder, without the ones that macOS keeps
 /// at the top of a disk: it writes them again when the disk comes back.
 pub fn contents(dir: &Path) -> HashSet<Vec<u8>> {
@@ -116,7 +125,7 @@ pub fn contents(dir: &Path) -> HashSet<Vec<u8>> {
         return HashSet::new();
     }
     (tree(dir).into_iter())
-        .filter(|(name, _)| !name.starts_with(".fseventsd"))
+        .filter(|(name, _)| !OF_THE_SYSTEM.contains(&name.split('/').next().unwrap()))
         .filter_map(|(_, e)| match e {
             Entry::File { bytes, .. } => Some(bytes),
             _ => None,
