@@ -15,6 +15,8 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { errorKey } from '@/ipc/errors';
 import type { OverviewPage } from '@/ipc/types';
+import { someNames } from '@/lib/devices';
+import { counted } from '@/lib/storage';
 import { ALL_LINES, useAllDevicesStore } from '@/stores/allDevicesStore';
 import { useDevicesStore } from '@/stores/devicesStore';
 import { useLibraryStore } from '@/stores/libraryStore';
@@ -108,25 +110,34 @@ export function AllDevicesScreen(): JSX.Element {
   );
 }
 
-/** What «En ningún dispositivo» cannot know. */
+/** What the filter leaves out because nobody knows, and what was not read. */
 function NotKnown({ page }: { page: OverviewPage }): JSX.Element | null {
   const t = useT();
   const locale = useContext(LocaleContext);
   const only = useAllDevicesStore((s) => s.query.only);
-  const n = new Intl.NumberFormat(locale);
-  if (only !== 'nowhere' || page.devices.every((d) => d.last_read_at === null))
-    return null;
-  const says = page.devices.flatMap(({ id, nickname, last_read_at, maybe }) => {
-    const text =
-      last_read_at === null
-        ? t('devices.all.unread', { name: nickname })
-        : maybe > 0
-          ? t(maybe === 1 ? 'devices.all.maybeOne' : 'devices.all.maybe', {
-              n: n.format(maybe),
-              name: nickname,
-            })
-          : null;
-    return text === null ? [] : [<span key={id}>{text}</span>];
+  // Without any read, the table says it itself.
+  const nowhere =
+    only === 'nowhere' && page.devices.some((d) => d.last_read_at !== null);
+  const says = page.devices.flatMap((d) => {
+    const name = d.nickname;
+    const read = d.last_read_at !== null;
+    const here = typeof only === 'object' && only.in === d.id;
+    const texts: string[] = [];
+    if (nowhere && !read) texts.push(t('devices.all.unread', { name }));
+    if ((nowhere || here) && read && d.maybe > 0)
+      texts.push(counted(t, 'devices.all.maybe', d.maybe, locale, { name }));
+    if (only === 'only-on-devices' && d.unsettled > 0)
+      texts.push(
+        counted(t, 'devices.all.unsettled', d.unsettled, locale, { name }),
+      );
+    if (d.skipped_links.length > 0)
+      texts.push(
+        counted(t, 'devices.all.links', d.skipped_links.length, locale, {
+          name,
+          names: someNames(t, d.skipped_links, locale, 3),
+        }),
+      );
+    return texts.map((text, i) => <span key={`${d.id}-${i}`}>{text}</span>);
   });
   return says.length === 0 ? null : <p className="all-tools__says">{says}</p>;
 }

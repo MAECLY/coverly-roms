@@ -32,6 +32,7 @@ const SLOT: Partial<Record<OverviewCell, SlotState>> = {
   changed: 'filled',
   'other-format': 'filled',
   'other-version': 'filled',
+  'by-user': 'filled',
   'only-device': 'filled',
   incomplete: 'unsupported',
   'not-there': 'missing',
@@ -63,7 +64,7 @@ function readText(
 /**
  * A line for each game and a column for each device. One tab stop: the
  * arrows move by cell, and Enter opens the device of the cell, searched for
- * its game. Nothing is chosen, copied or removed here.
+ * its game if its table has it. Nothing is chosen, copied or removed here.
  */
 export function AllDevicesTable({
   page,
@@ -113,9 +114,17 @@ export function AllDevicesTable({
   const items = virtualizer.getVirtualItems();
   const last = items.at(-1)?.index ?? 0;
   const pending = rows.length < page.total && last >= rows.length - AHEAD;
+  // Again with each answer: while one is on its way, nothing is asked for.
   useEffect(() => {
     if (pending) void more();
-  }, [pending, rows.length, more]);
+  }, [pending, page, more]);
+
+  // Back from a device that was opened here, the keys go on.
+  useEffect(() => {
+    if (!useAllDevicesStore.getState().left) return;
+    useAllDevicesStore.setState({ left: false });
+    grid.current?.focus({ preventScroll: true });
+  }, []);
 
   // Back from a device, where it was.
   useLayoutEffect(() => {
@@ -154,7 +163,14 @@ export function AllDevicesTable({
     const device = devices[c.column];
     if (!device) return;
     setAt(c);
-    useNavStore.getState().openDevice(device.id, rows[c.row]?.title ?? '');
+    useAllDevicesStore.setState({ left: true });
+    const line = rows[c.row];
+    // Its table would be empty: that game is not in it.
+    const hidden =
+      !line ||
+      line.cells[c.column] === 'blank' ||
+      device.off.includes(line.system_id);
+    useNavStore.getState().openDevice(device.id, hidden ? '' : line.title);
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {

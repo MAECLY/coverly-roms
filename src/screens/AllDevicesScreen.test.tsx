@@ -83,6 +83,9 @@ const device = (id: string, last_read_at: number | null = 1, maybe = 0) => ({
   icon: '',
   last_read_at,
   maybe,
+  unsettled: 0,
+  skipped_links: [] as string[],
+  off: [] as string[],
 });
 const line = (n: number, cells: OverviewCell[] = ['same']): OverviewLine => ({
   game: `g${n}`,
@@ -204,6 +207,53 @@ describe('all the devices in one table', () => {
     );
   });
 
+  it('back from a device the keys go on from the same cell', async () => {
+    await open('three');
+    const g = await grid();
+    act(() => g.focus());
+    for (const key of ['ArrowDown', 'ArrowRight', 'Enter'])
+      fireEvent.keyDown(g, { key });
+    expect(useNavStore.getState().screen).toBe('device');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Todos los dispositivos' }),
+    );
+    expect(await grid()).toHaveFocus();
+  });
+
+  it('a search that finds again keeps the keys', async () => {
+    await open('three');
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    const search = screen.getByRole('searchbox', { name: 'Buscar un juego' });
+    act(() => search.focus());
+    fireEvent.change(search, { target: { value: 'zzzz' } });
+    await screen.findByText('Ningún juego coincide');
+    fireEvent.change(search, { target: { value: '' } });
+    await grid();
+    expect(search).toHaveFocus();
+  });
+
+  it('a cell that its device does not show opens it without the search', async () => {
+    await open('two', () =>
+      page({
+        devices: [{ ...device('dev-1'), off: ['snes'] }, device('dev-2')],
+        rows: [line(0, ['system-off', 'same']), line(1, ['same', 'blank'])],
+        total: 2,
+      }),
+    );
+    const enter = async (row: number, column: number) => {
+      act(() => useNavStore.getState().openDevices());
+      act(() => store().setAt({ row, column }));
+      fireEvent.keyDown(await grid(), { key: 'Enter' });
+      const { deviceId, deviceText } = useNavStore.getState();
+      return [deviceId, deviceText];
+    };
+    expect(await enter(0, 0)).toEqual(['dev-1', '']);
+    // Of that system too, whatever the cell says.
+    expect(await enter(1, 0)).toEqual(['dev-1', '']);
+    expect(await enter(1, 1)).toEqual(['dev-2', '']);
+    expect(await enter(0, 1)).toEqual(['dev-2', 'Juego 0']);
+  });
+
   it('back from a device it is where it was scrolled to', async () => {
     await open('six');
     const body = (await grid()).parentElement!;
@@ -241,6 +291,55 @@ describe('all the devices in one table', () => {
     expect(await screen.findByText('C está sin leer.')).toBeVisible();
     expect(screen.getByText('2 juegos pueden estar en A.')).toBeVisible();
     expect(screen.queryByText(/en B\./)).toBeNull();
+  });
+
+  it('the other filters say what they leave out', async () => {
+    await open('three', () =>
+      page({
+        devices: [
+          { ...device('a', 1, 2), unsettled: 1 },
+          { ...device('b', 1, 3), unsettled: 4 },
+        ],
+        rows: [line(0, ['same', 'same'])],
+      }),
+    );
+    await grid();
+    expect(screen.queryByText(/puede/)).toBeNull();
+    show('in:b');
+    expect(
+      await screen.findByText('3 juegos pueden estar en B.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/en A\./)).toBeNull();
+    show('only-on-devices');
+    expect(
+      await screen.findByText('1 juego de A puede estar en la biblioteca.'),
+    ).toBeVisible();
+    expect(
+      screen.getByText('4 juegos de B pueden estar en la biblioteca.'),
+    ).toBeVisible();
+  });
+
+  it('the links that were not read are told in every filter', async () => {
+    await open('three', () =>
+      page({
+        devices: [
+          { ...device('a'), skipped_links: ['Roms/GBA'] },
+          { ...device('b'), skipped_links: ['x', 'y'] },
+          device('c'),
+        ],
+        rows: [line(0, ['not-there', 'not-there', 'not-there'])],
+      }),
+    );
+    const one =
+      'A tiene un enlace sin leer (Roms/GBA): sus juegos pueden salir como «No está».';
+    expect(await screen.findByText(one)).toBeVisible();
+    expect(
+      screen.getByText(
+        'B tiene 2 enlaces sin leer (x, y): sus juegos pueden salir como «No está».',
+      ),
+    ).toBeVisible();
+    show('different');
+    expect(screen.getByText(one)).toBeVisible();
   });
 
   it('a device that was not read is not told as empty', async () => {
@@ -347,6 +446,33 @@ describe('the pages are of one table', () => {
     await act(() => store().more());
     await act(() => store().more());
     expect(tables().size).toBe(1);
+  });
+
+  it('a page that is late for its filter is not joined to the next one', async () => {
+    let hold: (() => void) | null = null;
+    await open('two', () => page());
+    b.devicesOverview = async (q, offset, limit) => {
+      const of = many(q.text === '' ? 1 : 2, offset, limit);
+      if (q.text !== '' && offset === 0)
+        await new Promise<void>((r) => (hold = r));
+      // The same table: only its filter is another.
+      return { ...of, token: 1 };
+    };
+    await act(() => store().refresh());
+    expect(store().page!.rows).toHaveLength(200);
+    let found!: Promise<void>;
+    act(() => void (found = store().setQuery({ text: 'x' })));
+    await waitFor(() => expect(hold).not.toBeNull());
+    // The rows of before are still there, and the scroll asks for more.
+    await act(() => store().more());
+    expect([...tables()]).toEqual(['t1']);
+    expect(store().page!.rows).toHaveLength(200);
+    act(() => hold!());
+    await act(() => found);
+    expect([...tables()]).toEqual(['t2']);
+    await act(() => store().more());
+    expect(store().page!.rows.length).toBeGreaterThanOrEqual(400);
+    expect([...tables()]).toEqual(['t2']);
   });
 
   it('the active row follows its game when the table changes', async () => {

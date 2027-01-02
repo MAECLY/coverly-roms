@@ -30,6 +30,8 @@ interface AllDevicesState {
   at: CellAt;
   /** How far it was scrolled, to go back to it. */
   scroll: { top: number; left: number };
+  /** A device was opened from the table: the keys go on there. */
+  left: boolean;
   setQuery(patch: Partial<OverviewQuery>): Promise<void>;
   /** The same rows, as they are now. */
   refresh(): Promise<void>;
@@ -44,25 +46,28 @@ const INITIAL = {
   page: null as OverviewPage | null,
   error: null as BackendError | null,
   query: ALL_LINES,
+  left: false,
   ...START,
 };
 
 let seq = 0;
-/** A page that is being asked for. */
+/** Rows are being asked for: the next page waits for them. */
 let paging = false;
 
+/** The column of a line that is about the game of one device. */
+const deviceOf = (l: OverviewLine) => l.cells.findIndex((c) => c !== 'blank');
 const same = (a: OverviewLine, b: OverviewLine) =>
   a.game !== null || b.game !== null
     ? a.game === b.game
     : a.title === b.title &&
       a.system_id === b.system_id &&
-      a.cells.indexOf('only-device') === b.cells.indexOf('only-device');
+      deviceOf(a) === deviceOf(b);
 
 export const useAllDevicesStore = create<AllDevicesState>()((set, get) => {
   /** The first `count` rows, in the backend's pages and of one table. */
   async function fetch(count: number, keepAt = true): Promise<void> {
     const mine = (seq += 1);
-    paging = false;
+    paging = true;
     try {
       const b = await getBackend();
       let all: OverviewPage | null = null as OverviewPage | null;
@@ -106,6 +111,8 @@ export const useAllDevicesStore = create<AllDevicesState>()((set, get) => {
       });
     } catch (e) {
       if (mine === seq) set({ error: toBackendError(e) });
+    } finally {
+      if (mine === seq) paging = false;
     }
   }
 
