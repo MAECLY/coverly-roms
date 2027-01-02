@@ -12,6 +12,7 @@ import {
   takenText,
   tickCount,
   tickedBring,
+  tickedThere,
   withEach,
 } from '@/lib/deviceChoice';
 import { formatDecimalSize } from '@/lib/format';
@@ -54,6 +55,7 @@ export function ChoiceFoot({
   const toCopy = canCopy && n === 0 ? rows.space.games : 0;
   if (n === 0 && !taken && !decided && toCopy === 0) return null;
   const can = canDo(ticks, rows);
+  const there = (canCopy && n > 0 && tickedThere(ticks, rows)) || [];
   const covers = noCovers(t, rows);
   const bring = tickedBring(ticks, rows);
   const notes =
@@ -134,6 +136,20 @@ export function ChoiceFoot({
               {t('devices.choice.clear')}
             </Button>
             <span className="ml-auto flex flex-wrap justify-end gap-2">
+              {there.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={taking}
+                  onClick={() =>
+                    void useDeviceCopyStore
+                      .getState()
+                      .remove(device.id, { games: there })
+                  }
+                >
+                  {t('devices.out.from', { name })}
+                </Button>
+              )}
               {(can.stop || held) && (
                 <Button
                   size="sm"

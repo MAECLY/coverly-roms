@@ -1158,19 +1158,34 @@ describe('what waits for the user', () => {
   const one = (over: Partial<DeviceRow>, like = deciding) =>
     open('chosen', { rows: only(over, like) });
 
-  it('it never offers to change it', async () => {
-    await one({ both: 'yes' });
+  it('another version can be changed for the one of the library', async () => {
+    await one(
+      { both: 'yes', library_offline: false },
+      (r) => r.status === 'other-version' && r.will === 'decide',
+    );
     const row = await openRow();
-    expect(
-      row.getByText(/Cambiar uno por otro todavía no se puede desde Coverly\./),
-    ).toBeVisible();
     expect(
       row.getByRole('button', { name: 'Quedarme con el que hay' }),
     ).toBeEnabled();
     expect(row.getByRole('button', { name: 'Tener los dos' })).toBeEnabled();
+    const plan = vi.spyOn(b, 'planDeviceChange');
+    const id = rowsNow().rows[0]!.device!.id;
+    await user.click(
+      row.getByRole('button', { name: 'Cambiar por el de la biblioteca…' }),
+    );
+    expect(plan).toHaveBeenCalledWith('dev-1', [id]);
+  });
+
+  it('one that may be the same is not changed before it is checked', async () => {
+    await one(
+      { status: 'unsure', both: 'check-first' },
+      (r) => r.status === 'other-version' && r.will === 'decide',
+    );
+    const row = await openRow();
     expect(
-      row.queryByRole('button', { name: /cambiar|sustituir|reemplazar/i }),
-    ).toBeNull();
+      row.getByText(/antes hay que comprobarlos del todo\./),
+    ).toBeVisible();
+    expect(row.queryByRole('button', { name: /^Cambiar por/ })).toBeNull();
   });
 
   it.each([

@@ -33,6 +33,7 @@ import { DeviceState } from '@/components/devices/DeviceState';
 import { ForgetDeviceDialog } from '@/components/devices/ForgetDeviceDialog';
 import { PairDialog } from '@/components/devices/PairDialog';
 import { QuestionTag } from '@/components/devices/Question';
+import { RemoveFoot } from '@/components/devices/RemoveFoot';
 import { ReadLine } from '@/components/devices/ReadLine';
 import { SpaceBar } from '@/components/devices/SpaceBar';
 import { WhatGoes, WhatGoesFoot } from '@/components/devices/WhatGoes';
@@ -127,6 +128,10 @@ export function DeviceScreen(): JSX.Element {
   const copyPanel = copyOpen && device !== undefined && !panel;
   const says =
     saysOf !== null && saysOf === id && device && !panel && !copyPanel;
+  /** The games to remove are being chosen. */
+  const picking = useDevicesStore((s) => s.query.there) && !says;
+  const canWrite =
+    device?.state === 'connected' && !reading && !running && !device.job;
   const back = () => useNavStore.getState().closeDevice();
   const rowsError = useDevicesStore((s) => s.rowsError);
   const choosing = panel !== null || copyPanel;
@@ -194,12 +199,12 @@ export function DeviceScreen(): JSX.Element {
                 <DeviceState state={device.state} copying={copying} />
               </span>
               <span className="ml-auto flex items-center gap-2">
-                {!says && !panel && !copyPanel && (
+                {!says && !panel && !copyPanel && !picking && (
                   <Button onClick={() => setSaysOf(device.id)}>
                     {t('devices.goes.title')}
                   </Button>
                 )}
-                {device.state !== 'offline' && !copyPanel && (
+                {device.state !== 'offline' && !copyPanel && !picking && (
                   <Button
                     // The main one is the one of the foot, when there is one.
                     variant={
@@ -227,7 +232,16 @@ export function DeviceScreen(): JSX.Element {
                       <Ellipsis aria-hidden />
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
+                  <DropdownMenuContent
+                    align="end"
+                    onCloseAutoFocus={(e) => {
+                      // Choosing what to remove starts at its title.
+                      const title = document.getElementById('device-pick');
+                      if (!title) return;
+                      e.preventDefault();
+                      title.focus({ preventScroll: true });
+                    }}
+                  >
                     <DropdownMenuItem
                       disabled={
                         device.state !== 'connected' ||
@@ -253,6 +267,21 @@ export function DeviceScreen(): JSX.Element {
                       }
                     >
                       {t('devices.menuItem.covers')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={
+                        !canWrite || asking || picking || device.games === 0
+                      }
+                      onSelect={() => {
+                        setSaysOf(null);
+                        useDeviceChoiceStore.getState().close();
+                        useDeviceCopyStore.getState().close();
+                        void useDevicesStore
+                          .getState()
+                          .setQuery({ ...NO_FILTER, there: true });
+                      }}
+                    >
+                      {t('devices.menuItem.remove')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setDialog('card-file')}>
                       {t('devices.menuItem.cardFile')}
@@ -300,6 +329,7 @@ export function DeviceScreen(): JSX.Element {
                 device={device}
                 reading={reading !== undefined}
                 scroller={scroller}
+                canWrite={canWrite}
                 onSystems={() => setDialog('systems')}
               />
             ) : status === 'ready' ? (
@@ -325,23 +355,18 @@ export function DeviceScreen(): JSX.Element {
             onChange={() => setSaysOf(device.id)}
           />
         )}
+        {device && picking && !panel && !copyPanel && (
+          <RemoveFoot device={device} rows={rows} canWrite={canWrite} />
+        )}
         {device &&
           rows &&
+          !picking &&
           !panel &&
           !copyPanel &&
           (says ? (
             <WhatGoesFoot device={device} rows={rows} />
           ) : (
-            <ChoiceFoot
-              device={device}
-              rows={rows}
-              canCopy={
-                device.state === 'connected' &&
-                !reading &&
-                !running &&
-                !device.job
-              }
-            />
+            <ChoiceFoot device={device} rows={rows} canCopy={canWrite} />
           ))}
         {reading && <ReadLine progress={reading} />}
         {copyView && !copyPanel && <CopyLine className="device-foot" />}
@@ -422,10 +447,12 @@ function Content({
   device: d,
   reading,
   scroller,
+  canWrite,
   onSystems,
 }: {
   device: DeviceCard;
   reading: boolean;
+  canWrite: boolean;
   scroller: HTMLElement | null;
   onSystems(): void;
 }): JSX.Element {
@@ -451,7 +478,9 @@ function Content({
     query.todo !== null ||
     query.system !== null ||
     query.text !== '';
-  const all = !filtered && rows !== null && rows.total > 0;
+  // Only what is there is shown, to choose what to remove.
+  const picking = query.there;
+  const all = !filtered && !picking && rows !== null && rows.total > 0;
   const upToDate =
     all &&
     !d.problem &&
@@ -461,6 +490,7 @@ function Content({
 
   return (
     <>
+      {picking && <PickTitle name={name} />}
       <p className="device-facts">
         <span>
           {date === null
@@ -490,17 +520,19 @@ function Content({
       {!rows && !rowsError && <Skeleton />}
       {rows && (rows.total > 0 || filtered) && (
         <>
-          <SpaceBar
-            space={rows.space}
-            device={d}
-            chosen={rows.chosen}
-            followed={rows.followed}
-            busy={taking}
-          />
+          {!picking && (
+            <SpaceBar
+              space={rows.space}
+              device={d}
+              chosen={rows.chosen}
+              followed={rows.followed}
+              busy={taking}
+            />
+          )}
           <CompareFilters name={name} rows={rows} />
         </>
       )}
-      {rows && (rows.lacking > 0 || query.todo === 'lacking') && (
+      {rows && !picking && (rows.lacking > 0 || query.todo === 'lacking') && (
         <p className="device-lacking">
           {counted(t, 'devices.choice.lacking', rows.lacking, locale)}
           <Button
@@ -557,6 +589,7 @@ function Content({
           device={d}
           scroller={scroller}
           onPair={setPairing}
+          canWrite={canWrite}
         />
       )}
       {rows?.total === 0 && filtered && (
@@ -566,7 +599,11 @@ function Content({
           actions={
             <Button
               onClick={() =>
-                void store().setQuery({ ...NO_FILTER, by_size: query.by_size })
+                void store().setQuery({
+                  ...NO_FILTER,
+                  by_size: query.by_size,
+                  there: query.there,
+                })
               }
             >
               {t('devices.clearFilters')}
@@ -593,6 +630,18 @@ function Content({
         />
       )}
     </>
+  );
+}
+
+/** What is being done with the table, while the ones to remove are chosen. */
+function PickTitle({ name }: { name: string }): JSX.Element {
+  const t = useT();
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus({ preventScroll: true }), []);
+  return (
+    <h2 ref={title} id="device-pick" tabIndex={-1} className="device-pick">
+      {t('devices.out.pick.says', { name })}
+    </h2>
   );
 }
 
