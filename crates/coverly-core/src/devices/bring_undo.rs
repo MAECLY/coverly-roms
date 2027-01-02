@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
@@ -148,7 +149,7 @@ pub fn undo_bring(db: &mut LibraryDb, job: &str, env: &BringEnv) -> Result<Bring
     }
     let tx = db.conn().unchecked_transaction()?;
     for g in &beside {
-        if g.targets.iter().all(|t| fs::symlink_metadata(t).is_err()) {
+        if g.targets.iter().all(|t| is_gone(t)) {
             pass_back(&tx, &g.id, &g.beside)?;
         }
     }
@@ -262,6 +263,9 @@ impl Undo<'_> {
             // As when the program dies.
             Err(Broken::Kill) => return Err(DeviceError::Cancelled),
             Err(Broken::Of(e)) => {
+                if !began && !took_some(env.data_dir, part) {
+                    end_undoing(env.data_dir, &part.job);
+                }
                 note(db, ImportStatus::Paused, &counts)?;
                 self.look_again(db, lines, out);
                 return Err(e);
@@ -391,7 +395,7 @@ impl Undo<'_> {
             path,
             why,
             files: (came.iter().map(|c| c.target.clone()))
-                .filter(|p| fs::symlink_metadata(p).is_ok())
+                .filter(|p| !is_gone(p))
                 .collect(),
         };
         let going = match places.may_go(db, &came)? {
@@ -477,6 +481,12 @@ fn beside_of(data_dir: &Path, part: &Part) -> Vec<CameBeside> {
         .collect()
 }
 
+/// Nothing is at `path`. What cannot be looked at may be there.
+pub(super) fn is_gone(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .is_err_and(|e| matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory))
+}
+
 /// Whether a file of `part` was taken back since its journal was read.
 fn took_some(data_dir: &Path, part: &Part) -> bool {
     let back = |lines: &BringLines| lines.files.iter().filter(|f| f.came == Came::Back).count();
@@ -497,7 +507,7 @@ fn games_of<'a>(data_dir: &Path, part: &'a Part) -> Vec<Game<'a>> {
     let titles = titles.unwrap_or_default();
     let mut games: BTreeMap<usize, Game> = BTreeMap::new();
     for f in &part.lines.files {
-        let is_there = fs::symlink_metadata(&f.target).is_ok();
+        let is_there = !is_gone(&f.target);
         let (mine, missing) = match (f.came, f.fp) {
             (Came::Done(_), _) => (is_there, !is_there),
             (Came::Begun, _) | (Came::Back, Some(_)) => (is_there, false),

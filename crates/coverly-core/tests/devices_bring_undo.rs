@@ -521,6 +521,66 @@ fn an_undo_without_the_card_does_not_end_a_paused_import() {
     }
 }
 
+/// A folder that cannot be looked at is not one that went away.
+#[cfg(unix)]
+#[test]
+fn what_cannot_be_looked_at_is_not_gone() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut c = all_of_it();
+    let job = job_of(&bring(&mut c));
+    let before = own_files(&c.p.root());
+    let rel = before.iter().find(|f| f.contains("/Disc")).unwrap();
+    let dir = c.p.root().join(rel);
+    let dir = dir.parent().unwrap();
+    let mode = |m| std::fs::set_permissions(dir, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(0o000);
+    if std::fs::symlink_metadata(c.p.root().join(rel)).is_ok() {
+        mode(0o755);
+        return; // Of root, nothing is locked.
+    }
+    let undone = try_undo(&mut c, &job);
+    mode(0o755);
+    let undone = undone.unwrap();
+    assert!(!is_undone(&c, &job), "{undone:?}");
+    assert!(undone.not_there.is_empty(), "{undone:?}");
+    assert_eq!(undone.kept.len(), 1, "{undone:?}");
+    assert!(c.p.root().join(rel).exists());
+    let undone = undo(&mut c);
+    all_gone(&mut c, &job, &undone, "when it can be looked at");
+}
+
+/// A stop before anything was deleted leaves the import as it was.
+#[test]
+fn an_undo_stopped_before_its_first_game_lets_the_import_go_on() {
+    let mut c = all_of_it();
+    let want = bodies(&c.card());
+    assert!(killed(&mut c, Step::Written, 3));
+    let job = last_job(&c).job;
+    c.p.cancel.store(true, Ordering::Relaxed);
+    let stopped = try_undo(&mut c, &job);
+    c.p.cancel.store(false, Ordering::Relaxed);
+    assert!(
+        matches!(stopped, Err(DeviceError::Cancelled)),
+        "{stopped:?}"
+    );
+    let on = try_resume(&mut c, &job).unwrap();
+    assert!(on.paused.is_none() && on.left.is_empty(), "{on:?}");
+    assert!(bodies(&c.p.root()) == want);
+
+    // After a deletion, or the stop of an earlier undo, it does not.
+    let mut c = all_of_it();
+    assert!(killed(&mut c, Step::Written, 3));
+    let job = last_job(&c).job;
+    set_copy_cut(Some((Step::Deleted, 0)));
+    assert!(try_undo(&mut c, &job).is_err());
+    set_copy_cut(None);
+    c.p.cancel.store(true, Ordering::Relaxed);
+    assert!(try_undo(&mut c, &job).is_err());
+    c.p.cancel.store(false, Ordering::Relaxed);
+    let on = try_resume(&mut c, &job);
+    assert!(matches!(on, Err(DeviceError::WasUndoing { .. })), "{on:?}");
+}
+
 /// The program died between the name and the closing line, and the import is
 /// undone.
 fn unfinished() -> (Copying, String, PathBuf) {
