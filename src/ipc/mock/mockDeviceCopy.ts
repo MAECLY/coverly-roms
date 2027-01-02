@@ -181,6 +181,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
             job.left.length + job.undone.length === 0
               ? Math.max(0, art(job.done.length).covers - job.covers)
               : 0,
+          not_begun: 0,
         },
       });
   }

@@ -132,7 +132,7 @@ describe('the answers', () => {
     await settled();
     expect(view().bring.games).toHaveLength(1);
     expect(same(k)).toHaveAccessibleName(
-      `Hacer lo mismo con los otros ${of('only-device').length - 1}`,
+      `Hacer lo mismo con ${of('only-device').length - 1} más`,
     );
     await user.click(same(k));
     await settled();
@@ -222,6 +222,167 @@ describe('the answers', () => {
     ).toBeVisible();
   });
 });
+describe('what was answered', () => {
+  const GONE = /^Fuera de tu biblioteca/;
+  const answerFor = (id: string) =>
+    view().conflicts.find((c) => c.id === id)?.answer;
+  const run = async () => {
+    if (view().question) await press('Sí, es esta');
+    await press(/^Copiar \d+ y traer \d+$/);
+  };
+  const again = async () => {
+    await act(() => store().openBoth('dev-1'));
+    await settled();
+  };
+  const bringOne = async () => {
+    await user.click(
+      kind(ONLY).getByRole('radio', { name: 'Traer a la biblioteca' }),
+    );
+    await settled();
+  };
+  const removeOne = async () => {
+    await user.click(
+      kind(GONE).getByRole('radio', { name: 'Quitar de la consola…' }),
+    );
+    await settled();
+  };
+
+  it('of one game is not changed for the one of its kind', async () => {
+    await open('both-changed');
+    const k = kind(GONE);
+    await user.click(k.getByRole('radio', { name: 'Traer a la biblioteca' }));
+    await user.click(same(k));
+    await settled();
+    const game = of('was-in-library')[1]!;
+    const see = k.queryByRole('button', { name: /^Ver/ });
+    if (see) await user.click(see);
+    await user.selectOptions(
+      k.getByRole('combobox', { name: game.title }),
+      'remove',
+    );
+    await settled();
+    const brought = view().bring.games.length;
+    await run();
+    await said(/^.*No se trajo nada, porque algo cambió/);
+    await press('Cerrar');
+    await again();
+    expect(answerFor(game.id)).toBe('remove');
+    expect(view().bring.games).toHaveLength(brought);
+  });
+
+  it('for later is there until it is done', async () => {
+    await open();
+    await removeOne();
+    await bringOne();
+    await run();
+    await said(/1 juego traído/);
+    await press('Quitar 1 juego de Mi Anbernic…');
+    await waitFor(() => expect(store().out).not.toBeNull());
+    await press('Cancelar');
+    await again();
+    expect(answerFor(of('was-in-library')[0]!.id)).toBe('remove');
+    const copied = screen.queryByRole('button', { name: /^Copiar/ });
+    expect(copied).toBeNull();
+    await press('Quitar 1 juego de Mi Anbernic…');
+    await waitFor(() => expect(store().out).not.toBeNull());
+    if (screen.queryByRole('button', { name: 'Sí, es esta' }))
+      await press('Sí, es esta');
+    await press('Quitar 1 juego');
+    await waitFor(() => expect(store().view?.state).toBe('ended'));
+    await act(async () => store().close());
+    await again();
+    expect(view().conflicts.filter((c) => c.answer === 'remove')).toHaveLength(
+      0,
+    );
+  });
+
+  it('for later waits for a job that stopped', async () => {
+    await open('both-slow');
+    await removeOne();
+    await bringOne();
+    await run();
+    await waitFor(() => expect(store().view?.game).toBeGreaterThan(1));
+    await press('Parar');
+    await said(/porque lo paraste/);
+    expect(await button('Quitar 1 juego de Mi Anbernic…')).toBeDisabled();
+    await press('Darlo por terminado');
+    await waitFor(() => expect(store().id).toBeNull());
+    await again();
+    expect(answerFor(of('was-in-library')[0]!.id)).toBe('remove');
+  });
+
+  it('keeps the yes to the card, until it is connected again', async () => {
+    await open();
+    await press('Sí, es esta');
+    await bringOne();
+    expect(screen.queryByRole('button', { name: 'Sí, es esta' })).toBeNull();
+    expect(await button(/^Copiar \d+ y traer 1$/)).toBeEnabled();
+    act(() => {
+      const { view: now } = useDevicesStore.getState();
+      useDevicesStore.setState({
+        view: {
+          ...now!,
+          devices: now!.devices.map((d) =>
+            d.id === 'dev-1' ? { ...d, connected_since: FIXTURE_NOW + 1 } : d,
+          ),
+        },
+      });
+    });
+    expect(await button('Sí, es esta')).toBeVisible();
+    expect(await button(/^Copiar \d+ y traer 1$/)).toBeDisabled();
+  });
+
+  it('a card that is swapped while the list comes is asked about', async () => {
+    await open();
+    await press('Sí, es esta');
+    const plan = b.planDeviceBoth.bind(b);
+    b.planDeviceBoth = async (...a) => {
+      const v = await plan(...a);
+      const { view: now } = useDevicesStore.getState();
+      useDevicesStore.setState({
+        view: {
+          ...now!,
+          devices: now!.devices.map((d) => ({
+            ...d,
+            connected_since: FIXTURE_NOW + 2,
+          })),
+        },
+      });
+      return v;
+    };
+    await bringOne();
+    expect(await button('Sí, es esta')).toBeVisible();
+  });
+
+  it('«the same» counts only the ones that will follow', async () => {
+    await open();
+    const k = kind(ONLY);
+    const [, ...others] = of('only-device');
+    const see = k.queryByRole('button', { name: /^Ver/ });
+    if (see) await user.click(see);
+    for (const c of others.slice(1))
+      await user.selectOptions(
+        k.getByRole('combobox', { name: c.title }),
+        'bring',
+      );
+    await user.selectOptions(
+      k.getByRole('combobox', { name: others[1]!.title }),
+      'leave',
+    );
+    await settled();
+    expect(same(k)).toHaveAccessibleName('Hacer lo mismo con 1 más');
+    await user.click(same(k));
+    await settled();
+    expect(same(k)).toHaveAccessibleName('Hacer lo mismo con 1 más');
+    await user.selectOptions(
+      k.getByRole('combobox', { name: others[0]!.title }),
+      'bring',
+    );
+    await settled();
+    expect(same(k)).toBeChecked();
+    expect(same(k)).toBeEnabled();
+  });
+});
 describe('running both', () => {
   async function ready(scenario?: MockBringScenario) {
     await open(scenario);
@@ -258,6 +419,19 @@ describe('running both', () => {
         .map((j) => j.kind)
         .sort(),
     ).toEqual(['bring', 'device']);
+  });
+
+  it.each([
+    ['Deshacer lo que trajiste', 'Deshacer lo que trajiste de Mi Anbernic'],
+    ['Deshacer la copia', 'Copiar a Mi Anbernic'],
+  ])('«%s» says what it asks about', async (undo, title) => {
+    await ready();
+    await press(RUN);
+    await said(/1 juego traído/);
+    await press(undo);
+    const heading = await screen.findByRole('heading', { name: title });
+    await screen.findByRole('group', { name: /^¿/ });
+    expect(heading).toHaveFocus();
   });
 
   it('when the first one stops, the second says it did not start', async () => {

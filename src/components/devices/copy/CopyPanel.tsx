@@ -113,19 +113,21 @@ export function CopyPanel({
   }, [busy, said, ejected, token]);
 
   const task =
-    view?.task ??
+    (shown === 'ask' ? undefined : view?.task) ??
     ask?.question?.ask.task ??
     out?.task ??
     (shown === 'none' && !busy ? device.job?.task : null) ??
     asked;
-  const heading = (view ? view.both : isBoth && shown !== 'ask')
-    ? t('devices.both.title', { name: device.nickname })
-    : task === 'copy'
-      ? t('devices.copy.title', { name: device.nickname })
-      : outTitle(t, task, device.nickname, locale, {
-          back: shown === 'ask' ? ask!.goes === 'back' : view?.kind === 'undo',
-          n: shown === 'plan' ? outIds(out!).length : 0,
-        });
+  const heading =
+    (view ? view.both : isBoth) && shown !== 'ask'
+      ? t('devices.both.title', { name: device.nickname })
+      : task === 'copy'
+        ? t('devices.copy.title', { name: device.nickname })
+        : outTitle(t, task, device.nickname, locale, {
+            back:
+              shown === 'ask' ? ask!.goes === 'back' : view?.kind === 'undo',
+            n: shown === 'plan' ? outIds(out!).length : 0,
+          });
   return (
     <section
       aria-label={heading}

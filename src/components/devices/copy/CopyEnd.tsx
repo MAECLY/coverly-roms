@@ -16,13 +16,17 @@ import type {
   CardTask,
 } from '@/ipc/types';
 import { counted } from '@/lib/storage';
-import { useDeviceAnswers } from '@/stores/deviceAnswers';
+import {
+  leftToFollow,
+  NOTHING_SAID,
+  useDeviceAnswers,
+} from '@/stores/deviceAnswers';
 import { useDeviceCopyStore, type JobGoes } from '@/stores/deviceCopyStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 
 import { BringLeft, UndoBrought } from './BringEnd';
-import { bringNext, closeHint } from './copyText';
+import { bringNext, closeHint, notBegunText } from './copyText';
 import { Follow } from './Follow';
 import { Games, Listed } from './Listed';
 
@@ -159,6 +163,11 @@ export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
           {t(`devices.bring.${key}${job.of === 0 ? 'Unread' : ''}`, far)}{' '}
           {device.path === null && !job.undoing && t('devices.copy.next.card')}
         </p>
+        {job.not_begun > 0 && (
+          <p className="device-note">
+            {notBegunText(t, job.not_begun, locale)}
+          </p>
+        )}
         <JobButtons device={device} job={{ ...job, task }} />
         <p className="device-note">{closeHint(t, task)}</p>
       </div>
@@ -280,8 +289,14 @@ export function CopyEnd(props: {
   const { end } = props.view;
   const t = useT();
   const after = useDeviceAnswers((s) => s.after[props.device.id]);
-  const follow = props.view.both && !end?.paused && !end?.bring?.paused && (
-    <Follow device={props.device} of={after} />
+  const said = useDeviceAnswers((s) => s.said[props.device.id] ?? NOTHING_SAID);
+  const follow = after && props.view.kind !== 'undo' && (
+    <Follow
+      device={props.device}
+      of={leftToFollow(said)}
+      // The job that stopped is to be ended first.
+      wait={Boolean(end?.paused ?? end?.bring?.paused)}
+    />
   );
   if (end?.task === 'bring')
     return (
@@ -333,7 +348,8 @@ function BroughtEnd({
   const there = device.state === 'connected';
   const job = end.jobs.at(-1);
   // A disk, or the device, was away: when it is back, the rest can go.
-  const again = undoing && (end.back?.waits.length ?? 0) > 0;
+  const again =
+    undoing && (end.paused !== null || (end.back?.waits.length ?? 0) > 0);
   return (
     <>
       {next && <p className="m-0">{t(next)}</p>}
@@ -341,7 +357,7 @@ function BroughtEnd({
       {end.error && <CopyRefusal error={toBackendError(end.error)} />}
       {ejected && !second && <Alert variant="success">{say('ejected')}</Alert>}
       {error && !second && <CopyRefusal error={error} />}
-      {end.paused && job ? (
+      {end.paused && job && !undoing ? (
         <>
           <JobButtons
             device={device}
@@ -354,6 +370,7 @@ function BroughtEnd({
               undoing: false,
               pictures: false,
               pictures_left: 0,
+              not_begun: end.not_begun,
             }}
           />
           <p className="device-note">{closeHint(t, 'bring')}</p>
@@ -362,12 +379,13 @@ function BroughtEnd({
         <div className="device-question__answers">
           {again && job && (
             <Button
+              variant={end.paused ? 'primary' : 'outline'}
               disabled={busy}
               onClick={() =>
                 void store().go(device.id, 'back', job, { task: 'bring' })
               }
             >
-              {say('undoAgain')}
+              {say(end.paused ? 'undoRest' : 'undoAgain')}
             </Button>
           )}
           {!second &&
@@ -442,6 +460,7 @@ function CardEnd({
     undoing,
     pictures: end.only_pictures,
     pictures_left: end.pictures_left,
+    not_begun: 0,
   };
   const any = end.done.length + end.pictures > 0;
   // What changed, or is the only copy, would stay the same.

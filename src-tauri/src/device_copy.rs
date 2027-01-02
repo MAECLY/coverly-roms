@@ -90,6 +90,9 @@ pub struct DeviceJobCard {
     pub pictures: bool,
     /// Pictures yet to be copied, when no game is.
     pub pictures_left: usize,
+    /// Of `of`, the games of a location of the library that did not begin:
+    /// going on does not bring them.
+    pub not_begun: usize,
 }
 
 /// «Is it this card?», with what is on it now.
@@ -438,6 +441,7 @@ impl AppState {
                 undoing: far.is_some_and(|f| f.undoing),
                 pictures: false,
                 pictures_left: 0,
+                not_begun: far.map_or(0, |f| f.rest),
             }));
         }
         // One whose list cannot be read is still there, to be undone or
@@ -458,6 +462,7 @@ impl AppState {
             of,
             undoing,
             pictures_left,
+            not_begun: 0,
         }))
     }
 
@@ -625,7 +630,7 @@ impl AppState {
                 not_kept: false,
                 id,
                 games: far.map_or(0, |f| f.done),
-                of: far.map_or(0, |f| f.of),
+                of: far.map_or(0, |f| f.of + f.rest),
                 undoing: far.is_some_and(|f| f.undoing),
                 pictures: false,
                 task: Task::Bring,

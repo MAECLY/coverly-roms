@@ -684,7 +684,9 @@ fn the_location_that_did_not_begin_is_told() {
     );
     // What is saved says it, and not what this app remembers.
     let waits = f.device().job.unwrap();
-    assert_eq!((waits.done, waits.of), (3, 20));
+    assert_eq!((waits.done, waits.of, waits.not_begun), (3, 20, 10));
+    let line = f.st.job_history().unwrap().remove(0).device.unwrap();
+    assert_eq!((line.games, line.of), (3, 20));
     let end = on(&f, &end.jobs[0]);
     assert_eq!(
         (end.of, end.done.len(), not_begun(&end)),
@@ -732,9 +734,14 @@ fn an_undo_that_is_stopped_says_how_far_it_got() {
         panic!("it is asked");
     };
     request.token = Some(token);
+    // The folder alone: its files go while it is looked at.
     let stock_there = |dir: &std::path::Path| {
-        let all = names(dir);
-        all.iter().filter(|n| n.contains("Stock")).count()
+        let all = fs::read_dir(dir.join("gba"))
+            .into_iter()
+            .flatten()
+            .flatten();
+        all.filter(|e| e.file_name().to_string_lossy().contains("Stock"))
+            .count()
     };
     let stops = std::thread::spawn(move || {
         while stock_there(&library) == 20 {}

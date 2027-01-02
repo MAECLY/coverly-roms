@@ -236,6 +236,7 @@ export function createMockDeviceOut(
         undoing: now.undoing,
         pictures: false,
         pictures_left: 0,
+        not_begun: 0,
       },
     });
   }

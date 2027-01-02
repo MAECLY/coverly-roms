@@ -41,6 +41,8 @@ export const MOCK_BRING_SCENARIOS = [
   'bring-locked',
   // Of how it ends.
   'bring-slow',
+  'bring-two',
+  'bring-undo-stops',
   'bring-unplugged',
   'bring-full',
   'bring-failed',
@@ -82,6 +84,8 @@ interface Doing {
   id: string;
   done: DeviceRow[];
   left: DeviceRow[];
+  /** How many went back, of an undo that stopped. */
+  back?: number;
 }
 
 const GB = 1_000_000_000;
@@ -101,6 +105,7 @@ const NO_END: BringEnd = {
   had: 0,
   only_copies: [],
   waiting: 0,
+  not_begun: 0,
   paused: null,
   library: null,
   unread: false,
@@ -199,6 +204,8 @@ export function createMockDeviceBring(host: MockBringHost) {
   let job: Doing | null = null;
   let past: Doing | null = null;
   let undone = false;
+  /** Games of a second location, that does not begin if the first stops. */
+  let rest = 0;
   let later = scenario === 'bring-later';
   const there = (id: string) => host.rows(id).filter((r) => r.device);
 
@@ -214,11 +221,12 @@ export function createMockDeviceBring(host: MockBringHost) {
       job: job && {
         job: MOCK_BRING_JOB,
         task: 'bring',
-        done: job.done.length,
-        of: job.done.length + job.left.length,
-        undoing: false,
+        done: job.back ?? job.done.length,
+        of: (job.back ?? 0) + job.done.length + job.left.length + rest,
+        undoing: job.back !== undefined,
         pictures: false,
         pictures_left: 0,
+        not_begun: rest,
       },
     });
   }
@@ -433,8 +441,10 @@ export function createMockDeviceBring(host: MockBringHost) {
     left: BringList['left'],
     first?: DeviceCopyView,
   ) {
-    const { id, left: todo } = now;
+    const { id } = now;
     const again = now.done.length > 0;
+    if (scenario === 'bring-two' && now.left.length > 3) rest = 1;
+    const todo = again ? now.left : now.left.slice(0, now.left.length - rest);
     const base: DeviceCopyView = {
       ...host.blank(id, 'copy', todo.length, 'bring'),
       both: first !== undefined,
@@ -451,6 +461,7 @@ export function createMockDeviceBring(host: MockBringHost) {
       if (stopped) paused = { kind: 'stopped' };
       else if (!again && at === 2 && scenario === 'bring-unplugged')
         paused = { kind: 'card' };
+      else if (rest > 0 && !again && at === 2) paused = { kind: 'stopped' };
       else if (!again && at === 2 && scenario === 'bring-full')
         paused = { kind: 'full', root_id: 'root-1' };
       if (paused) break;
@@ -463,8 +474,8 @@ export function createMockDeviceBring(host: MockBringHost) {
       await host.tick();
     }
     came(id, went);
-    const rest = paused ? todo.slice(went.length) : [];
-    const end = { id, done: [...now.done, ...went], left: rest };
+    const wait = paused ? todo.slice(went.length) : [];
+    const end = { id, done: [...now.done, ...went], left: wait };
     job = paused ? end : null;
     past = paused ? null : end;
     undone = false;
@@ -474,7 +485,7 @@ export function createMockDeviceBring(host: MockBringHost) {
     const fails = left.filter((l) => !has(l.why));
     const bring: BringEnd = {
       ...NO_END,
-      of: end.done.length + rest.length + bad.length,
+      of: end.done.length + wait.length + bad.length + rest,
       done: end.done.map(titleOf),
       left: [
         ...bad.map((r, at) => ({
@@ -484,7 +495,8 @@ export function createMockDeviceBring(host: MockBringHost) {
         ...fails.map(({ title, why }) => ({ title, why })),
       ],
       had: left.length - fails.length,
-      waiting: rest.length,
+      waiting: wait.length + rest,
+      not_begun: rest,
       paused,
       library: paused?.kind === 'full' ? 'Juegos' : null,
     };
@@ -504,6 +516,7 @@ export function createMockDeviceBring(host: MockBringHost) {
       },
     });
     host.tell();
+    if (!paused) rest = 0;
   }
 
   async function undo(now: Doing, away: boolean) {
@@ -511,6 +524,40 @@ export function createMockDeviceBring(host: MockBringHost) {
     const base = host.blank(id, 'undo', done.length, 'bring');
     say({ ...base, game: 1, title: done[0] ? titleOf(done[0]) : '' });
     await host.tick();
+    if (scenario === 'bring-undo-stops' && now.back === undefined) {
+      while (!stopped) await new Promise((r) => setTimeout(r, 25));
+      const gone = done.slice(0, 2);
+      wentBack(id, gone);
+      job = { id, done: done.slice(2), left: [], back: gone.length };
+      past = null;
+      settle();
+      say({
+        ...base,
+        game: gone.length,
+        state: 'ended',
+        end: {
+          ...host.noEnd,
+          job: MOCK_BRING_JOB,
+          task: 'bring',
+          bring: {
+            ...NO_END,
+            of: done.length,
+            paused: { kind: 'stopped' },
+            back: {
+              nickname: 'Mi Anbernic',
+              gone: gone.map(titleOf),
+              kept: [],
+              not_there: 0,
+              waits: [],
+              away: false,
+              unread: false,
+            },
+          },
+        },
+      });
+      host.tell();
+      return;
+    }
     const waits = away ? done : [];
     const kept =
       scenario === 'bring-undone-kept' && !away ? done.slice(0, 2) : [];

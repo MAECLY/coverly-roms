@@ -5082,7 +5082,7 @@
         "changed": "Cambió desde que se leyó. Vuelve a intentarlo",
         "not-there": "Ya no está en la consola",
         "no-location": "Tu biblioteca no tiene ninguna ubicación",
-        "location-offline": "El disco donde va no está conectado",
+        "location-offline": "Un disco de tu biblioteca no está conectado",
         "location-read-only": "No se puede escribir en el disco donde va",
         "other-files": "Su carpeta tiene archivos que no conocemos, y puede necesitarlos",
         "no-folder": "Tu biblioteca no tiene carpeta para él",
@@ -5160,7 +5160,9 @@
         "yesOne": "Sí, quitarlo",
         "yesNone": "Sí, deshacer"
       },
-      "savesAloneOne": "1 partida se queda en {name}."
+      "savesAloneOne": "1 partida se queda en {name}.",
+      "notBegun": "{n} juegos van a otra ubicación: tendrás que elegirlos otra vez.",
+      "notBegunOne": "1 juego va a otra ubicación: tendrás que elegirlo otra vez."
     },
     "copy": {
       "open": "Ver y copiar",
@@ -5732,8 +5734,8 @@
       "left": "{n} siguen como están si no dices nada.",
       "leftOne": "1 sigue como está si no dices nada.",
       "leftNone": "Todo decidido.",
-      "same": "Hacer lo mismo con los otros {n}",
-      "sameOne": "Hacer lo mismo con el otro",
+      "same": "Hacer lo mismo con {n} más",
+      "sameOne": "Hacer lo mismo con 1 más",
       "others": "Los otros {n}",
       "othersOne": "El otro",
       "copy": "Se copiará a {name}",
@@ -5804,7 +5806,8 @@
       "undoCopy": "Deshacer la copia",
       "undoBring": "Deshacer lo que trajiste",
       "broughtPart": "Traídos a la biblioteca",
-      "doPics": "Copiar {what} y traer {m}"
+      "doPics": "Copiar {what} y traer {m}",
+      "sameNone": "Hacer lo mismo con los demás"
     }
   }
 }

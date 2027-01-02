@@ -108,7 +108,13 @@ const OneKind = memo(function OneKind({
   const say = (key: string) => t(`devices.both.${key}.${kind}`, { name });
   const answer = answerOf(said, first);
   const forAll = said.kinds[kind] !== undefined;
-  const same = others.filter((c) => c.offers.includes(answer)).length;
+  // One with an answer of its own keeps it.
+  const same = others.filter(
+    (c) =>
+      !said.games[c.id] &&
+      c.offers.includes(answer) &&
+      (said.kinds[kind]?.seen.has(c.id) ?? true),
+  ).length;
   const all = () => new Set([first.id, ...others.map((c) => c.id)]);
   const choose = (now: ConflictAnswer) => {
     if (forAll) {
@@ -157,9 +163,13 @@ const OneKind = memo(function OneKind({
       {others.length > 0 && (
         <>
           <CheckLine
-            label={counted(t, 'devices.both.same', same, locale)}
+            label={
+              same === 0
+                ? t('devices.both.sameNone')
+                : counted(t, 'devices.both.same', same, locale)
+            }
             checked={forAll}
-            disabled={same === 0}
+            disabled={same === 0 && !forAll}
             onChange={sameForAll}
           />
           <Listed

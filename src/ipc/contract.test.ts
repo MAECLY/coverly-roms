@@ -1760,6 +1760,7 @@ describe('wire contract', () => {
     expect(keys(sample.devices_view.devices[0]!.job!)).toEqual([
       'done',
       'job',
+      'not_begun',
       'of',
       'pictures',
       'pictures_left',
@@ -2029,6 +2030,7 @@ describe('wire contract', () => {
       'later',
       'left',
       'library',
+      'not_begun',
       'not_started',
       'of',
       'only_copies',

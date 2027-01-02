@@ -5082,7 +5082,7 @@
         "changed": "It changed since it was read. Try again",
         "not-there": "It is no longer on the console",
         "no-location": "Your library has no location",
-        "location-offline": "The disk it goes to is not connected",
+        "location-offline": "A disk of your library is not connected",
         "location-read-only": "The disk it goes to cannot be written",
         "other-files": "Its folder has files that we do not know, and it may need them",
         "no-folder": "Your library has no folder for it",
@@ -5160,7 +5160,9 @@
         "yesOne": "Yes, remove it",
         "yesNone": "Yes, undo"
       },
-      "savesAloneOne": "1 save stays on {name}."
+      "savesAloneOne": "1 save stays on {name}.",
+      "notBegun": "{n} games go to another location: you will have to choose them again.",
+      "notBegunOne": "1 game goes to another location: you will have to choose it again."
     },
     "copy": {
       "open": "Review and copy",
@@ -5732,8 +5734,8 @@
       "left": "{n} stay as they are if you say nothing.",
       "leftOne": "1 stays as it is if you say nothing.",
       "leftNone": "All decided.",
-      "same": "Do the same with the other {n}",
-      "sameOne": "Do the same with the other one",
+      "same": "Do the same with {n} more",
+      "sameOne": "Do the same with 1 more",
       "others": "The other {n}",
       "othersOne": "The other one",
       "copy": "To be copied to {name}",
@@ -5804,7 +5806,8 @@
       "undoCopy": "Undo the copy",
       "undoBring": "Undo what you brought",
       "broughtPart": "Brought to the library",
-      "doPics": "Copy {what} and bring {m}"
+      "doPics": "Copy {what} and bring {m}",
+      "sameNone": "Do the same with the others"
     }
   }
 }

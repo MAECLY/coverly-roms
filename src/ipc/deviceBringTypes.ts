@@ -229,6 +229,9 @@ export interface BringEnd {
   only_copies: { id: string; title: string; files: string[] }[];
   /** The ones that a job that stopped did not bring yet. */
   waiting: number;
+  /** Of those, the ones of a location that did not begin: going on does not
+   * bring them. */
+  not_begun: number;
   paused: { kind: BringPause; root_id?: string } | null;
   /** The name of the location that stopped it. */
   library: string | null;
@@ -236,8 +239,8 @@ export interface BringEnd {
   not_started: NotStarted | null;
   /** Of both: what was copied is told all the same. */
   error: WireError | null;
-  /** Of an undo, and nothing else of this is. */
+  /** Of an undo; `paused` then is of it too. */
   back: BroughtBack | null;
-  /** The newer jobs that were undone with it. */
+  /** The newer jobs that were undone whole with it. */
   later: number;
 }

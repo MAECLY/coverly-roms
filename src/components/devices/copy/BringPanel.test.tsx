@@ -94,9 +94,10 @@ async function list(scenario?: MockBringScenario, games?: string[]) {
   await open(scenario);
   await act(() => store().bring('dev-1', { games: games ?? onlyThere(3) }));
 }
-async function bring(scenario?: MockBringScenario) {
-  await list(scenario);
-  await press('Traer 3 juegos');
+async function bring(scenario?: MockBringScenario, n = 3) {
+  await open(scenario);
+  await act(() => store().bring('dev-1', { games: onlyThere(n) }));
+  await press(`Traer ${n} juegos`);
 }
 const filter = async (name: RegExp) => {
   await user.click(screen.getByRole('radio', { name }));
@@ -369,6 +370,21 @@ describe('how it ends', () => {
     );
   });
 
+  it('the games of a location that did not begin are told', async () => {
+    const LATER = '1 juego va a otra ubicación: tendrás que elegirlo otra vez.';
+    await bring('bring-two', 4);
+    await said(/^Paraste antes de terminar\. Juegos traídos: 2 de 4\.$/);
+    expect(await panel()).toHaveTextContent(LATER);
+    await press('Cerrar');
+    const waits = (await screen.findByText(/^Falta terminar de traer/))
+      .parentElement;
+    expect(waits).toHaveTextContent('2 de 4');
+    expect(waits).toHaveTextContent(LATER);
+    await press('Continuar');
+    await said(/^Juegos traídos: 3 de 4\./);
+    expect(await panel()).toHaveTextContent(LATER);
+  });
+
   it('a job of before is told, and goes on', async () => {
     await open('bring-paused');
     expect(
@@ -432,6 +448,21 @@ describe('undoing it', () => {
       '3 esperan a que conectes Mi Anbernic.',
     );
     expect(await button('Volver a deshacer')).toBeEnabled();
+  });
+
+  it('one that is stopped says how far it got, and can be ended', async () => {
+    await undo('bring-undo-stops');
+    await press('Parar');
+    await said(
+      'Paraste antes de terminar. Salieron de tu biblioteca 2 de 3 juegos.',
+      BACK,
+    );
+    const p = within(await panel(BACK));
+    expect(p.queryByRole('alert')).toBeNull();
+    expect(p.queryByRole('button', { name: 'Continuar' })).toBeNull();
+    await press('Terminar de deshacer');
+    await press(/^Sí, quitarlo/);
+    await said('Deshecho. 1 juego ya no está en tu biblioteca.', BACK);
   });
 
   it('newer jobs are named, and go first', async () => {

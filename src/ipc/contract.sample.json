@@ -7953,6 +7953,7 @@
           "of": 12,
           "pictures": false,
           "pictures_left": 0,
+          "not_begun": 0,
           "task": "copy",
           "undoing": false
         },
@@ -10101,6 +10102,7 @@
             "root_id": "r1"
           },
           "unread": true,
+          "not_begun": 1,
           "waiting": 1
         },
         "change_pictures_failed": 0,

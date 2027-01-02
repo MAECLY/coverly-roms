@@ -27,6 +27,9 @@ export interface DeviceJob {
   pictures: boolean;
   /** Pictures yet to be copied, when no game is. */
   pictures_left: number;
+  /** Of `of`, the games of a location of the library that did not begin:
+   * going on does not bring them. */
+  not_begun: number;
 }
 
 /** «Is it this card?», with what is on it now. */

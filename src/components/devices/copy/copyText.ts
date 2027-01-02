@@ -32,6 +32,7 @@ const broughtWell = (b: BringEnd) =>
   !b.not_started &&
   !b.error &&
   !b.unread &&
+  b.not_begun === 0 &&
   b.left.length + b.only_copies.length === 0 &&
   (!b.back ||
     (!b.back.unread && b.back.kept.length + b.back.waits.length === 0));
@@ -185,11 +186,13 @@ export function broughtText(
   const n = new Intl.NumberFormat(locale);
   if (end.back) {
     const done = end.back.gone.length;
-    return done === 0
-      ? say('undoneNone')
-      : done < end.of
-        ? say('undoneSome', { done: n.format(done), of: n.format(end.of) })
-        : count('undone', done);
+    const how =
+      done === 0
+        ? say('undoneNone')
+        : done < end.of
+          ? say('undoneSome', { done: n.format(done), of: n.format(end.of) })
+          : count('undone', done);
+    return end.paused ? `${say('paused.stopped')} ${how}` : how;
   }
   if (end.not_started) return say(`notStarted.${end.not_started}`);
   const done = end.done.length;
@@ -249,6 +252,10 @@ function outText(
     ? how
     : `${how} ${t('devices.copy.canEject')}`;
 }
+
+/** The games of a location that did not begin: going on does not bring them. */
+export const notBegunText = (t: TFunction, n: number, locale: string) =>
+  counted(t, 'devices.bring.notBegun', n, locale);
 
 /** What the panel is about; `n` of its list, when there is one. */
 export function outTitle(

@@ -9,7 +9,7 @@ import type { BringEnd, BroughtBack, DeviceCard } from '@/ipc/types';
 import { counted } from '@/lib/storage';
 import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
 
-import { broughtText } from './copyText';
+import { broughtText, notBegunText } from './copyText';
 import { Listed } from './Listed';
 
 /** What an undo left in the library, and why. */
@@ -77,6 +77,7 @@ const NOTHING: BringEnd = {
   had: 0,
   only_copies: [],
   waiting: 0,
+  not_begun: 0,
   paused: null,
   library: null,
   unread: false,
@@ -134,6 +135,9 @@ export function BringLeft({
             </>
           )}
         />
+      )}
+      {end.not_begun > 0 && (
+        <p className="m-0">{notBegunText(t, end.not_begun, locale)}</p>
       )}
       {end.had > 0 && <p className="device-note">{count('had', end.had)}</p>}
       {end.unread && <Alert variant="warning">{say('unread')}</Alert>}
