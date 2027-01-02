@@ -7,6 +7,7 @@ mod devices_fx;
 
 use std::fs;
 
+use coverly_core::consoles::testing::ps3_sfo;
 use coverly_core::devices::change::Order;
 use coverly_core::devices::copy::Paused;
 use coverly_core::devices::removal::NotOut;
@@ -293,7 +294,61 @@ fn a_folder_with_strange_files_waits_for_an_answer() {
         ..of(games)
     };
     let shown = f.st.plan_device_removal(&f.id, known).unwrap().plan;
-    assert!(shown.left.is_empty() == (count < 3), "{shown:?}");
+    // Nothing of it is known, so it cannot go in part.
+    assert_eq!((count, shown.games.len(), shown.left.len()), (3, 0, 1));
+}
+
+/// The answer gets to the list, and to the one that is made again on apply.
+#[test]
+fn only_what_is_known_of_a_folder_goes_if_it_is_said() {
+    let mut f = Fx::empty();
+    let library = f.base.join("Library");
+    let eboot = "ps3/Game.ps3/PS3_GAME/USRDIR/EBOOT.BIN";
+    put(&library, eboot, &noise(900), T);
+    put(&library, "ps3/Game.ps3/PS3_DISC.SFB", b".SFB", T);
+    put(
+        &library,
+        "ps3/Game.ps3/PS3_GAME/PARAM.SFO",
+        &ps3_sfo("BLES00001", "DG"),
+        T,
+    );
+    for i in 0..20 {
+        let name = format!("roms/gba/Stock {i:02}.gba");
+        put(&f.card(), &name, &noise(700 + i), T);
+    }
+    put(&f.card(), "system/batocera.conf", b"", T);
+    f.begin("batocera", true);
+    assert_eq!(f.copy().done.len(), 1);
+    let game = f.card().join("roms/ps3/Game.ps3");
+    put(&game, "mine.dat", &noise(40), T);
+
+    let games = there(&f, "Game.ps3");
+    let shown = plan(&f, games.clone()).plan;
+    assert!(shown.games.is_empty());
+    let why = &shown.left[0].why;
+    assert!(
+        matches!(why, NotOut::UnknownFiles { count: 1, .. }),
+        "{why:?}"
+    );
+
+    let known = OutGames {
+        only_known: true,
+        ..of(games)
+    };
+    let list = f.st.plan_device_removal(&f.id, known).unwrap();
+    assert!(list.plan.left.is_empty(), "{:?}", list.plan);
+    assert_eq!(list.plan.games.len(), 1);
+    let stays = &list.plan.games[0].stays;
+    assert!(
+        stays.iter().any(|s| s.rel.ends_with("mine.dat")),
+        "{stays:?}"
+    );
+    let yes = list.question.is_some();
+    let answer = apply_device_removal(&f.st, &f.id, &list.token, yes, &f.events);
+    assert_eq!(answer.unwrap(), CopyAnswer::Started);
+    assert_eq!(f.end().end.unwrap().done.len(), 1);
+    assert!(game.join("mine.dat").is_file());
+    assert!(!game.join("PS3_GAME").exists());
 }
 
 /// As if the names had said that they are two versions of one game.
