@@ -996,13 +996,16 @@ fn decide(
 
 /// The games of the library that Coverly left on a device, and that are still
 /// there with their size. What was read of them says if they are the same.
+///
+/// `CROSS JOIN` keeps the order, each table by its key. On its own, SQLite
+/// tried every file that was left with every game: 47 s with 12,000.
 pub(super) fn left_there(conn: &Connection, device: &str) -> Result<HashSet<String>, DeviceError> {
     let mut query = conn.prepare_cached(
-        "SELECT l.game_id FROM device_left l
-         JOIN device_storages s ON s.id = l.storage_id
-         JOIN device_games g ON g.storage_id = l.storage_id AND g.missing_since IS NULL
-         JOIN device_files f ON f.device_game_id = g.id AND f.rel_path = l.rel_path
-           AND f.size = l.size
+        "SELECT l.game_id FROM device_storages s
+         CROSS JOIN device_games g ON g.storage_id = s.id AND g.missing_since IS NULL
+         CROSS JOIN device_files f ON f.device_game_id = g.id
+         CROSS JOIN device_left l ON l.storage_id = g.storage_id AND l.rel_path = f.rel_path
+           AND l.size = f.size
          WHERE s.device_id = ?1 AND l.part = 'rom' AND l.verified = 1
            AND l.game_id IS NOT NULL",
     )?;

@@ -10,7 +10,7 @@ use super::evidence::{Evidence, FileEvidence, PREFIX};
 use super::gather::is_learned;
 use super::view::{DeviceRow, Status};
 use super::DeviceError;
-use crate::systems::SystemDb;
+use crate::systems::{System, SystemDb};
 use crate::write::name_key;
 
 /// What is known of the bytes of a file.
@@ -83,6 +83,7 @@ pub(super) fn tell_what_was_left(
     device: &str,
     rows: &mut [DeviceRow],
 ) -> Result<(), DeviceError> {
+    let systems = SystemDb::builtin();
     if rows.iter().any(|r| r.status == Status::Unsure) {
         let touched = touched(conn, device)?;
         for r in rows.iter_mut().filter(|r| r.status == Status::Unsure) {
@@ -94,7 +95,7 @@ pub(super) fn tell_what_was_left(
             }
             let there = (&*there.id, &*there.rel_path);
             let own = Some((&*own.id, &*own.rel_path));
-            let (changed, both) = changes(conn, &r.system_id, there, own)?;
+            let (changed, both) = changes(conn, systems.get(&r.system_id), there, own)?;
             if changed {
                 (r.status, r.changed_both) = (Status::Changed, both);
             }
@@ -110,7 +111,7 @@ pub(super) fn tell_what_was_left(
                 continue;
             };
             let there = (&*there.id, &*there.rel_path);
-            r.was_in_library = !changes(conn, &r.system_id, there, None)?.0;
+            r.was_in_library = !changes(conn, systems.get(&r.system_id), there, None)?.0;
         }
     }
     Ok(())
@@ -118,12 +119,14 @@ pub(super) fn tell_what_was_left(
 
 /// The games with a file that is not as it was left, by its date or its size:
 /// the only ones to look at.
+///
+/// `CROSS JOIN` keeps the order, as in [`super::view::left_there`].
 fn touched(conn: &Connection, device: &str) -> Result<HashSet<String>, DeviceError> {
     let mut query = conn.prepare_cached(
-        "SELECT DISTINCT g.id FROM device_left l
-           JOIN device_storages s ON s.id = l.storage_id
-           JOIN device_games g ON g.storage_id = l.storage_id AND g.missing_since IS NULL
-           JOIN device_files f ON f.device_game_id = g.id AND f.rel_path = l.rel_path
+        "SELECT DISTINCT g.id FROM device_storages s
+           CROSS JOIN device_games g ON g.storage_id = s.id AND g.missing_since IS NULL
+           CROSS JOIN device_files f ON f.device_game_id = g.id
+           CROSS JOIN device_left l ON l.storage_id = g.storage_id AND l.rel_path = f.rel_path
          WHERE s.device_id = ?1 AND l.part = 'rom' AND l.verified = 1
            AND (f.size <> l.size OR f.mtime_ns <> l.mtime_ns)",
     )?;
@@ -134,10 +137,10 @@ fn touched(conn: &Connection, device: &str) -> Result<HashSet<String>, DeviceErr
 /// The games of the card whose own one the library has no more.
 fn gone_from_library(conn: &Connection, device: &str) -> Result<HashSet<String>, DeviceError> {
     let mut query = conn.prepare_cached(
-        "SELECT g.id FROM device_left l
-           JOIN device_storages s ON s.id = l.storage_id
-           JOIN device_games g ON g.storage_id = l.storage_id AND g.missing_since IS NULL
-           JOIN device_files f ON f.device_game_id = g.id AND f.rel_path = l.rel_path
+        "SELECT g.id FROM device_storages s
+           CROSS JOIN device_games g ON g.storage_id = s.id AND g.missing_since IS NULL
+           CROSS JOIN device_files f ON f.device_game_id = g.id
+           CROSS JOIN device_left l ON l.storage_id = g.storage_id AND l.rel_path = f.rel_path
          WHERE s.device_id = ?1 AND l.part = 'rom' AND l.verified = 1
          GROUP BY g.id
          HAVING NOT EXISTS (SELECT 1 FROM games own
@@ -151,17 +154,16 @@ fn gone_from_library(conn: &Connection, device: &str) -> Result<HashSet<String>,
 /// whether the one of `own` is not either.
 fn changes(
     conn: &Connection,
-    system: &str,
+    system: Option<&System>,
     (there, there_rel): (&str, &str),
     own: Option<(&str, &str)>,
 ) -> Result<(bool, bool), DeviceError> {
-    let systems = SystemDb::builtin();
     let left: Vec<Left> = conn
         .prepare_cached(
             "SELECT f.rel_path, l.size, l.crc32, f.size, f.evidence_json
              FROM device_games g
-               JOIN device_files f ON f.device_game_id = g.id
-               JOIN device_left l ON l.storage_id = g.storage_id AND l.rel_path = f.rel_path
+               CROSS JOIN device_files f ON f.device_game_id = g.id
+               CROSS JOIN device_left l ON l.storage_id = g.storage_id AND l.rel_path = f.rel_path
              WHERE g.id = ?1 AND l.part = 'rom' AND l.verified = 1",
         )?
         .query_map([there], |r| {
@@ -176,7 +178,6 @@ fn changes(
         })?
         .collect::<rusqlite::Result<_>>()?;
     // Playing is not changing the game.
-    let system = systems.get(system);
     let of_game = |l: &&Left| is_learned(&l.name) && !is_left_as_save(system, &l.name);
     let left: Vec<&Left> = left.iter().filter(of_game).collect();
     let own = match own {
