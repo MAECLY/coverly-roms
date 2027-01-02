@@ -8,10 +8,12 @@
 #   scripts/dev/card-file-dmg.sh [TEST_NAME]
 #   COVERLY_IMAGES_KINDS=apfs,hfs+ \
 #     scripts/dev/card-file-dmg.sh --images TEST_PROGRAM [TEST_NAME]
+#   scripts/dev/card-file-dmg.sh --card CARD_FILE_PROGRAM COVERS_PROGRAM
 #
 # The second one runs only devices_images.rs, built before. The formats: fat32,
 # exfat, hfs+, apfs and apfs-cs (the one that tells capitals apart). macOS has
-# nothing to make an NTFS with, and only reads them.
+# nothing to make an NTFS with, and only reads them. The third one runs the
+# other two, built before. CI uses these two, and the first one does it all.
 #
 # The images are made and attached under target/card-file-dmg/, never in
 # /Volumes; whatever a failed run leaves attached is detached.
@@ -184,6 +186,13 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$own/images" "$own/tmp"
+if [[ "${1:-}" == --card ]]; then
+  card="$(realpath "${2:?the program of card_file_dmg}")"
+  covers="$(realpath "${3:?the program of covers_dmg}")"
+  guarded 600 "$card" --ignored --nocapture --test-threads=1
+  guarded 600 "$covers" --ignored --nocapture --test-threads=1
+  exit
+fi
 if [[ "${1:-}" == --images ]]; then
   program="$(realpath "${2:?the test program}")"
   shift 2
