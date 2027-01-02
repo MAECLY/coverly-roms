@@ -60,13 +60,14 @@ disk() {
           ;;
       esac
       if [[ -n "${type:-}" ]]; then
-        hdiutil create -quiet -type SPARSE -fs "$type" -volname CARDMAC -size "$4m" "$img"
+        hdiutil create -type SPARSE -fs "$type" -volname CARDMAC -size "$4m" "$img" >/dev/null
         return
       fi
       type=Windows_NTFS
       if [[ "$3" == fat32 ]]; then type=Windows_FAT_32; fi
-      hdiutil create -quiet -type SPARSE -layout MBRSPUD -partitionType "$type" \
-        -size "$4m" "$img"
+      # Not `-quiet`: it says nothing of an error either.
+      hdiutil create -type SPARSE -layout MBRSPUD -partitionType "$type" \
+        -size "$4m" "$img" >/dev/null
       whole="$(attach -nomount "$img")"
       part="/dev/r${whole#/dev/}s1"
       if [[ "$3" == exfat ]]; then
