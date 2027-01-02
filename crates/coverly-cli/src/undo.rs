@@ -13,6 +13,7 @@ use clap::Args;
 use coverly_core::devices::identity::Answers;
 use coverly_core::library::LibraryDb;
 use coverly_core::paths::AppDirs;
+use coverly_core::volumes::shown_path;
 use coverly_core::write::trash::process_trash;
 use coverly_core::write::{
     job_archive_steps, later_jobs, list_jobs, undo_jobs_until_error, ArchiveStep, JobKind,
@@ -483,10 +484,10 @@ fn jobs_table(jobs: &[JobSummary]) -> String {
             match j.device.as_ref().filter(|_| j.kind == JobKind::Bring) {
                 Some(tag) => format!(
                     "{} (brought from {})",
-                    j.root.display(),
+                    shown_path(&j.root),
                     table::one_line(&tag.nickname)
                 ),
-                None => j.root.display().to_string(),
+                None => shown_path(&j.root),
             },
             j.entries.to_string(),
             state.into(),
