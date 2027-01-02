@@ -2,13 +2,16 @@
 # production build for the frontend, and fmt, clippy and tests for the whole
 # Rust workspace (coverly-core, coverly-cli, src-tauri) on Linux, Windows and
 # macOS. Nothing here builds an installer or reads a secret.
-# See docs/07-build-and-release/ci-cd.md.
+#
+# A pull request runs what its change needs (the `plan` job). `main`,
+# `release/**` and a run started by hand always run everything on the three
+# systems. See docs/07-build-and-release/ci-cd.md.
 name: CI
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   workflow_dispatch:
 
 # Every job only reads the repository; none publishes anything.
@@ -21,10 +24,45 @@ concurrency:
   # the README status badge never shows a cancelled run as failing.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # Every test file is a program of its own: with debug information they
+  # fill the disk of the Linux runner.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # It only helps whoever builds again in the same folder.
+  CARGO_INCREMENTAL: 0
+  # Each test is a process: without it each snapshot would ask Cargo for this.
+  INSTA_WORKSPACE_ROOT: ${{ github.workspace }}
+
 jobs:
-  frontend:
-    name: Frontend (lint + typecheck + format + test + build)
+  # What this run has to check, in some seconds (scripts/ci/plan.sh).
+  plan:
+    name: Plan
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.plan.outputs.rust }}
+      profile: ${{ steps.plan.outputs.profile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The merge commit of a pull request, and its two parents.
+          fetch-depth: 2
+
+      - name: The lists of tests are right
+        run: python3 -I scripts/ci/check-test-lists.py
+
+      - name: Plan
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: scripts/ci/plan.sh "$EVENT"
+
+  # Always: several of its tests read documents, and it takes little.
+  frontend:
+    name: Frontend (lint + typecheck + format + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,26 +93,100 @@ jobs:
       - name: Format check
         run: pnpm format:check
 
-      - name: Test
-        run: pnpm test
-
       - name: Build
         run: pnpm build
 
+  frontend-tests:
+    name: Frontend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Reads the pnpm version from package.json `packageManager`.
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Test
+        run: pnpm test
+
+  # Only documents changed: the Rust tests that read them. The list is in
+  # scripts/ci/check-test-lists.py, which looks for others.
+  documents:
+    name: Tests that read documents
+    needs: plan
+    if: needs.plan.outputs.rust == 'docs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Tauri 2 on Linux links against WebKitGTK 4.1 and friends.
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            build-essential libssl-dev libxdo-dev
+
+      # rustup is on every hosted runner, so the toolchain needs no action.
+      - name: Install Rust toolchain
+        id: rust
+        shell: bash
+        run: scripts/ci/rust-toolchain.sh
+
+      - name: Restore the crates of others
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: v1-${{ runner.os }}-tests-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          # `main` starts clean, so that what is no longer used is not kept.
+          restore-keys: ${{ github.ref != 'refs/heads/main' && format('v1-{0}-tests-{1}-', runner.os, steps.rust.outputs.version) || '' }}
+
+      # `tauri::generate_context!` in src-tauri requires `frontendDist`
+      # (../dist) to exist at compile time. The Rust checks do not need the
+      # real frontend bundle, so an empty directory is enough.
+      - name: Create placeholder frontend dist
+        shell: bash
+        run: mkdir -p dist
+
+      - name: cargo test
+        run: |
+          cargo test --config scripts/ci/cargo.toml -p coverly-roms \
+            --test release_pipeline --test bundle_resources
+
   # coverly-core and coverly-cli touch the filesystem (paths, case, hidden
   # files) and ship on all three desktop platforms, so the whole workspace
-  # is checked on each of them.
+  # is checked on each of them. Linux always runs every test; a pull request
+  # leaves to it alone the few programs listed in .config/nextest.toml.
   backend:
     name: Backend (${{ matrix.os }})
+    needs: plan
+    if: needs.plan.outputs.rust != 'docs'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(needs.plan.outputs.rust == 'all' && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     env:
-      # Every test file is a program of its own: with debug information they
-      # fill the disk of the Linux runner.
-      CARGO_PROFILE_DEV_DEBUG: 0
+      NEXTEST_PROFILE: ${{ needs.plan.outputs.profile }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,24 +203,26 @@ jobs:
 
       # rustup is on every hosted runner, so the toolchain needs no action.
       - name: Install Rust toolchain
+        id: rust
         shell: bash
-        run: |
-          set -euo pipefail
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
-          rustc --version
+        run: scripts/ci/rust-toolchain.sh rustfmt,clippy
 
-      - name: Cache cargo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Install cargo-nextest
+        shell: bash
+        run: scripts/ci/install-nextest.sh
+
+      - name: Restore the crates of others
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: ${{ runner.os }}-cargo-nodebug-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-cargo-nodebug-
+          key: v1-${{ runner.os }}-tests-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          # `main` starts clean, so that what is no longer used is not kept.
+          restore-keys: ${{ github.ref != 'refs/heads/main' && format('v1-{0}-tests-{1}-', runner.os, steps.rust.outputs.version) || '' }}
 
       # `tauri::generate_context!` in src-tauri requires `frontendDist`
       # (../dist) to exist at compile time. The Rust checks do not need the
@@ -125,140 +239,361 @@ jobs:
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: cargo test
-        run: cargo test --workspace --no-fail-fast
+      # One step: with two, Cargo compiled src-tauri again in the second one.
+      - name: Build and run the tests
+        run: cargo nextest run --config scripts/ci/cargo.toml --workspace
 
-      # What Coverly writes on a console's card, on real FAT32 and exFAT disk
-      # images: a full card, a locked one and one pulled while it writes.
-      - name: Card file on disk images
-        if: runner.os == 'macOS'
-        timeout-minutes: 30
-        run: scripts/dev/card-file-dmg.sh
-
-  # Copies to a device on disks of each format, that are pulled out and give
-  # errors (docs/04-architecture/devices.md has the table). The tests are
-  # built once for each system, and each format runs by itself. The checksums
-  # of the file of 4 GB are slow without optimizing them.
-  disk-tests:
-    name: Disk tests, build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    env:
-      CARGO_PROFILE_DEV_DEBUG: 0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Rust toolchain
+      - name: Leave only the crates of others
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
         shell: bash
-        run: |
-          set -euo pipefail
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+        run: scripts/ci/trim-target.sh
 
-      - name: Cache cargo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Save the crates of others
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: ${{ runner.os }}-cargo-disks-${{ hashFiles('Cargo.lock') }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
-      - name: Build the tests of device copies on disk images
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/disk-tests"
-          cargo test --config 'profile.test.package."*".opt-level=3' \
-            -p coverly-core --features test-util --test devices_images \
-            --no-run --message-format=json |
-            jq -r 'select(.executable != null and .target.name == "devices_images").executable' \
-            >"$RUNNER_TEMP/devices-images"
-          test -s "$RUNNER_TEMP/devices-images"
-          cp "$(tr -d '\r\n' <"$RUNNER_TEMP/devices-images")" "$RUNNER_TEMP/disk-tests/"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: disk-tests-${{ runner.os }}
-          path: ${{ runner.temp }}/disk-tests
-          if-no-files-found: error
-          retention-days: 1
-
-  # A runner that lacks something for a format fails, and says what.
-  disks:
-    name: Device copies (${{ matrix.kind }}, ${{ matrix.os }})
-    needs: disk-tests
-    # One system that does not build does not hide what the other one says.
-    if: ${{ !cancelled() }}
-    runs-on: ${{ matrix.os }}
+  # Windows is the slowest one: its tests are built once and run on two
+  # machines, and clippy does not wait for them.
+  windows-clippy:
+    name: Backend (windows-latest, clippy)
+    needs: plan
+    if: needs.plan.outputs.rust == 'all'
+    runs-on: windows-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, kind: fat32 }
-          - { os: ubuntu-latest, kind: exfat }
-          - { os: ubuntu-latest, kind: ext4 }
-          - { os: ubuntu-latest, kind: btrfs }
-          - { os: ubuntu-latest, kind: xfs }
-          - { os: ubuntu-latest, kind: f2fs }
-          - { os: ubuntu-latest, kind: ntfs3 }
-          - { os: ubuntu-latest, kind: ntfs-3g }
-          - { os: windows-latest, kind: ntfs }
-          - { os: windows-latest, kind: fat32 }
-          - { os: windows-latest, kind: exfat }
-          # FAT32 and exFAT of macOS are in the job of its backend.
-          - { os: macos-latest, kind: hfs+ }
-          - { os: macos-latest, kind: apfs }
-          - { os: macos-latest, kind: apfs-cs }
-    env:
-      COVERLY_IMAGES_KINDS: ${{ matrix.kind }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
+      # rustup is on every hosted runner, so the toolchain needs no action.
+      - name: Install Rust toolchain
+        id: rust
+        shell: bash
+        run: scripts/ci/rust-toolchain.sh clippy
+
+      - name: Restore the crates of others
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: v1-${{ runner.os }}-clippy-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          # `main` starts clean, so that what is no longer used is not kept.
+          restore-keys: ${{ github.ref != 'refs/heads/main' && format('v1-{0}-clippy-{1}-', runner.os, steps.rust.outputs.version) || '' }}
+
+      # `tauri::generate_context!` in src-tauri requires `frontendDist`
+      # (../dist) to exist at compile time. The Rust checks do not need the
+      # real frontend bundle, so an empty directory is enough.
+      - name: Create placeholder frontend dist
+        shell: bash
+        run: mkdir -p dist
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Leave only the crates of others
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: scripts/ci/trim-target.sh
+
+      - name: Save the crates of others
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  windows-build:
+    name: Backend (windows-latest, build)
+    needs: plan
+    if: needs.plan.outputs.rust == 'all'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup is on every hosted runner, so the toolchain needs no action.
+      - name: Install Rust toolchain
+        id: rust
+        shell: bash
+        run: scripts/ci/rust-toolchain.sh
+
+      - name: Install cargo-nextest
+        shell: bash
+        run: scripts/ci/install-nextest.sh
+
+      - name: Restore the crates of others
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: v1-${{ runner.os }}-tests-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          # `main` starts clean, so that what is no longer used is not kept.
+          restore-keys: ${{ github.ref != 'refs/heads/main' && format('v1-{0}-tests-{1}-', runner.os, steps.rust.outputs.version) || '' }}
+
+      # `tauri::generate_context!` in src-tauri requires `frontendDist`
+      # (../dist) to exist at compile time. The Rust checks do not need the
+      # real frontend bundle, so an empty directory is enough.
+      - name: Create placeholder frontend dist
+        shell: bash
+        run: mkdir -p dist
+
+      - name: Build the tests
+        shell: bash
+        run: |
+          cargo nextest archive --config scripts/ci/cargo.toml --workspace \
+            --archive-file "$RUNNER_TEMP/all.tar.zst" --zstd-level 1
+          scripts/ci/shrink-archive.sh "$RUNNER_TEMP/all.tar.zst" "$RUNNER_TEMP/tests.tar.zst"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-tests
+          path: ${{ runner.temp }}/tests.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          # The `result` job empties it when nobody needs it any more.
+          retention-days: 1
+          overwrite: true
+
+      - name: Leave only the crates of others
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: scripts/ci/trim-target.sh
+
+      - name: Save the crates of others
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  windows-tests:
+    name: Backend (windows-latest, tests ${{ matrix.slice }} of 2)
+    needs: [plan, windows-build]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [1, 2]
+    env:
+      NEXTEST_PROFILE: ${{ needs.plan.outputs.profile }}
+    steps:
+      # The tests know the folder where they were built, and read files of it:
+      # the repository and target/ are in the same place here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-nextest
+        shell: bash
+        run: scripts/ci/install-nextest.sh
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: disk-tests-${{ runner.os }}
-          path: ${{ runner.temp }}/disk-tests
+          name: windows-tests
+          path: ${{ runner.temp }}/windows-tests
 
-      # Some formats are in a package of the kernel that the runner may lack.
-      - name: Install the tools of the format
+      # Only in a pull request. The full set keeps the folder of the system, on
+      # C:, which is where most of our users have theirs.
+      - name: Temporary folder on the fast disk
+        if: needs.plan.outputs.profile == 'pr'
+        shell: pwsh
+        run: scripts/ci/windows-temp.ps1
+
+      - name: Run the tests
+        shell: bash
+        env:
+          SLICE: ${{ matrix.slice }}
+        run: |
+          cargo-nextest nextest run --archive-file "$RUNNER_TEMP/windows-tests/tests.tar.zst" \
+            --extract-to . --extract-overwrite --partition "slice:$SLICE/2"
+
+  # Copies to a device on disks of each format, that are pulled out and give
+  # errors (docs/04-architecture/devices.md has the table). Each job builds the
+  # tests and runs them on its formats, one after another: how each one ended
+  # is on the page of the run. They are few jobs because only twenty run at a
+  # time, five of them of macOS, for all the pull requests. One of macOS has too
+  # the tests of what Coverly writes on a console's card: a full card, a locked
+  # one and one pulled while it writes.
+  disks:
+    name: Device copies (${{ matrix.os }}, ${{ matrix.kinds }})
+    needs: plan
+    if: needs.plan.outputs.rust == 'all'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # `save`: the one that saves the cache of its system.
+        include:
+          - { os: ubuntu-latest, kinds: 'fat32,exfat,ext4,btrfs,xfs,f2fs,ntfs3,ntfs-3g', save: true }
+          # Each one takes from seven to ten minutes.
+          - { os: windows-latest, kinds: ntfs, save: true }
+          - { os: windows-latest, kinds: fat32 }
+          - { os: windows-latest, kinds: exfat }
+          - { os: macos-latest, kinds: 'fat32,exfat', card: true, save: true }
+          - { os: macos-latest, kinds: 'hfs+,apfs,apfs-cs' }
+    env:
+      COVERLY_IMAGES_KINDS: ${{ matrix.kinds }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rustup is on every hosted runner, so the toolchain needs no action.
+      - name: Install Rust toolchain
+        id: rust
+        shell: bash
+        run: scripts/ci/rust-toolchain.sh
+
+      - name: Restore the crates of others
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: v1-${{ runner.os }}-disks-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+          # `main` starts clean, so that what is no longer used is not kept.
+          restore-keys: ${{ github.ref != 'refs/heads/main' && format('v1-{0}-disks-{1}-', runner.os, steps.rust.outputs.version) || '' }}
+
+      # `tauri::generate_context!` in src-tauri requires `frontendDist`
+      # (../dist) to exist at compile time. The Rust checks do not need the
+      # real frontend bundle, so an empty directory is enough.
+      - name: Create placeholder frontend dist
+        shell: bash
+        run: mkdir -p dist
+
+      - name: Build the tests on disk images
+        id: build
+        shell: bash
+        env:
+          CARD: ${{ matrix.card }}
+        run: |
+          set -euo pipefail
+          tests=(-p coverly-core --features coverly-core/test-util --test devices_images)
+          if [[ "$CARD" == true ]]; then
+            tests+=(--test covers_dmg -p coverly-roms --test card_file_dmg)
+          fi
+          mkdir -p "$RUNNER_TEMP/disk-tests"
+          cargo test --config scripts/ci/cargo.toml "${tests[@]}" \
+            --no-run --message-format=json |
+            jq -r 'select(.executable != null and .profile.test).executable' |
+            tr -d '\r' >"$RUNNER_TEMP/programs"
+          test -s "$RUNNER_TEMP/programs"
+          while IFS= read -r program; do
+            cp "$program" "$RUNNER_TEMP/disk-tests/"
+          done <"$RUNNER_TEMP/programs"
+          ls -l "$RUNNER_TEMP/disk-tests"
+
+      - name: Leave only the crates of others
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' && matrix.save
+        shell: bash
+        run: scripts/ci/trim-target.sh
+
+      - name: Save the crates of others
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true' && matrix.save
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      # Some formats are in a package of the kernel that the runner may lack. A
+      # runner that still lacks something fails, and says what.
+      - name: Install the tools of the formats
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             dosfstools exfatprogs e2fsprogs btrfs-progs xfsprogs f2fs-tools ntfs-3g
-          for module in f2fs ntfs3; do
-            if [[ "$COVERLY_IMAGES_KINDS" == "$module" ]] && ! modinfo "$module" >/dev/null 2>&1; then
-              sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
-            fi
-          done
+          if ! modinfo f2fs ntfs3 >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+          fi
 
+      - name: Card file on disk images
+        if: matrix.card
+        run: |
+          chmod +x "$RUNNER_TEMP"/disk-tests/*_dmg-*
+          scripts/dev/card-file-dmg.sh --card \
+            "$RUNNER_TEMP"/disk-tests/card_file_dmg-* "$RUNNER_TEMP"/disk-tests/covers_dmg-*
+
+      # Also when the card file failed: one does not hide the other.
       - name: Device copies on disk images
-        if: runner.os == 'Linux'
-        run: |
-          chmod +x "$RUNNER_TEMP"/disk-tests/devices_images-*
-          sudo CI=true RUNNER_TEMP="$RUNNER_TEMP" COVERLY_IMAGES_KINDS="$COVERLY_IMAGES_KINDS" \
-            scripts/dev/device-copy-loop.sh "$RUNNER_TEMP"/disk-tests/devices_images-*
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: scripts/ci/disk-formats.sh "$RUNNER_TEMP/disk-tests"
 
-      - name: Device copies on disk images (VHD)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $program = (Get-ChildItem "$env:RUNNER_TEMP/disk-tests/devices_images-*.exe").FullName
-          ./scripts/dev/device-copy-vhd.ps1 $program
+  # One answer for the whole run: what the plan left out is skipped, and
+  # anything else that did not end well makes it fail.
+  result:
+    name: CI result
+    needs:
+      - plan
+      - frontend
+      - frontend-tests
+      - documents
+      - backend
+      - windows-clippy
+      - windows-build
+      - windows-tests
+      - disks
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Deleting an artifact needs `actions: write`, and replacing it does not:
+      # the tests of Windows give way to an empty file. They stay if a machine
+      # failed, to run that one again, and go by themselves in a day.
+      - name: Empty the artifact of the Windows tests
+        if: needs.windows-tests.result == 'success'
+        run: echo "The tests of this run ended." >"$RUNNER_TEMP/tests.txt"
 
-      - name: Device copies on disk images (macOS)
-        if: runner.os == 'macOS'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.windows-tests.result == 'success'
+        # It only saves room: it does not decide how the run ended.
+        continue-on-error: true
+        with:
+          name: windows-tests
+          path: ${{ runner.temp }}/tests.txt
+          retention-days: 1
+          overwrite: true
+
+      - name: Every job ended well, or was not needed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          chmod +x "$RUNNER_TEMP"/disk-tests/devices_images-*
-          scripts/dev/card-file-dmg.sh --images "$RUNNER_TEMP"/disk-tests/devices_images-*
+          jq -r 'to_entries[] | "\(.value.result)\t\(.key)"' <<<"$NEEDS"
+          jq -e '.plan.result == "success"
+            and all(.[]; .result == "success" or .result == "skipped")' <<<"$NEEDS" >/dev/null

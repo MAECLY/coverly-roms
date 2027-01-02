@@ -1,0 +1,61 @@
+# How cargo-nextest runs the Rust tests in CI, and THE LIST of the tests that
+# a pull request runs only on Linux. See docs/07-build-and-release/ci-cd.md.
+#
+# `cargo test --workspace` does not read this file: on a developer's machine
+# everything runs, as always.
+nextest-version = "0.9.155"
+
+# Everything, on the system it runs on: `main`, `release/**` and runs started
+# by hand use this one on Linux, Windows and macOS.
+[profile.default]
+fail-fast = false
+retries = 0
+status-level = "pass"
+final-status-level = "slow"
+failure-output = "immediate-final"
+
+# These measure time or memory, so nothing else runs at the same time. Before,
+# `cargo test` ran each one of these programs by itself.
+[[profile.default.overrides]]
+filter = '''
+  binary_id(coverly-core::archive_fuzz_property)
+  | binary_id(coverly-core::library_move_scale)
+  | binary_id(coverly-roms::devices_scale)
+  | binary_id(coverly-roms::library_scale)
+'''
+threads-required = "num-test-threads"
+
+# What a pull request runs. Linux runs everything here too. Windows and macOS
+# run everything but the programs of this list, so a NEW TEST FILE RUNS ON THE
+# THREE SYSTEMS unless someone adds it here.
+#
+# To be here a program must (1) take long enough to matter, (2) have no code
+# for one system (`cfg(windows)`, `cfg(unix)`, `target_os`), and (3) not be
+# about paths, letter case, locks, renaming, links, disks, volumes, processes,
+# the keychain, the command line or the app's state. When in doubt it stays
+# out. scripts/ci/check-test-lists.py checks (2) and that the names exist.
+#
+#   program                 s on Windows, Linux   why Linux is enough
+#   archive_garbled         110   90   decoders fed with broken bytes
+#   archive_fuzz_property    50   41   the same readers, random damage
+#   archive_sevenz           18   13   the 7z parser and its decoders
+#   library_move_scale      155   68   that the time grows with the games; what
+#                                      a move does is in library_move_*
+#   devices_scale           128   53   times with 12,000 games; what a device
+#                                      does is in devices_* and device_*
+#   library_scale            22    2   times with 12,000 games; opening a
+#                                      library is in library_open and others
+[profile.pr]
+
+[[profile.pr.overrides]]
+platform = 'cfg(not(target_os = "linux"))'
+default-filter = '''
+  not (
+    binary_id(coverly-core::archive_garbled)
+    | binary_id(coverly-core::archive_fuzz_property)
+    | binary_id(coverly-core::archive_sevenz)
+    | binary_id(coverly-core::library_move_scale)
+    | binary_id(coverly-roms::devices_scale)
+    | binary_id(coverly-roms::library_scale)
+  )
+'''

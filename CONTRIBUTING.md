@@ -9,7 +9,7 @@ aliases, translations, ideas.
   the copyright in what you write; the agreement lets the project's owner keep
   publishing Coverly ROMs, change its licence or offer it commercially later.
   The pull request template asks you to confirm it.
-- **Run the checks.** `make check` runs everything CI runs: frontend lint,
+- **Run the checks.** `make check` runs on your system what CI runs: frontend lint,
   formatting, type checks and unit tests, and on the Rust side
   `cargo fmt --all -- --check`,
   `cargo clippy --workspace --all-targets -- -D warnings` and
