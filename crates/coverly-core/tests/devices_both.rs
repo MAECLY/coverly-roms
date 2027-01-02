@@ -716,7 +716,9 @@ fn a_copy_that_pauses_brings_nothing() {
     let library = tree(&c.p.root());
     let done = run_with(&mut c, &bring_all(), |c, plan| {
         let (from, to) = (card.clone(), away.clone());
-        let w = once_at(Step::Written, 0, move |_| {
+        // After the file is closed: Windows does not rename the folder of an open
+        // one.
+        let w = once_at(Step::Flushed, 0, move |_| {
             std::fs::rename(&from, &to).unwrap();
             Act::Go
         });
