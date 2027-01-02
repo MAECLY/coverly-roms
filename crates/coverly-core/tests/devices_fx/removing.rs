@@ -109,13 +109,15 @@ pub fn kept(c: &Copying) -> Vec<KeptFile> {
     jobs.into_iter().flat_map(|k| k.files).collect()
 }
 
-/// The bytes of all the files of a folder.
+/// The bytes of all the files of a folder, without the ones that macOS keeps
+/// at the top of a disk: it writes them again when the disk comes back.
 pub fn contents(dir: &Path) -> HashSet<Vec<u8>> {
     if !dir.is_dir() {
         return HashSet::new();
     }
-    (tree(dir).into_values())
-        .filter_map(|e| match e {
+    (tree(dir).into_iter())
+        .filter(|(name, _)| !name.starts_with(".fseventsd"))
+        .filter_map(|(_, e)| match e {
             Entry::File { bytes, .. } => Some(bytes),
             _ => None,
         })
