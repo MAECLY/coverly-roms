@@ -16,7 +16,7 @@ use super::compare::Proof;
 use super::detect::device_profiles;
 use super::doubt::{Content, Doubts, Holds, Twins};
 use super::evidence::{Evidence, FileEvidence, Gist};
-use super::facts::{stamp, Facts, Seen};
+use super::facts::{stamp, Facts, LibraryFacts, Seen};
 use super::follow::Followed;
 use super::gather::is_learned;
 use super::held::held_of;
@@ -205,6 +205,9 @@ pub struct DeviceRow {
     pub proof: Option<Proof>,
     /// Both sides are known to be whole.
     pub whole: bool,
+    /// The device may have it: something that would say so was not read.
+    #[serde(skip)]
+    pub in_doubt: bool,
     /// Every file of both sides was read to its end: checking them again
     /// says nothing new.
     #[serde(skip)]
@@ -509,20 +512,17 @@ pub fn outcome(
     Ok(())
 }
 
-/// Every row that matches, in its order, without what only a shown one
-/// needs. It is called inside a transaction.
-pub(super) fn matching(
+/// A row for each game of the device, and one for each of the library that it
+/// does not have: what each one is, and not yet what will be done with it.
+pub(super) fn compared(
     db: &LibraryDb,
     device: &Device,
+    sides: &Sides,
+    library: &Library,
     offline: &HashSet<String>,
-    q: &RowsQuery,
-) -> Result<DeviceRows, DeviceError> {
-    let device_id = &*device.id;
-    let Sides {
-        kept,
-        library,
-        outdated,
-    } = sides(db, device)?;
+) -> Result<Vec<DeviceRow>, DeviceError> {
+    let (kept, outdated) = (&sides.kept, sides.outdated);
+    let library = &library.games;
     let on_device: HashSet<&str> = kept.iter().map(|k| k.side.system.as_str()).collect();
     let in_library: HashSet<&str> = library.values().map(|s| s.system.as_str()).collect();
 
@@ -532,7 +532,7 @@ pub(super) fn matching(
     let mut by_hand: HashSet<&str> = HashSet::new();
     let mut settled: HashSet<&str> = HashSet::new();
     let mut of_device = Doubts::default();
-    for k in &kept {
+    for k in kept {
         let id = k.game_id.as_deref();
         if k.by_user {
             by_hand.extend(id);
@@ -553,7 +553,7 @@ pub(super) fn matching(
     // A loose file and an archive are told to be the same only when the
     // loose one was read whole.
     let (mut own_twins, mut library_twins) = (Twins::default(), Twins::default());
-    let (alone, library_alone) = alone(&kept, &library);
+    let (alone, library_alone) = alone(kept, library);
     for side in &alone {
         own_twins.add(&side.system, &side.content);
     }
@@ -563,7 +563,7 @@ pub(super) fn matching(
 
     let mut taken: HashSet<&str> = HashSet::new();
     let mut rows: Vec<DeviceRow> = Vec::with_capacity(kept.len() + library.len());
-    for k in &kept {
+    for k in kept {
         let lib = (k.game_id.as_deref()).and_then(|id| library.get(id));
         if let Some(lib) = lib {
             taken.insert(&lib.side.id);
@@ -616,6 +616,7 @@ pub(super) fn matching(
             unread_device: unread(own),
             proof: (k.proof.as_deref().filter(|_| k.holds)).and_then(Proof::parse),
             whole: whole == "yes",
+            in_doubt: false,
             all_read: lib.is_some_and(|l| !l.in_part) && !k.side.in_part,
             read_at: None,
             from_card: false,
@@ -656,11 +657,12 @@ pub(super) fn matching(
         // The user said that a game is none of the library's, and not which
         // ones the device does not have.
         let theirs = (of_device.of(system, content)).or_else(|| own_twins.held_by(system, content));
-        let status = match (own, theirs) {
+        let in_doubt =
+            (own.is_some() || theirs.is_some()) && on_device.contains(lib.system.as_str());
+        let status = match in_doubt {
             _ if lib.cut => Status::Incomplete,
-            (None, None) => Status::OnlyLibrary,
-            _ if on_device.contains(lib.system.as_str()) => Status::Unchecked,
-            _ => Status::OnlyLibrary,
+            true => Status::Unchecked,
+            false => Status::OnlyLibrary,
         };
         let unread = |file: Option<&str>| {
             file.filter(|_| status == Status::Unchecked)
@@ -672,6 +674,7 @@ pub(super) fn matching(
             unread_device: unread(theirs),
             proof: None,
             whole: false,
+            in_doubt,
             all_read: false,
             read_at: None,
             from_card: false,
@@ -704,6 +707,23 @@ pub(super) fn matching(
     }
 
     tell_what_was_left(db.conn(), &device.id, &mut rows)?;
+    Ok(rows)
+}
+
+/// Every row that matches, in its order, without what only a shown one
+/// needs. It is called inside a transaction.
+pub(super) fn matching(
+    db: &LibraryDb,
+    device: &Device,
+    offline: &HashSet<String>,
+    q: &RowsQuery,
+) -> Result<DeviceRows, DeviceError> {
+    let device_id = &*device.id;
+    let library = Library::of(db)?;
+    let sides = sides(db, device, &library)?;
+    let mut rows = compared(db, device, &sides, &library, offline)?;
+    let Sides { kept, outdated } = sides;
+    let library = library.games;
 
     // The systems the user turned off are not compared.
     let off: HashSet<String> = (db.device_systems(device_id)?.into_iter())
@@ -1195,7 +1215,7 @@ pub(super) fn decide_one(
 }
 
 /// Without accents or capitals.
-fn fold(text: &str) -> String {
+pub(super) fn fold(text: &str) -> String {
     if text.is_ascii() {
         return text.to_ascii_lowercase();
     }
@@ -1208,22 +1228,54 @@ fn fold(text: &str) -> String {
 /// Both sides, as they are and as they were compared.
 pub(super) struct Sides {
     pub kept: Vec<Kept>,
-    pub library: HashMap<String, Side>,
     /// The device is to be paired again.
-    outdated: bool,
+    pub outdated: bool,
 }
 
-pub(super) fn sides(db: &LibraryDb, device: &Device) -> Result<Sides, DeviceError> {
+/// The games of the library, as every device is compared with them.
+pub(super) struct Library {
+    pub games: HashMap<String, Side>,
+    facts: LibraryFacts,
+}
+
+impl Library {
+    pub fn of(db: &LibraryDb) -> Result<Library, DeviceError> {
+        let mut games: HashMap<String, Side> = HashMap::new();
+        let facts = LibraryFacts::of(db.conn(), &mut |seen| {
+            match seen {
+                Seen::Game(r) => {
+                    let side = side(r, r.get(5)?)?;
+                    games.insert(side.side.id.clone(), side);
+                }
+                Seen::File(r) => {
+                    if let Some(side) = games.get_mut(r.get_ref(0)?.as_str()?) {
+                        // «Comprobar la biblioteca» read it whole.
+                        let checked = r.get_ref(6)? != ValueRef::Null;
+                        add_file(side, r, checked)?;
+                    }
+                }
+                Seen::DeviceGame(_) | Seen::DeviceFile(_) => {}
+            }
+            Ok(())
+        })?;
+        Ok(Library { games, facts })
+    }
+}
+
+pub(super) fn sides(
+    db: &LibraryDb,
+    device: &Device,
+    library: &Library,
+) -> Result<Sides, DeviceError> {
     let mut out = Sides {
         kept: Vec::new(),
-        library: HashMap::new(),
         outdated: false,
     };
-    for (i, storage) in device.storages.iter().enumerate() {
+    for storage in &device.storages {
         let from = out.kept.len();
         let mut at: HashMap<String, usize> = HashMap::new();
         let mut said: Vec<Option<i64>> = Vec::new();
-        let now = Facts::of(db.conn(), &storage.id, &mut |seen| {
+        let now = Facts::of(db.conn(), &storage.id, &library.facts, &mut |seen| {
             match seen {
                 Seen::DeviceGame(r) => {
                     let side = side(r, String::new())?;
@@ -1245,19 +1297,7 @@ pub(super) fn sides(db: &LibraryDb, device: &Device) -> Result<Sides, DeviceErro
                         add_file(&mut out.kept[*i].side, r, false)?;
                     }
                 }
-                // The library is the same for each storage.
-                Seen::Game(_) | Seen::File(_) if i > 0 => {}
-                Seen::Game(r) => {
-                    let side = side(r, r.get(5)?)?;
-                    out.library.insert(side.side.id.clone(), side);
-                }
-                Seen::File(r) => {
-                    if let Some(side) = out.library.get_mut(r.get_ref(0)?.as_str()?) {
-                        // «Comprobar la biblioteca» read it whole.
-                        let checked = r.get_ref(6)? != ValueRef::Null;
-                        add_file(side, r, checked)?;
-                    }
-                }
+                Seen::Game(_) | Seen::File(_) => {}
             }
             Ok(())
         })?;
