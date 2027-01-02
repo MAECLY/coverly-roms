@@ -20,7 +20,9 @@ use super::listing::{is_below, join};
 use super::lists::{images_of, InList};
 use super::read::device_profile;
 use super::whole::extension;
-use super::{inside, is_aside, list_dir, real_dir, real_file, Device, DeviceError, NoWay};
+use super::{
+    inside, is_aside, is_there_as, list_dir, real_dir, real_file, Device, DeviceError, NoWay,
+};
 use super::{Place, PlaceRole};
 use crate::consoles::never_travels;
 use crate::dedupe::saves::is_save_name;
@@ -418,23 +420,11 @@ impl Planner<'_> {
     /// Another game there that has the file `rel`.
     fn shared(&self, rel: &str, n: usize) -> Option<StaysWhy> {
         let users = self.users.get(&name_key(rel))?;
-        let is_it =
-            |theirs: &str| theirs == rel || !(self.is_there_as(rel) && self.is_there_as(theirs));
+        let is_there = |rel: &str| is_there_as(self.card, rel);
+        let is_it = |theirs: &str| theirs == rel || !(is_there(rel) && is_there(theirs));
         let (other, _) = users.iter().find(|(u, theirs)| *u != n && is_it(theirs))?;
         Some(StaysWhy::Shared {
             title: self.all[*other].title.clone(),
-        })
-    }
-
-    /// Whether the card has `rel` with those very letters: `Two` and `TWO`
-    /// may be two files of a Linux card, and are one of a FAT.
-    fn is_there_as(&self, rel: &str) -> bool {
-        let mut dir = String::new();
-        rel.split('/').all(|piece| {
-            let found = list_dir(self.card, &dir)
-                .is_ok_and(|mut all| all.any(|e| e.is_ok_and(|e| e.file_name() == *piece)));
-            dir = join(&dir, piece);
-            found
         })
     }
 

@@ -206,7 +206,7 @@ change_back.rs  the undo of a change
 
 - **No test repairs a disk before it is mounted again.** By hand, on Linux, a pulled FAT32 needed `fsck.vfat -a` and a pulled `ntfs3` needed `ntfsfix`. Without it the system may close the disk for writing: Coverly stops, loses nothing, and says to repair it and then go on or undo.
 - **`ntfs3` may leave a card file that cannot be read** (`ESTALE`), and `ntfsfix` does not cure it. Coverly writes it again if the system still finds its name and lets it be deleted, which was not tried on that disk. If not, games are copied, gone on with and undone as always, but each job says that the card's file was not updated. Windows' `chkdsk` was not tried.
-- **Names are compared without capitals and however their accents are written** (`name_key`), also where the disk would take two: a plan writes nothing beside a name that looks the same. To take a game off, two names are one file unless the card has both with those very letters.
+- **Names are compared without capitals and however their accents are written** (`name_key`), also where the disk would take two: a plan writes nothing beside a name that looks the same. To take a game off, two names are one file unless the card has both with those very letters. The same goes for its line in `gamelist.xml`: one in other letters is its own unless the card has a file with them.
 - **What the library calls with `: * ? " < > |` gets `_`** on every format, so that the card can be read anywhere. A disc whose sheet names its tracks so stays in the library (`BadName`).
 - **Only FAT32 has a limit for a file**, 4 GB less one byte. The plan leaves it out (`TooBig`).
 - **A date is the same within two seconds**, which is what FAT keeps.

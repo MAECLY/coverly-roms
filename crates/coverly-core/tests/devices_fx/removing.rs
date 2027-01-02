@@ -89,6 +89,17 @@ pub fn try_remove(c: &mut Copying, plan: &RemovalPlan) -> Result<RemovalReport, 
     c.with(|db, env: &CopyEnv| remove_games_from(db, leave, plan, env))
 }
 
+/// Whether two names that differ in their capitals are two files here. They
+/// are on Linux, where the tests of two such games always run.
+pub fn tells_capitals(c: &Copying) -> bool {
+    let (one, two) = (c.p.path("case"), c.p.path("CASE"));
+    std::fs::write(&one, b"").unwrap();
+    let tells = !two.exists();
+    std::fs::remove_file(one).unwrap();
+    assert!(tells || !cfg!(target_os = "linux"));
+    tells
+}
+
 /// Takes all that is there off the card.
 pub fn remove(c: &mut Copying) -> RemovalReport {
     let plan = plan(c);

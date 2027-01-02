@@ -18,10 +18,10 @@ use super::journal::{DeviceJournal, GameState, JobGame, OpenFile, OpenGame, Read
 use super::listing::join;
 use super::pictures::ItemOf;
 use super::plan::PlannedGame;
-use super::{real_dir, NoWay};
+use super::{is_there_as, real_dir, NoWay};
 use crate::gamelist::{
-    add, game_xml, gamelist_path, path_key, put_back_games, remove_added, remove_games, with_image,
-    GameArt, MergeError, MAX_GAMELIST_BYTES,
+    add, game_xml, gamelist_path, path_key, put_back_games, remove_added, remove_own_games,
+    with_image, GameArt, MergeError, MAX_GAMELIST_BYTES,
 };
 use crate::organize::target::file_system_decomposes;
 use crate::write::mtime_ns;
@@ -589,6 +589,19 @@ pub(super) fn take_out_of_list(
     Ok(Taken::Kept(CopyWhy::Changed))
 }
 
+/// Which games of the list at `dir` are not one of `roms` in other letters:
+/// the card has a file with theirs, or they are another of `roms`.
+pub(super) fn others<'a>(
+    card: &'a Card,
+    dir: &'a str,
+    roms: &'a [&str],
+) -> impl Fn(&str) -> bool + 'a {
+    move |rom| {
+        let of_job = |r: &&str| r.strip_prefix("./").unwrap_or(r) == rom;
+        roms.iter().any(of_job) || is_there_as(&card.root, &join(dir, rom))
+    }
+}
+
 /// What the console says of a game in its list, as it is written. `None`:
 /// nothing, or the list cannot be read.
 pub(super) fn line_of(card: &Card, of: &InList) -> Option<String> {
@@ -596,7 +609,8 @@ pub(super) fn line_of(card: &Card, of: &InList) -> Option<String> {
     let list = card
         .list(&join(&of.dir, path.file_name()?.to_str()?))
         .ok()??;
-    game_xml(std::str::from_utf8(&list).ok()?, &of.rom)
+    let others = others(card, &of.dir, &[]);
+    game_xml(std::str::from_utf8(&list).ok()?, &of.rom, &others)
 }
 
 /// Games to take out of the list at a folder of the card.
@@ -619,8 +633,10 @@ pub(super) fn remove_from_list(
     temps: &mut u32,
     cancel: &AtomicBool,
 ) -> Result<bool, Stop> {
+    let roms: Vec<&str> = of.roms.iter().map(String::as_str).collect();
+    let others = others(card, of.dir, &roms);
     let edit = |list: Option<&str>| match list {
-        Some(list) => remove_games(list, of.roms),
+        Some(list) => remove_own_games(list, of.roms, &others),
         None => Ok(None),
     };
     edit_list(card, journal, data_dir, of, temps, cancel, &edit)
@@ -718,12 +734,19 @@ pub(super) fn edit_list(
     Err(Stop::Drop(CopyWhy::Changed))
 }
 
-/// The `<game>`s of `roms` in a list, with the path of each.
-pub(super) fn lines_of(list: &[u8], roms: &[&str]) -> Vec<(String, String)> {
+/// The `<game>`s of `roms` in a list of the folder `dir`, with the path of
+/// each.
+pub(super) fn lines_of(
+    card: &Card,
+    dir: &str,
+    list: &[u8],
+    roms: &[&str],
+) -> Vec<(String, String)> {
     let Ok(list) = std::str::from_utf8(list) else {
         return Vec::new();
     };
-    let line = |rom: &&str| Some((rom.to_string(), game_xml(list, rom)?));
+    let others = others(card, dir, roms);
+    let line = |rom: &&str| Some((rom.to_string(), game_xml(list, rom, &others)?));
     roms.iter().filter_map(line).collect()
 }
 
@@ -769,6 +792,7 @@ pub(super) fn put_back_in_list(
     if of.lines.is_empty() && of.gone.is_empty() {
         return Ok(());
     }
+    let others = others(card, of.dir, &[]);
     for _ in 0..TRIES {
         card.there()?;
         let real = real_dir(&card.root, of.dir).map_err(|e| card.no_way(e))?;
@@ -781,9 +805,10 @@ pub(super) fn put_back_in_list(
         let new = match &of.before {
             Some((before, Some(written))) if now == *written => Some(before.to_vec()),
             _ => {
-                let with = put_back_games(text(&now)?, &of.lines).map_err(|_| bad_list())?;
+                let with = put_back_games(text(&now)?, &of.lines, &others);
+                let with = with.map_err(|_| bad_list())?;
                 let list = with.as_deref().map_or_else(|| text(&now), Ok)?;
-                let less = remove_games(list, &of.gone).map_err(|_| bad_list())?;
+                let less = remove_own_games(list, &of.gone, &others).map_err(|_| bad_list())?;
                 less.or(with).map(String::into_bytes)
             }
         };

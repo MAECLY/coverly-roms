@@ -22,7 +22,7 @@ use super::journal::{
 use super::keep::Keeper;
 use super::lease::StorageLease;
 use super::leave::WriteLeave;
-use super::lists::{art_in, edit_list, settle_begun, InList, Unlisted};
+use super::lists::{art_in, edit_list, others, settle_begun, InList, Unlisted};
 use super::plan::{plan_with, DevicePlan, InsteadOf, LeftOut, PlanQuery, PlannedGame};
 use super::put_back::{restore_rows, Back, Off};
 use super::removal::{plan_removal, NotOut, PlannedOut, RemovalQuery};
@@ -1000,9 +1000,11 @@ impl Changer<'_, '_> {
             let data_dir = self.env.data_dir;
             let done = self.parted(|card, parts| {
                 let art = art_in(card, dir, pictures.iter().copied());
+                let olds: Vec<&str> = games.iter().map(|g| &*g.old).collect();
+                let others = others(card, dir, &olds);
                 let edit = |list: Option<&str>| {
                     let swapped = match list {
-                        Some(list) => swap_versions(list, &games)?,
+                        Some(list) => swap_versions(list, &games, &others)?,
                         None => None,
                     };
                     let with = match art.is_empty() {

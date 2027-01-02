@@ -439,9 +439,9 @@ pub(super) fn lists_back(
                 .collect();
             let again = Relisted {
                 dir,
-                lines: lines_of(&before, &roms),
+                lines: lines_of(card, dir, &before, &roms),
                 gone: (gone.iter().filter(|of| of.dir == dir))
-                    .filter(|of| lines_of(&before, &[&of.rom]).is_empty())
+                    .filter(|of| lines_of(card, dir, &before, &[&of.rom]).is_empty())
                     .map(|of| of.rom.clone())
                     .collect(),
                 before: all.then(|| (&*before, of(&list.written))),

@@ -17,12 +17,13 @@ use std::io::ErrorKind;
 use copying::{at_each, each_kind, folder_game, once_at, spoil, steps, Copying, File};
 use coverly_core::devices::copy::{Act, Paused, Step};
 use coverly_core::devices::journal::{device_job, paused_job, OutState, SafeIn};
+use coverly_core::devices::put_back::undo_removal;
 use coverly_core::devices::remove::OutWhy;
 use coverly_core::devices::DeviceError;
 use devices_fx::{noise, put, tree, T};
 use removing::{
     contents, copied, cut, ids, kept, look, nothing_is_lost, plan, plan_as, remove, rest,
-    try_remove, with,
+    tells_capitals, try_remove, with,
 };
 
 /// A game that the library has too, one that it has not, and what is of
@@ -479,6 +480,83 @@ fn its_cover_and_its_line_go_with_it() {
     assert!(now.contains("./Mine.gba") && now.contains("<!-- mine -->"));
     assert!(!now.contains("./A.gba"), "{now}");
     assert!(!c.there().iter().any(|n| n.contains(".coverly-")));
+}
+
+/// A card of Batocera with `Two.gba` and `TWO.gba`, and that list.
+fn twins(list: &str) -> Option<Copying> {
+    let rest = rest();
+    let mut there: Vec<File> = vec![
+        ("roms/gba/Two.gba", noise(500)),
+        ("system/configs/emulationstation/es_settings.cfg", noise(9)),
+        (LIST, list.as_bytes().to_vec()),
+    ];
+    there.extend(copying::borrowed(&rest));
+    let mut c = Copying::of("batocera", "roms", &[], &there);
+    if !tells_capitals(&c) {
+        return None;
+    }
+    put(&c.card(), "roms/gba/TWO.gba", &noise(600), T);
+    look(&mut c);
+    Some(c)
+}
+
+fn undo(c: &mut Copying) {
+    let (job, leave) = (c.job_id(), c.leave());
+    let undone = c.with(|db, env| undo_removal(db, leave, &job, false, env).unwrap());
+    assert!(undone.stays.is_empty(), "{undone:#?}");
+}
+
+const LINE_OF_TWO: &str =
+    "\t<game>\n\t\t<path>./Two.gba</path>\n\t\t<favorite>true</favorite>\n\t</game>\n";
+
+/// On a card that tells capitals apart, the line of a game is not the one of
+/// another that differs in them.
+#[test]
+fn the_line_of_a_twin_that_stays_is_not_touched() {
+    let before = format!("<gameList>\n{LINE_OF_TWO}</gameList>\n");
+    let Some(mut c) = twins(&before) else { return };
+    let plan = plan_as(&c, &only(&c, "TWO"), false).unwrap();
+    let report = try_remove(&mut c, &plan).unwrap();
+    assert_eq!((report.removed.len(), report.lists_failed.len()), (1, 0));
+    assert!(on_card(&c, "roms/gba/Two.gba") && !on_card(&c, "roms/gba/TWO.gba"));
+    assert_eq!(list(&c), before);
+    assert!(kept(&c).iter().all(|f| f.list_entry.is_none()));
+    undo(&mut c);
+    assert!(on_card(&c, "roms/gba/TWO.gba"));
+    assert_eq!(list(&c), before);
+}
+
+/// Both had a line, and the console wrote in the list before the undo.
+#[test]
+fn the_line_of_a_twin_comes_back_beside_the_other() {
+    let of_twin = LINE_OF_TWO.replace("Two", "TWO");
+    let before = format!("<gameList>\n{LINE_OF_TWO}{of_twin}</gameList>\n");
+    let Some(mut c) = twins(&before) else { return };
+    let plan = plan_as(&c, &only(&c, "TWO"), false).unwrap();
+    try_remove(&mut c, &plan).unwrap();
+    assert_eq!(list(&c), before.replace(&of_twin, ""));
+    let more = "\t<game><path>./New.gba</path></game>\n</gameList>";
+    let now = list(&c).replace("</gameList>", more);
+    std::fs::write(c.card().join(LIST), now).unwrap();
+    undo(&mut c);
+    let now = list(&c);
+    for one in ["./Two.gba", "./TWO.gba", "./New.gba"] {
+        assert_eq!(now.matches(one).count(), 1, "{one}: {now}");
+    }
+}
+
+/// Both go in one job, and one line is enough for both.
+#[test]
+fn two_twins_that_go_give_back_one_line_once() {
+    let before = format!("<gameList>\n{LINE_OF_TWO}</gameList>\n");
+    let Some(mut c) = twins(&before) else { return };
+    remove(&mut c);
+    assert!(!list(&c).contains("<game>"), "{}", list(&c));
+    let more = "\t<game><path>./New.gba</path></game>\n</gameList>";
+    let now = list(&c).replace("</gameList>", more);
+    std::fs::write(c.card().join(LIST), now).unwrap();
+    undo(&mut c);
+    assert_eq!(list(&c).matches("<favorite>").count(), 1, "{}", list(&c));
 }
 
 /// The user has another cover there now.

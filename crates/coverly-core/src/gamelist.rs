@@ -329,16 +329,29 @@ fn text_of(xml: &str, e: &Elem) -> Option<String> {
 /// share one key: only the first gets its art in the gamelist. Such names
 /// are accepted as a known edge; the art files themselves are written.
 fn norm(p: &str) -> String {
-    let p = p.trim().replace('\\', "/");
-    let p = p.strip_prefix("./").unwrap_or(&p);
-    p.nfc().filter(|c| !c.is_control() || *c == '\t').collect()
+    (plain(p).nfc())
+        .filter(|c| !c.is_control() || *c == '\t')
+        .collect()
 }
+
+/// A gamelist path from its folder, with its very letters.
+fn plain(p: &str) -> String {
+    let p = p.trim().replace('\\', "/");
+    p.strip_prefix("./").map(str::to_string).unwrap_or(p)
+}
+
+/// Whether the game that a list names so, from its folder, is another one
+/// than the one that is looked for in other letters. `Two.gba` and `TWO.gba`
+/// are two games of a Linux card.
+pub(crate) type IsAnother<'a> = dyn Fn(&str) -> bool + 'a;
 
 /// The games by normalised `<path>`: exact spelling and lower case, each
 /// in file order (a game without a plain-text path is not indexed).
 struct PathIndex {
     exact: HashMap<String, usize>,
     folded: HashMap<String, Vec<usize>>,
+    /// As the list has them, by game.
+    plain: HashMap<usize, String>,
 }
 
 impl PathIndex {
@@ -346,6 +359,7 @@ impl PathIndex {
         let mut index = PathIndex {
             exact: HashMap::new(),
             folded: HashMap::new(),
+            plain: HashMap::new(),
         };
         for (i, g) in doc.games.iter().enumerate() {
             let Some(p) = g
@@ -356,6 +370,7 @@ impl PathIndex {
             else {
                 continue;
             };
+            index.plain.insert(i, plain(&p));
             let p = norm(&p);
             index.folded.entry(p.to_lowercase()).or_default().push(i);
             index.exact.entry(p).or_insert(i);
@@ -377,6 +392,21 @@ impl PathIndex {
             .iter()
             .copied()
             .find(|&i| free(i))
+    }
+
+    /// The game of `rom`: the one with its very letters, or the first that
+    /// [`PathIndex::find`] would take and is not another.
+    fn find_own(&self, rom: &str, used: &[bool], is_another: &IsAnother) -> Option<usize> {
+        let (own, key) = (plain(rom), norm(rom));
+        let same = self.folded.get(&key.to_lowercase())?;
+        let free = |i: &usize| !used.get(*i).copied().unwrap_or(false);
+        let is_own = |i: &usize| self.plain.get(i) == Some(&own);
+        if let Some(i) = same.iter().find(|i| is_own(i)) {
+            return free(i).then_some(*i);
+        }
+        let may_be = |i: &usize| free(i) && self.plain.get(i).is_some_and(|p| !is_another(p));
+        let exact = self.exact.get(&key).filter(|i| may_be(i));
+        exact.or_else(|| same.iter().find(|i| may_be(i))).copied()
     }
 }
 
@@ -555,6 +585,15 @@ pub fn merge(
 /// A game standing on its own lines takes its line with it; every other
 /// byte is kept. `None` when no entry matched.
 pub fn remove_games(existing: &str, roms: &[String]) -> Result<Option<String>, MergeError> {
+    remove_own_games(existing, roms, &|_| false)
+}
+
+/// [`remove_games`], but for the games that are another one.
+pub(crate) fn remove_own_games(
+    existing: &str,
+    roms: &[String],
+    is_another: &IsAnother,
+) -> Result<Option<String>, MergeError> {
     if existing.len() > MAX_GAMELIST_BYTES {
         return Err(MergeError::TooLarge);
     }
@@ -562,10 +601,10 @@ pub fn remove_games(existing: &str, roms: &[String]) -> Result<Option<String>, M
     let index = PathIndex::new(existing, &doc);
     let mut used = vec![false; doc.games.len()];
     let mut cuts: Vec<(usize, usize, &str)> = Vec::new();
-    let mut keys: Vec<String> = roms.iter().map(|r| norm(r)).collect();
-    keys.sort_by_key(|k| !index.exact.contains_key(k));
-    for key in keys {
-        let Some(i) = index.find(&key, &used) else {
+    let mut roms: Vec<&String> = roms.iter().collect();
+    roms.sort_by_key(|r| !index.exact.contains_key(&norm(r)));
+    for rom in roms {
+        let Some(i) = index.find_own(rom, &used, is_another) else {
             continue;
         };
         used[i] = true;
@@ -579,10 +618,10 @@ pub fn remove_games(existing: &str, roms: &[String]) -> Result<Option<String>, M
 }
 
 /// The `<game>` of `rom` in a list, as it is written, matched as
-/// [`remove_games`] does.
-pub(crate) fn game_xml(existing: &str, rom: &str) -> Option<String> {
+/// [`remove_own_games`] does.
+pub(crate) fn game_xml(existing: &str, rom: &str, is_another: &IsAnother) -> Option<String> {
     let doc = scan_bounded(existing).ok()?;
-    let i = PathIndex::new(existing, &doc).find(&norm(rom), &[])?;
+    let i = PathIndex::new(existing, &doc).find_own(rom, &[], is_another)?;
     let game = &doc.games.get(i)?.elem;
     existing.get(game.start..game.end).map(str::to_string)
 }
@@ -605,6 +644,7 @@ pub(crate) struct Swapped {
 pub(crate) fn swap_versions(
     existing: &str,
     games: &[Swapped],
+    is_another: &IsAnother,
 ) -> Result<Option<String>, MergeError> {
     let doc = scan_bounded(existing)?;
     let index = PathIndex::new(existing, &doc);
@@ -612,7 +652,7 @@ pub(crate) fn swap_versions(
     let (mut added, mut gone) = (Vec::new(), Vec::new());
     for g in games.iter().filter(|g| norm(&g.old) != norm(&g.new)) {
         let Some(old) = index
-            .find(&norm(&g.old), &[])
+            .find_own(&g.old, &[], is_another)
             .and_then(|i| doc.games.get(i))
         else {
             continue;
@@ -638,9 +678,9 @@ pub(crate) fn swap_versions(
     if gone.is_empty() {
         return Ok(None);
     }
-    let with = put_back_games(existing, &added)?;
+    let with = put_back_games(existing, &added, is_another)?;
     let with = with.unwrap_or_else(|| existing.to_string());
-    Ok(remove_games(&with, &gone)?.or(Some(with)))
+    Ok(remove_own_games(&with, &gone, is_another)?.or(Some(with)))
 }
 
 /// Puts whole `<game>`s at the end of a list, each with the path it is of.
@@ -648,6 +688,7 @@ pub(crate) fn swap_versions(
 pub(crate) fn put_back_games(
     existing: &str,
     games: &[(String, String)],
+    is_another: &IsAnother,
 ) -> Result<Option<String>, MergeError> {
     let doc = scan_bounded(existing)?;
     let index = PathIndex::new(existing, &doc);
@@ -655,8 +696,10 @@ pub(crate) fn put_back_games(
     let mut seen = HashSet::new();
     let mut text = String::new();
     for (rom, xml) in games {
-        let key = norm(rom);
-        if index.find(&key, &[]).is_none() && seen.insert(key) {
+        // Its line may name it in other letters.
+        let named = path_in(xml).unwrap_or_else(|| rom.clone());
+        let has = |rom: &str| index.find_own(rom, &[], is_another).is_some();
+        if !has(rom) && !has(&named) && seen.insert(plain(&named)) {
             text.push_str(&format!("{nl}\t{xml}"));
         }
     }
@@ -680,6 +723,13 @@ pub(crate) fn put_back_games(
     let out = format!("{before}{text}{after}");
     scan(&out).map_err(|e| MergeError::Malformed(format!("the list would be broken: {e}")))?;
     Ok(Some(out))
+}
+
+/// The path of a whole `<game>`.
+fn path_in(game: &str) -> Option<String> {
+    let xml = format!("<gameList>{game}</gameList>");
+    let index = PathIndex::new(&xml, &scan(&xml).ok()?);
+    index.plain.into_values().next()
 }
 
 /// Where `game` is in `xml`, with its line if nothing else is on it.
@@ -1018,5 +1068,72 @@ pub fn merge_into(
                 .map_err(|e| e.to_string())?;
             Ok(true)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TWO: &str = "<game><path>./Two.gba</path><playcount>7</playcount></game>";
+
+    fn list(games: &str) -> String {
+        format!("<gameList>\n{games}\n</gameList>\n")
+    }
+
+    /// The card has both files, or only the one that is looked for.
+    #[test]
+    fn a_game_in_other_letters_is_its_own_only_if_it_is_not_another() {
+        let (xml, rom) = (list(TWO), "./TWO.gba".to_string());
+        let gone = |is_another: &IsAnother| {
+            let roms = std::slice::from_ref(&rom);
+            remove_own_games(&xml, roms, is_another).unwrap()
+        };
+        assert_eq!(gone(&|p| p == "Two.gba"), None);
+        assert!(!gone(&|_| false).unwrap().contains("playcount"));
+        assert_eq!(game_xml(&xml, &rom, &|p| p == "Two.gba"), None);
+        assert_eq!(game_xml(&xml, &rom, &|_| false).as_deref(), Some(TWO));
+    }
+
+    #[test]
+    fn a_new_version_takes_nothing_of_another_game() {
+        let swap = [Swapped {
+            old: "./TWO.gba".into(),
+            new: "./TWO (Rev 1).gba".into(),
+            name: "TWO".into(),
+        }];
+        let xml = list(TWO);
+        let other = swap_versions(&xml, &swap, &|p| p == "Two.gba").unwrap();
+        assert_eq!(other, None);
+        let own = swap_versions(&xml, &swap, &|_| false).unwrap().unwrap();
+        assert!(own.contains("(Rev 1)") && own.contains("<playcount>7<"));
+        assert!(!own.contains("./Two.gba"), "{own}");
+    }
+
+    /// The same name with its accent together and apart: two files of Linux.
+    #[test]
+    fn accents_written_in_two_ways_may_be_two_games() {
+        let line = |p: &str| format!("<game><path>./{p}</path></game>");
+        let (one, two) = ("Pok\u{e9}.gba", "Poke\u{301}.gba");
+        let roms = [format!("./{two}")];
+        let both = list(&(line(one) + &line(two)));
+        let left = remove_own_games(&both, &roms, &|p| p == one).unwrap();
+        assert_eq!(left, Some(list(&line(one))));
+        let alone = list(&line(one));
+        assert_eq!(remove_own_games(&alone, &roms, &|p| p == one), Ok(None));
+        let mac = remove_own_games(&alone, &roms, &|_| false).unwrap();
+        assert_eq!(mac.as_deref(), Some("<gameList>\n</gameList>\n"));
+    }
+
+    #[test]
+    fn a_line_comes_back_beside_the_one_of_another_game() {
+        let (xml, twin) = (list(TWO), TWO.replace("Two", "TWO"));
+        let back = [("./TWO.gba".to_string(), twin.clone())];
+        let both = put_back_games(&xml, &back, &|p| p == "Two.gba").unwrap();
+        assert!(both.is_some_and(|b| b.contains(TWO) && b.contains(&twin)));
+        assert_eq!(put_back_games(&xml, &back, &|_| false), Ok(None));
+        // A line in other letters than the file, that the list has.
+        let back = [("./TWO.gba".to_string(), TWO.to_string())];
+        assert_eq!(put_back_games(&xml, &back, &|_| true), Ok(None));
     }
 }

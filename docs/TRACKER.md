@@ -1301,6 +1301,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 
 - `devices_images.rs` corre en CI en cada formato, en un trabajo propio: FAT32, exFAT, ext4, btrfs, XFS, F2FS y NTFS (`ntfs3` y `ntfs-3g`) en Linux; NTFS, FAT32 y exFAT en un VHD en Windows; HFS+ y los dos APFS en macOS. La tabla está en `docs/04-architecture/devices.md`.
 - **Encontrado y corregido:** en una tarjeta que distingue mayúsculas, `Two.gba` y `TWO.gba` no se podían quitar: se decía que sus archivos eran de otro juego.
+- **Corregido, de la revisión:** al quitar `TWO.gba` o cambiar su versión, la línea de `Two.gba` en la lista de la consola ya no se toca, y al deshacer vuelve solo la suya.
 - **Encontrado y corregido:** en la línea de comandos, una ruta con acentos escritos de otra forma no se encontraba. Si dos juegos se ven igual, se pide el id.
 - **Encontrado y corregido:** un cambio de versión rechazado pedía `compare --check` también después de hacerlo. Ahora dice qué se sabe.
 - **Corregido:** una tarjeta con archivos de otro usuario ya no manda mirar solo la pestaña de bloqueo.
