@@ -43,6 +43,10 @@ export type DevicesStatus = 'idle' | 'loading' | 'ready' | 'error';
 export type DeviceFilter = Omit<DeviceRowsQuery, 'offset' | 'limit'>;
 export type ReadProgress = Omit<DeviceReadEvent, 'finished' | 'error'>;
 
+/** What games that are on a device are chosen for. */
+export type DevicePick = 'remove' | 'bring';
+export type RowAt = Record<'library' | 'device', string | null>;
+
 export interface OpenRows extends DeviceRows {
   /** The device they are of. */
   id: string;
@@ -82,6 +86,10 @@ interface DevicesState {
   rows: OpenRows | null;
   rowsError: BackendError | null;
   query: DeviceFilter;
+  /** What the games that are being chosen there are for. */
+  pick: DevicePick;
+  /** The row the table was left at, by its game on each side. */
+  at: RowAt | null;
   ticks: Ticks;
   /** The ticked games are being chosen. */
   taking: boolean;
@@ -93,6 +101,8 @@ interface DevicesState {
   open(id: string): Promise<void>;
   close(): void;
   setQuery(patch: Partial<DeviceFilter>): Promise<void>;
+  /** Starts to choose games that are there. */
+  startPick(pick: DevicePick): Promise<void>;
   /** The next page of the table. */
   more(): Promise<void>;
   /** The same rows again, as they are now. */
@@ -130,6 +140,8 @@ const INITIAL = {
   rows: null as OpenRows | null,
   rowsError: null as BackendError | null,
   query: NO_FILTER,
+  pick: 'remove' as DevicePick,
+  at: null as RowAt | null,
   ticks: NO_TICKS,
   taking: false,
   taken: null as Taken | null,
@@ -172,8 +184,9 @@ export const tickedGames = ({
       }
     : { games: [...ids] };
 
-/** The same, of the ones to remove: they are ticked by their ids there. */
-export const gamesToRemove = ({
+/** The same, of the ones to remove or to bring: they are ticked by their ids
+ * there. */
+export const gamesThere = ({
   ticks: { all, ids },
   query,
 }: Asked): DeviceOutGames =>
@@ -346,6 +359,7 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
           rows: null,
           rowsError: null,
           query: NO_FILTER,
+          at: null,
           ...NOTHING_TICKED,
         });
       await fetch(DEVICE_PAGE, true);
@@ -359,6 +373,7 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
         rows: null,
         rowsError: null,
         query: NO_FILTER,
+        at: null,
         ...NOTHING_TICKED,
       });
     },
@@ -370,6 +385,15 @@ export const useDevicesStore = create<DevicesState>()((set, get) => {
         ...(same ? {} : NOTHING_TICKED),
       }));
       await fetch(DEVICE_PAGE);
+    },
+    startPick(pick) {
+      set({ pick });
+      return get().setQuery({
+        ...NO_FILTER,
+        there: true,
+        // What is in the library too has nothing to come for.
+        status: pick === 'bring' ? 'only-device' : null,
+      });
     },
     async more() {
       const { id, rows, query } = get();

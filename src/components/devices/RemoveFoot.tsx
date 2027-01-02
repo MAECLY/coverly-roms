@@ -9,13 +9,13 @@ import { formatDecimalSize } from '@/lib/format';
 import { counted } from '@/lib/storage';
 import { useDeviceCopyStore } from '@/stores/deviceCopyStore';
 import {
-  gamesToRemove,
+  gamesThere,
   useDevicesStore,
   type OpenRows,
 } from '@/stores/devicesStore';
 
-/** The games that are being chosen to remove. Nothing goes from here: what
- * would go is seen first, in its panel. */
+/** The games that are being chosen to remove, or to bring. Nothing goes from
+ * here: what would go is seen first, in its panel. */
 export function RemoveFoot({
   device,
   rows,
@@ -29,6 +29,7 @@ export function RemoveFoot({
   const locale = useContext(LocaleContext);
   const ticks = useDevicesStore((s) => s.ticks);
   const busy = useDeviceCopyStore((s) => s.busy);
+  const pick = useDevicesStore((s) => s.pick);
   const n = tickCount(ticks);
   const known = (rows?.rows ?? []).filter((r) => isRowTicked(ticks, r, true));
   // Of the pages that were not read yet, nothing is known.
@@ -73,10 +74,10 @@ export function RemoveFoot({
             onClick={() =>
               void useDeviceCopyStore
                 .getState()
-                .remove(device.id, gamesToRemove(useDevicesStore.getState()))
+                [pick](device.id, gamesThere(useDevicesStore.getState()))
             }
           >
-            {t('devices.out.pick.next')}
+            {t(`devices.${pick === 'bring' ? 'bring' : 'out'}.pick.next`)}
           </Button>
         </span>
       </div>

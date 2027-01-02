@@ -1169,8 +1169,8 @@ Cada juego de la biblioteca tiene sus carpetas fijas (2.1): el juego base, `Upda
 - [ ] Vista de diferencias: reutilizar las vistas actuales (Detalles, Columnas) con un filtro por estado de sincronización, o una pantalla nueva de dos columnas «Biblioteca ↔ Dispositivo». Investigar UX de herramientas de sincronización (FreeFileSync, Syncthing, Beyond Compare, la de iTunes / Finder con iPhone) antes de decidir.
 - [ ] Selección de qué llevar: por colección («lo que quiero en la Anbernic»), por sistema o juego a juego. Avisar del espacio libre.
 - [ ] Llevar al dispositivo con su formato: carpetas del perfil, arte en el sitio del frontend, `gamelist.xml` o equivalentes, y conversión si el dispositivo no acepta el formato (p. ej. extraer un 7z).
-- [ ] Traer del dispositivo a la biblioteca los juegos que solo están allí (importación del bloque 3). **Motor y línea de comandos hechos (D1-1, 2027-01-02).** Falta:
-  - Las pantallas (D1-2).
+- [ ] Traer del dispositivo a la biblioteca los juegos que solo están allí (importación del bloque 3). **Motor, línea de comandos y pantallas hechos (D1, 2027-01-02).** Falta:
+  - Probarlo con una tarjeta y una consola reales (§5 del plan).
   - Copiar a la tarjeta con otro nombre, cuando allí ya hay algo con el mismo.
   - «Usar la de la biblioteca» para una carátula distinta: ahora solo se cuentan.
   - Un juego traído no guarda cómo estaba en los dos lados: si luego cambia en la consola sale como «otra versión», no como «cambiado».

@@ -7,11 +7,13 @@ import type {
   OrganizeSetAsideAction,
 } from './dedupeTypes';
 import type { BackendError, ErrorCode } from './errors';
+import type { BroughtBack } from './deviceBringTypes';
 import type { DeviceHistory } from './deviceCopyTypes';
 import type { MovedHistory } from './storageTypes';
 
 export * from './dedupeTypes';
 export * from './deviceCopyTypes';
+export * from './deviceBringTypes';
 export * from './deviceOutTypes';
 export * from './deviceTypes';
 export * from './storageTypes';
@@ -2756,6 +2758,8 @@ export interface OrganizeUndoReport {
 /** One report per job undone (newest first) and the later jobs included. */
 export interface OrganizeUndoView {
   report: OrganizeUndoReport[];
+  /** What had come from a device (Rust leaves it out when empty). */
+  brought?: BroughtBack[];
   later_jobs: JobHistoryItem[];
 }
 
@@ -2817,6 +2821,7 @@ export type OrganizeUndoReportWire = WithOptional<
 
 export interface OrganizeUndoViewWire {
   report: OrganizeUndoReportWire[];
+  brought?: BroughtBack[];
   later_jobs: JobHistoryItem[];
 }
 

@@ -26,7 +26,9 @@ import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 import { Listed } from './Listed';
 
-export function OutPreview({ out }: { out: OutList }): JSX.Element {
+type OutOf = Exclude<OutList, { task: 'bring' }>;
+
+export function OutPreview({ out }: { out: OutOf }): JSX.Element {
   return out.task === 'remove' ? (
     <Removal plan={out.view.plan} onlyKnown={out.of.only_known === true} />
   ) : (
@@ -255,7 +257,7 @@ function Left({
   task,
   left,
 }: {
-  task: OutList['task'];
+  task: OutOf['task'];
   left: readonly LeftOne[];
 }): JSX.Element | null {
   const { t, say, count, size } = useSay();

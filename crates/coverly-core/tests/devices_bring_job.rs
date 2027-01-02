@@ -593,7 +593,7 @@ fn the_next_location_does_not_begin_when_one_stops() {
         status,
         [(ImportStatus::Paused, true), (ImportStatus::Planned, false)]
     );
-    assert_eq!(report.waiting, 2);
+    assert_eq!((report.waiting, report.not_begun), (2, 1));
     assert_eq!(c.count("SELECT count(*) FROM imports"), 1);
 }
 

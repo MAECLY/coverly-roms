@@ -74,6 +74,7 @@ import type {
   EmptiedKept,
   KeptCard,
 } from './deviceOutTypes';
+import type { DeviceBothWays, DeviceImport } from './deviceBringTypes';
 import type {
   AddFinishedEvent,
   AddFinishedEventWire,
@@ -367,6 +368,21 @@ export function createTauriBackend(): Backend {
         token,
         saidYes,
       }),
+    planDeviceImport: (id, of) =>
+      call<DeviceImport>('plan_device_import', { id, of }),
+    applyDeviceImport: (id, token, large) =>
+      call<DeviceOutAnswer<DeviceImport>>('apply_device_import', {
+        id,
+        token,
+        large,
+      }),
+    planDeviceBoth: (id, answers) =>
+      call<DeviceBothWays>('plan_device_both', { id, answers }),
+    applyDeviceBoth: (id, token, saidYes, large) =>
+      call<DeviceOutAnswer<DeviceBothWays> | { kind: 'kept' }>(
+        'apply_device_both',
+        { id, token, saidYes, large },
+      ),
     keptFiles: () => call<KeptCard[]>('kept_files'),
     emptyKeptFiles: (jobs, alsoOnlyCopies) =>
       call<EmptiedKept>('empty_kept_files', { jobs, alsoOnlyCopies }),

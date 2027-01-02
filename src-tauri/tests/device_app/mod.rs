@@ -271,7 +271,7 @@ impl Fx {
             ..JobRequest::default()
         };
         let mut answer = self.go(goes, &request).unwrap();
-        if let CopyAnswer::Ask { token, .. } = &answer {
+        if let CopyAnswer::Ask { token, .. } | CopyAnswer::AskBack { token, .. } = &answer {
             request.token = Some(token.clone());
             answer = self.go(goes, &request).unwrap();
         }

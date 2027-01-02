@@ -2,6 +2,7 @@
  * Copying to a device (devices spec §11.4), as `src-tauri/src/device_copy.rs`
  * and the core say it.
  */
+import type { BackQuestion, BringEnd } from './deviceBringTypes';
 import type { BackWhy, ChangeWhy } from './deviceOutTypes';
 import type { DeviceSpace, WireError } from './deviceTypes';
 
@@ -26,6 +27,9 @@ export interface DeviceJob {
   pictures: boolean;
   /** Pictures yet to be copied, when no game is. */
   pictures_left: number;
+  /** Of `of`, the games of a location of the library that did not begin:
+   * going on does not bring them. */
+  not_begun: number;
 }
 
 /** «Is it this card?», with what is on it now. */
@@ -177,7 +181,9 @@ export type DeviceCopyAnswer =
   /** Something changed: this is the list of now. */
   | { kind: 'expired'; plan: DeviceCopyPlan }
   | { kind: 'ask'; token: string; question: DeviceCopyQuestion }
-  | { kind: 'not-done-here'; there: number; of: number };
+  | { kind: 'not-done-here'; there: number; of: number }
+  /** Of a job that brought games: they would leave the library. */
+  | { kind: 'ask-back'; token: string; question: BackQuestion };
 
 /** To go on with a job, or to undo it. */
 export interface DeviceJobRequest {
@@ -218,7 +224,7 @@ export type CopyWhy = (typeof COPY_WHYS)[number];
 /** How it ended, by the titles of the games. */
 export interface DeviceCopyEnd {
   job: string;
-  task: CardTask;
+  task: DeviceTask;
   of: number;
   /** Copied, or undone. */
   done: string[];
@@ -266,6 +272,9 @@ export interface DeviceCopyEnd {
   /** It was of pictures alone, and `of` is of them. */
   only_pictures: boolean;
   only_covers: boolean;
+  /** What came to the library, or left it again: all there is of a job that
+   * brings games, and the second part of one that goes both ways. */
+  bring: BringEnd | null;
 }
 
 export interface DeviceCopyView {
@@ -274,7 +283,10 @@ export interface DeviceCopyView {
   nickname: string;
   /** `copy`: it does its task, whichever it is. */
   kind: 'copy' | 'undo';
-  task: CardTask;
+  /** The part that runs, of one that goes both ways. */
+  task: DeviceTask;
+  /** It copies to the device, and then brings games to the library. */
+  both: boolean;
   /** `finishing`: all is copied, and it is being checked. */
   state: 'running' | 'finishing' | 'ended';
   /** From 1; 0 before the first one. */

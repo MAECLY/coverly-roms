@@ -11,6 +11,7 @@ import type {
   DeviceCopyView,
   DeviceJobRequest,
   CardTask,
+  DeviceTask,
 } from '../deviceCopyTypes';
 import type {
   BackWhy,
@@ -79,7 +80,7 @@ export interface MockOutHost extends MockCopyHost {
     id: string,
     kind: DeviceCopyView['kind'],
     games: number,
-    task: CardTask,
+    task: DeviceTask,
   ): DeviceCopyView;
   noEnd: DeviceCopyEnd;
 }
@@ -235,6 +236,7 @@ export function createMockDeviceOut(
         undoing: now.undoing,
         pictures: false,
         pictures_left: 0,
+        not_begun: 0,
       },
     });
   }

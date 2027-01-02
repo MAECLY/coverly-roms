@@ -117,9 +117,18 @@ pub struct Answers {
     pub of_kind: BTreeMap<Conflict, Answer>,
     /// By [`Shown::id`].
     pub of_game: HashMap<String, Answer>,
-    /// The ones that were on screen when a whole kind was answered: another
-    /// one that appears later has no answer. `None`: all there are.
-    pub seen: Option<HashSet<String>>,
+    /// The games that were on screen under each kind when it was answered.
+    /// One that appears later, or that is of another kind now, has no answer.
+    /// `None`: all there are.
+    pub seen: Option<BTreeMap<Conflict, HashSet<String>>>,
+}
+
+impl Answers {
+    /// The answer of its kind was said of `s` too.
+    pub fn was_seen(&self, s: &Shown) -> bool {
+        (self.seen.as_ref())
+            .is_none_or(|seen| (seen.get(&s.conflict)).is_some_and(|ids| ids.contains(&s.id)))
+    }
 }
 
 /// What the answers come to, by games of the card or of the library.
@@ -216,7 +225,7 @@ pub fn resolve_answers(shown: &mut [Shown], a: &Answers) -> Result<Resolved, Dev
     if let Some(id) = a.of_game.keys().find(|id| !ids.contains(&***id)) {
         return Err(DeviceError::NotOffered { game: id.clone() });
     }
-    let was_seen = |s: &Shown| a.seen.as_ref().is_none_or(|seen| seen.contains(&s.id));
+    let was_seen = |s: &Shown| a.was_seen(s);
     for (kind, answer) in &a.of_kind {
         let mut all = (shown.iter()).filter(|s| s.conflict == *kind && was_seen(s));
         let Some(first) = all.next() else {

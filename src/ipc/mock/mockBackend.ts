@@ -1311,7 +1311,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
     // Like Rust, `organize_undo` undoes duplicates journals too.
     organizeUndo: (job, includeLater) =>
-      misplaced.owns(job)
+      devices.undoBrought(job) ??
+      (misplaced.owns(job)
         ? Promise.resolve().then(() => misplaced.undo(job))
         : extras.ownsExtrasJob(job)
           ? Promise.resolve().then(() => extras.undoExtrasJob(job))
@@ -1323,7 +1324,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
                   // Like Rust: an undone import's row and root follow.
                   for (const r of v.report) libraryDb.undone(r.job);
                   return v;
-                }),
+                })),
     // Like Rust (library spec D23): an import plans with the library's
     // preset, and its apply claims the import first.
     async organizePlan(request, decisions) {
@@ -1421,6 +1422,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     applyDeviceRemoval: devices.applyDeviceRemoval,
     planDeviceChange: devices.planDeviceChange,
     applyDeviceChange: devices.applyDeviceChange,
+    planDeviceImport: devices.planDeviceImport,
+    applyDeviceImport: devices.applyDeviceImport,
+    planDeviceBoth: devices.planDeviceBoth,
+    applyDeviceBoth: devices.applyDeviceBoth,
     keptFiles: devices.keptFiles,
     emptyKeptFiles: devices.emptyKeptFiles,
     preferDeviceRa: devices.preferDeviceRa,

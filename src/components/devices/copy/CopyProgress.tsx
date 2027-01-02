@@ -69,7 +69,10 @@ export function CopyProgress({ view }: { view: DeviceCopyView }): JSX.Element {
         }
       />
       <p className="copy-progress__foot">
-        <span>{say('keep')}</span>
+        <span>
+          {/* What came leaves the library: the card is only read. */}
+          {(view.task !== 'bring' || view.kind === 'copy') && say('keep')}
+        </span>
         {running && (
           <Button size="sm" disabled={stopping} onClick={stop}>
             {say(stopping ? 'stopping' : 'stop')}

@@ -148,6 +148,9 @@ pub struct BringReport {
     pub paused: Option<BringPaused>,
     /// Games that a paused job did not bring yet.
     pub waiting: usize,
+    /// Games of the locations that did not begin, because one before them
+    /// stopped. Going on does not bring them: they are chosen again.
+    pub not_begun: usize,
     /// They came, and the library could not be read again after it.
     pub unread: bool,
 }
@@ -166,9 +169,17 @@ struct SavedGames {
     root_id: String,
     storage: String,
     games: Vec<BroughtGame>,
+    /// How many go to the locations after this one.
+    #[serde(default)]
+    rest: usize,
 }
 
 pub(super) fn saved(data_dir: &Path, job: &str) -> Result<BringLeg, DeviceError> {
+    saved_with_rest(data_dir, job).map(|(leg, _)| leg)
+}
+
+/// Also how many games went to the locations after its own.
+fn saved_with_rest(data_dir: &Path, job: &str) -> Result<(BringLeg, usize), DeviceError> {
     #[derive(Deserialize)]
     struct Saved {
         #[serde(flatten)]
@@ -177,11 +188,12 @@ pub(super) fn saved(data_dir: &Path, job: &str) -> Result<BringLeg, DeviceError>
     }
     let text = saved_plan(data_dir, job).map_err(|_| DeviceError::ListLost)?;
     let saved: Saved = serde_json::from_slice(&text).map_err(|_| DeviceError::ListLost)?;
-    Ok(BringLeg {
+    let leg = BringLeg {
         root_id: saved.bring.root_id,
         plan: saved.plan,
         games: saved.bring.games,
-    })
+    };
+    Ok((leg, saved.bring.rest))
 }
 
 /// The folders of the connected locations, each with its disk held from
@@ -256,9 +268,10 @@ pub fn bring_games(
         brought: names_of(&plan.legs),
         bar: &bar,
     };
-    for leg in &plan.legs {
+    for (n, leg) in plan.legs.iter().enumerate() {
         if report.paused.is_some() {
             report.waiting += leg.games.len();
+            report.not_begun += leg.games.len();
             report.legs.push(BroughtLeg {
                 root_id: leg.root_id.clone(),
                 import_id: None,
@@ -268,7 +281,8 @@ pub fn bring_games(
             });
             continue;
         }
-        run.begin(db, &plan, leg, &tag, &mut report)?;
+        let rest = plan.legs[n + 1..].iter().map(|l| l.games.len()).sum();
+        run.begin(db, &plan, (leg, rest), &tag, &mut report)?;
     }
     pair_again(db, &device.id, env, &mut report);
     Ok(report)
@@ -299,7 +313,7 @@ pub fn resume_bring(
     }
     let card = hold_to_read(db, &storage, &env.write)?;
     let shelves = Shelves::of(db, env, Some(&card.path))?;
-    let mut leg = saved(env.data_dir, job)?;
+    let (mut leg, rest) = saved_with_rest(env.data_dir, job)?;
     if leg.plan.target_root != lines.root {
         return Err(DeviceError::ListLost);
     }
@@ -340,6 +354,8 @@ pub fn resume_bring(
     }
     let mut report = BringReport {
         group: lines.group.clone(),
+        // It had not ended, so none of them had begun.
+        not_begun: rest,
         ..BringReport::default()
     };
     let legs = [leg];
@@ -578,7 +594,7 @@ impl Run<'_> {
         &self,
         db: &mut LibraryDb,
         plan: &BringPlan,
-        leg: &BringLeg,
+        (leg, rest): (&BringLeg, usize),
         tag: &DeviceTag,
         report: &mut BringReport,
     ) -> Result<(), DeviceError> {
@@ -600,6 +616,7 @@ impl Run<'_> {
             root_id: leg.root_id.clone(),
             storage: plan.storage_id.clone(),
             games: leg.games.clone(),
+            rest,
         };
         let saved = Saved {
             plan: &leg.plan,
@@ -1327,29 +1344,56 @@ pub struct BringFar {
     /// Games that came whole; or taken back, of an undo that stopped.
     pub done: usize,
     pub of: usize,
+    /// Of an import that did not end, the games of the locations after it.
+    /// None of them had begun.
+    pub rest: usize,
     pub undoing: bool,
 }
 
 /// `None`: it is no import from a card, or its list cannot be read.
 pub fn how_far(data_dir: &Path, job: &str) -> Option<BringFar> {
     let lines = bring_lines(data_dir, job).ok()?;
-    let leg = saved(data_dir, job).ok()?;
+    let (leg, rest) = saved_with_rest(data_dir, job).ok()?;
     let undoing = is_undoing(data_dir, job);
-    let is_done = |item: &&OrganizeItem| {
-        let mut files = lines.files.iter().filter(|f| f.item == item.id).peekable();
-        match undoing {
-            true => files.peek().is_some() && files.all(|f| f.came == Came::Back),
-            false => {
-                let came = files.filter(|f| matches!(f.came, Came::Done(_)));
-                came.count() == item.sources.len()
-            }
+    let is_done = |item: &&OrganizeItem| match undoing {
+        true => {
+            let mut files = lines.files.iter().filter(|f| f.item == item.id).peekable();
+            files.peek().is_some() && files.all(|f| f.came == Came::Back)
         }
+        false => came_whole(&lines, item),
     };
     Some(BringFar {
         done: leg.plan.items.iter().filter(is_done).count(),
         of: leg.games.len(),
+        rest: if lines.complete || undoing { 0 } else { rest },
         undoing,
     })
+}
+
+fn came_whole(lines: &BringLines, item: &OrganizeItem) -> bool {
+    let came = |f: &&CameFile| f.item == item.id && matches!(f.came, Came::Done(_));
+    lines.files.iter().filter(came).count() == item.sources.len()
+}
+
+/// The titles of the games of `job` that came whole, by its journal.
+pub fn what_came(data_dir: &Path, job: &str) -> Vec<String> {
+    let (Ok(lines), Ok(leg)) = (bring_lines(data_dir, job), saved(data_dir, job)) else {
+        return Vec::new();
+    };
+    let whole = |g: &&BroughtGame| {
+        let mut items = leg.plan.items.iter().filter(|i| i.id == g.item);
+        items.any(|i| came_whole(&lines, i))
+    };
+    let came = leg.games.iter().filter(whole);
+    came.map(|g| g.title.clone()).collect()
+}
+
+/// The titles of the games that `job` brings, by their ids on the card. None
+/// when its list cannot be read.
+pub fn titles_of(data_dir: &Path, job: &str) -> HashMap<String, String> {
+    let leg = saved(data_dir, job).ok();
+    let games = leg.into_iter().flat_map(|l| l.games);
+    games.map(|g| (g.id, g.title)).collect()
 }
 
 /// What a scan of the location `root_id`, at `path`, must not see: the games

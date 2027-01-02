@@ -32,6 +32,7 @@ import { SetAsideScene } from '@/components/dedupe/SetAsideScene';
 import { SystemSection } from '@/components/dedupe/SystemSection';
 import { UnchangedList } from '@/components/dedupe/UnchangedList';
 import { SettingsLink } from '@/components/settings/SettingsLink';
+import { BroughtOut } from '@/components/devices/copy/BringEnd';
 import { useLaterJobs } from '@/components/organize/laterJobs';
 import { folderName } from '@/components/start/home';
 import { WorkReadout } from '@/components/progress/WorkReadout';
@@ -1073,6 +1074,9 @@ function Undone({ t, plan, report, undone, onBack, onReplan }: UndoneProps) {
           </p>
         </Alert>
       )}
+      {undone.brought?.map((back, at) => (
+        <BroughtOut key={at} back={back} />
+      ))}
       {(lost.length > 0 || left.length > 0) && (
         <Alert variant="warning">
           {left.length > 0 && (

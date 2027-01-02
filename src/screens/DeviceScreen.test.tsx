@@ -192,8 +192,11 @@ describe('the filters', () => {
   it('nothing on the screen copies', async () => {
     await open('chosen');
     await grid();
+    // «Copiar y traer…» only opens its list.
     expect(
-      screen.queryByRole('button', { name: /^(Copiar|Sincronizar)/ }),
+      screen.queryByRole('button', {
+        name: /^(Copiar(?! y traer…$)|Sincronizar)/,
+      }),
     ).toBeNull();
   });
 });
@@ -299,7 +302,9 @@ describe('what it says of the device', () => {
       rows: only({}, (r) => r.status === 'only-device'),
     });
     expect(
-      await screen.findByText('Tu biblioteca todavía no tiene juegos.'),
+      await screen.findByText(
+        'Tu biblioteca no tiene juegos. Puedes traer los de Mi Anbernic.',
+      ),
     ).toBeInTheDocument();
   });
 

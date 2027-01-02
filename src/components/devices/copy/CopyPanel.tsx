@@ -1,7 +1,8 @@
 /**
  * «Copiar a Mi Anbernic» (devices spec §11.4), and «Quitar 5 juegos de Mi
  * Anbernic» and the change of a version (§11.6): the list, how the copy goes
- * and how it ended, in the place of the table. Closing it stops nothing.
+ * and how it ended, in the place of the table; and the same of «Traer a la
+ * biblioteca» (§9). Closing it stops nothing.
  */
 import {
   useContext,
@@ -28,12 +29,20 @@ import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { toBackendError } from '@/ipc/errors';
 import type { DeviceCard, DeviceCopyPlan } from '@/ipc/types';
+import { copiesAny, isShort } from '@/lib/deviceCopy';
 import { profileName } from '@/lib/devices';
 import { formatDecimalSize } from '@/lib/format';
 import { counted } from '@/lib/storage';
 import {
+  keptCount,
+  NOTHING_SAID,
+  useDeviceAnswers,
+} from '@/stores/deviceAnswers';
+import {
   outIds,
+  questionOf,
   useDeviceCopyStore,
+  type BothList,
   type JobAsk,
   type OutList,
 } from '@/stores/deviceCopyStore';
@@ -45,6 +54,9 @@ import { CopyEnd, CopyRefusal, JobWaits } from './CopyEnd';
 import { CopyList } from './CopyList';
 import { CopyProgress } from './CopyProgress';
 import { CopyQuestion } from './CopyQuestion';
+import { BackAsk } from './BackAsk';
+import { BothPreview } from './BothPreview';
+import { BringPreview } from './BringPreview';
 import { OutPreview } from './OutPreview';
 import { closeHint, copyText, outTitle, picturesText } from './copyText';
 
@@ -62,6 +74,9 @@ export function CopyPanel({
   const title = useRef<HTMLHeadingElement>(null);
   const plan = useDeviceCopyStore((s) => s.plan);
   const out = useDeviceCopyStore((s) => s.out);
+  const both = useDeviceCopyStore((s) => s.both);
+  const isBoth = useDeviceCopyStore((s) => s.isBoth);
+  const stored = useDeviceCopyStore((s) => s.stored);
   const asked = useDeviceCopyStore((s) => s.task);
   const ask = useDeviceCopyStore((s) => s.ask);
   const busy = useDeviceCopyStore((s) => s.busy);
@@ -73,7 +88,13 @@ export function CopyPanel({
   const going = view !== null && view.state !== 'ended';
   // A question comes before how the last one ended.
   const shown =
-    ask && !going ? 'ask' : view ? 'view' : plan || out ? 'plan' : 'none';
+    ask && !going
+      ? 'ask'
+      : view
+        ? 'view'
+        : plan || out || both
+          ? 'plan'
+          : 'none';
   const phase = `${shown}${shown === 'view' ? going : ''}`;
 
   // What had the focus is gone, and none of the answers is to have it.
@@ -91,20 +112,22 @@ export function CopyPanel({
       title.current?.focus({ preventScroll: true });
   }, [busy, said, ejected, token]);
 
-  const waits = shown === 'none' && !busy ? device.job?.task : null;
   const task =
-    view?.task ??
+    (shown === 'ask' ? undefined : view?.task) ??
     ask?.question?.ask.task ??
     out?.task ??
-    (waits === 'bring' ? null : waits) ??
+    (shown === 'none' && !busy ? device.job?.task : null) ??
     asked;
   const heading =
-    task === 'copy'
-      ? t('devices.copy.title', { name: device.nickname })
-      : outTitle(t, task, device.nickname, locale, {
-          back: shown === 'ask' ? ask!.goes === 'back' : view?.kind === 'undo',
-          n: shown === 'plan' ? outIds(out!).length : 0,
-        });
+    (view ? view.both : isBoth) && shown !== 'ask'
+      ? t('devices.both.title', { name: device.nickname })
+      : task === 'copy'
+        ? t('devices.copy.title', { name: device.nickname })
+        : outTitle(t, task, device.nickname, locale, {
+            back:
+              shown === 'ask' ? ask!.goes === 'back' : view?.kind === 'undo',
+            n: shown === 'plan' ? outIds(out!).length : 0,
+          });
   return (
     <section
       aria-label={heading}
@@ -120,7 +143,9 @@ export function CopyPanel({
           ? copyText(t, view!, locale, { boxed: true, ejected })
           : shown === 'none' && busy
             ? t(`devices.${task === 'copy' ? 'copy' : 'out'}.loading`)
-            : ''}
+            : stored
+              ? t('devices.both.stored')
+              : ''}
       </p>
       {shown === 'ask' && <Ask ask={ask!} device={device} />}
       {shown === 'view' &&
@@ -132,6 +157,8 @@ export function CopyPanel({
       {shown === 'plan' &&
         (plan ? (
           <Preview plan={plan} device={device} />
+        ) : both ? (
+          <Both list={both} device={device} />
         ) : (
           <Out out={out!} device={device} />
         ))}
@@ -164,6 +191,15 @@ function Ask({
         busy={busy}
         onYes={() => void store().goSure()}
         onNo={() => itIsNot(device, ask.question?.ask.sure)}
+      />
+    );
+  if (ask.back)
+    return (
+      <BackAsk
+        ask={ask.back.ask}
+        busy={busy}
+        onYes={() => void store().goSure()}
+        onNo={() => store().close()}
       />
     );
   if (!ask.notHere) return null;
@@ -224,8 +260,10 @@ function Changed({ name }: { name: string }): JSX.Element | null {
   return (
     <Alert variant="warning" role="alert">
       {t('devices.copy.expired', { name })}{' '}
-      {changed.removed > 0 &&
-        counted(t, 'devices.copy.removed', changed.removed, locale)}
+      {changed.lost
+        ? counted(t, 'devices.both.lost', changed.lost, locale)
+        : changed.removed > 0 &&
+          counted(t, 'devices.copy.removed', changed.removed, locale)}
     </Alert>
   );
 }
@@ -240,7 +278,7 @@ function Out({
 }): JSX.Element {
   const said = useDeviceCopyStore((s) => s.saidYes);
   const busy = useDeviceCopyStore((s) => s.busy);
-  const { question } = out.view;
+  const question = questionOf(out);
   return (
     <>
       <Changed name={device.nickname} />
@@ -253,7 +291,47 @@ function Out({
           onNo={() => itIsNot(device)}
         />
       )}
-      <OutPreview out={out} />
+      {out.task === 'bring' ? (
+        <BringPreview out={out} device={device} />
+      ) : (
+        <OutPreview out={out} />
+      )}
+    </>
+  );
+}
+
+/** Both directions, once it is known which card it is. */
+function Both({
+  list,
+  device,
+}: {
+  list: BothList;
+  device: DeviceCard;
+}): JSX.Element {
+  const t = useT();
+  const said = useDeviceCopyStore((s) => s.saidYes);
+  const busy = useDeviceCopyStore((s) => s.busy);
+  const { question, tried, copy } = list.view;
+  return (
+    <>
+      <Changed name={device.nickname} />
+      {question && (
+        <CopyQuestion
+          ask={question}
+          said={said}
+          busy={busy}
+          onYes={() => store().sayYes()}
+          onNo={() => itIsNot(device)}
+        />
+      )}
+      {!tried && copiesAny(copy) && (
+        <Alert variant="info">
+          {t('devices.copy.untried', {
+            profile: profileName(t, device.profile_id),
+          })}
+        </Alert>
+      )}
+      <BothPreview list={list} device={device} />
     </>
   );
 }
@@ -311,7 +389,7 @@ function Preview({
         {!none && <p>{say(lists.length > 0 ? 'safeLists' : 'safe')}</p>}
       </div>
       <CopyCovers plan={plan.plan} alone={games.length === 0} />
-      <CopyList plan={plan} />
+      <CopyList plan={plan.plan} />
     </>
   );
 }
@@ -335,13 +413,15 @@ export function CopyPanelFoot({
   const locale = useContext(LocaleContext);
   const plan = useDeviceCopyStore((s) => s.plan);
   const out = useDeviceCopyStore((s) => s.out);
+  const both = useDeviceCopyStore((s) => s.both);
   const ask = useDeviceCopyStore((s) => s.ask);
   const said = useDeviceCopyStore((s) => s.saidYes);
   const busy = useDeviceCopyStore((s) => s.busy);
   const view = useDeviceCopyStore((s) => s.view?.id === device.id);
   const [large, setLarge] = useState(false);
   const say = (key: string, vars = {}) => t(`devices.copy.${key}`, vars);
-  if (out && !view && !ask) return <OutFoot out={out} />;
+  if (both && !view && !ask) return <BothFoot list={both} device={device} />;
+  if (out && !view && !ask) return <OutFoot out={out} device={device} />;
   if (!plan || view || ask)
     return (
       <div className="device-foot">
@@ -354,7 +434,6 @@ export function CopyPanelFoot({
   const none = games.length + art.covers + art.others === 0;
   const short = space.short_by > 0;
   const unsaid = plan.question !== null && !said;
-  const size = formatDecimalSize(space.adds, locale);
   return (
     <div className="device-foot choice-foot">
       <SpaceBar space={space} device={device} chosen={1} />
@@ -391,39 +470,163 @@ export function CopyPanelFoot({
         )}
       </div>
       {large && (
-        <AlertDialog open onOpenChange={setLarge}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                {say('large.title', { size })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {counted(t, 'devices.copy.large.body', games.length, locale, {
-                  name: device.nickname,
-                })}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{say('cancel')}</AlertDialogCancel>
-              <AlertDialogAction onClick={() => void store().apply(true)}>
-                {say('large.confirm', { size })}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <Large
+          of="copy"
+          n={games.length}
+          bytes={space.adds}
+          name={device.nickname}
+          onOpenChange={setLarge}
+        />
       )}
     </div>
   );
 }
 
-/** «Cancelar» and the button that removes or changes them. */
-function OutFoot({ out }: { out: OutList }): JSX.Element {
+/** One button for all that runs: the two parts, or only what was said. */
+function BothFoot({
+  list: { said: answers, view },
+  device,
+}: {
+  list: BothList;
+  device: DeviceCard;
+}): JSX.Element {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const said = useDeviceCopyStore((s) => s.saidYes);
+  const busy = useDeviceCopyStore((s) => s.busy);
+  const newer = useDeviceAnswers((s) => s.said[device.id] ?? NOTHING_SAID);
+  const reading = useDevicesStore((d) => d.reading[device.id] !== undefined);
+  const [large, setLarge] = useState(false);
+  const { copy, bring, conflicts, question } = view;
+  const { art, space } = copy;
+  const n = new Intl.NumberFormat(locale);
+  const copies = copy.games.length;
+  const brings = bring.games.length;
+  const writes = copiesAny(copy);
+  const keeps = keptCount(answers, conflicts);
+  const any = writes || brings + keeps > 0;
+  const unsaid = question !== null && !said;
+  const cannot =
+    reading ||
+    device.state !== 'connected' ||
+    space.short_by > 0 ||
+    bring.places.some(isShort);
+  const label =
+    writes && brings > 0
+      ? copies > 0
+        ? t('devices.both.do', { n: n.format(copies), m: n.format(brings) })
+        : t('devices.both.doPics', {
+            what: picturesText(t, art, locale),
+            m: n.format(brings),
+          })
+      : copies > 0
+        ? counted(t, 'devices.copy.copy', copies, locale)
+        : brings > 0
+          ? counted(t, 'devices.bring.do', brings, locale)
+          : writes
+            ? t('devices.copy.copyPics', {
+                what: picturesText(t, art, locale),
+              })
+            : t('devices.both.store');
+  return (
+    <div className={`device-foot${writes ? ' choice-foot' : ''}`}>
+      {writes && <SpaceBar space={space} device={device} chosen={1} />}
+      <div className="choice-foot__buttons ml-auto flex-wrap justify-end">
+        {unsaid && any && (
+          <span id="both-first" className="device-note self-center">
+            {t('devices.copy.ask.first')}
+          </span>
+        )}
+        <Button onClick={closeOnce}>
+          {t(`devices.copy.${any ? 'cancel' : 'closePanel'}`)}
+        </Button>
+        {any && (
+          <Button
+            variant="primary"
+            disabled={busy || unsaid || cannot || newer !== answers}
+            aria-describedby={unsaid ? 'both-first' : undefined}
+            onClick={(e) => {
+              if (e.detail > 1) return;
+              if (view.large || bring.large) setLarge(true);
+              else void store().apply(false);
+            }}
+          >
+            {label}
+          </Button>
+        )}
+      </div>
+      {large && (
+        <Large
+          of={brings === 0 ? 'copy' : writes ? 'both' : 'bring'}
+          n={copies + brings}
+          bytes={space.adds + bring.bytes}
+          name={device.nickname}
+          onOpenChange={setLarge}
+        />
+      )}
+    </div>
+  );
+}
+
+/** So much that it is asked twice. */
+function Large({
+  of,
+  n,
+  bytes,
+  name,
+  onOpenChange,
+}: {
+  of: 'copy' | 'bring' | 'both';
+  n: number;
+  bytes: number;
+  name: string;
+  onOpenChange(open: boolean): void;
+}): JSX.Element {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const key = `devices.${of}.large`;
+  const size = formatDecimalSize(bytes, locale);
+  return (
+    <AlertDialog open onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t(`${key}.title`, { size })}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {counted(t, `${key}.body`, n, locale, { name })}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t('devices.copy.cancel')}</AlertDialogCancel>
+          <AlertDialogAction onClick={() => void store().apply(true)}>
+            {t(`${key}.confirm`, { size })}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** «Cancelar» and the button that removes, changes or brings them. */
+function OutFoot({
+  out,
+  device,
+}: {
+  out: OutList;
+  device: DeviceCard;
+}): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
   const said = useDeviceCopyStore((s) => s.saidYes);
   const busy = useDeviceCopyStore((s) => s.busy);
   const n = outIds(out).length;
-  const unsaid = out.view.question !== null && !said;
+  const unsaid = questionOf(out) !== null && !said;
+  const bring = out.task === 'bring' ? out.view.plan : null;
+  const [large, setLarge] = useState(false);
+  /** It is being read, it does not fit, or nothing of it can come. */
+  const reading = useDevicesStore((d) => d.reading[device.id] !== undefined);
+  const cannot =
+    bring !== null &&
+    (reading || device.state !== 'connected' || bring.places.some(isShort));
   return (
     <div className="device-foot">
       <div className="choice-foot__buttons ml-auto flex-wrap justify-end">
@@ -439,17 +642,33 @@ function OutFoot({ out }: { out: OutList }): JSX.Element {
         {n > 0 && (
           <Button
             variant={out.task === 'remove' ? 'destructive' : 'primary'}
-            disabled={busy || unsaid}
+            disabled={busy || unsaid || cannot}
             aria-describedby={unsaid ? 'out-first' : undefined}
             // The second click of the one that opened the list falls here.
             onClick={(e) => {
-              if (e.detail < 2) void store().apply(false);
+              if (e.detail > 1) return;
+              if (bring?.large) setLarge(true);
+              else void store().apply(false);
             }}
           >
-            {counted(t, `devices.out.do.${out.task}`, n, locale)}
+            {counted(
+              t,
+              bring ? 'devices.bring.do' : `devices.out.do.${out.task}`,
+              n,
+              locale,
+            )}
           </Button>
         )}
       </div>
+      {large && bring && (
+        <Large
+          of="bring"
+          n={n}
+          bytes={bring.bytes}
+          name={device.nickname}
+          onOpenChange={setLarge}
+        />
+      )}
     </div>
   );
 }

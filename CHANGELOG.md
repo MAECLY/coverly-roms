@@ -104,14 +104,21 @@ change` only list without `--apply`. What your library does not have for sure is
     Coverly does not know stay. If both versions fit, the old one stays until
     the new one is whole. `coverly undo --job` puts them back, and `coverly
 device kept` shows what this computer keeps.
-  - **Bring games back to the library,** from the command line for now.
-    `coverly device import` lists the games that only the card has, and
-    `--apply` copies them. Nothing on the card changes and nothing of the
+  - **Bring games back to the library.** One from its row, some with «Bring
+    games…» in the menu of the device, or all that only the card has. The list
+    says where each one goes, what stays and why, and a game that seems
+    incomplete, or whose name is taken, comes only if you tick it. On the
+    command line, `coverly device import` lists them and `--apply` copies
+    them. Nothing on the card changes and nothing of the
     library is replaced. Saves, licences, keys and BIOS files stay, and so does
     a game whose folder has files that Coverly does not know. It can stop
-    and go on, and `coverly undo --job` takes back only what has another copy.
-    `coverly device sync --both-ways` does both directions, and asks about what
-    the two sides do not agree on.
+    and go on, and undoing it, also without the card, takes back only what has
+    another copy.
+  - **Copy and bring in one list.** «Copy and bring…» shows both directions
+    and everything that the two sides do not agree on. Each thing starts at
+    «Nothing. Decide later», and one answer can be used for all of its kind.
+    Each direction is undone on its own. On the command line,
+    `coverly device sync --both-ways`.
   - **What changed on the console is told** as «Changed on the device», for the
     games that Coverly copied there.
   - **Prefer the version compatible with RetroAchievements,** if you say so:

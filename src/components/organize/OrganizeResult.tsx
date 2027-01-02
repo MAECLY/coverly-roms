@@ -41,6 +41,8 @@ import {
   pathText,
   sectionTitle,
 } from './styles';
+import { BroughtOut } from '@/components/devices/copy/BringEnd';
+
 import { useLaterJobs } from './laterJobs';
 import { undoCounts } from './undoCounts';
 
@@ -372,6 +374,9 @@ export function OrganizeResult({
           </ul>
         </Alert>
       )}
+      {undo?.brought?.map((back, at) => (
+        <BroughtOut key={at} back={back} />
+      ))}
       {undone && (
         <Alert variant="success">
           <p className="m-0 tabular-nums">{t('organize.undone', undone)}</p>

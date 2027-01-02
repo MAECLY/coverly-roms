@@ -20,12 +20,16 @@ import { useMyLibraryStore } from '@/stores/myLibraryStore';
 
 import { Listed } from './Listed';
 
-export function CopyList({ plan }: { plan: DeviceCopyPlan }): JSX.Element {
+export function CopyList({
+  plan,
+}: {
+  plan: DeviceCopyPlan['plan'];
+}): JSX.Element {
   const t = useT();
   const locale = useContext(LocaleContext);
   const names = useMyLibraryStore((s) => s.systemNames);
   const added = useDeviceCopyStore((s) => s.changed?.added);
-  const { games, left, never, by_ra: byRa } = plan.plan;
+  const { games, left, never, by_ra: byRa } = plan;
   const count = (key: string, n: number, vars = {}) =>
     counted(t, `devices.copy.${key}`, n, locale, vars);
   const size = (n: number) => formatDecimalSize(n, locale);

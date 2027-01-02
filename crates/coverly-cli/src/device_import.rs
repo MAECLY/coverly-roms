@@ -484,6 +484,13 @@ fn tell(
         }
         None => all_came(report.left.iter().chain(left)),
     };
+    if report.not_begun > 0 {
+        let _ = writeln!(
+            text,
+            "{} of another location did not begin. When this job ends, bring them again.",
+            games_text(report.not_begun)
+        );
+    }
     let title = |id: &String| names.get(&**id).cloned();
     Told {
         json: json!({
@@ -495,6 +502,7 @@ fn tell(
             "only_copies": report.only_copies,
             "paused": report.paused,
             "waiting": report.waiting,
+            "not_begun": report.not_begun,
             "unread": report.unread,
         }),
         text,

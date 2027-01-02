@@ -1778,7 +1778,8 @@
       "extras": "Extras",
       "structure": "Estructura de la biblioteca",
       "covers": "Imágenes movidas de carpeta",
-      "device": "Copia a un dispositivo"
+      "device": "Copia a un dispositivo",
+      "bring": "Juegos traídos de un dispositivo"
     },
     "extrasOf": "Extras de {game}",
     "extrasUndo": {
@@ -1830,7 +1831,14 @@
     "brought": "{n} juegos traídos de {name}",
     "broughtOne": "1 juego traído de {name}",
     "broughtPartly": "{done} de {of} juegos traídos de {name}",
-    "broughtUndoing": "Deshacer lo traído de {name} se quedó a medias: {done} de {of} juegos"
+    "broughtUndoing": "Deshacer lo traído de {name} se quedó a medias: {done} de {of} juegos",
+    "broughtAway": "Conecta {name} para continuar.",
+    "broughtUndo": {
+      "label": "Deshacer lo que trajiste el {date}",
+      "title": "¿Deshacer lo que trajiste el {date}?",
+      "confirm": "Los juegos salen de tu biblioteca. Si alguno es la única copia, se queda."
+    },
+    "broughtNone": "Juegos traídos de {name}"
   },
   "review": {
     "title": "Revisar coincidencias dudosas",
@@ -4315,7 +4323,9 @@
       "needs-answer": "Conectado, sin confirmar",
       "copying": "Copiando",
       "removing": "Quitando",
-      "changing": "Cambiando"
+      "changing": "Cambiando",
+      "bringing": "Trayendo",
+      "bringBack": "Deshaciendo"
     },
     "readOn": "Leído el {date}",
     "neverRead": "Sin leer todavía",
@@ -4489,7 +4499,9 @@
       "folders": "Cambiar carpetas…",
       "systems": "Elegir sistemas…",
       "cardFile": "Ficha de la tarjeta…",
-      "remove": "Quitar juegos…"
+      "remove": "Quitar juegos…",
+      "bring": "Traer juegos…",
+      "both": "Copiar y traer…"
     },
     "incomplete": "No pudimos leer {folders} de la tarjeta. No sacamos conclusiones de lo que falta.",
     "linked": "{n} de ellas son enlaces a otro lugar. Coverly no sigue los enlaces de una tarjeta.",
@@ -5008,7 +5020,149 @@
       "waiting": "Falta terminar de traer juegos a la biblioteca: {done} de {of}.",
       "waitingUndo": "Deshacer lo que trajiste se quedó a medias: {done} de {of} juegos.",
       "waitingUnread": "Traer juegos a la biblioteca se quedó a medias, y su lista no se puede leer.",
-      "waitingUndoUnread": "Deshacer lo que trajiste se quedó a medias, y su lista no se puede leer."
+      "waitingUndoUnread": "Deshacer lo que trajiste se quedó a medias, y su lista no se puede leer.",
+      "one": "Traer a la biblioteca…",
+      "also": "Guardarla también en la biblioteca…",
+      "connect": "Conecta {name} para traerlo.",
+      "some": "Traer {n} a la biblioteca…",
+      "someOne": "Traer 1 a la biblioteca…",
+      "only": "{n} juegos no están en tu biblioteca.",
+      "onlyOne": "1 juego no está en tu biblioteca.",
+      "emptyLibrary": "Tu biblioteca no tiene juegos. Puedes traer los de {name}.",
+      "pick": {
+        "says": "Elige los juegos que quieras traer de {name}.",
+        "next": "Traer…"
+      },
+      "title": {
+        "bring": "Traer {n} juegos de {name}",
+        "bringOne": "Traer 1 juego de {name}",
+        "bringAny": "Traer juegos de {name}",
+        "back": "Deshacer lo que trajiste de {name}"
+      },
+      "sum": "Se traerán {n} juegos, {size}.",
+      "sumOne": "Se traerá 1 juego, {size}.",
+      "sumNone": "No hay nada que traer.",
+      "safe": "En {name} no cambia nada. Las carátulas de la consola no se traen.",
+      "place": "En {label} quedarán {size} libres.",
+      "placeUnknown": "Van a {label}.",
+      "short": "No caben en {label}: hacen falta {needs} y hay {free} libres.",
+      "named": "Se llamará {name}",
+      "parts": "Actualizaciones y DLC",
+      "cut": {
+        "title": "Parecen incompletos",
+        "hint": "Se quedan en {name} si no los marcas."
+      },
+      "taken": {
+        "title": "Ya hay otro con su nombre",
+        "hint": "Marca los que quieras traer con otro nombre."
+      },
+      "saves": "{n} partidas se quedan en {name}.",
+      "savesOne": "Su partida se queda en {name}.",
+      "stays": "También se quedan en {name}: {what}.",
+      "mayNeed": "{n} juegos pueden necesitar archivos que se quedan en {name}.",
+      "mayNeedOne": "1 juego puede necesitar archivos que se quedan en {name}.",
+      "filesStay": "{n} archivos",
+      "filesStayOne": "1 archivo",
+      "left": "No se traerán {n}",
+      "leftOne": "No se traerá 1",
+      "checkOf": "Comprobar del todo {title}",
+      "why": {
+        "in-library": "Ya está en tu biblioteca",
+        "may-be-there": "Puede que ya esté. Compruébalo",
+        "other-format": "Ya está en otro formato",
+        "odd-sheet": "Le falta algún archivo de su lista",
+        "incomplete": "Parece incompleto",
+        "name-taken": "Ya hay otro con su nombre",
+        "bad-name": "El disco de tu biblioteca no admite su nombre",
+        "too-big": "Pasa de 4 GB, y el disco de tu biblioteca no lo admite",
+        "folder-full": "En su carpeta no caben más archivos",
+        "licence": "Es una licencia o una BIOS, o lleva una dentro",
+        "unreadable": "No se puede leer",
+        "link": "Es un enlace, no un archivo",
+        "changed": "Cambió desde que se leyó. Vuelve a intentarlo",
+        "not-there": "Ya no está en la consola",
+        "no-location": "Tu biblioteca no tiene ninguna ubicación",
+        "location-offline": "Un disco de tu biblioteca no está conectado",
+        "location-read-only": "No se puede escribir en el disco donde va",
+        "other-files": "Su carpeta tiene archivos que no conocemos, y puede necesitarlos",
+        "no-folder": "Tu biblioteca no tiene carpeta para él",
+        "no-game": "Es una actualización o un DLC, y falta su juego"
+      },
+      "do": "Traer {n} juegos",
+      "doOne": "Traer 1 juego",
+      "large": {
+        "title": "¿Traer {size}?",
+        "body": "Son {n} juegos. Puede tardar bastante, y {name} tiene que seguir conectado.",
+        "bodyOne": "Es 1 juego. Puede tardar bastante, y {name} tiene que seguir conectado.",
+        "confirm": "Traer {size}"
+      },
+      "running": "Trayendo juegos de {name}",
+      "undoing": "Deshaciendo lo que trajiste de {name}",
+      "finishing": "Actualizando tu biblioteca…",
+      "broke": "No se pudo seguir trayendo juegos de {name}.",
+      "brokeUndo": "No se pudo terminar de deshacer.",
+      "done": "{n} juegos traídos.",
+      "doneOne": "1 juego traído.",
+      "none": "No se trajo ningún juego.",
+      "partly": "Juegos traídos: {done} de {of}.",
+      "paused": {
+        "card": "Se desconectó {name}.",
+        "library": "Se desconectó {library}.",
+        "full": "No queda sitio en {library}.",
+        "denied": "No se puede escribir en {library}.",
+        "computer-full": "El disco de tu ordenador está lleno.",
+        "stopped": "Paraste antes de terminar."
+      },
+      "aDisk": "un disco de tu biblioteca",
+      "next": {
+        "full": "Haz sitio y continúa.",
+        "denied": "Revisa sus permisos y continúa."
+      },
+      "notStarted": {
+        "copy-stopped": "No se trajo nada, porque la copia no terminó.",
+        "changed": "No se trajo nada, porque algo cambió mientras se copiaba.",
+        "stopped": "No se trajo nada, porque lo paraste."
+      },
+      "had": "{n} ya estaban en tu biblioteca.",
+      "hadOne": "1 ya estaba en tu biblioteca.",
+      "leftTitle": "Sin traer",
+      "onlyCopies": "No borres esto: llegó a medias, y ya no está en {name}",
+      "list": "Traídos",
+      "unread": "Coverly no pudo volver a leer tu biblioteca. Escanéala otra vez.",
+      "undone": "Deshecho. {n} juegos ya no están en tu biblioteca.",
+      "undoneOne": "Deshecho. 1 juego ya no está en tu biblioteca.",
+      "undoneNone": "No se quitó nada de tu biblioteca.",
+      "undoneSome": "Salieron de tu biblioteca {done} de {of} juegos.",
+      "kept": "Se quedan en tu biblioteca",
+      "keptWhy": {
+        "only-copy": "Es la única copia",
+        "changed": "Cambió, o un programa lo tiene abierto",
+        "unknown": "No llegó entero, y no sabemos si es el que trajiste"
+      },
+      "waits": "{n} esperan a que conectes {name}.",
+      "waitsOne": "1 espera a que conectes {name}.",
+      "waitsDisk": "{n} esperan a que conectes el disco de tu biblioteca.",
+      "waitsDiskOne": "1 espera a que conectes el disco de tu biblioteca.",
+      "notThere": "{n} archivos ya no estaban.",
+      "notThereOne": "1 archivo ya no estaba.",
+      "laterDone": "También se deshicieron {n} trabajos posteriores.",
+      "laterDoneOne": "También se deshizo 1 trabajo posterior.",
+      "closeHint": "Darlo por terminado no borra nada: lo que ya llegó se queda en tu biblioteca.",
+      "ask": {
+        "label": "¿Deshacer lo que trajiste?",
+        "take": "¿Quitar de tu biblioteca los {n} juegos que trajiste de {name}?",
+        "takeOne": "¿Quitar de tu biblioteca el juego que trajiste de {name}?",
+        "takeNone": "¿Deshacer lo que trajiste de {name}? No llegó ningún juego entero.",
+        "safe": "Si alguno es la única copia, se queda.",
+        "away": "{name} no está conectado. Lo que solo esté ahí y aquí esperará a que lo conectes.",
+        "later": "Primero hay que deshacer: {jobs}.",
+        "yes": "Sí, quitarlos",
+        "yesOne": "Sí, quitarlo",
+        "yesNone": "Sí, deshacer"
+      },
+      "savesAloneOne": "1 partida se queda en {name}.",
+      "notBegun": "{n} juegos van a otra ubicación: tendrás que elegirlos otra vez.",
+      "notBegunOne": "1 juego va a otra ubicación: tendrás que elegirlo otra vez."
     },
     "copy": {
       "open": "Ver y copiar",
@@ -5570,6 +5724,90 @@
       },
       "emptied": "Borrado: {size}.",
       "running": "Espera a que termine lo que está en marcha."
+    },
+    "job": "Falta terminar",
+    "both": {
+      "title": "Copiar y traer: {name}",
+      "open": "Copiar y traer…",
+      "order": "Primero se copia y después se trae. Cada parte se deshace por separado.",
+      "decide": "Decide tú",
+      "left": "{n} siguen como están si no dices nada.",
+      "leftOne": "1 sigue como está si no dices nada.",
+      "leftNone": "Todo decidido.",
+      "same": "Hacer lo mismo con {n} más",
+      "sameOne": "Hacer lo mismo con 1 más",
+      "others": "Los otros {n}",
+      "othersOne": "El otro",
+      "copy": "Se copiará a {name}",
+      "copyNone": "Nada que copiar.",
+      "bring": "Se traerá a la biblioteca",
+      "bringNone": "Nada que traer.",
+      "covers": "{n} juegos tienen otra carátula en {name}. Se queda como está.",
+      "coversOne": "1 juego tiene otra carátula en {name}. Se queda como está.",
+      "kind": {
+        "only-device": "Solo en {name}",
+        "was-in-library": "Fuera de tu biblioteca, pero aún en {name}",
+        "changed": "Cambiaron en {name}",
+        "changed-both": "Cambiaron en los dos lados",
+        "other-version": "Otra versión",
+        "other-format": "Otro formato",
+        "incomplete": "Parecen incompletos",
+        "gone-from-device": "Quitados en la consola",
+        "unsure": "Puede que sean el mismo",
+        "name-taken": "Ya hay otro con su nombre"
+      },
+      "why": {
+        "only-device": "Tu biblioteca no los tiene.",
+        "was-in-library": "Los quitaste de tu biblioteca.",
+        "changed": "No son como los copiaste.",
+        "changed-both": "Ni el de la consola ni el de tu biblioteca son como antes.",
+        "other-version": "En {name} hay una versión distinta de la tuya.",
+        "other-format": "Es el mismo juego, en otro tipo de archivo.",
+        "incomplete": "Puede que no funcionen.",
+        "gone-from-device": "Estaban en {name} y ya no.",
+        "unsure": "No sabemos si es el que tienes.",
+        "name-taken": "En tu biblioteca hay otro juego con ese nombre."
+      },
+      "answer": {
+        "leave": "Nada. Decidir después",
+        "bring": "Traer a la biblioteca",
+        "bring-other-name": "Traer con otro nombre",
+        "keep-too": "Guardarla también en la biblioteca",
+        "put-back": "Cambiar por el de la biblioteca…",
+        "keep-theirs": "Dejar el de la consola",
+        "both": "Llevar los dos",
+        "remove": "Quitar de la consola…",
+        "copy-again": "Volver a copiar",
+        "stop-picking": "No llevarlo más",
+        "pair": "Decir cuál es…"
+      },
+      "after": "Después",
+      "afterSays": "Cada cosa se confirma aparte.",
+      "afterWait": "Podrás hacerlo cuando termine lo de arriba. Cada cosa se confirma aparte.",
+      "follow": {
+        "change": "Cambiar {n} juegos…",
+        "changeOne": "Cambiar 1 juego…",
+        "remove": "Quitar {n} juegos de {name}…",
+        "removeOne": "Quitar 1 juego de {name}…",
+        "pair": "Ver {n} que pueden ser el mismo",
+        "pairOne": "Ver 1 que puede ser el mismo"
+      },
+      "do": "Copiar {n} y traer {m}",
+      "store": "Guardar lo decidido",
+      "stored": "Guardado.",
+      "lost": "{n} respuestas ya no valen.",
+      "lostOne": "1 respuesta ya no vale.",
+      "large": {
+        "title": "¿Pasar {size}?",
+        "body": "Son {n} juegos entre los dos lados. Puede tardar bastante, y {name} tiene que seguir conectado.",
+        "bodyOne": "Es 1 juego. Puede tardar bastante, y {name} tiene que seguir conectado.",
+        "confirm": "Pasar {size}"
+      },
+      "undoCopy": "Deshacer la copia",
+      "undoBring": "Deshacer lo que trajiste",
+      "broughtPart": "Traídos a la biblioteca",
+      "doPics": "Copiar {what} y traer {m}",
+      "sameNone": "Hacer lo mismo con los demás"
     }
   }
 }

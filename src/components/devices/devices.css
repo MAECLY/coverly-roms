@@ -971,3 +971,48 @@ p.on-device__item {
   gap: 0.25rem 0.75rem;
   margin: 0;
 }
+
+/* Both directions in one list. */
+.both-part {
+  display: grid;
+  gap: 0.375rem;
+  padding-top: 0.5rem;
+}
+.both-part p {
+  margin: 0;
+  max-width: 70ch;
+}
+.conflict {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--cr-border);
+}
+.conflict h4 {
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+}
+.conflict .conflict__game {
+  max-width: none;
+  overflow-wrap: anywhere;
+}
+.conflict__answers {
+  gap: 0.375rem 1.25rem;
+}
+.conflict__answers > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+}
+.conflict .device-check > label {
+  font-weight: inherit;
+}
+.conflict .copy-list {
+  padding: 0;
+  border-top: 0;
+}
+.conflict .copy-list__games li {
+  min-height: 2.25rem;
+}

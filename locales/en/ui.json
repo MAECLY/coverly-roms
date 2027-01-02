@@ -1778,7 +1778,8 @@
       "extras": "Extras",
       "structure": "Library structure",
       "covers": "Pictures moved to another folder",
-      "device": "Copy to a device"
+      "device": "Copy to a device",
+      "bring": "Games brought from a device"
     },
     "extrasOf": "Extras of {game}",
     "extrasUndo": {
@@ -1830,7 +1831,14 @@
     "brought": "{n} games brought from {name}",
     "broughtOne": "1 game brought from {name}",
     "broughtPartly": "{done} of {of} games brought from {name}",
-    "broughtUndoing": "Undoing what came from {name} was left halfway: {done} of {of} games"
+    "broughtUndoing": "Undoing what came from {name} was left halfway: {done} of {of} games",
+    "broughtAway": "Connect {name} to continue.",
+    "broughtUndo": {
+      "label": "Undo what you brought on {date}",
+      "title": "Undo what you brought on {date}?",
+      "confirm": "The games leave your library. If one is the only copy, it stays."
+    },
+    "broughtNone": "Games brought from {name}"
   },
   "review": {
     "title": "Review doubtful matches",
@@ -4315,7 +4323,9 @@
       "needs-answer": "Connected, not confirmed",
       "copying": "Copying",
       "removing": "Removing",
-      "changing": "Changing"
+      "changing": "Changing",
+      "bringing": "Bringing",
+      "bringBack": "Undoing"
     },
     "readOn": "Read on {date}",
     "neverRead": "Not read yet",
@@ -4489,7 +4499,9 @@
       "folders": "Change folders…",
       "systems": "Choose systems…",
       "cardFile": "Card's file…",
-      "remove": "Remove games…"
+      "remove": "Remove games…",
+      "bring": "Bring games…",
+      "both": "Copy and bring…"
     },
     "incomplete": "We could not read {folders} of the card. We draw no conclusions about what is missing.",
     "linked": "{n} of them are links to another place. Coverly does not follow the links on a card.",
@@ -5008,7 +5020,149 @@
       "waiting": "Bringing games to the library was left halfway: {done} of {of}.",
       "waitingUndo": "Undoing what you brought was left halfway: {done} of {of} games.",
       "waitingUnread": "Bringing games to the library was left halfway, and its list cannot be read.",
-      "waitingUndoUnread": "Undoing what you brought was left halfway, and its list cannot be read."
+      "waitingUndoUnread": "Undoing what you brought was left halfway, and its list cannot be read.",
+      "one": "Bring to the library…",
+      "also": "Keep it in the library too…",
+      "connect": "Connect {name} to bring it.",
+      "some": "Bring {n} to the library…",
+      "someOne": "Bring 1 to the library…",
+      "only": "{n} games are not in your library.",
+      "onlyOne": "1 game is not in your library.",
+      "emptyLibrary": "Your library has no games. You can bring the ones on {name}.",
+      "pick": {
+        "says": "Choose the games that you want to bring from {name}.",
+        "next": "Bring…"
+      },
+      "title": {
+        "bring": "Bring {n} games from {name}",
+        "bringOne": "Bring 1 game from {name}",
+        "bringAny": "Bring games from {name}",
+        "back": "Undo what you brought from {name}"
+      },
+      "sum": "{n} games will come, {size}.",
+      "sumOne": "1 game will come, {size}.",
+      "sumNone": "There is nothing to bring.",
+      "safe": "Nothing changes on {name}. The covers of the console do not come.",
+      "place": "{label} will have {size} free.",
+      "placeUnknown": "They go to {label}.",
+      "short": "They do not fit in {label}: they need {needs} and it has {free} free.",
+      "named": "It will be called {name}",
+      "parts": "Updates and DLC",
+      "cut": {
+        "title": "They seem incomplete",
+        "hint": "They stay on {name} unless you tick them."
+      },
+      "taken": {
+        "title": "There is another one with its name",
+        "hint": "Tick the ones to bring under another name."
+      },
+      "saves": "{n} saves stay on {name}.",
+      "savesOne": "Its save stays on {name}.",
+      "stays": "These stay on {name} too: {what}.",
+      "mayNeed": "{n} games may need files that stay on {name}.",
+      "mayNeedOne": "1 game may need files that stay on {name}.",
+      "filesStay": "{n} files",
+      "filesStayOne": "1 file",
+      "left": "{n} will not come",
+      "leftOne": "1 will not come",
+      "checkOf": "Check {title} fully",
+      "why": {
+        "in-library": "Already in your library",
+        "may-be-there": "It may be there already. Check it",
+        "other-format": "Already there in another format",
+        "odd-sheet": "A file of its list is missing",
+        "incomplete": "It seems incomplete",
+        "name-taken": "There is another one with its name",
+        "bad-name": "The disk of your library does not allow its name",
+        "too-big": "It is over 4 GB, and the disk of your library does not allow it",
+        "folder-full": "Its folder has no room for more files",
+        "licence": "It is a licence or a BIOS, or has one inside",
+        "unreadable": "It cannot be read",
+        "link": "It is a link, not a file",
+        "changed": "It changed since it was read. Try again",
+        "not-there": "It is no longer on the console",
+        "no-location": "Your library has no location",
+        "location-offline": "A disk of your library is not connected",
+        "location-read-only": "The disk it goes to cannot be written",
+        "other-files": "Its folder has files that we do not know, and it may need them",
+        "no-folder": "Your library has no folder for it",
+        "no-game": "It is an update or a DLC, and its game is missing"
+      },
+      "do": "Bring {n} games",
+      "doOne": "Bring 1 game",
+      "large": {
+        "title": "Bring {size}?",
+        "body": "It is {n} games. It can take long, and {name} has to stay connected.",
+        "bodyOne": "It is 1 game. It can take long, and {name} has to stay connected.",
+        "confirm": "Bring {size}"
+      },
+      "running": "Bringing games from {name}",
+      "undoing": "Undoing what you brought from {name}",
+      "finishing": "Updating your library…",
+      "broke": "Bringing games from {name} could not go on.",
+      "brokeUndo": "The undo could not finish.",
+      "done": "{n} games brought.",
+      "doneOne": "1 game brought.",
+      "none": "No game was brought.",
+      "partly": "{done} of {of} games were brought.",
+      "paused": {
+        "card": "{name} was disconnected.",
+        "library": "{library} was disconnected.",
+        "full": "{library} has no room left.",
+        "denied": "{library} cannot be written.",
+        "computer-full": "The disk of your computer is full.",
+        "stopped": "You stopped it before the end."
+      },
+      "aDisk": "A disk of your library",
+      "next": {
+        "full": "Make room and continue.",
+        "denied": "Check its permissions and continue."
+      },
+      "notStarted": {
+        "copy-stopped": "Nothing was brought, because the copy did not finish.",
+        "changed": "Nothing was brought, because something changed during the copy.",
+        "stopped": "Nothing was brought, because you stopped it."
+      },
+      "had": "{n} were in your library already.",
+      "hadOne": "1 was in your library already.",
+      "leftTitle": "Not brought",
+      "onlyCopies": "Do not delete this: it came in part, and it is no longer on {name}",
+      "list": "Brought",
+      "unread": "Coverly could not read your library again. Scan it once more.",
+      "undone": "Undone. {n} games are no longer in your library.",
+      "undoneOne": "Undone. 1 game is no longer in your library.",
+      "undoneNone": "Nothing was removed from your library.",
+      "undoneSome": "{done} of {of} games left your library.",
+      "kept": "They stay in your library",
+      "keptWhy": {
+        "only-copy": "It is the only copy",
+        "changed": "It changed, or a program has it open",
+        "unknown": "It did not come whole, and we do not know if it is the one you brought"
+      },
+      "waits": "{n} wait for you to connect {name}.",
+      "waitsOne": "1 waits for you to connect {name}.",
+      "waitsDisk": "{n} wait for you to connect the disk of your library.",
+      "waitsDiskOne": "1 waits for you to connect the disk of your library.",
+      "notThere": "{n} files were not there any more.",
+      "notThereOne": "1 file was not there any more.",
+      "laterDone": "{n} later jobs were undone too.",
+      "laterDoneOne": "1 later job was undone too.",
+      "closeHint": "Marking it as finished deletes nothing: what came already stays in your library.",
+      "ask": {
+        "label": "Undo what you brought?",
+        "take": "Remove from your library the {n} games that you brought from {name}?",
+        "takeOne": "Remove from your library the game that you brought from {name}?",
+        "takeNone": "Undo what you brought from {name}? No game came whole.",
+        "safe": "If one is the only copy, it stays.",
+        "away": "{name} is not connected. What is only there and here waits until you connect it.",
+        "later": "These must be undone first: {jobs}.",
+        "yes": "Yes, remove them",
+        "yesOne": "Yes, remove it",
+        "yesNone": "Yes, undo"
+      },
+      "savesAloneOne": "1 save stays on {name}.",
+      "notBegun": "{n} games go to another location: you will have to choose them again.",
+      "notBegunOne": "1 game goes to another location: you will have to choose it again."
     },
     "copy": {
       "open": "Review and copy",
@@ -5570,6 +5724,90 @@
       },
       "emptied": "Deleted: {size}.",
       "running": "Wait until what is running ends."
+    },
+    "job": "Not finished",
+    "both": {
+      "title": "Copy and bring: {name}",
+      "open": "Copy and bring…",
+      "order": "It copies first and brings afterwards. Each part is undone on its own.",
+      "decide": "You decide",
+      "left": "{n} stay as they are if you say nothing.",
+      "leftOne": "1 stays as it is if you say nothing.",
+      "leftNone": "All decided.",
+      "same": "Do the same with {n} more",
+      "sameOne": "Do the same with 1 more",
+      "others": "The other {n}",
+      "othersOne": "The other one",
+      "copy": "To be copied to {name}",
+      "copyNone": "Nothing to copy.",
+      "bring": "To be brought to the library",
+      "bringNone": "Nothing to bring.",
+      "covers": "{n} games have another cover on {name}. It stays as it is.",
+      "coversOne": "1 game has another cover on {name}. It stays as it is.",
+      "kind": {
+        "only-device": "Only on {name}",
+        "was-in-library": "Out of your library, but still on {name}",
+        "changed": "Changed on {name}",
+        "changed-both": "Changed on both sides",
+        "other-version": "Another version",
+        "other-format": "Another format",
+        "incomplete": "They seem incomplete",
+        "gone-from-device": "Removed on the console",
+        "unsure": "They may be the same",
+        "name-taken": "There is another one with its name"
+      },
+      "why": {
+        "only-device": "Your library does not have them.",
+        "was-in-library": "You removed them from your library.",
+        "changed": "They are not as you copied them.",
+        "changed-both": "Neither the one on the console nor the one in your library is as before.",
+        "other-version": "{name} has a version that is not yours.",
+        "other-format": "It is the same game, in another kind of file.",
+        "incomplete": "They may not work.",
+        "gone-from-device": "They were on {name} and no longer are.",
+        "unsure": "We do not know if it is the one you have.",
+        "name-taken": "Your library has another game with that name."
+      },
+      "answer": {
+        "leave": "Nothing. Decide later",
+        "bring": "Bring to the library",
+        "bring-other-name": "Bring under another name",
+        "keep-too": "Keep it in the library too",
+        "put-back": "Replace with the library's…",
+        "keep-theirs": "Keep the console's",
+        "both": "Carry both",
+        "remove": "Remove from the console…",
+        "copy-again": "Copy again",
+        "stop-picking": "Do not carry it any more",
+        "pair": "Say which one it is…"
+      },
+      "after": "Afterwards",
+      "afterSays": "Each one has its own confirmation.",
+      "afterWait": "You can do this when the above is over. Each one has its own confirmation.",
+      "follow": {
+        "change": "Change {n} games…",
+        "changeOne": "Change 1 game…",
+        "remove": "Remove {n} games from {name}…",
+        "removeOne": "Remove 1 game from {name}…",
+        "pair": "See {n} that may be the same",
+        "pairOne": "See 1 that may be the same"
+      },
+      "do": "Copy {n} and bring {m}",
+      "store": "Save what I decided",
+      "stored": "Saved.",
+      "lost": "{n} answers no longer count.",
+      "lostOne": "1 answer no longer counts.",
+      "large": {
+        "title": "Move {size}?",
+        "body": "It is {n} games between both sides. It can take long, and {name} has to stay connected.",
+        "bodyOne": "It is 1 game. It can take long, and {name} has to stay connected.",
+        "confirm": "Move {size}"
+      },
+      "undoCopy": "Undo the copy",
+      "undoBring": "Undo what you brought",
+      "broughtPart": "Brought to the library",
+      "doPics": "Copy {what} and bring {m}",
+      "sameNone": "Do the same with the others"
     }
   }
 }
