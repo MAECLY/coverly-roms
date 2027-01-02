@@ -407,6 +407,7 @@ describe('the devices that have it', () => {
         on: new Set(['g']),
         maybe: new Set<string>(),
         skipped_links: [],
+        unknown_folders: [],
       })),
     });
   const line = (locale: 'es' | 'en') =>
@@ -430,6 +431,32 @@ describe('the devices that have it', () => {
     line(locale);
     expect(await screen.findByText(text)).toBeInTheDocument();
   });
+
+  it.each([
+    ['es', 'Está en Uno.', 'Otra versión está en Dos.'],
+    ['en', 'It is on Uno.', 'Another version is on Dos.'],
+  ] as const)(
+    '%s: another revision has its own line',
+    async (locale, is, other) => {
+      start('two');
+      where('Uno', 'Dos', 'Tres');
+      const [uno, dos, tres] = useOnDevicesStore.getState().devices;
+      useOnDevicesStore.setState({
+        devices: [
+          { ...uno!, on: new Set(['g', 'rev 1']) },
+          { ...dos!, on: new Set(['rev 1']) },
+          { ...tres!, on: new Set(['another game']) },
+        ],
+      });
+      render(
+        <I18nProvider locale={locale}>
+          <DevicesBlock gameId="g" others={['rev 1']} />
+        </I18nProvider>,
+      );
+      expect(await screen.findByText(is)).toBeInTheDocument();
+      expect(screen.getByText(other)).toBeInTheDocument();
+    },
+  );
 
   it('without any there is no line', async () => {
     start('two');

@@ -36,8 +36,11 @@ type Act = (what: (b: Backend) => Promise<unknown>) => void;
  */
 export function DevicesBlock({
   gameId,
+  others = [],
 }: {
   gameId: string;
+  /** The other revisions of the game. */
+  others?: readonly string[];
 }): JSX.Element | null {
   const t = useT();
   const [all, setAll] = useState<GameOnDevice[]>([]);
@@ -77,7 +80,7 @@ export function DevicesBlock({
   if (all.length === 0) return null;
   return (
     <>
-      <OnLine gameId={gameId} />
+      <OnLine gameId={gameId} others={others} />
       {error && (
         <Alert variant="danger">
           {t(errorKey(error.code), { detail: error.detail ?? '' })}
@@ -90,18 +93,34 @@ export function DevicesBlock({
   );
 }
 
-/** «Está en Mi Anbernic y Mi Ayaneo», as they were last read. */
-function OnLine({ gameId }: { gameId: string }): JSX.Element | null {
+/** «Está en Mi Anbernic y Mi Ayaneo», as they were last read; and where
+ * there is only another revision. */
+function OnLine({
+  gameId,
+  others,
+}: {
+  gameId: string;
+  others: readonly string[];
+}): JSX.Element | null {
   const t = useT();
   const locale = useContext(LocaleContext);
   const devices = useOnDevicesStore((s) => s.devices);
-  const on = devices.filter((d) => d.on.has(gameId)).map((d) => d.nickname);
-  if (on.length === 0) return null;
-  const names = new Intl.ListFormat(locale, { type: 'conjunction' }).format(on);
+  const on = devices.filter((d) => d.on.has(gameId));
+  const other = devices.filter(
+    (d) => !d.on.has(gameId) && others.some((id) => d.on.has(id)),
+  );
+  const list = new Intl.ListFormat(locale, { type: 'conjunction' });
+  const line = (key: string, of: typeof devices) =>
+    of.length > 0 && (
+      <p className="m-0 mt-5 text-ui font-medium text-cr-text [&+p]:mt-1">
+        {t(key, { names: list.format(of.map((d) => d.nickname)) })}
+      </p>
+    );
   return (
-    <p className="m-0 mt-5 text-ui font-medium text-cr-text">
-      {t('devices.sheet.isOn', { names })}
-    </p>
+    <>
+      {line('devices.sheet.isOn', on)}
+      {line('devices.sheet.otherIsOn', other)}
+    </>
   );
 }
 

@@ -610,6 +610,7 @@ export function LibraryScreen() {
                 key={`${view.generation}:${sheetEntry.id}`}
                 view={view}
                 entry={sheetEntry}
+                game={byEntry.get(sheetEntry.id)}
                 onClose={closeSheet}
                 onEditArt={(media) => {
                   // The art workspace lives in the panel: back to the view
