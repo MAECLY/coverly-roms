@@ -211,6 +211,16 @@ function DeviceGroup({
           })}
         </p>
       )}
+      {devices
+        .filter((d) => d.skipped_links.length > 0)
+        .map((d) => (
+          <p
+            key={d.id}
+            className="m-0 max-w-56 break-words pl-2 text-caption text-cr-text-secondary"
+          >
+            {t('filters.deviceLinks', { name: d.nickname })}
+          </p>
+        ))}
     </Group>
   );
 }

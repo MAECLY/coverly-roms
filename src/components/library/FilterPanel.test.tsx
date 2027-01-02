@@ -237,13 +237,19 @@ describe('FilterPanel devices', () => {
   });
   const show = (
     maybe: number,
-    opts: { read?: boolean; folder?: boolean } = {},
+    opts: { read?: boolean; folder?: boolean; links?: string[] } = {},
   ) => {
     useOnDevicesStore.setState({
       devices: [
         { id: 'a', nickname: 'Uno', read: opts.read ?? true },
         { id: 'b', nickname: 'Dos', read: false },
-      ].map((d) => ({ ...d, icon: '', on: new Set(), maybe: new Set() })),
+      ].map((d) => ({
+        ...d,
+        icon: '',
+        on: new Set(),
+        maybe: new Set(),
+        skipped_links: d.id === 'a' ? (opts.links ?? []) : [],
+      })),
     });
     render(
       <I18nProvider locale="es">
@@ -287,6 +293,16 @@ describe('FilterPanel devices', () => {
   it('nothing says «En ningún dispositivo» while none was read', () => {
     show(0, { read: false });
     expect(screen.queryByText('En ningún dispositivo')).toBeNull();
+  });
+
+  it('the links that were not read are told', () => {
+    show(0, { links: ['Roms/GBA'] });
+    expect(
+      screen.getByText(
+        'Uno tiene enlaces sin leer: sus juegos pueden faltar aquí.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Dos tiene/)).toBeNull();
   });
 
   it('a folder has no devices', () => {

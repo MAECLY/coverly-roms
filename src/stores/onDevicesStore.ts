@@ -1,7 +1,8 @@
 /**
  * Which games of the library each device has (devices spec §9.3), for the
  * filter of the library and for the line of a sheet. It is asked again after
- * a read, a job or an answer; only the latest answer counts.
+ * a read, a job or an answer, and when the window comes back; only the
+ * latest answer counts.
  */
 import { useEffect } from 'react';
 import { create } from 'zustand';
@@ -19,6 +20,8 @@ const PAUSE = 250;
 export interface DeviceOn extends DeviceGames {
   nickname: string;
   icon: string;
+  /** The links that were not followed: what is in them is not known. */
+  skipped_links: readonly string[];
 }
 
 interface OnDevicesState {
@@ -76,4 +79,11 @@ export function useOnDevicesSync(library: string | null): void {
     );
     return () => clearTimeout(timer);
   }, [library, view, reading, generation]);
+  // The command line may have read a device meanwhile.
+  useEffect(() => {
+    if (library === null) return;
+    const again = () => void useOnDevicesStore.getState().load();
+    window.addEventListener('focus', again);
+    return () => window.removeEventListener('focus', again);
+  }, [library]);
 }

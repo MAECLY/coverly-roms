@@ -406,6 +406,7 @@ describe('the devices that have it', () => {
         read: true,
         on: new Set(['g']),
         maybe: new Set<string>(),
+        skipped_links: [],
       })),
     });
   const line = (locale: 'es' | 'en') =>

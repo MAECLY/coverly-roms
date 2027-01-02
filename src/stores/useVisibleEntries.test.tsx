@@ -456,6 +456,7 @@ describe('the devices of a game', () => {
             read: true,
             on: new Set([old.game_id!]),
             maybe: new Set<string>(),
+            skipped_links: [],
           },
         ],
       });
@@ -476,5 +477,32 @@ describe('the devices of a game', () => {
       none: all.length - 1,
       maybe: 0,
     });
+  });
+
+  it('the orphans are not asked by device: no device is compared by them', () => {
+    const { result } = renderHook(() => useVisibleEntries());
+    act(() => {
+      useOnDevicesStore.setState({
+        devices: [
+          {
+            id: 'd',
+            nickname: 'Uno',
+            icon: '',
+            read: true,
+            on: new Set<string>(),
+            maybe: new Set<string>(),
+            skipped_links: [],
+          },
+        ],
+      });
+      useCollectionsStore.setState({ library: 'lib' });
+      useFilterStore.getState().toggleDevice('d');
+      useViewStore.getState().setScope({ kind: 'orphans' });
+    });
+    expect(result.current.visible).toHaveLength(2);
+    expect(result.current.deviceCounts).toBeNull();
+    act(() => useViewStore.getState().setScope({ kind: 'all' }));
+    expect(result.current.visible).toHaveLength(0);
+    expect(result.current.deviceCounts).not.toBeNull();
   });
 });

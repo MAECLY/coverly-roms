@@ -18,6 +18,7 @@ const on = (id: string, games: string[], read = true) => ({
   read,
   on: games,
   maybe: [],
+  skipped_links: [],
 });
 const store = useOnDevicesStore.getState;
 const filters = () => useFilterStore.getState().filters;
@@ -92,5 +93,21 @@ describe('which games each device has', () => {
     await waitFor(() => expect(ask.mock.calls.length).toBe(before + 1));
     rerender({ id: null });
     expect(store().devices).toEqual([]);
+  });
+
+  it('it is asked again when the window comes back', async () => {
+    const ask = vi.spyOn(b, 'gamesOnDevices');
+    const { rerender, unmount } = renderHook(
+      ({ id }: { id: string | null }) => useOnDevicesSync(id),
+      { initialProps: { id: 'lib' as string | null } },
+    );
+    await waitFor(() => expect(store().devices).toHaveLength(2));
+    const before = ask.mock.calls.length;
+    await act(async () => void window.dispatchEvent(new Event('focus')));
+    await waitFor(() => expect(ask.mock.calls.length).toBe(before + 1));
+    rerender({ id: null });
+    await act(async () => void window.dispatchEvent(new Event('focus')));
+    unmount();
+    expect(ask.mock.calls.length).toBe(before + 1);
   });
 });

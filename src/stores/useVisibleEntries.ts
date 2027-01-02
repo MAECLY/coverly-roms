@@ -211,7 +211,8 @@ export function useVisibleEntries(): VisibleEntries {
     [orphansScope, scopedGames, content],
   );
   // The devices too: a game is on one with any of its revisions. Without a
-  // library there are none, and a filter that was left on does nothing.
+  // library there are none, and a filter that was left on does nothing. Nor
+  // on the orphans: an update beside its game on a card is not compared.
   const onDevices = useOnDevicesStore((s) => s.devices);
   const devices = library === null ? NO_DEVICES : onDevices;
   const { devices: chosen, onNone } = filters;
@@ -231,14 +232,14 @@ export function useVisibleEntries(): VisibleEntries {
     devices,
   ]);
   const deviceCounts = useMemo(() => {
-    if (devices.length === 0) return null;
+    if (orphansScope || devices.length === 0) return null;
     const entries = contentGames.map((g) => g.entry);
     const kept = applyFilters(entries, keys, filters, factsOf);
     return deviceFacets(
       kept.map((e) => byEntry.get(e.id)!),
       devices,
     );
-  }, [contentGames, keys, filters, factsOf, byEntry, devices]);
+  }, [orphansScope, contentGames, keys, filters, factsOf, byEntry, devices]);
   const systemNames = useMemo(
     () => view?.systems.map((s) => s.name) ?? [],
     [view],
