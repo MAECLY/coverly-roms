@@ -776,7 +776,7 @@ pub fn apply_device_both<H: StateHost + Clone>(
     if let Some(view) = &mut state.devices.copying.lock().view {
         (view.task, view.both) = (task, true);
     }
-    let start = || -> Result<Option<(Option<WriteLeave>, Box<BothPlan>)>, IpcError> {
+    let start = || -> Result<(Option<WriteLeave>, bool), IpcError> {
         let leave = match asked {
             Some(asked) => Some(state.accept(&mut db, asked, &stored, said_yes)?),
             None => None,
@@ -786,21 +786,21 @@ pub fn apply_device_both<H: StateHost + Clone>(
         let card = state.ask_path(&db, &stored.id)?;
         let now =
             state.with_plan_query(&db, &device, false, |q| plan_sync(&db, &device, &card, &q))?;
-        let same = now.stamp == plan.copy.stamp;
-        Ok(same.then(|| (leave, Box::new(plan))))
+        Ok((leave, now.stamp == plan.copy.stamp))
     };
-    let started = start().inspect_err(|_| forget_view(state))?;
-    let Some((leave, plan)) = started else {
+    let (leave, same) = start().inspect_err(|_| forget_view(state))?;
+    if !same {
+        drop(leave);
         forget_view(state);
         drop(running);
         return expired(said);
-    };
+    }
     if leave.is_none() && plan.bring.is_empty() {
         // Only answers, and they are kept.
         forget_view(state);
         return Ok(CopyAnswer::Kept);
     }
-    run(running, device, Doing::Both(leave, plan), events);
+    run(running, device, Doing::Both(leave, Box::new(plan)), events);
     Ok(CopyAnswer::Started)
 }
 
