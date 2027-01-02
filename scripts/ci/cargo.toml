@@ -1,0 +1,11 @@
+# Cargo settings of the tests in CI only (`--config scripts/ci/cargo.toml`).
+
+# SQLite, the decoders and the checksums are other people's crates: they are
+# built once, optimized, and come from the cache after that.
+[profile.test.package."*"]
+opt-level = 3
+
+# Hundreds of test programs are linked: with the LLD that comes with Rust, as
+# Rust already does by itself on Linux. Releases keep Microsoft's linker.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
