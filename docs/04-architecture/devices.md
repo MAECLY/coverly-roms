@@ -243,6 +243,11 @@ both.rs        plan_both, keep_answers, then_bring: the two directions at once, 
 `overview.rs` puts the library and every device in one table, from what was last read. It opens no card. The library's games and facts are read once (`view.rs::Library`) and each device is compared with them.
 
 - **«Not there» needs a whole read.** A device that was never read says «Not read». A game that may be there says «May be the same game». One whose files the library has not read yet, or that waits for a comparison, says «Needs comparing». «On no device» leaves all of these out, and says how many games each device may have.
+- **A cut file says nothing about the pair.** `DeviceRow::told` is the status without looking at cuts, and the cells come from it: a cut copy counts as there only when it is known to be that game. What the library has cut is not told in the column of a device.
+- **A pair made by the user counts as there**, with its own state (`by-user`). It proves nothing about the bytes, so it is never «Different» from another copy.
+- **A game without a pair is on its device for certain.** What may not be known is whether the library has it: «Only on devices» takes the ones that are certain and says how many it left out.
+- **An update or DLC without its game in the library** says «Needs comparing» on a device with games of that system, as it may be there beside its game. The library's filter is not offered for that list.
+- **Links that were not followed are told** in the table, in the library's filter and on the command line: what is in them may show as «Not there».
 - **A game is never joined by its name.** One that is only on a device has its own line, and the other cells of that line are empty: nobody knows.
 - **The app keeps one table** (`src-tauri/src/devices_overview.rs`) with a number, its `token`. It is built again when the database file or its journal has changed, and the devices that are out of date are compared first. Pages of two tokens do not go together: the screen then asks again from the top.
 - **The library's filter asks by game**, and not by entry: any revision on the device counts. It is not part of a smart collection.
