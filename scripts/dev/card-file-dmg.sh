@@ -173,12 +173,14 @@ guarded() {
   run=$!
   while kill -0 "$run" 2>/dev/null; do
     if [[ -s "$stuck" ]] || ((SECONDS - began > most)); then
-      pid="$(cat "$stuck" 2>/dev/null || pgrep -P "$run" | head -n 1)"
-      echo "card-file-dmg: stuck after $((SECONDS - began)) s (process ${pid:-?})" >&2
-      tell_stuck "${pid:-$run}" >&2
-      kill -9 ${pid:+"$pid"} "$run" 2>/dev/null || true
+      # A program that was started as it is has no child: then it is the one.
+      pid="$(cat "$stuck" 2>/dev/null || pgrep -P "$run" | head -n 1 || true)"
+      pid="${pid:-$run}"
+      echo "card-file-dmg: stuck after $((SECONDS - began)) s (process $pid)" >&2
+      tell_stuck "$pid" >&2
+      kill -9 "$pid" "$run" 2>/dev/null || true
       sleep 2
-      if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      if kill -0 "$pid" 2>/dev/null; then
         echo "card-file-dmg: process $pid does not end when it is killed" >&2
       fi
       rm -f "$stuck"
