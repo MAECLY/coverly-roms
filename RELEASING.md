@@ -144,13 +144,22 @@ It sets the version in `Cargo.toml` (the only source), `package.json` and
 1. In `CHANGELOG.md`, move the `## [Unreleased]` notes under a new heading
    `## [0.1.0] - YYYY-MM-DD` (today's date) and leave an empty `[Unreleased]`
    above it. The `guard` job refuses a tag without this heading.
-2. `make check` — every gate, as CI runs them.
-3. Commit, tag and push:
+2. `make check` — the gates of CI, on your system.
+3. Commit and push, to `main` or to a `release/**` branch. CI runs there
+   every test on Linux, Windows and macOS (a pull request leaves some to
+   Linux alone). Wait until it is green for that commit:
 
 ```bash
 git commit -am "chore(release): 0.1.0"
+git push origin main
+gh run list --workflow ci.yml --commit "$(git rev-parse HEAD)"
+```
+
+4. Tag that same commit and push the tag:
+
+```bash
 git tag v0.1.0
-git push origin main v0.1.0
+git push origin v0.1.0
 ```
 
 The tag must equal the version exactly, with a leading `v`. A version with a
