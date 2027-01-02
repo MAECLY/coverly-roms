@@ -25,7 +25,7 @@ use super::kept::kept_games;
 use super::lease::StorageLease;
 use super::leave::{hold_to_read, OpenCard};
 use super::may_go::{is_as, same_bytes, Came as Brought, MayGo, Places};
-use super::pairs::{keep_evidence, library_whole, pair_games, ToRead};
+use super::pairs::{keep_evidence, library_whole, pair_games, pass_to, ToRead};
 use super::read::{unix_now, ReadEnv};
 use super::resume::storage_of;
 use super::{real_file, DeviceError, NoWay, Spot};
@@ -1193,6 +1193,14 @@ fn link(
             .map(|(c, fp)| (crate::library::snapshot::rel(&c.target, root), fp))
             .collect();
         let ids: HashSet<&String> = (places.keys().filter_map(|rel| in_library.get(rel))).collect();
+        let beside = (leg.games.iter())
+            .find(|b| b.id == g.id)
+            .and_then(|b| b.beside.as_ref());
+        if let (Some(beside), 1) = (beside, ids.len()) {
+            for new in &ids {
+                pass_to(&tx, &g.id, beside, new)?;
+            }
+        }
         for id in ids {
             let mut all = library_whole(db, id, &read)?;
             let single = only_track(&g.system_id, all.iter().map(|t| &*t.rel_path));

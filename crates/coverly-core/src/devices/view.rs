@@ -1157,26 +1157,38 @@ pub fn decide_games(
             continue;
         }
         out.done += 1;
-        match decision {
-            // It is not there: what goes is the other one.
-            Decision::KeepTheirs if r.device.is_none() => tx
-                .prepare_cached("DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2")?
-                .execute([device_id, id])?,
-            _ => tx
-                .prepare_cached(
-                    "INSERT INTO device_picks (device_id, game_id, take, as_is, beside)
-                       VALUES (?1, ?2, 1, ?3, 1 - ?3)
-                     ON CONFLICT (device_id, game_id) DO UPDATE
-                       SET take = 1, as_is = excluded.as_is, beside = excluded.beside",
-                )?
-                .execute(params![device_id, id, decision == Decision::KeepTheirs])?,
-        };
+        decide_one(&tx, device_id, id, r.device.is_some(), decision)?;
     }
     if let Some(shown) = seen {
         out.seen = Some(now(&shown)?);
     }
     tx.commit()?;
     Ok(out)
+}
+
+/// Writes what the user says of `game`, one to decide.
+pub(super) fn decide_one(
+    tx: &Transaction<'_>,
+    device: &str,
+    game: &str,
+    is_there: bool,
+    decision: Decision,
+) -> Result<(), DeviceError> {
+    match decision {
+        // It is not there: what goes is the other one.
+        Decision::KeepTheirs if !is_there => tx
+            .prepare_cached("DELETE FROM device_picks WHERE device_id = ?1 AND game_id = ?2")?
+            .execute([device, game])?,
+        _ => tx
+            .prepare_cached(
+                "INSERT INTO device_picks (device_id, game_id, take, as_is, beside)
+                   VALUES (?1, ?2, 1, ?3, 1 - ?3)
+                 ON CONFLICT (device_id, game_id) DO UPDATE
+                   SET take = 1, as_is = excluded.as_is, beside = excluded.beside",
+            )?
+            .execute(params![device, game, decision == Decision::KeepTheirs])?,
+    };
+    Ok(())
 }
 
 /// Without accents or capitals.

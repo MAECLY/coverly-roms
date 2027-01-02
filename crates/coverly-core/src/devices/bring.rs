@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use super::choice::{load_rules, Pick};
 use super::compare::{contents, read_whole, same_file, title, SideFile, SideGame};
 use super::evidence::Evidence;
 use super::facts::stamp;
@@ -19,7 +20,7 @@ use super::plan::{is_sheet, only_games, LeftOut};
 use super::read::device_profile;
 use super::view::{matching, DeviceRow, RowsQuery, Status};
 use super::whole::extension;
-use super::{dates, list_dir, real_file, Device, DeviceError, NoWay, PlaceRole};
+use super::{dates, list_dir, real_file, snapshot, Device, DeviceError, NoWay, PlaceRole};
 use crate::consoles::{base_of_title, never_travels};
 use crate::dedupe::saves::{is_save_folder, is_save_name};
 use crate::dedupe::source::NoDats;
@@ -179,6 +180,16 @@ impl Stays {
     }
 }
 
+/// The game of the library that one of the card was beside before it came, and
+/// what the user had said of it for that device.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BesideGame {
+    /// Its id in the library. It stays there as it is.
+    pub game: String,
+    pub by_user: bool,
+    pub pick: Option<Pick>,
+}
+
 /// A game that comes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BroughtGame {
@@ -204,6 +215,9 @@ pub struct BroughtGame {
     pub parts_of: Option<String>,
     /// What stays of it. Of a folder game, it may need it.
     pub stays: Stays,
+    /// It comes beside this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beside: Option<BesideGame>,
 }
 
 /// What goes to one location.
@@ -550,6 +564,8 @@ struct Planner<'a> {
     beside: HashMap<String, Beside>,
     /// The files that stay, each one once.
     stays: BTreeMap<String, Never>,
+    /// What the user said of each game of the library, for this device.
+    picks: HashMap<String, Pick>,
 }
 
 #[derive(Default)]
@@ -569,7 +585,7 @@ pub fn plan_bring(
 ) -> Result<BringPlan, DeviceError> {
     let storage = device.storages.first().ok_or(DeviceError::NotFound)?;
     // The rows and what is planned of them are of one moment.
-    let _snapshot = db.conn().unchecked_transaction()?;
+    let _snapshot = snapshot(db.conn())?;
     let roots: HashMap<String, RootStatus> = (db.roots(q.resolver)?.into_iter())
         .map(|r| (r.id.clone(), r))
         .collect();
@@ -616,6 +632,7 @@ pub fn plan_bring(
         sheets: Sheets::default(),
         beside: HashMap::new(),
         stays: BTreeMap::new(),
+        picks: load_rules(db, &device.id)?.into_picks(),
     };
     planner.learn(&chosen)?;
 
@@ -837,6 +854,11 @@ impl Planner<'_> {
             })
             .map(|mut piece| {
                 (piece.game.incomplete, piece.game.stays) = (incomplete, stays);
+                piece.game.beside = (g.game_id.as_ref()).map(|game| BesideGame {
+                    game: game.clone(),
+                    by_user: g.by_user,
+                    pick: self.picks.get(game).copied(),
+                });
                 (root_id, piece)
             }))
     }
@@ -849,6 +871,9 @@ impl Planner<'_> {
         let cut = row.device.as_ref().is_some_and(|d| d.incomplete);
         if let Some(of) = (row.library.as_ref()).and_then(|l| self.library.get(&l.id)) {
             let there = || (of.root_id.clone(), of.rel_path.clone());
+            // The user wants both, and nobody has to read them to know that they
+            // are two.
+            let wanted = row.status == Status::Changed && self.q.other_name.contains(&g.id);
             let other = match row.status {
                 Status::OtherVersion => false,
                 Status::Incomplete => g.relation.as_deref() != Some("other-version"),
@@ -859,21 +884,25 @@ impl Planner<'_> {
                 return Err(NotBrought::LocationOffline { root_id });
             }
             let same = g.relation.as_deref() == Some("same") && g.proof.as_deref() == Some("full");
-            return match row.status {
-                Status::Unchecked => Err(NotBrought::MayBeThere {
+            let why = match row.status {
+                _ if wanted => None,
+                Status::Unchecked => Some(NotBrought::MayBeThere {
                     file: row.unread_device.clone(),
                 }),
-                _ if !other => Ok(cut),
+                _ if !other => return Ok(cut),
                 _ if same && self.is_as_read(of) => {
                     let (root_id, path) = there();
-                    Err(NotBrought::InLibrary { root_id, path })
+                    Some(NotBrought::InLibrary { root_id, path })
                 }
                 Status::OtherFormat => {
                     let (root_id, path) = there();
-                    Err(NotBrought::OtherFormat { root_id, path })
+                    Some(NotBrought::OtherFormat { root_id, path })
                 }
-                _ => Err(NotBrought::MayBeThere { file: None }),
+                _ => Some(NotBrought::MayBeThere { file: None }),
             };
+            if let Some(why) = why {
+                return Err(why);
+            }
         }
         // Another copy on the card is the one beside it.
         let side = device_side(g, &NoDats);
@@ -1498,6 +1527,7 @@ impl Planner<'_> {
             incomplete: false,
             parts_of: None,
             stays: Stays::default(),
+            beside: None,
         };
         let item = OrganizeItem {
             sources: files.iter().map(|f| PathBuf::from(&f.rel)).collect(),

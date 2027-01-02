@@ -445,7 +445,9 @@ impl From<DeviceError> for IpcError {
             DeviceError::NoTemplate => IpcError::BadRequest("unknown template".into()),
             DeviceError::BadProfile => IpcError::BadRequest("unknown frontend".into()),
             DeviceError::BadFolder(folder) => IpcError::DeviceBadFolder { folder },
-            DeviceError::BadChoice => IpcError::BadRequest("that cannot be chosen".into()),
+            DeviceError::BadChoice | DeviceError::NotOffered { .. } => {
+                IpcError::BadRequest("that cannot be chosen".into())
+            }
             DeviceError::ChoiceChanged => IpcError::DeviceChoiceChanged,
             DeviceError::Working => IpcError::JobRunning,
             DeviceError::Busy { .. } => IpcError::DeviceJobWaiting,

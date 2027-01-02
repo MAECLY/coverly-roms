@@ -10,6 +10,7 @@ use std::sync::atomic::Ordering;
 
 use serde::Serialize;
 
+use super::bring::BesideGame;
 use super::bring_job::{
     check_location, its_storage, rescan, saved, settle, take_one, BringEnv, Shelves,
 };
@@ -18,7 +19,7 @@ use super::journal::paused_job;
 use super::lease::StorageLease;
 use super::leave::{hold_to_read, OpenCard};
 use super::may_go::{Came as Brought, Going, MayGo, Places, Stays};
-use super::pairs::pair_games;
+use super::pairs::{pair_games, pass_back};
 use super::DeviceError;
 use crate::library::import::{ImportCounts, ImportStatus};
 use crate::library::{LibraryDb, LibraryDbError};
@@ -131,10 +132,20 @@ pub fn undo_bring(db: &mut LibraryDb, job: &str, env: &BringEnv) -> Result<Bring
             .collect(),
         shelves: &shelves,
     };
+    let beside: Vec<CameBeside> = (parts.iter())
+        .flat_map(|p| beside_of(env.data_dir, p))
+        .collect();
     let mut out = BringUndo::default();
     for part in &parts {
         run.part(db, part, &mut out)?;
     }
+    let tx = db.conn().unchecked_transaction()?;
+    for g in &beside {
+        if g.targets.iter().all(|t| fs::symlink_metadata(t).is_err()) {
+            pass_back(&tx, &g.id, &g.beside)?;
+        }
+    }
+    tx.commit()?;
     if let Some((device, _)) = &known {
         out.unread |= pair_games(db, device, env.dats).is_err();
     }
@@ -392,6 +403,30 @@ fn at(step: Step, path: &Path) -> Result<(), Broken> {
         Act::Kill => Err(Broken::Kill),
         Act::Fail(e) => Err(Broken::Of(e.into())),
     }
+}
+
+/// A game that came beside another one of the library.
+struct CameBeside {
+    /// Of the game of the card.
+    id: String,
+    beside: BesideGame,
+    targets: Vec<PathBuf>,
+}
+
+/// The ones of `part`, while its journal is there.
+fn beside_of(data_dir: &Path, part: &Part) -> Vec<CameBeside> {
+    let games = saved(data_dir, &part.job).map(|leg| leg.games);
+    (games.unwrap_or_default().into_iter())
+        .filter_map(|g| {
+            let files = part.lines.files.iter().filter(|f| f.item == g.item);
+            Some(CameBeside {
+                id: g.id,
+                beside: g.beside?,
+                targets: files.map(|f| f.target.clone()).collect(),
+            })
+        })
+        .filter(|g| !g.targets.is_empty())
+        .collect()
 }
 
 /// The files of `part` by their games, without what nobody has to look at:

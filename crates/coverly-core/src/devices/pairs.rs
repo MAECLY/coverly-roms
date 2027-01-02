@@ -6,9 +6,12 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 
-use super::choice::{pick_what_is_there, unpick_what_was_there};
+use super::bring::BesideGame;
+use super::choice::{
+    leave_its_place, pick_what_is_there, take_its_place_again, unpick_what_was_there,
+};
 use super::compare::{
     checksums, compare, GamePair, PairHints, PairState, Proof, SideFile, SideGame, Whole,
 };
@@ -515,4 +518,69 @@ pub fn pair_by_hand(
     )?;
     tx.commit()?;
     Ok(())
+}
+
+/// The game `id` of the card is `new` from now on, which came from it, and not
+/// the one it was beside. What the pair is, [`pair_games`] says after it. Once
+/// it is so, doing it again changes nothing that the user said since.
+pub(super) fn pass_to(
+    tx: &Transaction<'_>,
+    id: &str,
+    beside: &BesideGame,
+    new: &str,
+) -> Result<(), DeviceError> {
+    // An update that came into the folder of its game is no other game.
+    if beside.game == new {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE device_games SET game_id = ?2, by_user = 0, proof = NULL, whole = NULL,
+           facts = NULL, relation = 'unsure' WHERE id = ?1 AND game_id = ?3",
+        params![id, new, beside.game],
+    )?;
+    // Somebody may have compared them before this: then it is that one already.
+    let is_it: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM device_games WHERE id = ?1 AND game_id = ?2)",
+        [id, new],
+        |r| r.get(0),
+    )?;
+    if is_it {
+        leave_its_place(tx, &device_of(tx, id)?, beside, new)?;
+    }
+    Ok(())
+}
+
+/// What came of it is not in the library any more: it is beside the one of
+/// before again.
+pub(super) fn pass_back(
+    tx: &Transaction<'_>,
+    id: &str,
+    beside: &BesideGame,
+) -> Result<(), DeviceError> {
+    let is_free: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM device_games g WHERE g.id = ?1 AND NOT EXISTS (
+                          SELECT 1 FROM games o WHERE o.id = g.game_id AND o.missing_since IS NULL))
+            AND EXISTS (SELECT 1 FROM games WHERE id = ?2 AND missing_since IS NULL)",
+        [id, &beside.game],
+        |r| r.get(0),
+    )?;
+    if !is_free {
+        return Ok(());
+    }
+    // Without the user's word, the comparison says it again.
+    tx.execute(
+        "UPDATE device_games SET game_id = iif(?3, ?2, NULL), by_user = ?3, proof = NULL,
+           whole = NULL, facts = NULL, relation = iif(?3, 'unsure', NULL) WHERE id = ?1",
+        params![id, beside.game, beside.by_user],
+    )?;
+    take_its_place_again(tx, &device_of(tx, id)?, beside)
+}
+
+fn device_of(tx: &Transaction<'_>, id: &str) -> Result<String, DeviceError> {
+    Ok(tx.query_row(
+        "SELECT s.device_id FROM device_games g JOIN device_storages s ON s.id = g.storage_id
+         WHERE g.id = ?1",
+        [id],
+        |r| r.get(0),
+    )?)
 }

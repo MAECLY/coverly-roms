@@ -3,6 +3,7 @@
 //! device, not even a date, and only its own places are ever listed.
 
 pub mod answers;
+pub mod both;
 pub mod bring;
 pub mod bring_job;
 pub mod bring_undo;
@@ -72,6 +73,16 @@ use crate::paths::is_plain_name;
 use crate::profiles::{art_is_here, Profile};
 use crate::scan::classify::is_bios_name;
 use crate::write::{is_junk_name, WriteError};
+
+/// One moment for all that is read, when no transaction has it already.
+pub(super) fn snapshot(
+    conn: &rusqlite::Connection,
+) -> Result<Option<rusqlite::Transaction<'_>>, DeviceError> {
+    Ok(match conn.is_autocommit() {
+        true => Some(conn.unchecked_transaction()?),
+        false => None,
+    })
+}
 
 /// A file in the folder of a game that is no part of it: a licence, or what
 /// a system leaves in the folders it shows.
@@ -387,6 +398,9 @@ pub enum DeviceError {
     /// games.
     #[error("that cannot be chosen")]
     BadChoice,
+    /// An answer that is not one of those of that game, by its title.
+    #[error("that is not an answer for {game}")]
+    NotOffered { game: String },
     #[error("the games on screen are no longer those")]
     ChoiceChanged,
     /// A copy to it stopped halfway: it goes on, is undone or is closed first.
