@@ -22,6 +22,7 @@ use coverly_core::devices::{ArtPlace, Device};
 use coverly_core::library::collections::SystemKey;
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
+use coverly_core::write::same_written;
 use serde_json::json;
 
 use crate::device::{device, failure, locations, print_json, rows_now, system_id};
@@ -262,7 +263,8 @@ fn items(db: &LibraryDb, id: &str, args: &PickArgs) -> Result<Said, Failure> {
             let take =
                 yes_or_no(answer).map_err(|_| Failure::usage("--item is PATH=yes or PATH=no"))?;
             let path = path.replace('\\', "/");
-            match there.iter().find(|i| i.rel == path) {
+            let exact = there.iter().find(|i| i.rel == path);
+            match exact.or_else(|| there.iter().find(|i| same_written(&i.rel, &path))) {
                 Some(i) if i.part == ChoicePart::Mods && i.fit != Fit::Goes && take != Take::No => {
                     Err(Failure::usage(format!(
                         "{} stays in the library, as {}",

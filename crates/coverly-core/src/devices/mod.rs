@@ -501,6 +501,18 @@ pub(crate) fn list_dir(root: &Path, rel: &str) -> Result<ReadDir, NoWay> {
     Ok(fs::read_dir(real_dir(root, rel)?)?)
 }
 
+/// Whether the card has `rel` with those very letters: `Two` and `TWO` may
+/// be two files of a Linux card, and are one of a FAT.
+pub(crate) fn is_there_as(root: &Path, rel: &str) -> bool {
+    let mut dir = String::new();
+    rel.split('/').all(|piece| {
+        let found = list_dir(root, &dir)
+            .is_ok_and(|mut all| all.any(|e| e.is_ok_and(|e| e.file_name() == *piece)));
+        dir = listing::join(&dir, piece);
+        found
+    })
+}
+
 /// The regular file `rel` of a device.
 pub(crate) fn real_file(root: &Path, rel: &str) -> Result<(PathBuf, Metadata), NoWay> {
     match way(root, rel)? {

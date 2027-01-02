@@ -1,6 +1,8 @@
 //! Changing the version of the games of a card.
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
+
 use coverly_core::devices::change::{
     change_games, plan_change, resume_change, ChangePlan, ChangeQuery, ChangeReport,
 };
@@ -10,8 +12,14 @@ use coverly_core::devices::DeviceError;
 use coverly_core::profiles::builtin_profiles;
 
 use crate::copying::Copying;
-use crate::devices_fx::tree;
+use crate::devices_fx::{tree, Entry};
 use crate::pair::all;
+
+/// Without what macOS writes on a disk of its own, whenever it wants.
+fn quiet(mut card: BTreeMap<String, Entry>) -> BTreeMap<String, Entry> {
+    card.retain(|name, _| !name.is_empty() && !name.starts_with(".fseventsd"));
+    card
+}
 
 /// Of every game that has a pair in the library. It writes nothing.
 pub fn plan_of(c: &Copying) -> ChangePlan {
@@ -42,9 +50,10 @@ pub fn plan_of(c: &Copying) -> ChangePlan {
         .map(Result::unwrap)
         .collect();
     assert!(!ids.is_empty());
-    let before = (tree(&c.card()), tree(&c.data()));
+    let trees = || (quiet(tree(&c.card())), tree(&c.data()));
+    let before = trees();
     let plan = plan_change(&c.p.f.db, &device, &c.card(), &ids, &q).unwrap();
-    assert_eq!((tree(&c.card()), tree(&c.data())), before);
+    assert_eq!(trees(), before);
     plan
 }
 

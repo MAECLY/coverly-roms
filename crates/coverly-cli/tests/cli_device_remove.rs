@@ -230,15 +230,63 @@ fn a_game_is_said_in_three_ways() {
     assert_eq!(plan["games"][0]["title"], "A");
 }
 
+/// macOS hands out the names of a FAT with their accents apart, and the user
+/// types them together.
+#[test]
+fn a_path_is_found_however_its_accents_are_written() {
+    let c = Cards::new();
+    c.put("Uno", "roms/gba/Poke\u{301}mon Mine.gba", 610);
+    c.json(&["compare", &c.id]);
+    for what in ["remove", "change"] {
+        for name in ["Pok\u{e9}mon Mine", "Poke\u{301}mon Mine"] {
+            let path = format!("roms/gba/{name}.gba");
+            let args = ["device", what, &c.id, "--game", &path];
+            let plan = c.written(&args);
+            let list = if what == "remove" { "games" } else { "left" };
+            assert_eq!(plan[list].as_array().unwrap().len(), 1, "{plan:#}");
+        }
+    }
+}
+
+/// On a Linux card they can be two files. Which one it is cannot be seen.
+#[test]
+fn two_paths_that_look_the_same_ask_for_the_id() {
+    let c = Cards::new();
+    c.put("Uno", "roms/gba/Poke\u{301}mon.gba", 610);
+    c.put("Uno", "roms/gba/Pok\u{e9}mon.gba", 620);
+    let there = std::fs::read_dir(c.card().join("roms/gba")).unwrap();
+    let like = |n: &str| n.starts_with("Pok");
+    let two = there.filter(|e| like(&e.as_ref().unwrap().file_name().to_string_lossy()));
+    // The disk of a Mac takes them for one.
+    if two.count() < 2 {
+        if cfg!(target_os = "linux") {
+            panic!("two files were written, and there is one");
+        }
+        return;
+    }
+    c.json(&["compare", &c.id]);
+    let before = c.names();
+    for name in ["Poke\u{301}mon", "Pok\u{e9}mon"] {
+        let path = format!("roms/gba/{name}.gba");
+        let args = ["device", "remove", &c.id, "--game", &path, "--apply", YES];
+        (c.writes(&args).assert().code(2))
+            .stderr(contains("2 games of the device have the path").and(contains("its id")));
+    }
+    assert_eq!(c.names(), before);
+}
+
 #[test]
 fn reasons_and_wrong_ids_are_said() {
     let c = Cards::new();
     let a = c.game("/A.gba");
-    // One is the same, and of the other it is not known.
-    for game in [&a, &c.game("Comet (Europe).gba")] {
+    let comet = c.game("Comet (Europe).gba");
+    // One is the same, and of the other it is not known until both are read.
+    for (game, why, other) in [
+        (&a, "the same one as in the library", "--check"),
+        (&comet, "compare --check", "read whole"),
+    ] {
         let args = ["device", "change", &c.id, "--game", game];
-        (c.writes(&args).assert().success())
-            .stdout(contains("not known to be another version").and(contains("compare --check")));
+        (c.writes(&args).assert().success()).stdout(contains(why).and(contains(other).not()));
         // It was asked for and is not done.
         let apply = [&args[..], &["--apply", YES]].concat();
         (c.writes(&apply).assert().code(1))
@@ -248,11 +296,23 @@ fn reasons_and_wrong_ids_are_said() {
     // One goes, and the other cannot.
     let zip = c.game("Bolt.zip");
     c.json(&["compare", &c.id, "--check"]);
+    // What was just done is not asked for again.
+    (c.writes(&["device", "change", &c.id, "--game", &comet])
+        .assert()
+        .success())
+    .stdout(contains("both were read whole").and(contains("--check").not()));
+    let own = c.game("Game 00.gba");
+    (c.writes(&["device", "change", &c.id, "--game", &own])
+        .assert()
+        .success())
+    .stdout(contains("no game of the library").and(contains("--check").not()));
     let args = ["device", "change", &c.id, "--game", &zip, "--game", &a];
     (c.writes(&[&args[..], &["--apply", YES]].concat())
         .assert()
         .code(1))
-    .stdout(contains("Changed the version of 1 game").and(contains("not known to be")));
+    .stdout(
+        contains("Changed the version of 1 game").and(contains("the same one as in the library")),
+    );
     for what in ["remove", "change"] {
         // One bad id, and nothing is done to the other.
         let bad = ["device", what, &c.id, "--game", &a, "--game", "nope"];

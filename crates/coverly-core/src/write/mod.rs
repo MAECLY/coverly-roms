@@ -1895,6 +1895,13 @@ fn temp_number(job: &str, name: &str) -> Option<u32> {
     temp_digits(job, name)?.parse().ok()
 }
 
+/// Whether two paths are written the same: macOS hands out names with their
+/// accents apart, and the user types them together. In another case it is
+/// another path.
+pub fn same_written(a: &str, b: &str) -> bool {
+    a.nfc().eq(b.nfc())
+}
+
 /// The key file names are compared by: NFC, lower case. FAT and exFAT
 /// are case-insensitive and macOS hands out decomposed names.
 pub fn name_key(name: &str) -> String {

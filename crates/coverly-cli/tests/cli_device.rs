@@ -795,6 +795,8 @@ fn a_mod_goes_when_it_is_said_by_its_name() {
     let lib = c.path("Library");
     put(&lib, "snes/Quest/Mods/Spanish.ips", &ips(), T);
     put(&lib, "snes/Quest/Mods/Other.bps", &bps(9999, 7), T);
+    // As macOS hands it out of some disks.
+    put(&lib, "snes/Quest/Mods/Espan\u{303}ol.ips", &ips(), T);
     let id = c.choice();
     let quest = c.game(&id, "Quest");
     (c.device(&["rules", &id, "--game", &quest])
@@ -810,12 +812,17 @@ fn a_mod_goes_when_it_is_said_by_its_name() {
     let pick = |item: &str| c.device(&["pick", &id, "--game", &quest, "--item", item]);
     (pick("Mods/Other.bps=yes").assert().code(2)).stderr(contains("another version"));
     (pick("Mods/None.ips=yes").assert().code(2)).stderr(contains("Mods/Spanish.ips"));
+    pick("Mods/Espa\u{f1}ol.ips=no").assert().success();
     pick("Mods/Spanish.ips=yes").assert().success();
     let v = c.json(&["rules", &id, "--game", &quest]);
     let taken: Vec<_> = (v["mods"].as_array().unwrap().iter())
         .map(|m| (m["rel"].as_str().unwrap(), m["take"].as_bool().unwrap()))
         .collect();
-    let want = [("Mods/Other.bps", false), ("Mods/Spanish.ips", true)];
+    let want = [
+        ("Mods/Espan\u{303}ol.ips", false),
+        ("Mods/Other.bps", false),
+        ("Mods/Spanish.ips", true),
+    ];
     assert_eq!(taken, want);
     (c.device(&["sync", &id, "--yes-this-card", "--apply"])
         .assert())

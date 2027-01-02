@@ -135,24 +135,130 @@ jobs:
         timeout-minutes: 30
         run: scripts/dev/card-file-dmg.sh
 
-      # Copies to a device on FAT32 and exFAT images that are pulled out and
-      # give errors. A runner that lacks something fails and says what. Only
-      # the script needs root. The checksums of the file of 4 GB are slow
-      # without optimizing them.
-      - name: Build the tests of device copies on disk images
-        if: runner.os == 'Linux'
+  # Copies to a device on disks of each format, that are pulled out and give
+  # errors (docs/04-architecture/devices.md has the table). The tests are
+  # built once for each system, and each format runs by itself. The checksums
+  # of the file of 4 GB are slow without optimizing them.
+  disk-tests:
+    name: Disk tests, build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        shell: bash
         run: |
           set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache cargo
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-disks-${{ hashFiles('Cargo.lock') }}
+
+      - name: Build the tests of device copies on disk images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/disk-tests"
           cargo test --config 'profile.test.package."*".opt-level=3' \
             -p coverly-core --features test-util --test devices_images \
             --no-run --message-format=json |
             jq -r 'select(.executable != null and .target.name == "devices_images").executable' \
             >"$RUNNER_TEMP/devices-images"
           test -s "$RUNNER_TEMP/devices-images"
+          cp "$(tr -d '\r\n' <"$RUNNER_TEMP/devices-images")" "$RUNNER_TEMP/disk-tests/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: disk-tests-${{ runner.os }}
+          path: ${{ runner.temp }}/disk-tests
+          if-no-files-found: error
+          retention-days: 1
+
+  # A runner that lacks something for a format fails, and says what.
+  disks:
+    name: Device copies (${{ matrix.kind }}, ${{ matrix.os }})
+    needs: disk-tests
+    # One system that does not build does not hide what the other one says.
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, kind: fat32 }
+          - { os: ubuntu-latest, kind: exfat }
+          - { os: ubuntu-latest, kind: ext4 }
+          - { os: ubuntu-latest, kind: btrfs }
+          - { os: ubuntu-latest, kind: xfs }
+          - { os: ubuntu-latest, kind: f2fs }
+          - { os: ubuntu-latest, kind: ntfs3 }
+          - { os: ubuntu-latest, kind: ntfs-3g }
+          - { os: windows-latest, kind: ntfs }
+          - { os: windows-latest, kind: fat32 }
+          - { os: windows-latest, kind: exfat }
+          # FAT32 and exFAT of macOS are in the job of its backend.
+          - { os: macos-latest, kind: hfs+ }
+          - { os: macos-latest, kind: apfs }
+          - { os: macos-latest, kind: apfs-cs }
+    env:
+      COVERLY_IMAGES_KINDS: ${{ matrix.kind }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: disk-tests-${{ runner.os }}
+          path: ${{ runner.temp }}/disk-tests
+
+      # Some formats are in a package of the kernel that the runner may lack.
+      - name: Install the tools of the format
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            dosfstools exfatprogs e2fsprogs btrfs-progs xfsprogs f2fs-tools ntfs-3g
+          for module in f2fs ntfs3; do
+            if [[ "$COVERLY_IMAGES_KINDS" == "$module" ]] && ! modinfo "$module" >/dev/null 2>&1; then
+              sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            fi
+          done
 
       - name: Device copies on disk images
         if: runner.os == 'Linux'
-        timeout-minutes: 15
-        run: >
-          sudo CI=true RUNNER_TEMP="$RUNNER_TEMP" scripts/dev/device-copy-loop.sh
-          "$(cat "$RUNNER_TEMP/devices-images")"
+        run: |
+          chmod +x "$RUNNER_TEMP"/disk-tests/devices_images-*
+          sudo CI=true RUNNER_TEMP="$RUNNER_TEMP" COVERLY_IMAGES_KINDS="$COVERLY_IMAGES_KINDS" \
+            scripts/dev/device-copy-loop.sh "$RUNNER_TEMP"/disk-tests/devices_images-*
+
+      - name: Device copies on disk images (VHD)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $program = (Get-ChildItem "$env:RUNNER_TEMP/disk-tests/devices_images-*.exe").FullName
+          ./scripts/dev/device-copy-vhd.ps1 $program
+
+      - name: Device copies on disk images (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x "$RUNNER_TEMP"/disk-tests/devices_images-*
+          scripts/dev/card-file-dmg.sh --images "$RUNNER_TEMP"/disk-tests/devices_images-*

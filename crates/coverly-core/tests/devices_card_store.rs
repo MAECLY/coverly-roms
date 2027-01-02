@@ -7,17 +7,18 @@ mod devices_fx;
 use std::fs;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use coverly_core::devices::card_format::{CardId, Identity, IndexEntry};
 use coverly_core::devices::card_store::{
-    delete_all, read_copies, set_step_hook, write_identity, write_index, CardFileError, CardStore,
-    DiskCard, Step, Written,
+    delete_all, read_copies, set_read_hook, set_step_hook, write_identity, write_index,
+    CardFileError, CardStore, DiskCard, Step, Written,
 };
 use coverly_core::devices::evidence::Evidence;
 use coverly_core::devices::watch::StorageWatch;
 use coverly_core::devices::Lineage;
 use coverly_core::volumes::testing::FakeResolver;
-use devices_fx::{files, noise, put, tree, Entry, T};
+use devices_fx::{files, noise, put, set_date, tree, Entry, T};
 
 const TODAY: i64 = 20_000;
 const MARK: [u8; 4] = [0x00, 0x05, 0x16, 0x07];
@@ -409,6 +410,53 @@ fn a_copy_of_old_bytes_is_mended_beside_a_good_one() {
     put(&c.path, ".coverly/index-a.coverly", &noise(300), T);
     c.line(Some(&two), 3);
     assert!(c.copies().both);
+}
+
+/// The file of that date gives errors, until it is another one.
+fn with_bad_sectors<R>(f: impl FnOnce() -> R) -> R {
+    set_read_hook(Some(Box::new(|path| {
+        let date = fs::metadata(path)?.modified()?;
+        let is_bad = date == SystemTime::UNIX_EPOCH + Duration::from_secs(T);
+        match is_bad {
+            true => Err(std::io::Error::other("bad sector")),
+            false => Ok(()),
+        }
+    })));
+    let out = f();
+    set_read_hook(None);
+    out
+}
+
+#[test]
+fn a_copy_that_cannot_be_read_is_replaced_beside_a_good_one() {
+    for bad in ["index-a.coverly", "index-b.coverly"] {
+        let c = card();
+        let one = c.line(None, 1);
+        let mut last = c.line(Some(&one), 2);
+        // The one that is left whole is the newest.
+        if bad == "index-b.coverly" {
+            last = c.line(Some(&last), 3);
+        }
+        set_date(&c.path.join(".coverly").join(bad), T);
+        with_bad_sectors(|| {
+            assert!(!c.copies().both, "{bad}");
+            c.line(Some(&last), 4);
+            assert!(c.copies().both, "{bad}");
+        });
+    }
+}
+
+/// With no whole one beside it, nothing says whose it is.
+#[test]
+fn a_copy_that_cannot_be_read_stays_if_it_is_alone() {
+    let c = card();
+    c.line(None, 1);
+    let path = c.path.join(".coverly/index-a.coverly");
+    set_date(&path, T);
+    let before = fs::read(&path).unwrap();
+    let said = with_bad_sectors(|| c.write(None, 2));
+    assert_eq!(said, Err(CardFileError::Failed));
+    assert_eq!(fs::read(&path).unwrap(), before);
 }
 
 #[test]

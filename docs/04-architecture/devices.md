@@ -67,7 +67,7 @@ card_file.rs     the gate, update_card_file, delete_card_file, look_at_card_file
 - **`update_card_file` is the only function that writes on a card**, and `delete_card_file` the only one that deletes. Both go through one gate: the card is recognised by itself or confirmed by the user, it is not the library nor a boot partition, it can be written on, and what is there is Coverly's and not of a later version. Nothing else on the card changes, and with the wish off nothing at all.
 - **It is written after a complete read that the user asked for**: when adding the card with its tick, with «Comparar ahora», or from «Ficha de la tarjeta…». Connecting a card only reads it. If it says the same already, nothing is written.
 - **It is a note, not a proof.** The id is one more clue for `resolve_storage`: two cards with one id, an older copy, or one that went on elsewhere are asked about. A fact it tells holds while the file has the same size and date, and 32 games at random are read each time to check it. A whole-file checksum that another computer read is shown as «Al día, según la ficha de la tarjeta», never as checked.
-- A copy that is damaged is ignored and written again. Anything with that name that Coverly did not make is never touched. No text of the file is shown, logged or put in an error.
+- A copy that is damaged, or that the disk does not read any more, is ignored and written again beside a whole one. Anything with that name that Coverly did not make is never touched. No text of the file is shown, logged or put in an error.
 
 ## What goes on it
 
@@ -162,7 +162,7 @@ finish.rs   read again what the job touched, look at some pieces, update the car
 - **What a bad card did not keep** is told of the games that it still has: after an undo they are read from the journal again (`CopyEnd.not_kept_games`).
 - **The mock answers as Rust does**: the tests of `mockDeviceCopy.test.ts` have the names of the ones in `src-tauri/tests/device_copy.rs`. Change both.
 - **`undo_last` and the undo of other jobs refuse a device job** (`WriteError::DeviceJob`); the app and `coverly undo --job` send it to its own. It does not count as a later job of the library.
-- **Tried on real file systems** by `devices_images.rs`: Linux in CI with [`device-copy-loop.sh`](../../scripts/dev/device-copy-loop.sh), macOS with [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh).
+- **Tried on real file systems** by `devices_images.rs`, on each format of [the table below](#the-formats-of-a-disk).
 
 ## How a game leaves the card
 
@@ -180,10 +180,37 @@ change_back.rs  the undo of a change
 - **Each name that is given on a card is saved with its file** (`save_named`). On a FAT of Linux the new name has neither size nor start until the file itself is synced, and a card pulled out before that has it empty.
 - **What never goes:** licences and keys, BIOS files, saves, states, files of another game, and files that nobody knows. A folder game with such a file stays whole, unless `only_known`. In a folder game, a file that is not as Coverly left it, by its size and date, is read and compared with the one of the library: a console saves there, often without changing a size.
 - **A change has two orders.** With room for both, the new one is written and read back first, and only then the old one goes. If not, or if both are a folder with the same name (`Order::OldFirst`), the old one is kept and set aside first; if the copy fails it gets its name back, or is written again from what is kept.
-- **After a cut** each file is on the card, with its name or set aside, in `devices-kept` or in the library. The tests cut and fail every step of a removal, of a change in both orders and of their undo, and look for each file after it; `devices_images.rs` pulls the card out of real FAT32 and exFAT disks.
+- **After a cut** each file is on the card, with its name or set aside, in `devices-kept` or in the library. The tests cut and fail every step of a removal, of a change in both orders and of their undo, and look for each file after it; `devices_images.rs` pulls out real disks of [each format](#the-formats-of-a-disk).
 - **An undo** deletes only the new version that the job wrote, if it is still the same and the library has it, and never writes over a name that is taken. What it cannot put back is told with its reason, and stays kept.
 - **What is kept is not emptied by itself.** `empty_kept` leaves the only copies unless it is told, and refuses while their job did not end.
 - **`resume_copy` and `undo_copy` refuse these jobs**, and the other way round.
+
+## The formats of a disk
+
+`devices_images.rs` runs by itself on each format in CI (jobs `disk-tests` and `disks`), on image files: [`device-copy-loop.sh`](../../scripts/dev/device-copy-loop.sh) on Linux, [`device-copy-vhd.ps1`](../../scripts/dev/device-copy-vhd.ps1) on Windows and [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh) on macOS. `COVERLY_IMAGES_KINDS` says which ones. A system that lacks a format fails and says what it lacks.
+
+| Format | System | Tried in CI | Not tried |
+| --- | --- | --- | --- |
+| FAT32, exFAT | Linux | All, and a disk that gives errors | |
+| FAT32, exFAT | Windows | All | A disk that gives errors |
+| FAT32, exFAT | macOS | All | A disk that gives errors |
+| ext4, btrfs, XFS, F2FS | Linux | All, a disk that gives errors, and files of another user | btrfs of several disks or with subvolumes |
+| ext4, btrfs, XFS, F2FS | Windows, macOS | | They do not open them without other programs |
+| NTFS (`ntfs3` and `ntfs-3g`) | Linux | All, and a disk that gives errors | `ntfs3` without `force`: it refuses to write on a disk that was pulled out until Windows or `ntfsfix` checks it. A card file that `ntfs3` loses in a pull (below) |
+| NTFS | Windows | All | A disk that gives errors, files of another account |
+| NTFS | macOS | | macOS only reads it: Coverly says that it cannot write on it. Nothing there makes one for a test |
+| HFS+, APFS, APFS that tells capitals apart | macOS | All, and files that may not be written | A disk that gives errors |
+| FAT16, FAT12, UDF, network folders | Any | | Nothing |
+
+«All» is: copy, take off, change for another version, put back; killed at each step; pulled out at each step and gone on; another disk in its place; full; locked; a file of more than 4 GB; names with accents written in both ways, in other capitals, or that Windows refuses; dates; and the room that is left. A pull in Windows is `Dismount-DiskImage` with its files open, which may flush more than a card that is taken out by hand.
+
+- **No test repairs a disk before it is mounted again.** By hand, on Linux, a pulled FAT32 needed `fsck.vfat -a` and a pulled `ntfs3` needed `ntfsfix`. Without it the system may close the disk for writing: Coverly stops, loses nothing, and says to repair it first if it is damaged.
+- **`ntfs3` may leave a card file that cannot be read** (`ESTALE`), and `ntfsfix` does not cure it. Coverly writes it again if the system still finds its name and lets it be deleted, which was not tried on that disk. If not, games are copied, gone on with and undone as always, but each job says that the card's file was not updated. Windows' `chkdsk` was not tried.
+- **Names are compared without capitals and however their accents are written** (`name_key`), also where the disk would take two: a plan writes nothing beside a name that looks the same. To take a game off, two names are one file unless the card has both with those very letters. The same goes for its line in `gamelist.xml`: one in other letters is its own unless the card has a file with them.
+- **What the library calls with `: * ? " < > |` gets `_`** on every format, so that the card can be read anywhere. A disc whose sheet names its tracks so stays in the library (`BadName`).
+- **Only FAT32 has a limit for a file**, 4 GB less one byte. The plan leaves it out (`TooBig`).
+- **A date is the same within two seconds**, which is what FAT keeps.
+- **Who a file is of, and its permissions, are not kept**: what comes back after an undo is of whoever uses Coverly.
 
 ## The folders a frontend reads
 

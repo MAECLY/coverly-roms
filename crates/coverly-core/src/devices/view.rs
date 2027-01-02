@@ -198,6 +198,10 @@ pub struct DeviceRow {
     pub proof: Option<Proof>,
     /// Both sides are known to be whole.
     pub whole: bool,
+    /// Every file of both sides was read to its end: checking them again
+    /// says nothing new.
+    #[serde(skip)]
+    pub all_read: bool,
     /// When the files of the device were read (Unix seconds).
     pub read_at: Option<i64>,
     /// Another computer read one of them, and wrote it on the card.
@@ -601,6 +605,7 @@ pub(super) fn matching(
             unread_device: unread(own),
             proof: (k.proof.as_deref().filter(|_| k.holds)).and_then(Proof::parse),
             whole: whole == "yes",
+            all_read: lib.is_some_and(|l| !l.in_part) && !k.side.in_part,
             read_at: None,
             from_card: false,
             system_id: k.side.system.clone(),
@@ -654,6 +659,7 @@ pub(super) fn matching(
             unread_device: unread(theirs),
             proof: None,
             whole: false,
+            all_read: false,
             read_at: None,
             from_card: false,
             system_id: lib.system.clone(),

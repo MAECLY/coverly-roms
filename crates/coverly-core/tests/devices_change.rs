@@ -30,7 +30,7 @@ use coverly_core::devices::plan::LeftOut;
 use coverly_core::devices::put_back::{undo_removal, BackWhy, NewWhy};
 use coverly_core::devices::removal::NotOut;
 use devices_fx::{noise, put, tree, T};
-use removing::{contents, kept, look, nothing_is_lost, rest};
+use removing::{contents, kept, look, nothing_is_lost, rest, tells_capitals};
 
 const OLD: &str = "roms/snes/Game (USA).sfc";
 const NEW: &str = "roms/snes/Game (USA) (Rev 1).sfc";
@@ -656,6 +656,31 @@ fn the_cover_of_the_new_one_goes_with_it() {
     let undone = undo(&mut c);
     assert_eq!(undone.back.len(), 2, "{undone:#?}");
     assert!(files(&c) == before, "{:?}", files(&c).keys());
+}
+
+/// A game that differs only in its capitals stays, and so does what the
+/// console knew of it.
+#[test]
+fn what_the_console_knew_of_a_twin_stays_with_it() {
+    const TWIN: &str = "roms/snes/GAME (USA).sfc";
+    let mut c = two();
+    if !tells_capitals(&c) {
+        return;
+    }
+    put(&c.card(), TWIN, &noise(OLD_SIZE + 1), T);
+    look(&mut c);
+    let apart = "UPDATE device_games SET game_id = NULL, relation = NULL WHERE rel_path = ?1";
+    assert_eq!(c.p.f.db.conn().execute(apart, [OLD]).unwrap(), 1);
+    pair_as(&c, TWIN, "other-version");
+    let report = change(&mut c);
+    assert_eq!((report.changed.len(), report.lists_failed.len()), (1, 0));
+    let there = names(&c);
+    assert!(there.contains(&OLD.to_string()) && !there.contains(&TWIN.to_string()));
+    let list = || std::fs::read_to_string(c.card().join(LIST)).unwrap();
+    assert_eq!(list(), LINES);
+    assert!(undo(&mut c).stays.is_empty());
+    assert!(names(&c).contains(&TWIN.to_string()));
+    assert_eq!(std::fs::read_to_string(c.card().join(LIST)).unwrap(), LINES);
 }
 
 /// The console wrote in its list since: what it wrote stays.

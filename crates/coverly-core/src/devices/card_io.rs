@@ -145,7 +145,30 @@ pub(super) fn read_piece(
     };
     let mut file = open(path).map_err(Broke::From)?;
     file.seek(io::SeekFrom::Start(at)).map_err(Broke::From)?;
-    pour(&mut (&mut file).take(len), None, cancel, &mut |_| Ok(()))
+    pour(
+        &mut Piece { file, left: len },
+        None,
+        cancel,
+        &mut |_| Ok(()),
+    )
+}
+
+/// What is left to read of a piece. It always asks for whole blocks, also when
+/// the file ends before the piece does: Windows refuses anything else.
+struct Piece {
+    file: File,
+    left: u64,
+}
+
+impl Read for Piece {
+    fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
+        let ask = self.left.next_multiple_of(BLOCK as u64);
+        let most = ask.min(to.len() as u64) as usize;
+        let n = self.file.read(&mut to[..most])? as u64;
+        let of_piece = n.min(self.left);
+        self.left -= of_piece;
+        Ok(of_piece as usize)
+    }
 }
 
 /// Makes a file that must not exist, and that is not kept in memory.
@@ -219,5 +242,24 @@ mod tests {
         );
         let stop = AtomicBool::new(true);
         assert!(matches!(read_back(&path, &stop), Err(Broke::Stopped)));
+    }
+
+    /// Windows refuses a read past its memory that is not of whole blocks.
+    #[test]
+    fn the_end_of_a_file_is_read_as_a_piece() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (path, go) = (tmp.path().join("a"), AtomicBool::new(false));
+        let piece = CHUNK * 4;
+        for size in [74, CHUNK, CHUNK * 3 + 777, piece - 1, piece, piece + 777] {
+            let bytes: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
+            std::fs::write(&path, &bytes).unwrap();
+            for at in (0..size).step_by(piece) {
+                let own = Sums::of(&bytes[at..size.min(at + piece)]);
+                for past_memory in [true, false] {
+                    let read = read_piece(&path, at as u64, piece as u64, past_memory, &go);
+                    assert_eq!(read.unwrap(), own, "{size} from {at}");
+                }
+            }
+        }
     }
 }

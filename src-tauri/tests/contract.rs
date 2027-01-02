@@ -5092,6 +5092,7 @@ fn device_samples() -> Value {
             status,
             proof,
             whole: status == Status::Same,
+            all_read: false,
             read_at: Some(1_700_000_000),
             from_card: proof == Some(Proof::Prefix),
             system_id: "gba".into(),
