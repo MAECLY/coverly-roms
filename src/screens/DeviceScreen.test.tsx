@@ -299,7 +299,9 @@ describe('what it says of the device', () => {
       rows: only({}, (r) => r.status === 'only-device'),
     });
     expect(
-      await screen.findByText('Tu biblioteca todavía no tiene juegos.'),
+      await screen.findByText(
+        'Tu biblioteca no tiene juegos. Puedes traer los de Mi Anbernic.',
+      ),
     ).toBeInTheDocument();
   });
 

@@ -1,4 +1,9 @@
-import type { DeviceCopyEnd, DeviceCopyPlan, LeftGame } from '@/ipc/types';
+import type {
+  BringPlace,
+  DeviceCopyEnd,
+  DeviceCopyPlan,
+  LeftGame,
+} from '@/ipc/types';
 
 export interface CopyGroup {
   system: string;
@@ -64,3 +69,7 @@ export const undoneOf = (e: DeviceCopyEnd): number =>
   e.waiting.length +
   e.in_use.length +
   e.partly.length;
+
+/** What comes does not fit there. */
+export const isShort = ({ free, needed }: BringPlace): boolean =>
+  free !== null && free < needed;

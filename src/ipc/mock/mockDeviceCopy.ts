@@ -15,7 +15,7 @@ import type {
   LeftGame,
   PictureTally,
 } from '../deviceCopyTypes';
-import type { JobHistoryItem } from '../types';
+import type { JobHistoryItem, OrganizeUndoView } from '../types';
 import type {
   DeviceCard,
   DeviceRow,
@@ -75,7 +75,11 @@ export type MockDeviceCopyApi = Pick<
   | 'onDeviceCopy'
 > &
   MockDeviceOutApi &
-  MockDeviceBringApi & { copyHistory(): JobHistoryItem[] };
+  MockDeviceBringApi & {
+    copyHistory(): JobHistoryItem[];
+    /** Of the jobs that the history undoes by itself. */
+    undoBrought(job: string): Promise<OrganizeUndoView> | null;
+  };
 
 export interface MockCopyHost {
   scenario: string;
@@ -665,6 +669,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
   return {
     ...out.api,
     ...bring.api,
+    undoBrought: (job) => (bring.isMine(job) ? bring.undoHere() : null),
     copyHistory() {
       const of = job ?? past;
       const others = [...bring.history(), ...out.history()];
@@ -786,7 +791,8 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
             ),
     async closeDeviceJob(asked) {
       await host.tick();
-      if (out.isMine(asked)) out.finish();
+      if (bring.isMine(asked)) bring.finish();
+      else if (out.isMine(asked)) out.finish();
       else {
         mine(asked);
         past = job ?? past;

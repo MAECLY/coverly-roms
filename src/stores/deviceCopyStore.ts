@@ -9,11 +9,14 @@ import { create } from 'zustand';
 import { getBackend, type Backend } from '@/ipc/backend';
 import { toBackendError, type BackendError } from '@/ipc/errors';
 import type {
+  BackQuestion,
+  DeviceBringGames,
   DeviceCopyAnswer,
   DeviceCopyPlan,
   DeviceCopyQuestion,
   DeviceCopyView,
   DeviceDecision,
+  DeviceImport,
   DeviceOutAnswer,
   DeviceOutGames,
   DeviceRemoval,
@@ -22,6 +25,7 @@ import type {
 } from '@/ipc/types';
 
 import { useDevicesStore } from './devicesStore';
+import { useMyLibraryStore } from './myLibraryStore';
 
 export type JobGoes = 'on' | 'back';
 
@@ -32,14 +36,23 @@ export interface JobAsk {
   onlyWhatMatches: boolean;
   /** «Is it this card?» */
   question: { token: string; ask: DeviceCopyQuestion } | null;
+  /** What its undo takes out of the library. */
+  back: { token: string; ask: BackQuestion } | null;
   /** Few of its files are there. */
   notHere: { there: number; of: number } | null;
 }
 
-/** The games that would leave the card, or change their version. */
+/** The games that would leave the card, change their version or come to the
+ * library. */
 export type OutList =
   | { task: 'remove'; of: DeviceOutGames; view: DeviceRemoval }
-  | { task: 'change'; of: { games: string[] }; view: DeviceVersionChange };
+  | { task: 'change'; of: { games: string[] }; view: DeviceVersionChange }
+  | { task: 'bring'; of: DeviceBringGames; view: DeviceImport };
+/** The same, before its list comes. */
+type OutAsked =
+  | { task: 'remove'; of: DeviceOutGames }
+  | { task: 'change'; of: { games: string[] } }
+  | { task: 'bring'; of: DeviceBringGames };
 
 /** What is not the same as in the list that was shown before. */
 export interface ListChange {
@@ -80,6 +93,16 @@ interface DeviceCopyState {
   remove(id: string, of: DeviceOutGames): Promise<void>;
   /** What changing them for the library's version would do. */
   change(id: string, games: string[]): Promise<void>;
+  /** What bringing those games to the library would do. */
+  bring(id: string, of: DeviceBringGames): Promise<void>;
+  /** That game comes too, although it seems cut; or with another name. */
+  bringToo(
+    how: 'also_incomplete' | 'other_name',
+    game: string,
+    on: boolean,
+  ): Promise<void>;
+  /** The same list again, as it is now. */
+  lookAgain(): Promise<void>;
   /** Of the folders with files that nobody knows, what is known goes too. */
   onlyKnown(on: boolean): Promise<void>;
   /** The panel, with what there is to show. */
@@ -144,9 +167,13 @@ export const listChange = (
 
 /** The games of a list, by their ids on the device. */
 export const outIds = (out: OutList): string[] =>
-  out.task === 'remove'
-    ? out.view.plan.games.map((g) => g.id)
-    : out.view.plan.changes.map((c) => c.out.id);
+  out.task === 'change'
+    ? out.view.plan.changes.map((c) => c.out.id)
+    : out.view.plan.games.map((g) => g.id);
+
+/** «Is it this card?», of a list that writes on it. */
+export const questionOf = (out: OutList): DeviceCopyQuestion | null =>
+  out.task === 'bring' ? null : out.view.question;
 
 function changeOf(before: string[], now: string[]): ListChange {
   const had = new Set(before);
@@ -192,17 +219,24 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       (plan) => set({ ...NO_LIST, plan }),
     );
 
-  const listOut = (b: Backend, id: string, out: Omit<OutList, 'view'>) =>
-    out.task === 'remove'
-      ? b
-          .planDeviceRemoval(id, out.of)
-          .then((view): OutList => ({ task: 'remove', of: out.of, view }))
-      : b.planDeviceChange(id, out.of.games ?? []).then((view): OutList => ({
-          task: 'change',
-          of: { games: out.of.games ?? [] },
-          view,
-        }));
-  async function openOut(id: string, asked: Omit<OutList, 'view'>) {
+  async function listOut(
+    b: Backend,
+    id: string,
+    asked: OutAsked,
+  ): Promise<OutList> {
+    switch (asked.task) {
+      case 'remove':
+        return { ...asked, view: await b.planDeviceRemoval(id, asked.of) };
+      case 'change':
+        return {
+          ...asked,
+          view: await b.planDeviceChange(id, asked.of.games),
+        };
+      case 'bring':
+        return { ...asked, view: await b.planDeviceImport(id, asked.of) };
+    }
+  }
+  async function openOut(id: string, asked: OutAsked) {
     const { view } = get();
     set({ ...NO_LIST, id, task: asked.task, error: null, ejected: null });
     if (view && view.state !== 'ended') return;
@@ -252,6 +286,10 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
           notHere: null,
         },
       });
+    else if (ask && answer.kind === 'ask-back')
+      set({
+        ask: { ...ask, back: { token: answer.token, ask: answer.question } },
+      });
     else if (ask && answer.kind === 'not-done-here')
       set({
         ask: {
@@ -266,7 +304,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     run((b) => {
       const request = {
         job: ask.job,
-        token: ask.question?.token ?? null,
+        token: ask.question?.token ?? ask.back?.token ?? null,
         only_what_matches: ask.onlyWhatMatches,
       };
       return ask.goes === 'on'
@@ -283,6 +321,8 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
         set({ view, ...(ended && { stopping: false }) });
         if (ended && useDevicesStore.getState().id === view.id)
           void useDevicesStore.getState().refresh();
+        // It has other games now.
+        if (ended && view.end?.bring) void useMyLibraryStore.getState().load();
       });
       // One that is connected again is not to be taken out as it is.
       const since = (s: ReturnType<typeof useDevicesStore.getState>) => {
@@ -325,6 +365,29 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     },
     remove: (id, of) => openOut(id, { task: 'remove', of }),
     change: (id, games) => openOut(id, { task: 'change', of: { games } }),
+    bring: (id, of) => openOut(id, { task: 'bring', of }),
+    async bringToo(how, game, on) {
+      const { id, out } = get();
+      if (id === null || out?.task !== 'bring') return;
+      const others = (out.of[how] ?? []).filter((g) => g !== game);
+      const of = { ...out.of, [how]: on ? [...others, game] : others };
+      // The tick is there at once, and only the last list counts.
+      set({ out: { ...out, of } });
+      const done = await run(
+        (b) => listOut(b, id, { task: 'bring', of }),
+        (now) => set({ ...NO_LIST, out: now }),
+      );
+      // Without its list, the tick is not true.
+      if (!done && get().out?.of === of) set({ out });
+    },
+    async lookAgain() {
+      const { id, out } = get();
+      if (id === null || !out) return;
+      await run(
+        (b) => listOut(b, id, out),
+        (now) => set({ ...NO_LIST, out: now }),
+      );
+    },
     async onlyKnown(on) {
       const { id, out, busy } = get();
       if (id === null || out?.task !== 'remove' || busy) return;
@@ -366,6 +429,12 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
           (a) =>
             answeredOut(a, (view) => ({ task: 'change', of: out.of, view })),
         );
+      if (out?.task === 'bring')
+        await run(
+          (b) => b.applyDeviceImport(id, out.view.token, large),
+          (a) =>
+            answeredOut(a, (view) => ({ task: 'bring', of: out.of, view })),
+        );
       if (!plan) return;
       await run(
         (b) => b.applyDeviceSync(id, plan.token, saidYes, large),
@@ -382,7 +451,14 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     },
     async go(id, goes, job, { onlyWhatMatches = false, task } = {}) {
       if (get().busy) return;
-      const ask = { goes, job, onlyWhatMatches, question: null, notHere: null };
+      const ask = {
+        goes,
+        job,
+        onlyWhatMatches,
+        question: null,
+        back: null,
+        notHere: null,
+      };
       set((s) => ({
         ...NO_LIST,
         id,
@@ -394,7 +470,7 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
     },
     async goSure() {
       const { ask, busy } = get();
-      if (ask?.question && !busy) await goWith(ask);
+      if ((ask?.question || ask?.back) && !busy) await goWith(ask);
     },
     async finishJob(job) {
       await run(

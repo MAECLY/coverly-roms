@@ -4,9 +4,10 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { LocaleContext } from '@/i18n/core';
 import { useT, type TFunction } from '@/i18n/useT';
-import { errorKey, type BackendError } from '@/ipc/errors';
+import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import type {
   BackWhy,
+  BringEnd,
   ChangeWhy,
   CopyWhy,
   DeviceCard,
@@ -19,7 +20,8 @@ import { useDeviceCopyStore, type JobGoes } from '@/stores/deviceCopyStore';
 import { useMyLibraryStore } from '@/stores/myLibraryStore';
 import { useNavStore } from '@/stores/navStore';
 
-import { closeHint } from './copyText';
+import { BringLeft, UndoBrought } from './BringEnd';
+import { bringNext, closeHint } from './copyText';
 import { Games, Listed } from './Listed';
 
 const store = () => useDeviceCopyStore.getState();
@@ -96,13 +98,15 @@ export function JobButtons({
   primary = false,
 }: {
   device: DeviceCard;
-  job: DeviceJob & { task: CardTask };
+  job: DeviceJob;
   primary?: boolean;
 }): JSX.Element {
   const t = useT();
   const busy = useDeviceCopyStore((s) => s.busy);
   const say = (key: string) => t(`devices.copy.${key}`);
   const can = device.state === 'connected' && !busy;
+  // What came is undone without the device too.
+  const canBack = job.task === 'bring' ? !busy : can;
   const go = (goes: JobGoes) =>
     void store().go(device.id, goes, job.job, { task: job.task });
   return (
@@ -120,7 +124,7 @@ export function JobButtons({
       <Button
         size="sm"
         variant={primary && job.undoing ? 'primary' : 'outline'}
-        disabled={!can}
+        disabled={!canBack}
         onClick={() => go('back')}
       >
         {say(job.undoing ? 'undoRest' : 'undo')}
@@ -145,11 +149,16 @@ export function JobWaits({ device }: { device: DeviceCard }): JSX.Element {
   const left = job.pictures_left;
   const far = { done: n(job.done), of: n(job.of) };
   const key = job.undoing ? 'waitingUndo' : 'waiting';
-  // It wrote nothing on the card, and it is not one of its jobs.
+  // Not one of the jobs that write on the card.
   if (task === 'bring')
     return (
       <div className="device-question">
-        <p>{t(`devices.bring.${key}${job.of === 0 ? 'Unread' : ''}`, far)}</p>
+        <p>
+          {t(`devices.bring.${key}${job.of === 0 ? 'Unread' : ''}`, far)}{' '}
+          {device.path === null && !job.undoing && t('devices.copy.next.card')}
+        </p>
+        <JobButtons device={device} job={{ ...job, task }} />
+        <p className="device-note">{closeHint(t, task)}</p>
       </div>
     );
   const out = task === 'copy' ? null : task;
@@ -262,7 +271,107 @@ const KEPT: Partial<Record<CopyWhy, string>> = {
 };
 
 /** How it ended, and what can be done now. Its sentence is the panel's. */
-export function CopyEnd({
+export function CopyEnd(props: {
+  view: DeviceCopyView;
+  device: DeviceCard;
+}): JSX.Element | null {
+  const { end } = props.view;
+  if (end?.task === 'bring')
+    return end.bring && <BroughtEnd {...props} end={end.bring} />;
+  return <CardEnd {...props} />;
+}
+
+/** The same, when all there is came to the library or left it. */
+function BroughtEnd({
+  view,
+  device,
+  end,
+}: {
+  view: DeviceCopyView;
+  device: DeviceCard;
+  end: BringEnd;
+}): JSX.Element {
+  const t = useT();
+  const busy = useDeviceCopyStore((s) => s.busy);
+  const ejected = useDeviceCopyStore((s) => s.ejected === view.id);
+  const error = useDeviceCopyStore((s) => s.error);
+  const [details, setDetails] = useState(false);
+  const say = (key: string) => t(`devices.copy.${key}`);
+  const next = bringNext(end);
+  const undoing = view.kind === 'undo';
+  const there = device.state === 'connected';
+  const job = end.jobs.at(-1);
+  // A disk, or the device, was away: when it is back, the rest can go.
+  const again = undoing && (end.back?.waits.length ?? 0) > 0;
+  return (
+    <>
+      {next && <p className="m-0">{t(next)}</p>}
+      <BringLeft end={end} device={device} />
+      {end.error && <CopyRefusal error={toBackendError(end.error)} />}
+      {ejected && <Alert variant="success">{say('ejected')}</Alert>}
+      {error && <CopyRefusal error={error} />}
+      {end.paused && job ? (
+        <>
+          <JobButtons
+            device={device}
+            primary
+            job={{
+              job,
+              task: 'bring',
+              done: end.done.length,
+              of: end.of,
+              undoing: false,
+              pictures: false,
+              pictures_left: 0,
+            }}
+          />
+          <p className="device-note">{closeHint(t, 'bring')}</p>
+        </>
+      ) : (
+        <div className="device-question__answers">
+          {again && job && (
+            <Button
+              disabled={busy}
+              onClick={() =>
+                void store().go(device.id, 'back', job, { task: 'bring' })
+              }
+            >
+              {say('undoAgain')}
+            </Button>
+          )}
+          {!ejected && !undoing && error?.code !== 'device-disk-stays' && (
+            <Button
+              variant="primary"
+              disabled={busy || !there}
+              onClick={() => void store().eject(device.id)}
+            >
+              {say(busy ? 'ejecting' : 'eject')}
+            </Button>
+          )}
+          <UndoBrought device={device} end={end} label={say('undo')} />
+          {end.done.length > 0 && (
+            <Button
+              variant="ghost"
+              aria-expanded={details}
+              onClick={() => setDetails((v) => !v)}
+            >
+              {say(details ? 'hide' : 'details')}
+            </Button>
+          )}
+        </div>
+      )}
+      {details && (
+        <Games
+          label={t('devices.bring.list')}
+          items={end.done}
+          row={(g) => <span className="truncate">{g}</span>}
+        />
+      )}
+    </>
+  );
+}
+
+function CardEnd({
   view,
   device,
 }: {

@@ -89,7 +89,14 @@ export function CompareTable({
   const list = useRef<HTMLDivElement>(null);
   const margin = useScrollMargin(list, scroller);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [cursor, setCursor] = useState(0);
+  const [cursor, setCursor] = useState(() => {
+    // Back from a panel, in the same row; what came has an id here too.
+    const { at } = useDevicesStore.getState();
+    const is = (r: DeviceRow) =>
+      (at?.device != null && r.device?.id === at.device) ||
+      (at?.library != null && r.library?.id === at.library);
+    return at ? Math.max(0, rows.rows.findIndex(is)) : 0;
+  });
   /** Where a range starts: a game, as the rows may move. */
   const anchor = useRef<string | null>(null);
   const games = rows.rows;
@@ -128,6 +135,28 @@ export function CompareTable({
   useEffect(() => {
     if (pending) void more();
   }, [pending, games.length, more]);
+
+  const left = useRef<DeviceRow | undefined>(undefined);
+  useEffect(() => {
+    left.current = games[active];
+  });
+  useEffect(() => {
+    const first = useDevicesStore.getState().at ? cursor : 0;
+    if (first > 0) virtualizer.scrollToIndex(first, { align: 'center' });
+    return () => {
+      const { id, rows: open } = useDevicesStore.getState();
+      const row = left.current;
+      // The one of another device is no place to go back to.
+      if (row && open && open.id === id)
+        useDevicesStore.setState({
+          at: {
+            library: row.library?.id ?? null,
+            device: row.device?.id ?? null,
+          },
+        });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it comes and when it goes
+  }, []);
 
   function toggle(index: number) {
     const key = keyOf(games[index]!);

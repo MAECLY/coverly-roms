@@ -10,8 +10,8 @@ import { useNavStore } from '@/stores/navStore';
 
 import { copiedText } from './copyText';
 
-/** Of a copy to a device: it goes on, back, or is done with. Which card it
- * is, is asked on the screen of the device. */
+/** Of a copy to a device, or of what came from it: it goes on, back, or is
+ * done with. Which card it is, is asked on the screen of the device. */
 export function CopyHistory({
   job: h,
   disabled,
@@ -39,9 +39,10 @@ export function CopyHistory({
   const running = useDeviceCopyStore(
     (s) => s.view !== null && s.view.state !== 'ended',
   );
-  // An import goes on and back by its own way.
   const { task } = h.device;
-  if (h.undone || task === 'bring') return null;
+  const brought = task === 'bring';
+  // One of a device that was forgotten is undone by the history itself.
+  if (h.undone || (brought && id === null)) return null;
   const label = (key: string) =>
     `${t(`devices.copy.${key}`)}: ${copiedText(t, h.device, locale)}`;
   const go = (goes: JobGoes) => {
@@ -52,6 +53,8 @@ export function CopyHistory({
   const undo = undoing ? 'undoRest' : 'undo';
   const off = disabled || busy || running;
   const can = there && !off;
+  // What came leaves the library also without the device.
+  const canBack = brought ? !off : can;
   return (
     <span className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="flex flex-wrap gap-1">
@@ -67,7 +70,7 @@ export function CopyHistory({
         )}
         <Button
           size="sm"
-          disabled={!can}
+          disabled={!canBack}
           aria-label={label(undo)}
           onClick={() => go('back')}
         >
@@ -91,11 +94,12 @@ export function CopyHistory({
           {t('devices.copy.notKept')}
         </span>
       )}
-      {known && !there && !running && (
+      {known && !there && !running && !(brought && h.complete) && (
         <span className="text-caption text-cr-text-secondary">
-          {t(`jobs.${id === null ? 'copiedForgotten' : 'copiedAway'}`, {
-            name,
-          })}
+          {t(
+            `jobs.${id === null ? 'copiedForgotten' : brought ? 'broughtAway' : 'copiedAway'}`,
+            { name },
+          )}
         </span>
       )}
     </span>

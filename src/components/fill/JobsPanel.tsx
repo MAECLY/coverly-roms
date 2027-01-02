@@ -38,6 +38,7 @@ import { useT } from '@/i18n/useT';
 import { getBackend } from '@/ipc/backend';
 import { errorKey, toBackendError, type BackendError } from '@/ipc/errors';
 import type {
+  BroughtBack,
   ExportFormat,
   JobHistoryItem,
   JobItemView,
@@ -45,6 +46,7 @@ import type {
   AskedId,
   StructureUndo,
 } from '@/ipc/types';
+import { BroughtOut } from '@/components/devices/copy/BringEnd';
 import { CopyHistory } from '@/components/devices/copy/CopyHistory';
 import { copiedText } from '@/components/devices/copy/copyText';
 import { foldHistory, type HistoryRow } from '@/lib/jobHistory';
@@ -123,6 +125,8 @@ export function JobsPanel({
     done: { restored: number; modified: number } | null;
     /** Copies a dedupe undo could not bring back from the Trash. */
     lost: string[];
+    /** What had come from a device, and left with it. */
+    brought?: BroughtBack[] | undefined;
     error: BackendError | null;
   } | null>(null);
   /** «Deshacer las carpetas creadas» of a structure row, by job. */
@@ -331,6 +335,7 @@ export function JobsPanel({
           history.find((h) => h.job === job)?.kind === 'dedupe'
             ? result.report.flatMap((r) => r.archive_lost)
             : [],
+        brought: result.brought,
         error: null,
       });
       await loadHistory();
@@ -383,6 +388,7 @@ export function JobsPanel({
         ? t(`jobs.extrasUndo.${part}Of`, { game: h.game, date })
         : t(`jobs.extrasUndo.${part}`, { date });
     if (h.kind === 'covers') return t(`jobs.coversUndo.${part}`, { date });
+    if (h.kind === 'bring') return t(`jobs.broughtUndo.${part}`, { date });
     if (part === 'label')
       return t(
         h.kind === 'dedupe'
@@ -840,7 +846,8 @@ export function JobsPanel({
                       {h.kind !== 'fill' &&
                         h.kind !== 'structure' &&
                         h.kind !== 'device' &&
-                        h.kind !== 'bring' &&
+                        // The one of a device is undone below.
+                        (h.kind !== 'bring' || h.device?.id === null) &&
                         !h.undone &&
                         h.undoable && (
                           <AlertDialog
@@ -866,7 +873,11 @@ export function JobsPanel({
                                   {undoText(h, 'title')}
                                 </AlertDialogTitle>
                                 <AlertDialogDescription>
-                                  {t('jobs.organizeUndo.confirm')}
+                                  {t(
+                                    h.kind === 'bring'
+                                      ? 'jobs.broughtUndo.confirm'
+                                      : 'jobs.organizeUndo.confirm',
+                                  )}
                                 </AlertDialogDescription>
                               </AlertDialogHeader>
                               <AlertDialogFooter>
@@ -880,7 +891,7 @@ export function JobsPanel({
                                     void undoOrganize(h.job, false)
                                   }
                                 >
-                                  {h.entries > 0
+                                  {h.entries > 0 && h.kind !== 'bring'
                                     ? t(
                                         h.kind === 'dedupe'
                                           ? 'dedupe.undo.action'
@@ -917,6 +928,9 @@ export function JobsPanel({
                 : t(errorKey(error.code), { detail: error.detail ?? '' })}
             </Alert>
           )}
+          {organizeUndo?.brought?.map((back, at) => (
+            <BroughtOut key={at} back={back} />
+          ))}
           {organizeUndo?.done && (
             <Alert variant="success">
               <p className="m-0 tabular-nums">

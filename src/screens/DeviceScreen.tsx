@@ -69,6 +69,7 @@ import { answerQuestion } from '@/stores/answerQuestion';
 import {
   NO_FILTER,
   useDevicesStore,
+  type DevicePick,
   type ReadProgress,
 } from '@/stores/devicesStore';
 import { useLibraryStore } from '@/stores/libraryStore';
@@ -86,6 +87,12 @@ const SECTIONS: readonly DeviceSection[] = [
   'folders',
   'systems',
 ];
+
+const DOING = {
+  copy: 'copying',
+  remove: 'removing',
+  change: 'changing',
+} as const;
 
 const startOf = (id: string): ReadProgress => ({
   id,
@@ -124,11 +131,11 @@ export function DeviceScreen(): JSX.Element {
   );
   const copying = useDeviceCopyStore((s) => s.view?.id === id) && running;
   // What is undone is written on the card again.
-  const task = useDeviceCopyStore((s) =>
-    s.view?.kind === 'undo' ? 'copy' : s.view?.task,
-  );
-  const doing =
-    task === 'remove' ? 'removing' : task === 'change' ? 'changing' : 'copying';
+  const doing = useDeviceCopyStore((s) => {
+    const back = s.view?.kind === 'undo';
+    if (s.view?.task === 'bring') return back ? 'bringBack' : 'bringing';
+    return DOING[back ? 'copy' : (s.view?.task ?? 'copy')];
+  });
   const copyView = useDeviceCopyStore((s) => s.view !== null);
   const asking = useDeviceCopyStore((s) => s.busy);
   const copyPanel = copyOpen && device !== undefined && !panel;
@@ -139,6 +146,12 @@ export function DeviceScreen(): JSX.Element {
   const canWrite =
     device?.state === 'connected' && !reading && !running && !device.job;
   const back = () => useNavStore.getState().closeDevice();
+  const startPick = (pick: DevicePick) => {
+    setSaysOf(null);
+    useDeviceChoiceStore.getState().close();
+    useDeviceCopyStore.getState().close();
+    void useDevicesStore.getState().startPick(pick);
+  };
   const rowsError = useDevicesStore((s) => s.rowsError);
   const choosing = panel !== null || copyPanel;
   const chose = useRef(false);
@@ -281,14 +294,15 @@ export function DeviceScreen(): JSX.Element {
                       disabled={
                         !canWrite || asking || picking || device.games === 0
                       }
-                      onSelect={() => {
-                        setSaysOf(null);
-                        useDeviceChoiceStore.getState().close();
-                        useDeviceCopyStore.getState().close();
-                        void useDevicesStore
-                          .getState()
-                          .setQuery({ ...NO_FILTER, there: true });
-                      }}
+                      onSelect={() => startPick('bring')}
+                    >
+                      {t('devices.menuItem.bring')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={
+                        !canWrite || asking || picking || device.games === 0
+                      }
+                      onSelect={() => startPick('remove')}
                     >
                       {t('devices.menuItem.remove')}
                     </DropdownMenuItem>
@@ -495,6 +509,8 @@ function Content({
     !d.problem &&
     rows.to_update + rows.lacking === 0 &&
     counts.every(([s, n]) => s === 'same' || n === 0);
+  const onlyThere = rows?.counts['only-device'] ?? 0;
+  const canBring = !picking && onlyThere > 0;
   const noLibrary = all && counts.every(([s, n]) => s === 'only-device' || !n);
 
   return (
@@ -518,7 +534,7 @@ function Content({
         {date !== null && d.games === 0 && !reading && rows?.total !== 0 && (
           <span>{t('devices.deviceEmpty', { name })}</span>
         )}
-        {noLibrary && <span>{t('devices.libraryEmpty')}</span>}
+        {noLibrary && !canBring && <span>{t('devices.libraryEmpty')}</span>}
       </p>
       <Notices device={d} failed={failed} onSystems={onSystems} />
       <CardFileNotice device={d} reading={reading} />
@@ -527,6 +543,15 @@ function Content({
       )}
       {rowsError && <Refusal error={rowsError} />}
       {!rows && !rowsError && <Skeleton />}
+      {noLibrary && canBring && (
+        <ToBring
+          device={d}
+          n={onlyThere}
+          says={t('devices.bring.emptyLibrary', { name })}
+          disabled={!canWrite}
+          main
+        />
+      )}
       {rows && (rows.total > 0 || filtered) && (
         <>
           {!picking && (
@@ -568,6 +593,18 @@ function Content({
           )}
         </p>
       )}
+      {rows &&
+        canBring &&
+        !noLibrary &&
+        query.status === 'only-device' &&
+        rows.total > 0 && (
+          <ToBring
+            device={d}
+            n={rows.total}
+            says={counted(t, 'devices.bring.only', rows.total, locale)}
+            disabled={!canWrite}
+          />
+        )}
       {rows &&
         rows.total > 0 &&
         (query.todo === 'to-copy' || query.todo === 'to-update') && (
@@ -642,14 +679,59 @@ function Content({
   );
 }
 
+/** All that only the device has, or what the filter leaves of it. */
+function ToBring({
+  device,
+  n,
+  says,
+  disabled,
+  main = false,
+}: {
+  device: DeviceCard;
+  n: number;
+  says: string;
+  disabled: boolean;
+  /** There is nothing else to do with this device. */
+  main?: boolean;
+}): JSX.Element {
+  const t = useT();
+  const locale = useContext(LocaleContext);
+  const busy = useDeviceCopyStore((s) => s.busy);
+  const bring = () => {
+    const { query } = useDevicesStore.getState();
+    const filter = {
+      ...query,
+      status: 'only-device' as const,
+      there: true,
+      offset: 0,
+      limit: 0,
+    };
+    void useDeviceCopyStore.getState().bring(device.id, { filter });
+  };
+  return (
+    <p className="device-lacking">
+      {says}
+      <Button
+        size="sm"
+        variant={main ? 'primary' : 'link'}
+        disabled={disabled || busy}
+        onClick={bring}
+      >
+        {counted(t, 'devices.bring.some', n, locale)}
+      </Button>
+    </p>
+  );
+}
+
 /** What is being done with the table, while the ones to remove are chosen. */
 function PickTitle({ name }: { name: string }): JSX.Element {
   const t = useT();
   const title = useRef<HTMLHeadingElement>(null);
+  const pick = useDevicesStore((s) => s.pick);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
   return (
     <h2 ref={title} id="device-pick" tabIndex={-1} className="device-pick">
-      {t('devices.out.pick.says', { name })}
+      {t(`devices.${pick === 'bring' ? 'bring' : 'out'}.pick.says`, { name })}
     </h2>
   );
 }

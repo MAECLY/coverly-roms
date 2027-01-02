@@ -27,7 +27,7 @@ import type {
 } from '../deviceCopyTypes';
 import type { DeviceRow, DeviceRowsQuery } from '../deviceTypes';
 import { BackendError } from '../errors';
-import type { JobHistoryItem } from '../types';
+import type { JobHistoryItem, OrganizeUndoView } from '../types';
 import type { MockOutHost } from './mockDeviceOut';
 
 export const MOCK_BRING_SCENARIOS = [
@@ -680,8 +680,19 @@ export function createMockDeviceBring(host: MockBringHost) {
     history(): JobHistoryItem[] {
       const of = job ?? past;
       if (!of) return [];
+      const newer: JobHistoryItem = {
+        job: MOCK_LATER_JOB,
+        root: '/Volumes/Juegos/ROMs',
+        created_at: '2027-01-02T11:15:00Z',
+        entries: 3,
+        complete: true,
+        undone: !later,
+        kind: 'organize',
+        undoable: true,
+      };
       const d = host.devices().find((x) => x.id === of.id);
       return [
+        ...(scenario === 'bring-later' ? [newer] : []),
         {
           job: MOCK_BRING_JOB,
           root: '/Volumes/Juegos/ROMs',
@@ -706,6 +717,39 @@ export function createMockDeviceBring(host: MockBringHost) {
     },
     stop() {
       stopped = true;
+    },
+    finish() {
+      past = job ?? past;
+      job = null;
+      settle();
+    },
+    /** From the history, also of a device that was forgotten. */
+    async undoHere(): Promise<OrganizeUndoView> {
+      await host.tick();
+      idle();
+      const of = undone ? null : (job ?? past);
+      if (!of) throw new BackendError('nothing-to-undo');
+      wentBack(of.id, of.done);
+      past = of;
+      job = null;
+      undone = true;
+      settle();
+      host.tell();
+      return {
+        report: [],
+        brought: [
+          {
+            nickname: 'Mi Anbernic',
+            gone: of.done.map(titleOf),
+            kept: [],
+            not_there: 0,
+            waits: [],
+            away: false,
+            unread: false,
+          },
+        ],
+        later_jobs: [],
+      };
     },
     async go(
       request: DeviceJobRequest,

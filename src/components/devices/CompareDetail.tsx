@@ -197,6 +197,13 @@ export function CompareDetail({
     (row.proof !== 'full' || row.from_card) &&
     !row.library_offline;
   const connected = device.state === 'connected';
+  /** It can come: it is not there, or it is another one. */
+  const bringable =
+    own !== null &&
+    (row.status === 'only-device' ||
+      row.status === 'other-version' ||
+      row.status === 'changed' ||
+      (row.status === 'incomplete' && own.incomplete));
   /** It is another version of the one of the library, and can be that one. */
   const replaceable =
     own !== null &&
@@ -264,6 +271,21 @@ export function CompareDetail({
       )}
       {!choosing && own && (
         <div className="flex flex-wrap items-center gap-2">
+          {bringable && (
+            <Button
+              size="sm"
+              disabled={!canWrite}
+              onClick={() =>
+                void useDeviceCopyStore.getState().bring(device.id, {
+                  games: [own.id],
+                  // Its name is the one of the library's.
+                  ...(row.status === 'changed' && { other_name: [own.id] }),
+                })
+              }
+            >
+              {t(`devices.bring.${lib ? 'also' : 'one'}`)}
+            </Button>
+          )}
           {replaceable && (
             <Button
               size="sm"
@@ -288,7 +310,12 @@ export function CompareDetail({
             ) : (
               device.state === 'offline' && (
                 <span className="text-cr-text-secondary">
-                  {t('devices.detail.checkConnect', { name })}
+                  {t(
+                    bringable && !lib
+                      ? 'devices.bring.connect'
+                      : 'devices.detail.checkConnect',
+                    { name },
+                  )}
                 </span>
               )
             ))}

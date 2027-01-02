@@ -69,6 +69,7 @@ export function DeviceRowItem({
         </span>
       </span>
       <span className="device-line__actions">
+        {d.job && <Badge variant="tag">{t('devices.job')}</Badge>}
         {missing && (
           <Badge variant="tag">
             {t('devices.manyMissingShort', { ...missing })}

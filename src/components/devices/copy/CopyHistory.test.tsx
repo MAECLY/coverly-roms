@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import App from '@/App';
 import { I18nProvider } from '@/i18n/I18nProvider';
@@ -11,6 +11,10 @@ import {
   MOCK_LIBRARIES,
   type MockBackend,
 } from '@/ipc/mock/mockBackend';
+import {
+  MOCK_BRING_JOB,
+  type MockBringScenario,
+} from '@/ipc/mock/mockDeviceBring';
 import type { MockCopyScenario } from '@/ipc/mock/mockDeviceCopy';
 import { resetDeviceCopyStore } from '@/stores/deviceCopyStore';
 import { resetDevicesStore } from '@/stores/devicesStore';
@@ -42,7 +46,7 @@ afterEach(() => {
 
 /** The line of the copy, in the history of the open library. */
 async function line(
-  scenario: MockCopyScenario,
+  scenario: MockCopyScenario | MockBringScenario,
   before?: (b: MockBackend) => Promise<unknown>,
 ) {
   b = createMockBackend({
@@ -61,7 +65,7 @@ async function line(
   );
   await user.click(await screen.findByRole('button', { name: /^Trabajos/ }));
   const text = await screen.findByText(
-    /juegos a Mi Anbernic$|^Deshacer la copia/,
+    /juegos a Mi Anbernic$|^Deshacer la copia|traídos? de Mi Anbernic/,
   );
   return within(text.closest('li')!);
 }
@@ -140,4 +144,46 @@ it('a card that is away waits for it', async () => {
   const row = await line('copy-paused-offline');
   expect(row.getByRole('button', { name: /^Continuar/ })).toBeDisabled();
   expect(await row.findByText(/^Conecta Mi Anbernic/)).toBeVisible();
+});
+
+describe('games that came from a device', () => {
+  const away = (b: MockBackend) =>
+    vi.spyOn(b, 'listDevices').mockImplementation(async () => {
+      const view = await createMockBackend({
+        delayMs: 0,
+        now: FIXTURE_NOW,
+        devices: 'bring-paused',
+      }).listDevices();
+      return {
+        ...view,
+        devices: view.devices.map((d) => ({
+          ...d,
+          state: 'offline' as const,
+          path: null,
+        })),
+      };
+    });
+
+  it('go on only with it, and go back without it', async () => {
+    const row = await line('bring-paused', async (b) => away(b));
+    expect(row.getByText('Conecta Mi Anbernic para continuar.')).toBeVisible();
+    expect(row.getByRole('button', { name: /^Continuar/ })).toBeDisabled();
+    expect(row.getByRole('button', { name: /^Deshacer/ })).toBeEnabled();
+  });
+
+  it('of one that was forgotten, the history undoes them', async () => {
+    const row = await line('bring-paused', (b) =>
+      b.forgetDevice('dev-1', false),
+    );
+    expect(row.queryByRole('button', { name: /^Continuar/ })).toBeNull();
+    const undo = vi.spyOn(b, 'organizeUndo');
+    await user.click(row.getByRole('button', { name: /^Deshacer/ }));
+    const ask = await screen.findByRole('alertdialog');
+    expect(ask).toHaveTextContent('Si alguno es la única copia, se queda.');
+    await user.click(within(ask).getByRole('button', { name: /^Deshacer/ }));
+    expect(undo).toHaveBeenCalledWith(MOCK_BRING_JOB, expect.any(Boolean));
+    expect(
+      await screen.findByText(/^Deshecho\. 4 juegos ya no están en tu bib/),
+    ).toBeVisible();
+  });
 });

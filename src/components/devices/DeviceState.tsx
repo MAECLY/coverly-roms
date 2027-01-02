@@ -18,7 +18,7 @@ export function DeviceState({
 }: {
   state: State;
   /** What is being done on its card now. */
-  doing?: 'copying' | 'removing' | 'changing' | null;
+  doing?: 'copying' | 'removing' | 'changing' | 'bringing' | 'bringBack' | null;
 }): JSX.Element {
   const t = useT();
   const Icon = doing !== null || state === 'reading' ? null : ICONS[state];

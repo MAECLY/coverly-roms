@@ -1,5 +1,6 @@
 import type { TFunction } from '@/i18n/useT';
 import type {
+  BringEnd,
   DeviceCopyEnd,
   DeviceCopyView,
   DeviceHistory,
@@ -26,6 +27,15 @@ function pausedText(
   return t(`devices.copy.paused.${key}`, { name, library: end.library ?? '' });
 }
 
+const broughtWell = (b: BringEnd) =>
+  !b.paused &&
+  !b.not_started &&
+  !b.error &&
+  !b.unread &&
+  b.left.length + b.only_copies.length === 0 &&
+  (!b.back ||
+    (!b.back.unread && b.back.kept.length + b.back.waits.length === 0));
+
 /** Nothing of it is left to be looked at. */
 export const endedWell = ({ end }: DeviceCopyView): boolean =>
   end !== null &&
@@ -39,7 +49,8 @@ export const endedWell = ({ end }: DeviceCopyView): boolean =>
     end.not_taken,
     end.not_back,
     end.stayed,
-  ].every((games) => games.length === 0);
+  ].every((games) => games.length === 0) &&
+  (!end.bring || broughtWell(end.bring));
 
 /** «36 carátulas y 72 imágenes más». */
 export function picturesText(
@@ -86,6 +97,7 @@ export function copyText(
   locale: string,
   { boxed = false, ejected = false } = {},
 ): string {
+  if (view.task === 'bring') return bringText(t, view, locale, { ejected });
   if (view.task !== 'copy') return outText(t, view, locale, { ejected });
   const { nickname: name, kind, state, end } = view;
   const undoing = kind === 'undo';
@@ -121,6 +133,62 @@ export function copyText(
   const what = end.not_kept && !undoing ? (boxed ? '' : say('notKept')) : how;
   if (end.paused || end.not_kept) return `${why} ${what}`.trim();
   return undoing || ejected ? how : `${how} ${say('canEject')}`;
+}
+
+/** How the games came to the library, or left it again. */
+function bringText(
+  t: TFunction,
+  view: DeviceCopyView,
+  locale: string,
+  { ejected = false } = {},
+): string {
+  const { nickname: name, kind, state } = view;
+  const undoing = kind === 'undo';
+  const say = (key: string, vars = {}) => t(`devices.bring.${key}`, vars);
+  if (state === 'finishing') return say('finishing');
+  if (view.error) return say(undoing ? 'brokeUndo' : 'broke', { name });
+  const end = view.end?.bring;
+  if (state === 'running' || !end)
+    return say(undoing ? 'undoing' : 'running', { name });
+  const how = broughtText(t, end, name, locale);
+  return undoing || ejected || end.paused || end.error
+    ? how
+    : `${how} ${t('devices.copy.canEject')}`;
+}
+
+/** What came, or what an undo took out, in one or two sentences. */
+export function broughtText(
+  t: TFunction,
+  end: BringEnd,
+  name: string,
+  locale: string,
+): string {
+  const say = (key: string, vars = {}) => t(`devices.bring.${key}`, vars);
+  const count = (key: string, n: number) =>
+    counted(t, `devices.bring.${key}`, n, locale, { name });
+  const n = new Intl.NumberFormat(locale);
+  if (end.back) {
+    const done = end.back.gone.length;
+    return done === 0
+      ? say('undoneNone')
+      : done < end.of
+        ? say('undoneSome', { done: n.format(done), of: n.format(end.of) })
+        : count('undone', done);
+  }
+  if (end.not_started) return say(`notStarted.${end.not_started}`);
+  const done = end.done.length;
+  const how =
+    done === 0
+      ? say('none')
+      : done < end.of
+        ? say('partly', { done: n.format(done), of: n.format(end.of) })
+        : count('done', done);
+  return end.paused
+    ? `${say(`paused.${end.paused.kind}`, {
+        name,
+        library: end.library ?? say('aDisk'),
+      })} ${how}`
+    : how;
 }
 
 /** The same, of games that were removed or changed. */
@@ -174,7 +242,8 @@ export function outTitle(
   locale: string,
   { back = false, n = 0 } = {},
 ): string {
-  const key = 'devices.out.title.';
+  const key = `devices.${task === 'bring' ? 'bring' : 'out'}.title.`;
+  if (back && task === 'bring') return t(`${key}back`, { name });
   if (back)
     return t(`${key}${task === 'remove' ? 'backRemove' : 'backChange'}`, {
       name,
@@ -230,7 +299,16 @@ export const systemsText = (
 /** What «Darlo por terminado» leaves as it is. */
 export const closeHint = (t: TFunction, task: DeviceTask) =>
   t(
-    task === 'copy'
-      ? 'devices.copy.closeHint'
+    task === 'copy' || task === 'bring'
+      ? `devices.${task}.closeHint`
       : `devices.out.closeHint.${task}`,
   );
+
+/** What to do about a job that stopped. */
+export function bringNext(end: BringEnd): string | null {
+  const kind = end.paused?.kind;
+  if (!kind || kind === 'stopped') return null;
+  return kind === 'full' || kind === 'denied'
+    ? `devices.bring.next.${kind}`
+    : `devices.copy.next.${kind}`;
+}
