@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::{Deserialize, Serialize};
 
 use super::choice::{load_rules, Pick};
-use super::compare::{contents, read_whole, same_file, title, SideFile, SideGame};
+use super::compare::{content_size, contents, like, same_file, title, Like, SideFile, SideGame};
 use super::evidence::Evidence;
 use super::facts::stamp;
 use super::kept::{kept_games, KeptGame};
@@ -40,7 +40,7 @@ use crate::organize::{
 use crate::profiles::Profile;
 use crate::scan::classify::{is_bios_name, is_hidden};
 use crate::scan::multifile::Sheets;
-use crate::systems::{System, SystemDb};
+use crate::systems::{Family, System, SystemDb};
 use crate::volumes::VolumeResolver;
 use crate::write::{is_junk_name, mtime_ns, name_key, safe_file_name};
 
@@ -48,6 +48,14 @@ use crate::write::{is_junk_name, mtime_ns, name_key, safe_file_name};
 const FAT32_LIMIT: u64 = 1 << 32;
 /// How deep a folder game is looked at.
 const DEEPEST: usize = 32;
+/// What only opens a game, whose data is beside it.
+const OPENERS: [&str; 6] = ["exe", "com", "bat", "conf", "scummvm", "svm"];
+/// Art, texts and what a frontend or a user leaves beside a game, that runs
+/// without them.
+const BESIDE: [&str; 25] = [
+    "png", "jpg", "jpeg", "webp", "mp4", "webm", "txt", "nfo", "diz", "md", "pdf", "html", "htm",
+    "rtf", "doc", "url", "xml", "cht", "ips", "bps", "ups", "sfv", "md5", "sha1", "opt",
+];
 /// Other names that are tried for one game.
 const MOST_NAMES: u32 = 99;
 
@@ -116,6 +124,10 @@ pub enum NotBrought {
     LocationReadOnly {
         root_id: String,
     },
+    /// Its folder has files that Coverly does not know, and it may need them.
+    OtherFiles {
+        files: usize,
+    },
     /// The library has no folder for its system, or the game that the update
     /// is of has none of its own.
     NoFolder,
@@ -143,6 +155,7 @@ impl NotBrought {
             NotBrought::NoLocation => "no-location",
             NotBrought::LocationOffline { .. } => "location-offline",
             NotBrought::LocationReadOnly { .. } => "location-read-only",
+            NotBrought::OtherFiles { .. } => "other-files",
             NotBrought::NoFolder => "no-folder",
             NotBrought::NoGame => "no-game",
         }
@@ -552,11 +565,14 @@ struct Planner<'a> {
     targets: BTreeMap<String, Target>,
     /// How many games of the card have a file below each folder.
     below: HashMap<String, usize>,
+    /// The files and the folders of its games, by [`name_key`].
+    listed: HashSet<String>,
+    /// What nobody knows in each folder that was looked at.
+    unknown: HashMap<(String, bool), Vec<String>>,
     library: HashMap<String, InLibrary>,
     /// The files of the games of the library, with what is known of them.
     known: HashMap<String, Vec<SideFile>>,
-    /// The games of the library by the sizes of their files.
-    sizes: HashMap<(String, Vec<u64>), Vec<SideGame>>,
+    shelf: Shelf,
     /// The games of the library by the id of their title.
     titles: HashMap<(String, String), Vec<String>>,
     sheets: Sheets,
@@ -625,9 +641,14 @@ pub fn plan_bring(
         roots,
         targets: BTreeMap::new(),
         below: games_below(&kept),
+        listed: (kept.iter())
+            .flat_map(|g| g.files.iter().map(|f| &f.rel_path).chain([&g.rel_path]))
+            .map(|rel| name_key(rel))
+            .collect(),
+        unknown: HashMap::new(),
         library: HashMap::new(),
         known: HashMap::new(),
-        sizes: HashMap::new(),
+        shelf: Shelf::default(),
         titles: HashMap::new(),
         sheets: Sheets::default(),
         beside: HashMap::new(),
@@ -723,19 +744,71 @@ fn is_alone(game: &SideGame) -> bool {
         || (!files.is_empty() && files.iter().all(|f| child_role(f).is_some()))
 }
 
-/// Whether the files of two games are the same, one by one, as far as it is
-/// known.
-fn may_be_one(a: &SideGame, b: &SideGame) -> bool {
-    let (a, mut left) = (contents(a), contents(b));
-    a.len() == left.len()
-        && a.iter().all(|f| {
-            let found = left.iter().position(|other| same_file(f, other));
-            found.map(|i| left.remove(i)).is_some()
-        })
+/// The files of the games of the library, by the size of what is in them.
+#[derive(Default)]
+struct Shelf {
+    /// With the key of its game.
+    files: HashMap<(String, u64), Vec<(String, SideFile)>>,
 }
 
-fn sizes(game: &SideGame) -> Vec<u64> {
-    contents(game).iter().map(|f| f.size).collect()
+impl Shelf {
+    fn add(&mut self, g: &SideGame) {
+        for f in contents(g) {
+            let of_size = (self.files).entry((g.system_id.clone(), content_size(f)));
+            of_size.or_default().push((g.key.clone(), f.clone()));
+        }
+    }
+
+    /// The games of the library that have all the files of `game`, in any
+    /// number of them, and how sure it is of the one that is least. Of several
+    /// the surest is told, and then one that is not `away`.
+    fn find(&self, game: &SideGame, away: &dyn Fn(&str) -> bool) -> Option<(Like, Vec<&str>)> {
+        let mut used: HashSet<(&str, &str)> = HashSet::new();
+        let (mut how, mut games) = (Like::Read, Vec::<&str>::new());
+        // The big ones tell two games apart sooner.
+        for f in contents(game).into_iter().rev() {
+            let of_size = (self.files).get(&(game.system_id.clone(), content_size(f)))?;
+            let found = (of_size.iter())
+                .filter(|(key, other)| !used.contains(&(&**key, &*other.rel_path)))
+                .filter_map(|(key, other)| Some((like(f, other)?, key, other)))
+                .min_by_key(|(how, key, _)| (*how, away(key), games.last() != Some(&&***key)));
+            let (like, key, other) = found?;
+            used.insert((key, &other.rel_path));
+            how = how.max(like);
+            if !games.contains(&&**key) {
+                games.push(key);
+            }
+        }
+        (!games.is_empty()).then_some((how, games))
+    }
+}
+
+/// The games of the card with no pair that the library may have, and nobody
+/// read whole to know it: each one with the games that it may be. It opens no
+/// file.
+pub fn twins_to_read(
+    db: &LibraryDb,
+    device: &Device,
+) -> Result<BTreeMap<String, Vec<String>>, DeviceError> {
+    let storage = device.storages.first().ok_or(DeviceError::NotFound)?;
+    let _snapshot = snapshot(db.conn())?;
+    let mut kept = kept_games(db, &storage.id)?;
+    kept.retain(|g| g.missing_since.is_none() && g.game_id.is_none());
+    let systems: HashSet<&str> = kept.iter().map(|g| &*g.system_id).collect();
+    let mut shelf = Shelf::default();
+    for g in library_games(db, &systems, &NoDats)? {
+        shelf.add(&g);
+    }
+    let mut out = BTreeMap::new();
+    for g in &kept {
+        if let Some((Like::Maybe, games)) = shelf.find(&device_side(g, &NoDats), &|_| false) {
+            out.insert(
+                g.id.clone(),
+                games.iter().map(|id| id.to_string()).collect(),
+            );
+        }
+    }
+    Ok(out)
 }
 
 impl Planner<'_> {
@@ -773,8 +846,7 @@ impl Planner<'_> {
             };
             self.library.insert(g.key.clone(), of);
             self.known.insert(g.key.clone(), g.files.clone());
-            let of_size = self.sizes.entry((g.system_id.clone(), sizes(&g)));
-            of_size.or_default().push(g);
+            self.shelf.add(&g);
         }
         Ok(())
     }
@@ -905,25 +977,26 @@ impl Planner<'_> {
             }
         }
         // Another copy on the card is the one beside it.
+        let is_away = |of: &InLibrary| {
+            let root = self.roots.get(&of.root_id);
+            root.is_none_or(|r| r.state != RootState::Online)
+        };
         let side = device_side(g, &NoDats);
-        let of_size = self.sizes.get(&(g.system_id.clone(), sizes(&side)));
-        let mut twins: Vec<(bool, &InLibrary)> = (of_size.into_iter().flatten())
-            .filter(|other| may_be_one(&side, other))
-            .filter_map(|other| {
-                let sure = read_whole(&side).is_some_and(|s| read_whole(other) == Some(s));
-                Some((sure, self.library.get(&other.key)?))
-            })
-            .collect();
-        twins.sort_by_key(|(sure, _)| !sure);
-        if let Some((sure, of)) = twins.first() {
-            let root_id = of.root_id.clone();
-            return Err(match self.roots.get(&root_id).map(|r| r.state) {
-                Some(RootState::Online) if *sure && self.is_as_read(of) => NotBrought::InLibrary {
-                    root_id,
-                    path: of.rel_path.clone(),
-                },
-                Some(RootState::Online) => NotBrought::MayBeThere { file: None },
-                _ => NotBrought::LocationOffline { root_id },
+        let away = |key: &str| self.library.get(key).is_none_or(is_away);
+        if let Some((how, games)) = self.shelf.find(&side, &away) {
+            let all: Vec<&InLibrary> = (games.iter())
+                .filter_map(|key| self.library.get(*key))
+                .collect();
+            if let Some(of) = all.iter().find(|of| is_away(of)) {
+                let root_id = of.root_id.clone();
+                return Err(NotBrought::LocationOffline { root_id });
+            }
+            let as_read = || all.iter().all(|of| self.is_as_read(of));
+            let (root_id, path) = (all[0].root_id.clone(), all[0].rel_path.clone());
+            return Err(match how {
+                Like::Read if as_read() => NotBrought::InLibrary { root_id, path },
+                Like::Format if as_read() => NotBrought::OtherFormat { root_id, path },
+                _ => NotBrought::MayBeThere { file: None },
             });
         }
         match row.status {
@@ -1259,6 +1332,82 @@ impl Planner<'_> {
         Ok(out)
     }
 
+    /// Refuses a game whose folder, at any depth below the one of its system,
+    /// has files that are of no game and that it may need. What only opens a
+    /// game is looked at also in a folder that it shares.
+    fn knows_its_folder(
+        &mut self,
+        g: &KeptGame,
+        system: Option<&System>,
+        files: &[(String, Option<ChildRole>)],
+        common: &str,
+        top: &str,
+    ) -> Out<()> {
+        let opens = OPENERS.contains(&&*extension(&g.rel_path))
+            || system.is_some_and(|s| s.family == Family::Engine);
+        // The folders that it is in, the inner one first.
+        let mut up = common;
+        let mut own = None;
+        while up != top && is_below(up, top) {
+            if opens || self.below.get(up) == Some(&1) {
+                own = Some(up);
+            }
+            up = dir_of(up);
+        }
+        let (dir, deep) = match own {
+            Some(dir) => (dir, true),
+            None if opens => (top, false),
+            None => return Ok(()),
+        };
+        let at = (dir.to_string(), deep);
+        if !self.unknown.contains_key(&at) {
+            let found = self.list_unknown(dir, deep, system)?;
+            self.unknown.insert(at.clone(), found);
+        }
+        let mine: HashSet<String> = files.iter().map(|(rel, _)| name_key(rel)).collect();
+        let unknown = self.unknown[&at].iter();
+        match unknown.filter(|rel| !mine.contains(*rel)).count() {
+            0 => Ok(()),
+            files => Err(NotBrought::OtherFiles { files }),
+        }
+    }
+
+    /// The files of `dir`, and below it if `deep`, that are of no game and
+    /// whose names do not say what they are, by [`name_key`].
+    fn list_unknown(&self, dir: &str, deep: bool, system: Option<&System>) -> Out<Vec<String>> {
+        let (mut out, mut todo) = (Vec::new(), vec![(dir.to_string(), 0)]);
+        while let Some((dir, depth)) = todo.pop() {
+            for e in list_dir(self.card, &dir).map_err(no_way)? {
+                let e = e.map_err(|_| NotBrought::Unreadable)?;
+                let name = e.file_name().to_string_lossy().into_owned();
+                let rel = join(&dir, &name);
+                let key = name_key(&rel);
+                if is_hidden(&name) || self.listed.contains(&key) {
+                    continue;
+                }
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    if depth == DEEPEST {
+                        return Err(NotBrought::Unreadable);
+                    }
+                    if deep && FixedFolder::from_dir_name(&name).is_none() && !is_save_folder(&name)
+                    {
+                        todo.push((rel, depth + 1));
+                    }
+                    continue;
+                }
+                let of_saves = self.saves.iter().any(|dir| is_below(&rel, dir));
+                if !is_junk_name(&name)
+                    && !of_saves
+                    && never(system, &name).is_none()
+                    && !BESIDE.contains(&&*extension(&name))
+                {
+                    out.push(key);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn placed_loose(&mut self, g: &KeptGame, root_id: &str, system: Option<&System>) -> Out<Piece> {
         let files = self.loose(g, system)?;
         let own: Vec<&str> = (files.iter())
@@ -1273,6 +1422,7 @@ impl Planner<'_> {
         if common.len() < top.len() {
             return Err(NotBrought::OddSheet);
         }
+        self.knows_its_folder(g, system, &files, &common, &top)?;
         let has_own = common != top && self.below.get(&common) == Some(&1);
         let has_children = files.len() > own.len();
         let single = (own.len() == 1).then(|| name_of(own[0]).to_string());

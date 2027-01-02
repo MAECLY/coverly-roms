@@ -13,6 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::{Args, Subcommand};
 use coverly_core::cache::Cache;
 use coverly_core::dedupe::source::CacheDats;
+use coverly_core::devices::bring::twins_to_read;
 use coverly_core::devices::card_file::{
     delete_card_file, look_at_card_file, update_card_file, How, WriteEnv,
 };
@@ -24,7 +25,7 @@ use coverly_core::devices::follow::{evaluate, followed_collections, needs_art, A
 use coverly_core::devices::gather::{gather_evidence, Again, Passed};
 use coverly_core::devices::identity::{alike, note_clones, resolve_storage, Answers, StorageMatch};
 use coverly_core::devices::kept::{confirm_answer, index_entries, store_read, Stored};
-use coverly_core::devices::pairs::{check_files, pair_by_hand, pair_games};
+use coverly_core::devices::pairs::{check_files_with, pair_by_hand, pair_games};
 use coverly_core::devices::places::{check_copy_place, check_place, looks_like_library};
 use coverly_core::devices::read::{read_storage, DeviceRead, ReadEnv};
 use coverly_core::devices::space::Versions;
@@ -195,7 +196,8 @@ struct CompareArgs {
     /// Only the games of this system.
     #[arg(long, value_name = "SYSTEM_ID")]
     system: Option<String>,
-    /// Read whole, on both sides, the games shown that are in both.
+    /// Read whole, on both sides, the games shown that are in both, and the
+    /// ones of the device that the library may have.
     #[arg(long, conflicts_with = "stored")]
     check: bool,
     /// Show the last read, without looking at the device.
@@ -1041,18 +1043,25 @@ fn compare(
                 answers: &answers,
                 cancel: &AtomicBool::new(false),
             };
-            let both: Vec<RowSide> = (rows(db, &target.id, &query)?.rows.into_iter())
-                .filter(|r| r.library.is_some())
-                .filter_map(|r| r.device)
+            // And the ones with no pair that the library may have.
+            let now = device(db, &args.id)?;
+            let mut twins = twins_to_read(db, &now).map_err(failure)?;
+            let both: Vec<(RowSide, Vec<String>)> = (rows(db, &target.id, &query)?.rows)
+                .into_iter()
+                .filter_map(|r| {
+                    let (paired, game) = (r.library.is_some(), r.device?);
+                    let twin = twins.remove(&game.id);
+                    (paired || twin.is_some()).then(|| (game, twin.unwrap_or_default()))
+                })
                 .collect();
-            for (i, game) in both.iter().enumerate() {
+            for (i, (game, also)) in both.iter().enumerate() {
                 eprintln!(
                     "checking {}/{} {}",
                     i + 1,
                     both.len(),
                     one_line(&game.title)
                 );
-                check_files(db, &game.id, &env, &mut |_, _| {}).map_err(failure)?;
+                check_files_with(db, &game.id, also, &env, &mut |_, _| {}).map_err(failure)?;
             }
             let dats = CacheDats::new(cache, &systems);
             pair_games(db, &target.id, &dats).map_err(failure)?;

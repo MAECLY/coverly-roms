@@ -525,6 +525,45 @@ pub(super) fn same_file(a: &SideFile, b: &SideFile) -> bool {
     matches!(files(a, b), Files::Same(_) | Files::Format)
 }
 
+/// How a file of one side is another of the other, the surest first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Like {
+    /// Both were read whole, and are equal.
+    Read,
+    /// The same content in another container.
+    Format,
+    /// It looks like it, or nobody has read the loose one that an archive
+    /// lists the size of.
+    Maybe,
+}
+
+/// `None`: it is not it, or nothing says so.
+pub(super) fn like(a: &SideFile, b: &SideFile) -> Option<Like> {
+    match files(a, b) {
+        Files::Same(Proof::Full) => Some(Like::Read),
+        Files::Same(_) => Some(Like::Maybe),
+        Files::Format => Some(Like::Format),
+        Files::Version => None,
+        Files::No => {
+            let listed = |f| matches!(declared(f), Some(Declared::Listed(..)));
+            let unread = |f| declared(f).is_none() && full(f).is_none();
+            let apart = title(a)
+                .zip(title(b))
+                .is_some_and(|((x, _), (y, _))| x != y);
+            let one = listed(a) && unread(b) || listed(b) && unread(a);
+            (one && !apart && content_size(a) == content_size(b)).then_some(Like::Maybe)
+        }
+    }
+}
+
+/// The size of what is played: of what an archive lists, or of the file.
+pub(super) fn content_size(f: &SideFile) -> u64 {
+    match declared(f) {
+        Some(Declared::Listed(_, size)) => size,
+        _ => f.size,
+    }
+}
+
 /// More files than this are compared in their order.
 const MOST_MIXED: usize = 200;
 

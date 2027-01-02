@@ -271,6 +271,33 @@ fn a_taken_name_gets_another_if_it_is_said() {
     );
 }
 
+/// The advice leads somewhere: that command reads what is in doubt.
+#[test]
+fn what_may_be_there_is_told_for_sure_after_a_check() {
+    let c = Cards::new();
+    c.put("Uno", "roms/gba/Same copy.gba", 600);
+    let copy = ["--game", "roms/gba/Same copy.gba"];
+    c.json(&["compare", &c.id]);
+    (c.import(&copy).assert().success()).stdout(contains("compare --check"));
+    (c.run(&["device", "compare", &c.id, "--check"]).assert())
+        .success()
+        .stderr(contains("Same copy").and(contains("Game 0").not()));
+    (c.import(&copy).assert().success()).stdout(contains("the library has it: gba/Same.gba"));
+}
+
+#[test]
+fn a_game_without_its_data_is_told() {
+    let c = Cards::new();
+    c.put("Uno", "roms/dos/QUAKE/QUAKE.EXE", 5000);
+    c.put("Uno", "roms/dos/QUAKE/ID1/PAK0.PAK", 9000);
+    (c.import(&["--all"]).assert().success()).stdout(contains(
+        "QUAKE (dos): its folder has 1 file that Coverly does not know",
+    ));
+    let done = c.import(&["--all", "--apply"]).output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+    assert_eq!(size_of(&c.library(), "QUAKE"), 0);
+}
+
 #[test]
 fn titles_are_one_line() {
     let c = Cards::new();

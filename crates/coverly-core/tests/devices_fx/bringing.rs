@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 
 use coverly_core::consoles::testing::ps3_sfo;
 use coverly_core::dedupe::source::NoDats;
-use coverly_core::devices::bring::{plan_bring, BringPlan, BringQuery, BroughtGame, NotBrought};
+use coverly_core::devices::bring::{
+    plan_bring, twins_to_read, BringPlan, BringQuery, BroughtGame, NotBrought,
+};
 use coverly_core::devices::bring_job::{
     bring_games, not_yet, resume_bring, BringEnv, BringOrder, BringReport,
 };
@@ -14,7 +16,7 @@ use coverly_core::devices::bring_undo::{undo_bring, BringUndo};
 use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{set_copy_cut, Act, Step};
 use coverly_core::devices::gather::Again;
-use coverly_core::devices::pairs::check_game;
+use coverly_core::devices::pairs::{check_files_with, check_game, pair_games};
 use coverly_core::devices::read::ReadEnv;
 use coverly_core::devices::DeviceError;
 use coverly_core::library::snapshot::{scan_root, sync};
@@ -182,6 +184,22 @@ pub fn check_all(c: &mut Copying) {
         };
         check_game(&mut c.p.f.db, &id, &env, &NoDats, &mut |_, _| {}).unwrap();
     }
+}
+
+/// Reads whole the games of the card with no pair that the library may have,
+/// with the ones that they may be.
+pub fn check_twins(c: &mut Copying) {
+    let device = c.p.f.db.device(&c.d.id).unwrap();
+    for (id, library) in twins_to_read(&c.p.f.db, &device).unwrap() {
+        let env = ReadEnv {
+            resolver: &c.p.f.fake,
+            systems: &c.p.systems,
+            answers: &c.p.answers,
+            cancel: &c.p.cancel,
+        };
+        check_files_with(&mut c.p.f.db, &id, &library, &env, &mut |_, _| {}).unwrap();
+    }
+    pair_games(&mut c.p.f.db, &c.d.id, &NoDats).unwrap();
 }
 
 /// What bringing does, with the scan that the app would do.

@@ -304,6 +304,18 @@ pub fn check_files(
     env: &ReadEnv,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<String, DeviceError> {
+    check_files_with(db, device_game_id, &[], env, progress)
+}
+
+/// [`check_files`], and the games `also` of the library: what was not read
+/// whole of them.
+pub fn check_files_with(
+    db: &mut LibraryDb,
+    device_game_id: &str,
+    also: &[String],
+    env: &ReadEnv,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<String, DeviceError> {
     let storage_id: String = (db.conn())
         .query_row(
             "SELECT storage_id FROM device_games WHERE id = ?1 AND missing_since IS NULL",
@@ -335,6 +347,18 @@ pub fn check_files(
         let only = only_track(&game.system_id, library.iter().map(|t| &*t.rel_path));
         library.iter_mut().for_each(|t| t.only_track = only);
         todo.extend(library);
+    }
+    for id in also.iter().filter(|id| game.game_id.as_ref() != Some(id)) {
+        let mut library = library_whole(db, id, env)?;
+        let only = only_track(&game.system_id, library.iter().map(|t| &*t.rel_path));
+        library.iter_mut().for_each(|t| t.only_track = only);
+        let read = |t: &ToRead| {
+            let known = t.known.iter().flat_map(|k| &k.items);
+            known
+                .into_iter()
+                .any(|e| matches!(e, Evidence::Full { .. }))
+        };
+        todo.extend(library.into_iter().filter(|t| !read(t)));
     }
     let total = todo.iter().map(|t| t.size).sum();
     let mut done = 0;

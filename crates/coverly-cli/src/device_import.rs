@@ -678,6 +678,11 @@ fn why(why: &NotBrought) -> String {
         NotBrought::LocationReadOnly { .. } => {
             "nothing can be written on its disk of the library".into()
         }
+        NotBrought::OtherFiles { files } => format!(
+            "its folder has {} that Coverly does not know, and it may need them; copy the folder \
+             by hand",
+            files_text(*files)
+        ),
         NotBrought::NoFolder => {
             "the library has no folder for it, or its game has none of its own".into()
         }

@@ -15,13 +15,13 @@ mod pair;
 use std::collections::BTreeMap;
 
 use bringing::{
-    check_all, in_library, look, only, order, places, plan, plan_as, ps3_game, rescan_at,
-    second_location, there, why, with, Asked,
+    check_all, check_twins, in_library, look, only, order, places, plan, plan_as, ps3_game,
+    rescan_at, second_location, there, why, with, Asked,
 };
 use copying::{Copying, File, CUE};
 use coverly_core::consoles::testing::nsp;
 use coverly_core::consoles::{start_open_log, take_open_log};
-use coverly_core::devices::bring::{NotBrought, Stays};
+use coverly_core::devices::bring::{twins_to_read, NotBrought, Stays};
 use coverly_core::devices::pairs::pair_by_hand;
 use coverly_core::organize::target::set_fat32_override;
 use coverly_core::organize::{ItemKind, OnTaken, TransferMode};
@@ -724,4 +724,197 @@ fn the_stamp_is_of_what_this_plan_depends_on() {
     assert_ne!(plan_as(&c, &two, &Asked::default()).stamp, first);
     put(&c.card(), "roms/nes/Only.nes", &noise(701), T);
     assert_ne!(stamp(&c, &Asked::default()), first);
+}
+
+/// What a game of one file says of itself, and what its folder has besides.
+fn left_with(there: &[File]) -> BTreeMap<String, NotBrought> {
+    let c = with(&[], there);
+    let plan = plan(&c);
+    let all = plan.left.into_iter().map(|l| (l.title, l.why));
+    all.collect()
+}
+
+fn other_files(files: usize) -> NotBrought {
+    NotBrought::OtherFiles { files }
+}
+
+/// The scan lists only what opens the game: without the rest it does not run.
+#[test]
+fn a_game_that_would_come_without_its_data_stays() {
+    let exe = || noise(5000);
+    let left = left_with(&[
+        // In a folder of its own, with some of it deeper.
+        ("roms/dos/QUAKE/QUAKE.EXE", exe()),
+        ("roms/dos/QUAKE/README.TXT", noise(50)),
+        ("roms/dos/QUAKE/SAVE.SAV", noise(51)),
+        ("roms/dos/QUAKE/ID1/PAK0.PAK", noise(9000)),
+        ("roms/dos/QUAKE/ID1/PAK1.PAK", noise(9001)),
+        // The game is deeper than its data.
+        ("roms/dos/Deep/BIN/GO2.EXE", noise(5001)),
+        ("roms/dos/Deep/DATA/LEVELS.DAT", noise(9002)),
+        // Two programs in one folder.
+        ("roms/dos/Two/PLAY.EXE", noise(5002)),
+        ("roms/dos/Two/SETUP.EXE", noise(5003)),
+        ("roms/dos/Two/PLAY.DAT", noise(9003)),
+        ("roms/scummvm/tent/tent.scummvm", b"tentacle".to_vec()),
+        ("roms/scummvm/tent/a.000", noise(9004)),
+    ]);
+    let want = [
+        ("QUAKE", 2),
+        ("GO2", 1),
+        ("PLAY", 1),
+        ("SETUP", 1),
+        ("tent", 1),
+    ];
+    for (title, files) in want {
+        assert_eq!(
+            left.get(title),
+            Some(&other_files(files)),
+            "{title} {left:#?}"
+        );
+    }
+
+    // Loose in the folder of its system, with its data beside it.
+    let left = left_with(&[("roms/dos/GO.EXE", exe()), ("roms/dos/GO.DAT", noise(9000))]);
+    assert_eq!(left["GO"], other_files(1));
+
+    // Of any system, if the folder is its own.
+    let left = left_with(&[
+        ("roms/snes/Game/Game.sfc", noise(900)),
+        ("roms/snes/Game/Game.pcm", noise(901)),
+    ]);
+    assert_eq!(left["Game"], other_files(1));
+}
+
+#[test]
+fn what_is_known_beside_a_game_does_not_keep_it() {
+    let c = with(
+        &[],
+        &[
+            ("roms/dos/GO.EXE", noise(5000)),
+            ("roms/dos/GO.TXT", noise(20)),
+            ("roms/dos/gamelist.xml", b"<gameList/>".to_vec()),
+            ("roms/dos/images/GO.png", noise(21)),
+            // A folder to put some in order, and a file of nobody in it.
+            ("roms/snes/Hacks/One.sfc", noise(900)),
+            ("roms/snes/Hacks/Two.sfc", noise(901)),
+            ("roms/snes/Hacks/list.dat", noise(30)),
+            ("roms/snes/Own/Own.sfc", noise(902)),
+            ("roms/snes/Own/Own.srm", noise(31)),
+            ("roms/snes/Own/manual.pdf", noise(32)),
+            ("roms/snes/Own/Own.jpg", noise(33)),
+        ],
+    );
+    let plan = plan(&c);
+    assert!(plan.left.is_empty(), "{:#?}", plan.left);
+    assert_eq!(plan.games().count(), 4);
+}
+
+/// The two discs of a game, under `dir`, with a playlist or not.
+fn two_discs(dir: &str, playlist: bool) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    for n in 1..=2 {
+        let name = format!("Game (Disc {n})");
+        let sheet = format!("FILE \"{name}.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
+        out.push((format!("{dir}/{name}.cue"), sheet.into_bytes()));
+        out.push((format!("{dir}/{name}.bin"), noise(2352 * (n + 1))));
+    }
+    if playlist {
+        let list = "Game (Disc 1).cue\nGame (Disc 2).cue\n";
+        out.push((format!("{dir}/Game.m3u"), list.into()));
+    }
+    out
+}
+
+/// Some games more, so that what is on both sides is known.
+fn both_sides(own: &[(String, Vec<u8>)], there: &[(String, Vec<u8>)]) -> Copying {
+    with(&copying::borrowed(own), &copying::borrowed(there))
+}
+
+#[test]
+fn discs_that_the_library_has_in_a_playlist_stay() {
+    for in_library in [true, false] {
+        let own = two_discs(if in_library { "psx/Game" } else { "psx" }, in_library);
+        let card = match in_library {
+            true => two_discs("roms/psx", false),
+            false => two_discs("roms/psx/Game", true),
+        };
+        let mut c = both_sides(&own, &card);
+        let before = plan(&c);
+        assert!(before.is_empty(), "{in_library} {:#?}", places(&before));
+        check_twins(&mut c);
+        let after = plan(&c);
+        assert!(!after.left.is_empty());
+        for l in &after.left {
+            assert!(
+                matches!(l.why, NotBrought::InLibrary { .. }),
+                "{in_library} {l:#?}"
+            );
+        }
+    }
+    // One track that both have is not the game.
+    let mut own = two_discs("psx/Game", true);
+    own.truncate(4);
+    let card = vec![
+        (
+            "roms/psx/Disc/Disc.cue".to_string(),
+            CUE.as_bytes().to_vec(),
+        ),
+        ("roms/psx/Disc/Disc (Track 1).bin".into(), noise(4704)),
+        ("roms/psx/Disc/Disc (Track 2).bin".into(), noise(999)),
+    ];
+    let mut c = both_sides(&own, &card);
+    check_twins(&mut c);
+    assert_eq!(plan(&c).games().count(), 1, "{:#?}", plan(&c).left);
+}
+
+#[test]
+fn a_second_copy_in_another_format_stays() {
+    let body = || noise(900);
+    let zip = || zip_of("Foo (USA).sfc", &body());
+    for (own, same, other) in [
+        (("snes/Foo (USA).sfc", body()), body(), zip()),
+        (("snes/Foo (USA).zip", zip()), zip(), body()),
+    ] {
+        let (one, two) = match own.0.ends_with("sfc") {
+            true => ("roms/snes/Foo (USA).sfc", "roms/snes/Foo copy.zip"),
+            false => ("roms/snes/Foo (USA).zip", "roms/snes/Foo copy.sfc"),
+        };
+        let path = own.0.to_string();
+        let mut c = with(&[own], &[(one, same), (two, other)]);
+        let before = plan(&c);
+        assert!(before.is_empty(), "{:#?}", places(&before));
+        check_all(&mut c);
+        check_twins(&mut c);
+        let after = plan(&c);
+        let copy = after.left.iter().find(|l| l.title == "Foo copy").unwrap();
+        let root_id = c.p.f.root.clone();
+        assert_eq!(copy.why, NotBrought::OtherFormat { root_id, path });
+    }
+}
+
+/// What the advice reads, and nothing else.
+#[test]
+fn only_what_may_be_there_is_read_whole() {
+    let mut c = with(
+        &[("gba/A.gba", noise(900))],
+        &[
+            ("roms/gba/A.gba", noise(900)),
+            ("roms/gba/A copy.gba", noise(900)),
+            ("roms/gba/New.gba", noise(901)),
+        ],
+    );
+    let device = c.p.f.db.device(&c.d.id).unwrap();
+    let all = twins_to_read(&c.p.f.db, &device).unwrap();
+    let id = there(&c)["roms/gba/A copy.gba"].clone();
+    assert_eq!(all.keys().collect::<Vec<_>>(), [&id]);
+    assert_eq!(all[&id].len(), 1);
+    check_twins(&mut c);
+    let of: i64 = c.count(
+        "SELECT count(*) FROM device_files WHERE rel_path LIKE '%New%' AND evidence_json LIKE '%full%'",
+    );
+    assert_eq!(of, 0);
+    let all = plan(&c).left;
+    let copy = all.iter().find(|l| l.title == "A copy").unwrap();
+    assert!(matches!(copy.why, NotBrought::InLibrary { .. }), "{copy:?}");
 }
