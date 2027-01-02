@@ -33,11 +33,11 @@ use coverly_core::devices::{Device, DeviceError};
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
-use coverly_core::write::same_written;
 use serde_json::json;
 
 use crate::device::{
-    ask, device, failure, locations, print_json, read_through, rows_now, storage, Reading,
+    ask, device, failure, find_games, locations, print_json, read_through, rows_now, storage,
+    Reading,
 };
 use crate::device_choice::games_text;
 use crate::device_copy::{
@@ -204,45 +204,11 @@ fn ready(db: &mut LibraryDb, cache: &Cache, args: &OnCard) -> Result<Ready, Fail
         StorageMatch::Offline => return Err(failure(DeviceError::NotConnected)),
     };
     let rows = rows_now(db, cache, &target.id, &every_row())?.rows;
-    let mut games: Vec<String> = Vec::new();
-    let mut not_another_of = HashMap::new();
-    for said in &args.games {
-        let mut found = false;
-        let mut of_path: Vec<&str> = Vec::new();
-        for row in &rows {
-            let Some(there) = &row.device else { continue };
-            let of_library = row.library.as_ref().is_some_and(|l| l.id == *said);
-            let is_path = same_written(&there.rel_path, said);
-            if there.id != *said && !is_path && !of_library {
-                continue;
-            }
-            found = true;
-            if is_path && !of_path.contains(&&*there.id) {
-                of_path.push(&there.id);
-            }
-            not_another_of.insert(there.id.clone(), not_another(row));
-            if !games.contains(&there.id) {
-                games.push(there.id.clone());
-            }
-        }
-        // A Linux card can have both, and they are seen as one.
-        if of_path.len() > 1 {
-            return Err(Failure::usage(format!(
-                "{} games of the device have the path {}, with its accents written in another \
-                 way; say which one by its id: {}",
-                of_path.len(),
-                one_line(said),
-                of_path.join(", ")
-            )));
-        }
-        if !found {
-            return Err(Failure::usage(format!(
-                "no game {} on the device; see `coverly device compare {} --json`",
-                one_line(said),
-                target.id
-            )));
-        }
-    }
+    let games = find_games(&rows, &args.games, &target.id)?;
+    let not_another_of = (rows.iter())
+        .filter_map(|row| Some((row.device.as_ref()?.id.clone(), not_another(row))))
+        .filter(|(id, _)| games.contains(id))
+        .collect();
     Ok(Ready {
         target: device(db, &args.id)?,
         card,

@@ -98,6 +98,8 @@ coverly device sync DEVICE_ID                                 # read it and list
 coverly device sync DEVICE_ID --apply --yes-this-card          # copy it, with its covers: only new files, nothing there is changed or deleted
 coverly device remove DEVICE_ID --game roms/gba/Game.gba       # list what taking a game off it would delete and keep; --apply does it
 coverly device change DEVICE_ID --game roms/gba/Game.zip       # the same, to have your library's version instead of the one there
+coverly device import DEVICE_ID                               # list the games that only the device has; --all --apply brings them to the library
+coverly device sync DEVICE_ID --both-ways                     # both directions: what would go, what would come, and what needs an answer
 coverly device kept                                          # what this computer keeps of the games that left a card
 coverly device missing DEVICE_ID --take updates,dlc          # choose the updates and DLC that its games lack
 coverly device rules DEVICE_ID --skip dlc                    # what goes with every game; with --system or --game, with those
@@ -211,6 +213,21 @@ Both need `--yes-this-card` as `sync` does, go on with `device sync DEVICE_ID
 --apply --resume JOB_ID`, and are undone with `coverly undo --job JOB_ID
 --yes-this-card`. They end with 1 if a game stayed as it was, and with 3 if the
 device is not there.
+**`device import`:** copies games from the device to your library. Nothing on the
+device changes, and nothing of the library is replaced. Without `--apply` it only
+lists. `--game` is the path of a game on the card, or its id (repeatable), and
+`--all` is every game that only the device has. `--also-incomplete` brings the
+ones that seem incomplete, and `--other-name GAME` adds the name of the device to
+a game whose name is taken. Saves, licences, keys and BIOS files stay on the
+device, and covers do not come. An import that stopped goes on with `--apply
+--resume JOB_ID`, and is undone with `coverly undo --job JOB_ID`: the card has to
+be connected, and a game with no other copy stays. It ends with 1 if a game was
+not brought, and with 3 if the device is not there.
+**`device sync --both-ways`:** copies what you chose, and then brings what your
+answers say. Without answers it lists what the two sides do not agree on, and
+each one stays as it is. `--answer only-device=bring` is for all of one kind, and
+`--answer-game GAME=leave` for one game. If the copy stops, nothing is brought.
+Replacing and removing games are not done here: it prints the command that does.
 **`device kept`:** the copies that undoing needs. `--empty --apply` deletes them
 for good, but for the ones that have no other copy: those also need
 `--also-only-copies`. `--job JOB_ID` for some.

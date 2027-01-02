@@ -28,7 +28,7 @@ use coverly_core::organize::large_transfer_threshold;
 use coverly_core::systems::SystemDb;
 use coverly_core::volumes::OsVolumeResolver;
 use coverly_core::write::{list_jobs, JobKind};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::device::{ask, failure, is_option, print_json, storage, try_answer, uncertain};
 use crate::device_choice::games_text;
@@ -197,6 +197,12 @@ pub(crate) fn copy(
     large: bool,
     w: &Writing,
 ) -> Result<(), Failure> {
+    fits(plan, large)?;
+    copy_told(db, device, plan, w)?.print(w)
+}
+
+/// That it is not too much to begin with, before anything is written.
+pub(crate) fn fits(plan: &DevicePlan, large: bool) -> Result<(), Failure> {
     if plan.space.short_by > 0 {
         return Err(fail(format!(
             "the chosen games do not fit: {} short. Nothing was written; choose fewer with \
@@ -210,10 +216,40 @@ pub(crate) fn copy(
             human_bytes(plan.space.adds)
         )));
     }
+    Ok(())
+}
+
+/// How a copy ended, and what the command ends with.
+pub(crate) struct Copied {
+    pub json: Value,
+    pub text: String,
+    pub end: Result<(), Failure>,
+    /// It got to its end, and the card keeps what is written on it.
+    pub whole: bool,
+    pub report: CopyReport,
+}
+
+impl Copied {
+    fn print(self, w: &Writing) -> Result<(), Failure> {
+        match w.json {
+            true => print_json(&self.json)?,
+            false => print_stdout(&self.text)?,
+        }
+        self.end
+    }
+}
+
+/// Copies `plan`, that [`fits`], and prints nothing of how it ended.
+pub(crate) fn copy_told(
+    db: &mut LibraryDb,
+    device: &Device,
+    plan: &DevicePlan,
+    w: &Writing,
+) -> Result<Copied, Failure> {
     let id = storage(device)?.id.clone();
     let leave = leave(db, device, &id, w, |_| Ok(true))?;
     let report = with_env(db, w, |db, env| copy_games(db, leave, plan, env))?;
-    tell_copy(db, device, &id, &report, w)
+    tell_copy(db, device, &id, report, w)
 }
 
 fn job_of(w: &Writing, job: &str) -> Result<DeviceJob, Failure> {
@@ -269,7 +305,7 @@ pub(crate) fn resume(
         return device_remove::resume(db, device, &id, &read, leave, w);
     }
     let report = with_env(db, w, |db, env| resume_copy(db, leave, job, env))?;
-    tell_copy(db, device, &id, &report, w)
+    tell_copy(db, device, &id, report, w)?.print(w)
 }
 
 /// Takes back what `job` copied. `only`: what is there of it, on a card that
@@ -448,15 +484,14 @@ fn tell_copy(
     db: &mut LibraryDb,
     device: &Device,
     id: &str,
-    report: &CopyReport,
+    report: CopyReport,
     w: &Writing,
-) -> Result<(), Failure> {
+) -> Result<Copied, Failure> {
     let job = job_of(w, &report.job)?;
     let look = finish(db, id, &job, report.paused.as_ref(), w);
     let (name, titles) = (one_line(&device.nickname), titles(&job));
     let title = |id: &String| titles.get(&**id).unwrap_or(id).clone();
-    if w.json {
-        print_json(&json!({
+    let json = json!({
             "device": device.id,
             "written": true,
             "job": report.job,
@@ -474,62 +509,67 @@ fn tell_copy(
                 .map(|(system, why)| json!({ "system": system, "why": why })).collect::<Vec<_>>(),
             "paused": report.paused,
             "kept": look != SecondLook::Bad,
-        }))?;
-    } else {
-        let (games, pictures) = (report.done.len(), report.pictures.len());
-        let mut out = copied_line(games, pictures, &name, &report.job, look);
-        for (game, why) in &report.failed {
-            let _ = writeln!(out, "  not copied: {}: {}", title(game), not_copied(*why));
-        }
-        for (game, why) in &report.pictures_failed {
-            let why = match why {
-                CopyWhy::NameTaken => "there is another one there, and it stays",
-                why => not_copied(*why),
-            };
-            let _ = writeln!(out, "  picture not copied: {}: {why}", title(game));
-        }
-        for (system, why) in &report.lists_failed {
-            let why = match why {
-                CopyWhy::BadList => "it cannot be read",
-                CopyWhy::Changed => "something else is writing in it",
-                CopyWhy::UnsavedList => {
-                    "the console was turned off without saving its changes; start it, shut it \
-                     down from its menu, then undo this copy and do it again"
-                }
-                why => not_copied(*why),
-            };
-            let _ = writeln!(
-                out,
-                "  the list of games of {system} stays as it was, without the pictures: {why}"
-            );
-        }
-        for game in &report.gone {
-            let _ = writeln!(
-                out,
-                "  not on the device any more, and not copied again: {}",
-                title(game)
-            );
-        }
-        let _ = writeln!(out, "To undo it: coverly undo --job {}", report.job);
-        print_stdout(&out)?;
+    });
+    let (games, pictures) = (report.done.len(), report.pictures.len());
+    let mut out = copied_line(games, pictures, &name, &report.job, look);
+    for (game, why) in &report.failed {
+        let _ = writeln!(out, "  not copied: {}: {}", title(game), not_copied(*why));
     }
+    for (game, why) in &report.pictures_failed {
+        let why = match why {
+            CopyWhy::NameTaken => "there is another one there, and it stays",
+            why => not_copied(*why),
+        };
+        let _ = writeln!(out, "  picture not copied: {}: {why}", title(game));
+    }
+    for (system, why) in &report.lists_failed {
+        let why = match why {
+            CopyWhy::BadList => "it cannot be read",
+            CopyWhy::Changed => "something else is writing in it",
+            CopyWhy::UnsavedList => {
+                "the console was turned off without saving its changes; start it, shut it \
+                     down from its menu, then undo this copy and do it again"
+            }
+            why => not_copied(*why),
+        };
+        let _ = writeln!(
+            out,
+            "  the list of games of {system} stays as it was, without the pictures: {why}"
+        );
+    }
+    for game in &report.gone {
+        let _ = writeln!(
+            out,
+            "  not on the device any more, and not copied again: {}",
+            title(game)
+        );
+    }
+    let _ = writeln!(out, "To undo it: coverly undo --job {}", report.job);
     warn(&name, look);
-    if let Some(p) = &report.paused {
+    let end = if let Some(p) = &report.paused {
         let mut e = paused(p, &name, "copying");
         let _ = write!(
             e.message,
             ". {} left; go on with `coverly device sync {} --apply --resume {}`",
-            left_text(report),
+            left_text(&report),
             device.id,
             report.job
         );
-        return Err(e);
-    }
-    match report.failed.len() {
-        0 if look != SecondLook::Bad => Ok(()),
-        0 => Err(fail("the card does not keep what is written on it")),
-        n => Err(fail(format!("{} not copied", games_text(n)))),
-    }
+        Err(e)
+    } else {
+        match report.failed.len() {
+            0 if look != SecondLook::Bad => Ok(()),
+            0 => Err(fail("the card does not keep what is written on it")),
+            n => Err(fail(format!("{} not copied", games_text(n)))),
+        }
+    };
+    Ok(Copied {
+        json,
+        text: out,
+        end,
+        whole: report.paused.is_none() && look != SecondLook::Bad,
+        report,
+    })
 }
 
 /// What a copy that stopped has not copied.

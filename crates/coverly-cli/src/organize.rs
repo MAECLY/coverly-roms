@@ -1014,6 +1014,18 @@ fn resume(
     db: &SystemDb,
     settings: &Settings,
 ) -> Result<(), Failure> {
+    // Its card may be anywhere now, and which one it is has to be known.
+    let jobs = coverly_core::write::list_jobs(env.data_dir).unwrap_or_default();
+    if let Some(j) = jobs
+        .iter()
+        .find(|j| j.job == job && j.kind == coverly_core::write::JobKind::Bring)
+    {
+        let id = (j.device.as_ref()).map_or("ID", |tag| &*tag.device);
+        return Err(Failure::usage(format!(
+            "{job} brought games from a device: go on with it with `coverly device import {id} \
+             --apply --resume {job}`"
+        )));
+    }
     let plan = load_plan(env.data_dir, job).map_err(|e| apply_failure(e, None))?;
     if plan.source_root != source {
         return Err(Failure::usage(format!(
