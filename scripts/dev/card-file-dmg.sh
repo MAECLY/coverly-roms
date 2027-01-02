@@ -60,14 +60,14 @@ disk() {
           ;;
       esac
       if [[ -n "${type:-}" ]]; then
-        hdiutil create -type SPARSE -fs "$type" -volname CARDMAC -size "$4m" "$img" >/dev/null
+        hdiutil create -type SPARSE -fs "$type" -volname CARDMAC -size "$4m" "$img" >&2
         return
       fi
       type=Windows_NTFS
       if [[ "$3" == fat32 ]]; then type=Windows_FAT_32; fi
       # Not `-quiet`: it says nothing of an error either.
       hdiutil create -type SPARSE -layout MBRSPUD -partitionType "$type" \
-        -size "$4m" "$img" >/dev/null
+        -size "$4m" "$img" >&2
       whole="$(attach -nomount "$img")"
       part="/dev/r${whole#/dev/}s1"
       if [[ "$3" == exfat ]]; then
@@ -101,6 +101,9 @@ disk() {
 }
 
 if [[ -n "${COVERLY_IMAGES_DIR:-}" ]]; then
+  # The test shows what is said here only if the step fails.
+  set -E
+  trap 'echo "card-file-dmg: $* failed at line $LINENO with $?: $BASH_COMMAND" >&2' ERR
   disk "$@"
   exit
 fi
