@@ -421,6 +421,7 @@ impl From<DeviceError> for IpcError {
             DeviceError::NotFound => IpcError::BadRequest("unknown device or game".into()),
             DeviceError::NotConnected => IpcError::DeviceNotConnected,
             DeviceError::ListLost => IpcError::DeviceListLost,
+            DeviceError::LaterJobs { jobs } => IpcError::LaterJobs(jobs.join(", ")),
             DeviceError::NoSpace { needed, free, .. } => {
                 IpcError::NoSpace(format!("{needed}/{free}"))
             }

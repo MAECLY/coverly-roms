@@ -5,6 +5,7 @@
 pub mod answers;
 pub mod bring;
 pub mod bring_job;
+pub mod bring_undo;
 pub mod card_file;
 pub mod card_format;
 mod card_io;
@@ -406,6 +407,9 @@ pub enum DeviceError {
     /// To go on with a copy whose undo stopped would copy it again.
     #[error("that copy was being undone")]
     WasUndoing { job: String },
+    /// Other jobs wrote over the same folders after it.
+    #[error("newer jobs changed the same folder: {}", .jobs.join(", "))]
+    LaterJobs { jobs: Vec<String> },
     /// Another program, or another window of this one, is writing on it.
     #[error("something else is copying to that card")]
     Working,

@@ -46,8 +46,6 @@ pub(crate) struct CameFile {
 pub(crate) struct BringLines {
     /// The location of the library, where it was.
     pub root: PathBuf,
-    /// The folder of the card, where it was: only to be told.
-    pub card: PathBuf,
     pub tag: DeviceTag,
     pub group: Option<String>,
     pub location: Option<LocationTag>,
@@ -72,7 +70,7 @@ pub(crate) fn bring_lines(data_dir: &Path, job: &str) -> Result<BringLines, Writ
     let bad = |why: &str| WriteError::Journal(format!("{}: {why}", path.display()));
     let Line::Header {
         root,
-        source_root: Some(card),
+        source_root: Some(_),
         kind: JobKind::Bring,
         device: Some(tag),
         group,
@@ -138,7 +136,6 @@ pub(crate) fn bring_lines(data_dir: &Path, job: &str) -> Result<BringLines, Writ
     }
     Ok(BringLines {
         root,
-        card,
         tag: *tag,
         group,
         location,

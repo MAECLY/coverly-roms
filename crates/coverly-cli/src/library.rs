@@ -707,8 +707,10 @@ pub(crate) fn whole_library(flag: Option<&Path>) -> Result<WholeLibrary, Failure
 }
 
 impl WholeLibrary {
-    /// Location `id` is still the disk at `path` the plan looked in.
+    /// Location `id` is still the disk at `path` the plan looked in, and no
+    /// import, or its undo, works in the library.
     pub(crate) fn check_place(&self, id: &str, path: &Path) -> Result<(), Failure> {
+        self.db.no_import_runs().map_err(library_failure)?;
         coverly_core::library::moves::check_place(&self.db, &OsVolumeResolver, id, path)
             .map_err(library_failure)
     }

@@ -2755,7 +2755,8 @@ pub fn list_jobs(data_dir: &Path) -> Result<Vec<JobSummary>, WriteError> {
                     trace.made.retain(|p| !newer.has(p));
                     trace.took.retain(|p| !newer.has(p));
                     trace.moves.retain(|_, to| !newer.has(to));
-                    trace.undo_began = undo_log::began(data_dir, &journal.job);
+                    trace.undo_began = undo_log::began(data_dir, &journal.job)
+                        || (kind == JobKind::Bring && bring::is_undoing(data_dir, &journal.job));
                     trace.back_since = undo_log::undoing_since(data_dir, &journal.job)
                         .or_else(|| (!done).then(|| created_at.clone()));
                 }
@@ -3491,7 +3492,8 @@ pub fn later_jobs(data_dir: &Path, job: &str) -> Result<Vec<JobSummary>, WriteEr
                 // It only added to a card, and reads the library.
                 && j.kind != JobKind::Device
                 && std::iter::once(&j.root)
-                    .chain(j.source_root.as_ref())
+                    // That one is of a card, and it only read it.
+                    .chain(j.source_root.as_ref().filter(|_| j.kind != JobKind::Bring))
                     .any(|p| p.starts_with(&root) || root.starts_with(p))
         })
         .collect())

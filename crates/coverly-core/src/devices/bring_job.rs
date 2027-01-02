@@ -165,7 +165,7 @@ struct SavedGames {
     games: Vec<BroughtGame>,
 }
 
-fn saved(data_dir: &Path, job: &str) -> Result<BringLeg, DeviceError> {
+pub(super) fn saved(data_dir: &Path, job: &str) -> Result<BringLeg, DeviceError> {
     #[derive(Deserialize)]
     struct Saved {
         #[serde(flatten)]
@@ -183,18 +183,19 @@ fn saved(data_dir: &Path, job: &str) -> Result<BringLeg, DeviceError> {
 
 /// The folders of the connected locations, each with its disk held from
 /// before anything is asked of it.
-struct Shelves {
-    paths: HashMap<String, PathBuf>,
+pub(super) struct Shelves {
+    pub paths: HashMap<String, PathBuf>,
     held: HashMap<String, HeldDisks>,
 }
 
 impl Shelves {
-    fn of(db: &LibraryDb, env: &BringEnv, card: &Path) -> Result<Shelves, DeviceError> {
+    /// `card`: where what is copied comes from, when it is there.
+    pub fn of(db: &LibraryDb, env: &BringEnv, card: Option<&Path>) -> Result<Shelves, DeviceError> {
         let paths: HashMap<String, PathBuf> = (db.roots(env.write.resolver)?.into_iter())
             .filter_map(|r| Some((r.id, r.path?)))
             .collect();
         let held = (paths.iter())
-            .map(|(id, path)| (id.clone(), HeldDisks::of(path, card)))
+            .map(|(id, path)| (id.clone(), HeldDisks::of(path, card.unwrap_or(path))))
             .collect();
         Ok(Shelves { paths, held })
     }
@@ -217,7 +218,7 @@ pub fn bring_games(
         return Err(DeviceError::Busy { job });
     }
     let card = hold_to_read(db, &storage, &env.write)?;
-    let shelves = Shelves::of(db, env, &card.path)?;
+    let shelves = Shelves::of(db, env, Some(&card.path))?;
     let query = BringQuery {
         systems: env.systems,
         resolver: env.write.resolver,
@@ -295,7 +296,7 @@ pub fn resume_bring(
         return Err(DeviceError::Busy { job: other });
     }
     let card = hold_to_read(db, &storage, &env.write)?;
-    let shelves = Shelves::of(db, env, &card.path)?;
+    let shelves = Shelves::of(db, env, Some(&card.path))?;
     let mut leg = saved(env.data_dir, job)?;
     is_its_location(db, env, job, &lines, &leg)?;
     is_elsewhere(&lines.root, &card.path)?;
@@ -350,7 +351,10 @@ pub fn resume_bring(
 
 /// The device and the card of `tag` as they are known now. One whose device was forgotten and
 /// added again is the same only if its disk says so.
-fn its_storage(db: &LibraryDb, tag: &DeviceTag) -> Result<(String, String), DeviceError> {
+pub(super) fn its_storage(
+    db: &LibraryDb,
+    tag: &DeviceTag,
+) -> Result<(String, String), DeviceError> {
     let (device, id) = storage_of(db, tag)?;
     let now = db.device_storage(&id)?;
     match id == tag.storage || now.volume_serial == tag.serial {
@@ -372,6 +376,11 @@ fn is_its_location(
         return Err(DeviceError::ListLost);
     }
     check_place(db, env.write.resolver, &leg.root_id, &lines.root)?;
+    check_location(db, env, job)
+}
+
+/// The disk where `job` wrote is the one that is there.
+pub(super) fn check_location(db: &LibraryDb, env: &BringEnv, job: &str) -> Result<(), DeviceError> {
     let all = list_jobs(env.data_dir)?;
     let summary = (all.into_iter().find(|j| j.job == job)).ok_or(DeviceError::NotFound)?;
     // The card is asked about by its tag, and not by its path.
@@ -384,7 +393,7 @@ fn is_its_location(
 }
 
 /// An import that a program left when it died would stop this one for ever.
-fn settle(db: &mut LibraryDb, env: &BringEnv) -> Result<(), DeviceError> {
+pub(super) fn settle(db: &mut LibraryDb, env: &BringEnv) -> Result<(), DeviceError> {
     db.settle_interrupted(&|import, job| resumable_job(env.data_dir, import, job))?;
     Ok(())
 }

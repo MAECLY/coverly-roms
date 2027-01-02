@@ -81,6 +81,7 @@ impl PartEnd {
     /// where the plan `whole` saw them.
     fn check(&self, whole: &DedupePlan, part: &DedupePlan) -> Result<(), LibraryDbError> {
         let db = self.lib.open()?;
+        db.no_import_runs()?;
         check_place(&db, &*self.lib.resolver, &self.root_id, &part.root)?;
         check_keepers(&db, &*self.lib.resolver, whole, part)
     }
@@ -319,6 +320,7 @@ impl AppState {
         let guard = self.organize_guard()?;
         std::fs::create_dir_all(&cfg.data_dir).map_err(|e| IpcError::Io(e.to_string()))?;
         let (db, library) = self.require_library_db()?;
+        db.no_import_runs()?;
         for (id, part) in &split {
             check_place(&db, &*self.resolver(), id, &part.root)?;
             check_keepers(&db, &*self.resolver(), &plan, part)?;

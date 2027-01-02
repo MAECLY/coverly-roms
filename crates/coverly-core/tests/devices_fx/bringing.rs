@@ -10,6 +10,7 @@ use coverly_core::devices::bring::{plan_bring, BringPlan, BringQuery, BroughtGam
 use coverly_core::devices::bring_job::{
     bring_games, not_yet, resume_bring, BringEnv, BringOrder, BringReport,
 };
+use coverly_core::devices::bring_undo::{undo_bring, BringUndo};
 use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{set_copy_cut, Act, Step};
 use coverly_core::devices::gather::Again;
@@ -398,4 +399,14 @@ pub fn forget_lines(c: &Copying, job: &str, n: usize) {
     let all: Vec<&str> = text.lines().collect();
     let kept = all[..all.len() - n].join("\n") + "\n";
     std::fs::write(&path, kept).unwrap();
+}
+
+pub fn try_undo(c: &mut Copying, job: &str) -> Result<BringUndo, DeviceError> {
+    bring_env(c, |db, env| undo_bring(db, job, env))
+}
+
+/// Undoes the last job.
+pub fn undo(c: &mut Copying) -> BringUndo {
+    let job = last_job(c).job;
+    try_undo(c, &job).unwrap()
 }
