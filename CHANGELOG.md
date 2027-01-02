@@ -93,17 +93,19 @@ the notes below from `[Unreleased]` to a version heading (see RELEASING.md).
     The history of jobs has a line for each copy.
   - **Eject** from Coverly when it ends, or from the menu of the device, unless the same disk also has part of
     your library or your system.
-  - **Remove games, or change their version, from the command line.**
-    `coverly device remove` takes games off the card and `coverly device
-change` puts your library's version in the place of the one there. Without
-    `--apply` they only list. What your library does not have for sure is
+  - **Remove games, or change their version.** «Remove games…» in the menu of
+    the device, or from one game, and «Replace with the library's…». You see
+    first what goes, what is kept and what stays. Settings › Safety shows what
+    this computer keeps, puts it back or deletes it, with the only copies
+    apart. On the command line, `coverly device remove` and `coverly device
+change` only list without `--apply`. What your library does not have for sure is
     copied to this computer first, and nothing is deleted from the card before
     that copy was read back. Saves, licences, keys, BIOS files and files that
     Coverly does not know stay. If both versions fit, the old one stays until
     the new one is whole. `coverly undo --job` puts them back, and `coverly
 device kept` shows what this computer keeps.
   - **Prefer the version compatible with RetroAchievements,** if you say so:
-    `coverly device rules --prefer-ra yes`. It uses only what your library
+    a tick in «What goes», or `coverly device rules --prefer-ra yes`. It uses only what your library
     knows already, and a version that you chose by hand wins.
   - On the command line: `coverly device add`, `list`, `compare`, `pair`,
     `split`, `set`, `card-file`, `forget`, `pick`, `missing`, `rules`,
