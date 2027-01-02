@@ -292,7 +292,11 @@ export function CopyEnd({
   const any = end.done.length + end.pictures > 0;
   // What changed, or is the only copy, would stay the same.
   const again =
-    end.not_back.some((g) => g.why.kind !== 'nowhere') ||
+    end.not_back.some(({ why }) =>
+      why.kind === 'new-stays'
+        ? why.why === 'waiting' || why.why === 'in-use'
+        : why.kind !== 'nowhere',
+    ) ||
     [...end.waiting, ...end.in_use, ...end.partly].length > 0 ||
     end.lists_kept.some((l) => l.why === 'unsaved-list');
   const back = () =>
@@ -301,6 +305,7 @@ export function CopyEnd({
     (p) => p === device.profile_id,
   );
   const listsFailed = out ? t('devices.out.listsKept') : say('lists.failed');
+  const listsKept = out ? t('devices.out.listsKept') : say('lists.kept');
   let buttons: ReactNode;
   if (kind)
     buttons = (
@@ -360,7 +365,7 @@ export function CopyEnd({
       {kind && kind !== 'stopped' && (
         <p className="m-0">
           {out && kind === 'full'
-            ? t('devices.out.nextFull')
+            ? t(`devices.out.${undoing ? 'nextFullUndo' : 'nextFull'}`)
             : say(`next.${kind}`)}
         </p>
       )}
@@ -426,15 +431,19 @@ export function CopyEnd({
       )}
       {end.lists_kept.length > 0 && (
         <Listed
-          title={<strong>{say('lists.kept')}</strong>}
-          label={say('lists.kept')}
+          title={<strong>{listsKept}</strong>}
+          label={listsKept}
           open
           items={end.lists_kept}
           row={(f) => (
             <>
               <span className="truncate">{names[f.title] ?? f.title}</span>
               <span className="copy-list__why">
-                {say(KEPT[f.why] ? `lists.${KEPT[f.why]}` : `failed.${f.why}`)}
+                {out && f.why === 'changed'
+                  ? say('lists.changed')
+                  : say(
+                      KEPT[f.why] ? `lists.${KEPT[f.why]}` : `failed.${f.why}`,
+                    )}
               </span>
             </>
           )}

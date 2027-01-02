@@ -142,8 +142,13 @@ function outText(
     return say(`${undoing ? 'undoing' : 'running'}.${task}`, { name });
   const done = end.done.length;
   const n = (v: number) => new Intl.NumberFormat(locale).format(v);
-  const how =
-    done < end.of
+  // Undone again, only for the lists of games that waited.
+  const again = undoing && !end.paused && end.of === 0;
+  const how = again
+    ? t(
+        `devices.copy.${end.lists_kept.length > 0 ? 'undoneNoList' : 'undoneList'}`,
+      )
+    : done < end.of
       ? undoing
         ? t('devices.copy.undonePartly', { done: n(done), of: n(end.of) })
         : say(`partly.${task}`, { done: n(done), of: n(end.of) })

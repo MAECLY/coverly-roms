@@ -15,6 +15,7 @@ import { setBackend } from '@/ipc/backend';
 import { FIXTURE_NOW } from '@/ipc/mock/fixture';
 import { createMockBackend, type MockBackend } from '@/ipc/mock/mockBackend';
 import { MOCK_OUT_JOB, type MockOutScenario } from '@/ipc/mock/mockDeviceOut';
+import type { DeviceCopyEnd } from '@/ipc/types';
 import { resetDeviceChoiceStore } from '@/stores/deviceChoiceStore';
 import {
   resetDeviceCopyStore,
@@ -336,7 +337,9 @@ describe('how a removal ends', () => {
     await waitFor(() => expect(store().view!.game).toBe(3));
     await press('Parar');
     await said('Paraste antes de terminar. Se quitaron 2 de 4 juegos.');
-    expect(await panel()).toHaveTextContent('lo que se quitó sigue fuera');
+    expect(await panel()).toHaveTextContent(
+      'cada juego se queda como está ahora, y si guardamos copias, siguen en este ordenador',
+    );
     await press('Continuar');
     await said(/^4 juegos quitados/);
   });
@@ -380,6 +383,92 @@ describe('how a removal ends', () => {
     const p = await panel(/^Volver a poner/);
     expect(p).toHaveTextContent('Tu biblioteca ya no lo tiene');
     expect(await button('Volver a deshacer')).toBeEnabled();
+  });
+});
+
+describe('how an undo ends', () => {
+  /** The undo of a removal, with what `end` says of it. */
+  async function undone(end: Partial<DeviceCopyEnd>) {
+    await remove();
+    await said(/^4 juegos quitados/);
+    await press('Deshacer');
+    await press('Sí, volver a ponerlos');
+    await said(/^Deshecho\./, /^Volver a poner/);
+    act(() => {
+      const view = store().view!;
+      useDeviceCopyStore.setState({
+        view: { ...view, end: { ...view.end!, ...end } },
+      });
+    });
+    return panel(/^Volver a poner/);
+  }
+
+  it('a full card does not say to undo what is being undone', async () => {
+    const p = await undone({ paused: { kind: 'full' }, of: 4, done: ['A'] });
+    expect(p).toHaveTextContent(
+      'Haz sitio en la tarjeta y termina de deshacer.',
+    );
+    expect(p).not.toHaveTextContent('deshaz el cambio');
+  });
+
+  it('a list that did not change is not said to keep lines', async () => {
+    const p = await undone({
+      lists_kept: [
+        { title: 'gba', why: 'changed' },
+        { title: 'snes', why: 'unsaved-list' },
+      ],
+    });
+    expect(p).toHaveTextContent('Listas de juegos que siguen igual');
+    expect(p).toHaveTextContent('Algo más está escribiendo en ella.');
+    expect(p).toHaveTextContent('apágala desde su menú y vuelve a deshacer');
+    expect(p).not.toHaveTextContent('líneas');
+  });
+
+  it('with only the list pending, it does not count games', async () => {
+    await undone({ of: 0, done: [] });
+    await said('Deshecho también en la lista de juegos.', /^Volver a poner/);
+    act(() => {
+      const view = store().view!;
+      useDeviceCopyStore.setState({
+        view: {
+          ...view,
+          end: {
+            ...view.end!,
+            lists_kept: [{ title: 'gba', why: 'unsaved-list' }],
+          },
+        },
+      });
+    });
+    await said('La lista de juegos sigue igual.', /^Volver a poner/);
+    const go = b.undoDeviceSync.bind(b);
+    b.undoDeviceSync = async (r) => {
+      const answer = await go({ ...r, job: MOCK_OUT_JOB });
+      return answer.kind === 'ask'
+        ? { ...answer, question: { ...answer.question, undo: 0 } }
+        : answer;
+    };
+    await press('Volver a deshacer');
+    expect(
+      await screen.findByRole('group', { name: '¿Deshacerlo?' }),
+    ).toHaveTextContent(
+      '¿Deshacerlo en Mi Anbernic? No queda ningún juego por deshacer.',
+    );
+  });
+
+  it.each([
+    ['changed', false],
+    ['only-copy', false],
+    ['waiting', true],
+    ['in-use', true],
+  ] as const)('a new version that stays, %s: again %s', async (why, again) => {
+    await undone({
+      not_back: [
+        { title: 'A', system: 'gba', why: { kind: 'new-stays', why } },
+      ],
+    });
+    expect(
+      screen.queryAllByRole('button', { name: 'Volver a deshacer' }),
+    ).toHaveLength(again ? 1 : 0);
   });
 });
 

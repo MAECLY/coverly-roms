@@ -5466,6 +5466,7 @@
         "in-use": "A program has the new version open"
       },
       "nextFull": "Make room on the card and continue, or undo the change.",
+      "nextFullUndo": "Make room on the card and finish undoing.",
       "waiting": {
         "remove": "Removing games was left halfway: {done} of {of}.",
         "change": "Changing versions was left halfway: {done} of {of}."
@@ -5473,7 +5474,7 @@
       "waitingUndo": "Undoing was left halfway: {done} of {of} games.",
       "waitingUnread": "A job was left halfway and cannot continue, because its list cannot be read. Undo it or consider it finished.",
       "closeHint": {
-        "remove": "Considering it finished deletes nothing more: what was removed stays off the card, and its copies stay on this computer. An unfinished file may stay, whose name starts with “.coverly-”.",
+        "remove": "Considering it finished deletes nothing more: each game stays as it is now, and if we kept copies, they stay on this computer. An unfinished file may stay, whose name starts with “.coverly-”.",
         "change": "Considering it finished deletes nothing: each game stays as it is now. An unfinished file may stay, whose name starts with “.coverly-”."
       },
       "list": {
@@ -5493,7 +5494,7 @@
         "backRemoveOne": "Put back on {name} the game that was removed?",
         "backChange": "Go back to the earlier version of {n} games on {name}?",
         "backChangeOne": "Go back to the earlier version of 1 game on {name}?",
-        "backNone": "Undo it on {name}? No game got to be finished.",
+        "backNone": "Undo it on {name}? There is no game left to undo.",
         "yesRemove": "Yes, put them back",
         "yesRemoveOne": "Yes, put it back",
         "yesChange": "Yes, go back",

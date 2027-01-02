@@ -5466,6 +5466,7 @@
         "in-use": "Un programa tiene abierta la versión nueva"
       },
       "nextFull": "Haz sitio en la tarjeta y continúa, o deshaz el cambio.",
+      "nextFullUndo": "Haz sitio en la tarjeta y termina de deshacer.",
       "waiting": {
         "remove": "Quitar juegos se quedó a medias: {done} de {of}.",
         "change": "Cambiar versiones se quedó a medias: {done} de {of}."
@@ -5473,7 +5474,7 @@
       "waitingUndo": "Deshacer se quedó a medias: {done} de {of} juegos.",
       "waitingUnread": "Un trabajo se quedó a medias y no puede continuar, porque su lista no se puede leer. Deshazlo o dalo por terminado.",
       "closeHint": {
-        "remove": "Darlo por terminado no borra nada más: lo que se quitó sigue fuera, y sus copias siguen en este ordenador. Puede quedar algún archivo a medias, que empieza por «.coverly-».",
+        "remove": "Darlo por terminado no borra nada más: cada juego se queda como está ahora, y si guardamos copias, siguen en este ordenador. Puede quedar algún archivo a medias, que empieza por «.coverly-».",
         "change": "Darlo por terminado no borra nada: cada juego se queda como está ahora. Puede quedar algún archivo a medias, que empieza por «.coverly-»."
       },
       "list": {
@@ -5493,7 +5494,7 @@
         "backRemoveOne": "¿Volver a poner en {name} el juego que se quitó?",
         "backChange": "¿Volver en {name} a la versión de antes de {n} juegos?",
         "backChangeOne": "¿Volver en {name} a la versión de antes de 1 juego?",
-        "backNone": "¿Deshacerlo en {name}? No llegó a terminarse ningún juego.",
+        "backNone": "¿Deshacerlo en {name}? No queda ningún juego por deshacer.",
         "yesRemove": "Sí, volver a ponerlos",
         "yesRemoveOne": "Sí, volver a ponerlo",
         "yesChange": "Sí, volver a la de antes",
