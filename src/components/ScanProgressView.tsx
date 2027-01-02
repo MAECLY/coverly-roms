@@ -6,6 +6,7 @@ import { LocaleContext } from '@/i18n/core';
 import { useRichT } from '@/i18n/rich';
 import { useT } from '@/i18n/useT';
 import type { ScanProgress } from '@/ipc/types';
+import { shownPath } from '@/lib/shownPath';
 
 /** One slot per step of the scan, filling left to right (brand §2). */
 const SLOTS = 16;
@@ -77,8 +78,8 @@ export function ScanProgressView({
         counters={counters}
       />
       {path && (
-        <p className="hint mono truncate max-w-full" title={path}>
-          {path}
+        <p className="hint mono truncate max-w-full" title={shownPath(path)}>
+          {shownPath(path)}
         </p>
       )}
     </div>

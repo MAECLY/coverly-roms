@@ -857,7 +857,13 @@ export function createMockLibraryDb(
         (r) => r.state !== 'online' && within(path, r.path),
       );
       if (match)
-        throw new BackendError('location-matches', match.label ?? match.path);
+        throw new BackendError(
+          'location-matches',
+          match.label ?? match.path,
+          undefined,
+          undefined,
+          match.id,
+        );
       return this.addLibraryRoot(path);
     },
     async updateLocationPath(id, path) {

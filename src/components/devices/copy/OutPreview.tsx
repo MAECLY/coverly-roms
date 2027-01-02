@@ -156,10 +156,16 @@ function Change({ plan }: { plan: DeviceChangePlan }): JSX.Element {
 
 const nameOf = (rel: string) => rel.split('/').at(-1)!;
 
+/** What a console names the save after: the file, without its extension. */
+const saveNameOf = (rel: string) => nameOf(rel).replace(/\.[^. ]{1,5}$/, '');
+
 /** One game: what is there, what will be, and in which order. */
 function Version({ change: c }: { change: PlannedChange }): JSX.Element {
   const { say, size } = useSay();
   const { order, out } = c;
+  const to = c.new.new_folder ?? c.new.files.at(-1)?.to ?? c.new.title;
+  const hasSave = out.stays.some((s) => s.kind === 'save');
+  const renamed = saveNameOf(to) !== saveNameOf(out.rel);
   const line = (label: string, file: string, bytes: number) => (
     <>
       <dt>{label}</dt>
@@ -174,18 +180,14 @@ function Version({ change: c }: { change: PlannedChange }): JSX.Element {
       <h3>{out.title}</h3>
       <dl>
         {line(say('now'), out.rel, bytesOf(out))}
-        {line(
-          say('new'),
-          c.new.new_folder ?? c.new.files.at(-1)?.to ?? c.new.title,
-          gameBytes(c.new),
-        )}
+        {line(say('new'), to, gameBytes(c.new))}
       </dl>
       <p>{say(`order.${order.kind === 'both' ? 'both' : order.why}`)}</p>
       <p>{say(`old.${out.sure.kind}`, { size: size(bytesOf(out)) })}</p>
       {c.other_format ? (
         <p>{say('otherFormat')}</p>
       ) : (
-        out.stays.some((s) => s.kind === 'save') && <p>{say('savesStay')}</p>
+        hasSave && <p>{say(renamed ? 'otherName' : 'savesStay')}</p>
       )}
       <Stays files={out.stays} />
     </section>

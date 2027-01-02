@@ -5412,6 +5412,7 @@
         "compare": "We compare the one there now with your library first. If it is not the same, we keep a copy on this computer. You can undo it."
       },
       "otherFormat": "It is another format, and the console may not find your save. The save stays on the card.",
+      "otherName": "The new one has another name, and the console may not find your save. The save stays on the card.",
       "savesStay": "Your save stays on the card.",
       "do": {
         "remove": "Remove {n} games",

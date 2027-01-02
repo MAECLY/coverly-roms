@@ -38,7 +38,7 @@ use coverly_core::devices::{
 use coverly_core::library::roots::is_within;
 use coverly_core::library::LibraryDb;
 use coverly_core::systems::SystemDb;
-use coverly_core::volumes::{MountedVolume, VolumeResolver};
+use coverly_core::volumes::{shown_path, MountedVolume, VolumeResolver};
 use serde::{Deserialize, Serialize};
 
 use crate::device_copy::{Copying, DeviceCopyView, DeviceJobCard};
@@ -1243,7 +1243,7 @@ fn volume(r: &dyn VolumeResolver, m: &MountedVolume) -> Option<DeviceVolume> {
     let roms = (probe.places.iter()).any(|p| p.role == PlaceRole::Roms && !p.rel_path.is_empty());
     Some(DeviceVolume {
         path: m.mount.display().to_string(),
-        label: label.unwrap_or_else(|| m.mount.display().to_string()),
+        label: label.unwrap_or_else(|| shown_path(&m.mount)),
         total: r.space(&m.mount).map(|s| s.total),
         games_first: !probe.boot && (roms || profile_id.is_some()),
         profile_id,

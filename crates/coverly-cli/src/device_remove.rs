@@ -11,7 +11,7 @@ use clap::Args;
 use coverly_core::cache::Cache;
 use coverly_core::devices::change::{
     change_games, plan_change, resume_change, ApartWhy, ChangePlan, ChangeQuery, ChangeReport,
-    ChangeWhy, NotChanged, Order,
+    ChangeWhy, NotChanged, Order, PlannedChange,
 };
 use coverly_core::devices::copy::CopyWhy;
 use coverly_core::devices::gather::Again;
@@ -576,6 +576,12 @@ fn change_text(
                     "{title}: it is another format, and the console may not find its save \
                      with it. The save stays there."
                 );
+            } else if may_lose_its_save(c) {
+                let _ = writeln!(
+                    out,
+                    "{title}: the new one has another name, and the console may not find its \
+                     save with it. The save stays there."
+                );
             }
             out.push_str(&stays_text(&c.out));
         }
@@ -588,6 +594,22 @@ fn change_text(
         "; use --apply to change.\n"
     });
     out
+}
+
+/// It has a save, and consoles name it after the file of the game.
+fn may_lose_its_save(c: &PlannedChange) -> bool {
+    let new = (c.new.new_folder.as_ref()).or(c.new.files.last().map(|f| &f.to));
+    c.out.stays.iter().any(|s| s.why == StaysWhy::Save)
+        && new.is_some_and(|to| save_name(to) != save_name(&c.out.rel))
+}
+
+/// The name of a file without its extension.
+fn save_name(rel: &str) -> &str {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if (1..=5).contains(&ext.len()) && !ext.contains(' ') => stem,
+        _ => name,
+    }
 }
 
 /// Why a list of games stays as it was.
@@ -994,4 +1016,19 @@ fn kept_text(all: &[KeptJob], args: &KeptArgs) -> String {
     }
     out.push_str("Nothing was deleted; use --apply to delete for good.\n");
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_save_is_named_after_the_file_of_the_game() {
+        assert_eq!(save_name("roms/gba/Racer (USA).gba"), "Racer (USA)");
+        assert_eq!(
+            save_name("roms/gba/Racer (USA) (Rev 1).zip"),
+            "Racer (USA) (Rev 1)"
+        );
+        assert_eq!(save_name("roms/dos/Mr. Driller"), "Mr. Driller");
+    }
 }

@@ -15,6 +15,7 @@ import { SimpleTooltip } from '@/components/ui/tooltip';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import type { LibraryRoot, RootState } from '@/ipc/types';
+import { shownPath } from '@/lib/shownPath';
 import { cn } from '@/lib/utils';
 
 import { folderName, shortPath } from './home';
@@ -78,7 +79,7 @@ export function RootList({
               </span>
               <span
                 className="min-w-0 truncate font-mono text-caption text-cr-text-secondary"
-                title={root.path}
+                title={shownPath(root.path)}
               >
                 {shortPath(root.path)}
               </span>
@@ -147,15 +148,15 @@ export function RootList({
                       >
                         <span
                           className="min-w-0 truncate font-mono text-caption text-cr-text"
-                          title={path}
+                          title={shownPath(path)}
                         >
-                          {path}
+                          {shownPath(path)}
                         </span>
                         <Button
                           variant="outline"
                           size="sm"
                           disabled={busy}
-                          aria-label={`${t('start.library.pick')}: ${path}`}
+                          aria-label={`${t('start.library.pick')}: ${shownPath(path)}`}
                           onClick={() => onPick(root, path)}
                         >
                           {t('start.library.pick')}

@@ -12,6 +12,7 @@ import { useSystemNote } from '@/hooks/useSystemNote';
 import { LocaleContext } from '@/i18n/core';
 import { useT } from '@/i18n/useT';
 import { sectionLabel, type Section } from '@/lib/grouping';
+import { shownPath } from '@/lib/shownPath';
 import { cn } from '@/lib/utils';
 import { useLibraryStore } from '@/stores/libraryStore';
 
@@ -119,8 +120,8 @@ export function SectionHeaderRow({
           )}
         </span>
         {location && (
-          <span className="section-row__path" title={location.path}>
-            {location.path}
+          <span className="section-row__path" title={shownPath(location.path)}>
+            {shownPath(location.path)}
           </span>
         )}
         <span className="section-row__count">{count}</span>
