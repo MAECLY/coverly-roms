@@ -25,7 +25,7 @@ export function CopyList({ plan }: { plan: DeviceCopyPlan }): JSX.Element {
   const locale = useContext(LocaleContext);
   const names = useMyLibraryStore((s) => s.systemNames);
   const added = useDeviceCopyStore((s) => s.changed?.added);
-  const { games, left, never } = plan.plan;
+  const { games, left, never, by_ra: byRa } = plan.plan;
   const count = (key: string, n: number, vars = {}) =>
     counted(t, `devices.copy.${key}`, n, locale, vars);
   const size = (n: number) => formatDecimalSize(n, locale);
@@ -78,6 +78,21 @@ export function CopyList({ plan }: { plan: DeviceCopyPlan }): JSX.Element {
   return (
     <>
       {games.length > 0 && <div>{copyGroups(games).map(group)}</div>}
+      {byRa.length > 0 && (
+        <Listed
+          title={count('byRa', byRa.length)}
+          label={count('byRa', byRa.length)}
+          items={byRa}
+          row={(g) => (
+            <>
+              <span className="truncate">{g.title}</span>
+              <span className="copy-list__why truncate">
+                {t('devices.copy.insteadOf', { title: g.instead_of })}
+              </span>
+            </>
+          )}
+        />
+      )}
       {warned('extracted') > 0 && (
         <p className="device-note">{count('extracted', warned('extracted'))}</p>
       )}

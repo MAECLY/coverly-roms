@@ -45,7 +45,9 @@ export function CopyHistory({
   const go = (goes: JobGoes) => {
     onLeave();
     useNavStore.getState().openDevice(id!);
-    void useDeviceCopyStore.getState().go(id!, goes, h.job);
+    void useDeviceCopyStore
+      .getState()
+      .go(id!, goes, h.job, { task: h.device.task });
   };
   const undo = undoing ? 'undoRest' : 'undo';
   const off = disabled || busy || running;

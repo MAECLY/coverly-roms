@@ -895,3 +895,65 @@ p.on-device__item {
   justify-content: space-between;
   gap: 0.5rem 1rem;
 }
+
+/* Removing games and changing their version. */
+.device-pick {
+  margin: 0;
+  outline: none;
+  font: var(--cr-type-app-title);
+}
+.out-version {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--cr-border);
+}
+.out-version h3,
+.out-version p {
+  margin: 0;
+  max-width: 70ch;
+}
+.out-version dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+.out-version dt {
+  color: var(--cr-text-secondary);
+}
+.out-version dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  min-width: 0;
+  margin: 0;
+}
+.out-kept {
+  margin: 0;
+}
+/* What the computer keeps, in Settings. */
+.kept {
+  display: grid;
+  gap: 0.75rem;
+  outline-offset: 4px;
+  font: var(--cr-type-app-base);
+}
+.kept h3,
+.kept h4 {
+  margin: 0;
+  font-weight: 600;
+  font-size: inherit;
+}
+.kept__job {
+  display: grid;
+  gap: 0.375rem;
+  padding-bottom: 0.75rem;
+}
+.kept__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+}

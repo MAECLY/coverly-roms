@@ -788,9 +788,9 @@
     "device-bad-folder": "Esa carpeta no sirve: {detail}. Tiene que estar dentro de la tarjeta.",
     "device-card-file": "No se pudo borrar la ficha de la tarjeta. Tus juegos están bien.",
     "device-read-only": "No se puede escribir en la tarjeta. No se ha cambiado nada. Si está dañada, repárala antes.",
-    "device-job-waiting": "Hay una copia a medias en este dispositivo. Continúala, deshazla o dala por terminada.",
-    "device-list-lost": "La lista de esa copia no se puede leer, así que no puede continuar. Deshazla o dala por terminada.",
-    "device-was-undoing": "Esa copia se estaba deshaciendo. Termina de deshacerla o dala por terminada.",
+    "device-job-waiting": "Hay un trabajo a medias en este dispositivo. Continúalo, deshazlo o dalo por terminado.",
+    "device-list-lost": "La lista de ese trabajo no se puede leer, así que no puede continuar. Deshazlo o dalo por terminado.",
+    "device-was-undoing": "Ese trabajo se estaba deshaciendo. Termina de deshacerlo o dalo por terminado.",
     "device-in-use": "Otro programa está usando la tarjeta. Ciérralo y vuelve a expulsarla.",
     "device-not-ejected": "No se pudo expulsar desde aquí. Expúlsala desde tu sistema.",
     "device-disk-stays": "No se expulsa desde aquí, porque su disco no es solo de la tarjeta. Expúlsala desde tu sistema.",
@@ -1819,7 +1819,14 @@
     "copiedPartlyPictures": "{done} de {of} imágenes a {name}",
     "copiedUndoingPictures": "Deshacer la copia a {name} se quedó a medias: {done} de {of} imágenes",
     "copiedAway": "Conecta {name} para continuar o deshacer.",
-    "copiedForgotten": "Quitaste {name} de Coverly. Para deshacerlo, vuelve a añadirla."
+    "copiedForgotten": "Quitaste {name} de Coverly. Para deshacerlo, vuelve a añadirla.",
+    "removed": "{n} juegos quitados de {name}",
+    "removedOne": "1 juego quitado de {name}",
+    "removedPartly": "{done} de {of} juegos quitados de {name}",
+    "changed": "{n} juegos cambiados de versión en {name}",
+    "changedOne": "1 juego cambiado de versión en {name}",
+    "changedPartly": "{done} de {of} juegos cambiados de versión en {name}",
+    "outUndoing": "Deshacer en {name} se quedó a medias: {done} de {of} juegos"
   },
   "review": {
     "title": "Revisar coincidencias dudosas",
@@ -4458,7 +4465,10 @@
       "confirm": "Olvidar dispositivo",
       "cardFile": "Borrar también la ficha de la tarjeta",
       "cardFileHint": "Si vas a dar o vender la tarjeta, bórrala: guarda la lista de sus juegos.",
-      "cardFileStays": "La ficha se queda en la tarjeta. Puedes borrar a mano su carpeta .coverly."
+      "cardFileStays": "La ficha se queda en la tarjeta. Puedes borrar a mano su carpeta .coverly.",
+      "kept": "En este ordenador guardamos copias de {n} juegos que quitaste de {name}. No se borran.",
+      "keptOne": "En este ordenador guardamos la copia de 1 juego que quitaste de {name}. No se borra.",
+      "keptWhere": "Están en Ajustes, en «Seguridad»."
     },
     "back": "Inicio",
     "compareNow": "Comparar ahora",
@@ -4472,7 +4482,8 @@
       "uses": "Cambiar qué usa…",
       "folders": "Cambiar carpetas…",
       "systems": "Elegir sistemas…",
-      "cardFile": "Ficha de la tarjeta…"
+      "cardFile": "Ficha de la tarjeta…",
+      "remove": "Quitar juegos…"
     },
     "incomplete": "No pudimos leer {folders} de la tarjeta. No sacamos conclusiones de lo que falta.",
     "linked": "{n} de ellas son enlaces a otro lugar. Coverly no sigue los enlaces de una tarjeta.",
@@ -4694,7 +4705,8 @@
           "check-first": "Puede que sean el mismo juego. Compruébalo del todo antes de tener los dos.",
           "broken": "La copia de la biblioteca parece incompleta, así que no se puede llevar."
         },
-        "noChange": "Cambiar uno por otro todavía no se puede desde Coverly."
+        "noChange": "Para cambiar uno por otro, antes hay que comprobarlos del todo.",
+        "forRa": "Va esta versión en lugar de {title}, por ser compatible con RetroAchievements."
       },
       "with": {
         "each": "Con cada juego: {parts}.",
@@ -4977,7 +4989,9 @@
         "butPicked": "Solo irán los que elijas uno a uno.",
         "stays": "{part} en {system}: se quedan en la biblioteca. {why}",
         "hint": "Con casilla, lo que elegiste para ese sistema. Lo demás es como en {name}."
-      }
+      },
+      "ra": "Preferir la versión compatible con RetroAchievements",
+      "raHint": "Si de un juego hay varias versiones, va la que se sabe que funciona con sus logros."
     },
     "copy": {
       "open": "Ver y copiar",
@@ -5237,7 +5251,10 @@
       },
       "inUse": "{by} está usando la tarjeta. Ciérralo y vuelve a expulsarla.",
       "broke": "La copia a {name} no pudo seguir.",
-      "brokeUndo": "No se pudo terminar de deshacer."
+      "brokeUndo": "No se pudo terminar de deshacer.",
+      "byRa": "De {n} juegos va la versión compatible con RetroAchievements.",
+      "byRaOne": "De 1 juego va la versión compatible con RetroAchievements.",
+      "insteadOf": "en lugar de {title}"
     },
     "sheet": {
       "title": "En {name}",
@@ -5289,6 +5306,243 @@
       "modsNote": "Solo se copian los que marques. Un parche junto al juego se aplica solo: en {name} ya no arrancará el original. De los parches de un juego solo va uno.",
       "modsAway": "Tiene mods, pero están en una ubicación que no está conectada."
     },
-    "backLibrary": "Biblioteca"
+    "backLibrary": "Biblioteca",
+    "out": {
+      "from": "Quitar de {name}…",
+      "replace": "Cambiar por el de la biblioteca…",
+      "pick": {
+        "says": "Elige los juegos que quieras quitar de {name}.",
+        "none": "Ningún juego elegido",
+        "next": "Quitar…",
+        "open": "Ver {title}",
+        "unknown": "Coverly comprueba antes qué tiene tu biblioteca."
+      },
+      "title": {
+        "remove": "Quitar {n} juegos de {name}",
+        "removeOne": "Quitar 1 juego de {name}",
+        "removeAny": "Quitar juegos de {name}",
+        "change": "Cambiar la versión de {n} juegos en {name}",
+        "changeOne": "Cambiar la versión de 1 juego en {name}",
+        "changeAny": "Cambiar la versión en {name}",
+        "backRemove": "Volver a poner juegos en {name}",
+        "backChange": "Volver a la versión de antes en {name}"
+      },
+      "loading": "Mirando la tarjeta…",
+      "frees": "Se liberan {size}.",
+      "noneRemove": "No hay nada que quitar.",
+      "noneChange": "No hay nada que cambiar.",
+      "same": "{n} están iguales en tu biblioteca. Puedes deshacerlo mientras sigan en ella.",
+      "sameOne": "1 está igual en tu biblioteca. Puedes deshacerlo mientras siga en ella.",
+      "keep": "De {n} guardamos una copia en este ordenador ({size}). Puedes deshacerlo.",
+      "keepOne": "De 1 guardamos una copia en este ordenador ({size}). Puedes deshacerlo.",
+      "only": "{n} no tienen otra copia que conozcamos.",
+      "onlyOne": "1 no tiene otra copia que conozcamos.",
+      "compare": "{n} se comparan antes con los de tu biblioteca. Si no son iguales, guardamos una copia en este ordenador ({size} como mucho). Puedes deshacerlo.",
+      "compareOne": "1 se compara antes con el de tu biblioteca. Si no es igual, guardamos una copia en este ordenador ({size} como mucho). Puedes deshacerlo.",
+      "why": {
+        "not-in-library": "No está en tu biblioteca",
+        "offline": "Su disco no está conectado",
+        "differs": "El de tu biblioteca no es igual",
+        "incomplete": "El de tu biblioteca parece incompleto",
+        "not-apart": "Puede ser el mismo archivo de tu biblioteca"
+      },
+      "stay": "Lo que Coverly no reconoce se queda en la tarjeta. Pueden ser partidas.",
+      "stays": "{n} archivos se quedan en la tarjeta.",
+      "staysOne": "1 archivo se queda en la tarjeta.",
+      "beside": {
+        "save": "Partida",
+        "licence": "Licencia o clave",
+        "bios": "BIOS",
+        "shared": "También lo usa {title}",
+        "unknown": "No sabemos qué es"
+      },
+      "left": {
+        "remove": "No se quitarán {n}",
+        "removeOne": "No se quitará 1",
+        "change": "No se cambiarán {n}",
+        "changeOne": "No se cambiará 1"
+      },
+      "not": {
+        "not-there": "Ya no está en la tarjeta.",
+        "nothing": "Sus archivos también son de otro juego, o no se quitan nunca.",
+        "unreadable": "Es un enlace, o no se puede leer.",
+        "may-be-library": "Puede ser el mismo archivo de tu biblioteca.",
+        "no-room-to-keep": "Este ordenador no tiene sitio para guardar la copia.",
+        "unknown-files": "Su carpeta tiene archivos que no conocemos. Pueden ser tus partidas.",
+        "not-another": "No sabemos si es otra versión de un juego de tu biblioteca. Compruébalo del todo.",
+        "no-room": "No cabe: hacen falta {needs} y quedarían {free}."
+      },
+      "unknown": "{n} archivos: {names}",
+      "unknownOne": "1 archivo: {names}",
+      "onlyKnown": "Quitar de esas carpetas solo lo que conocemos",
+      "onlyKnownHint": "Los archivos que no conocemos se quedan en la tarjeta.",
+      "lists": "La lista de juegos de {system} los seguirá nombrando: {why}.",
+      "listWhy": {
+        "bad-list": "no se puede leer",
+        "changed": "algo más está escribiendo en ella",
+        "unsaved-list": "la consola se apagó sin guardar. Enciéndela y apágala desde su menú"
+      },
+      "now": "Ahora hay",
+      "new": "Quedará",
+      "order": {
+        "both": "El de ahora se queda hasta que el nuevo esté entero.",
+        "no-room": "No caben los dos a la vez. Mientras se copia, el juego no está en la tarjeta. Si la copia falla, volvemos a poner el de ahora.",
+        "same-folder": "Los dos usan la misma carpeta. Mientras se copia, el juego no está en la tarjeta. Si la copia falla, volvemos a poner el de ahora."
+      },
+      "old": {
+        "same": "El de ahora también está en tu biblioteca. Puedes deshacerlo mientras siga en ella.",
+        "keep": "Guardamos una copia del de ahora en este ordenador ({size}). Puedes deshacerlo.",
+        "compare": "Antes comparamos el de ahora con tu biblioteca. Si no está igual, guardamos una copia en este ordenador. Puedes deshacerlo."
+      },
+      "otherFormat": "Es otro formato, y la consola puede no encontrar tu partida. La partida se queda en la tarjeta.",
+      "savesStay": "Tu partida se queda en la tarjeta.",
+      "do": {
+        "remove": "Quitar {n} juegos",
+        "removeOne": "Quitar 1 juego",
+        "change": "Cambiar {n} juegos",
+        "changeOne": "Cambiar el juego"
+      },
+      "running": {
+        "remove": "Quitando juegos de {name}",
+        "change": "Cambiando la versión en {name}"
+      },
+      "undoing": {
+        "remove": "Volviendo a poner juegos en {name}",
+        "change": "Volviendo a la versión de antes en {name}"
+      },
+      "finishing": "Comprobando la tarjeta…",
+      "broke": {
+        "remove": "No se pudo seguir quitando juegos de {name}.",
+        "change": "No se pudo seguir cambiando juegos en {name}."
+      },
+      "done": {
+        "remove": "{n} juegos quitados.",
+        "removeOne": "1 juego quitado.",
+        "change": "{n} juegos cambiados.",
+        "changeOne": "1 juego cambiado."
+      },
+      "partly": {
+        "remove": "Se quitaron {done} de {of} juegos.",
+        "change": "Se cambiaron {done} de {of} juegos."
+      },
+      "undone": {
+        "remove": "Deshecho. {n} juegos vuelven a estar en {name}.",
+        "removeOne": "Deshecho. 1 juego vuelve a estar en {name}.",
+        "change": "Deshecho. {n} juegos vuelven a su versión de antes.",
+        "changeOne": "Deshecho. 1 juego vuelve a su versión de antes."
+      },
+      "kept": "De {n} guardamos una copia en este ordenador.",
+      "keptOne": "De 1 guardamos una copia en este ordenador.",
+      "seeKept": "Ver lo que guardamos",
+      "notTaken": {
+        "remove": "Sin quitar",
+        "change": "Sin cambiar: se queda el de antes"
+      },
+      "outWhy": {
+        "changed": "Cambió en la tarjeta mientras tanto",
+        "in-use": "Un programa lo tiene abierto. Ciérralo y vuelve a intentarlo",
+        "may-be-library": "Puede ser el mismo archivo de tu biblioteca",
+        "library-changed": "El de tu biblioteca cambió mientras tanto",
+        "no-room-to-keep": "Este ordenador no tiene sitio para guardar su copia",
+        "not-kept": "No se pudo guardar su copia en este ordenador",
+        "card-refused": "La tarjeta no lo permitió",
+        "no-room": "El nuevo ya no cabe"
+      },
+      "stayed": "Archivos que no se pudieron borrar",
+      "listsKept": "Listas de juegos que siguen igual",
+      "pictures": "{n} imágenes no se copiaron.",
+      "picturesOne": "1 imagen no se copió.",
+      "notBack": "Sin volver a la tarjeta",
+      "backWhy": {
+        "name-taken": "Ya hay algo con su nombre en la tarjeta",
+        "nowhere": "Tu biblioteca ya no lo tiene",
+        "away": "Puede estar en un disco de tu biblioteca sin conectar",
+        "card-refused": "La tarjeta no lo permitió",
+        "changed": "La versión nueva cambió en la tarjeta, y se queda",
+        "only-copy": "La versión nueva es la única copia, y se queda",
+        "waiting": "El disco de tu biblioteca no está conectado. Por ahora se queda la versión nueva",
+        "in-use": "Un programa tiene abierta la versión nueva"
+      },
+      "nextFull": "Haz sitio en la tarjeta y continúa, o deshaz el cambio.",
+      "waiting": {
+        "remove": "Quitar juegos se quedó a medias: {done} de {of}.",
+        "change": "Cambiar versiones se quedó a medias: {done} de {of}."
+      },
+      "waitingUndo": "Deshacer se quedó a medias: {done} de {of} juegos.",
+      "waitingUnread": "Un trabajo se quedó a medias y no puede continuar, porque su lista no se puede leer. Deshazlo o dalo por terminado.",
+      "closeHint": {
+        "remove": "Darlo por terminado no borra nada más: lo que se quitó sigue fuera, y sus copias siguen en este ordenador. Puede quedar algún archivo a medias, que empieza por «.coverly-».",
+        "change": "Darlo por terminado no borra nada: cada juego se queda como está ahora. Puede quedar algún archivo a medias, que empieza por «.coverly-»."
+      },
+      "list": {
+        "remove": "Quitados",
+        "change": "Cambiados"
+      },
+      "ask": {
+        "label": "¿Es esta la tarjeta?",
+        "labelUndo": "¿Deshacerlo?",
+        "remove": "Vas a quitar juegos de esta tarjeta de {total}.",
+        "removeNoSize": "Vas a quitar juegos de esta tarjeta.",
+        "change": "Vas a cambiar juegos en esta tarjeta de {total}.",
+        "changeNoSize": "Vas a cambiar juegos en esta tarjeta.",
+        "undo": "Vas a escribir en esta tarjeta de {total}.",
+        "undoNoSize": "Vas a escribir en esta tarjeta.",
+        "backRemove": "¿Volver a poner en {name} los {n} juegos que se quitaron?",
+        "backRemoveOne": "¿Volver a poner en {name} el juego que se quitó?",
+        "backChange": "¿Volver en {name} a la versión de antes de {n} juegos?",
+        "backChangeOne": "¿Volver en {name} a la versión de antes de 1 juego?",
+        "backNone": "¿Deshacerlo en {name}? No llegó a terminarse ningún juego.",
+        "yesRemove": "Sí, volver a ponerlos",
+        "yesRemoveOne": "Sí, volver a ponerlo",
+        "yesChange": "Sí, volver a la de antes",
+        "yesChangeOne": "Sí, volver a la de antes"
+      }
+    },
+    "kept": {
+      "title": "Copias de juegos que quitaste de un dispositivo",
+      "hint": "Sirven para volver a ponerlos. No se borran solas.",
+      "none": "Ahora no hay ninguna.",
+      "total": "Ocupan {size}.",
+      "forgotten": "{name} (ya no está en Coverly)",
+      "noName": "Dispositivo sin nombre",
+      "games": "{n} juegos, {size}",
+      "gamesOne": "1 juego, {size}",
+      "filesOnly": "{n} archivos, {size}",
+      "filesOnlyOne": "1 archivo, {size}",
+      "on": "Quitados el {date}",
+      "onUnknown": "Sin fecha",
+      "only": "{n} no tienen otra copia que conozcamos.",
+      "onlyOne": "1 no tiene otra copia que conozcamos.",
+      "isOnly": "Única copia",
+      "undone": "Ya volvieron a {name}. La copia sigue aquí.",
+      "paused": "Hay un trabajo a medias en {name}, y la necesita.",
+      "lost": "Faltan {n} archivos de esta copia.",
+      "lostOne": "Falta 1 archivo de esta copia.",
+      "unnamed": "{n} archivos no sabemos de qué juego son.",
+      "unnamedOne": "1 archivo no sabemos de qué juego es.",
+      "back": "Volver a ponerlos",
+      "backOf": "Volver a poner en {name} los juegos del {date}",
+      "connect": "Conecta {name} para volver a ponerlos.",
+      "add": "Para volver a ponerlos, añade otra vez {name}.",
+      "empty": "Vaciar…",
+      "emptyOf": "Vaciar lo de {name} del {date}",
+      "emptyAll": "Vaciar todo…",
+      "ask": {
+        "title": "¿Borrar estas copias?",
+        "body": "Se borran de este ordenador {n} juegos, {size}. Después no se pueden volver a poner desde aquí.",
+        "bodyOne": "Se borra de este ordenador 1 juego, {size}. Después no se puede volver a poner desde aquí.",
+        "bodyFiles": "Se borran de este ordenador {size}.",
+        "bodyNone": "Ninguno tiene otra copia que conozcamos, así que no se borra nada si no lo marcas.",
+        "also": "Borrar también {n} juegos sin otra copia ({size})",
+        "alsoOne": "Borrar también 1 juego sin otra copia ({size})",
+        "alsoFiles": "Borrar también archivos sin otra copia ({size})",
+        "alsoHint": "Se pierden para siempre: {names}.",
+        "alsoHintFiles": "Se pierden para siempre.",
+        "confirm": "Borrar",
+        "cancel": "Cancelar"
+      },
+      "emptied": "Borrado: {size}.",
+      "running": "Espera a que termine lo que está en marcha."
+    }
   }
 }
