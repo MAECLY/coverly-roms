@@ -134,7 +134,6 @@ jobs:
 
       # Tauri 2 on Linux links against WebKitGTK 4.1 and friends.
       - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
