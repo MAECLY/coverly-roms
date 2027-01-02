@@ -99,7 +99,7 @@ function OnLine({ gameId }: { gameId: string }): JSX.Element | null {
   if (on.length === 0) return null;
   const names = new Intl.ListFormat(locale, { type: 'conjunction' }).format(on);
   return (
-    <p className="m-0 text-ui font-medium text-cr-text">
+    <p className="m-0 mt-5 text-ui font-medium text-cr-text">
       {t('devices.sheet.isOn', { names })}
     </p>
   );

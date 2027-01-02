@@ -54,7 +54,8 @@ function readText(
   const date = new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'short',
-    ...(day.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+    // Without it, the same day of another year would look recent.
+    ...(now.getTime() - at * 1000 > 300 * 86_400_000 && { year: 'numeric' }),
   }).format(day);
   return t('devices.readOn', { date });
 }

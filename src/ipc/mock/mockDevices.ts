@@ -74,6 +74,7 @@ export const MOCK_DEVICES_SCENARIOS = [
   'none',
   'two',
   // Of all of them in one table.
+  'single',
   'three',
   'six',
   'reading',
@@ -753,6 +754,8 @@ export function createMockDevices(
         return [card(ask('changed-a-lot', { found: 12, sample: 64 }))];
       case 'empty':
         return [card({}), ayaneo];
+      case 'single':
+        return [card({})];
       case 'three':
       case 'six': {
         const more = (n: number, nickname: string, icon: string) =>
@@ -888,18 +891,26 @@ export function createMockDevices(
             : 320;
     rows.set(
       d.id,
-      makeRows(
-        scenario,
-        now,
-        d.last_read_at === null ? 0 : count,
-        many ? devices.indexOf(d) * 7 : 0,
-      ).map((r, i) => {
-        if (r.library) {
-          brought.set(`${d.id}|${r.library.id}`, itemsOf(r, i));
-          systems.set(r.library.id, r.system_id);
-        }
-        return settle(d.id, r);
-      }),
+      makeRows(scenario, now, count, many ? devices.indexOf(d) * 7 : 0).flatMap(
+        (made, i) => {
+          // Of one that was never read, only what the library has.
+          const r: DeviceRow =
+            d.last_read_at === null
+              ? {
+                  ...made,
+                  status: 'only-library',
+                  goes: goesAtFirst('only-library'),
+                  device: null,
+                }
+              : made;
+          if (d.last_read_at === null && !r.library) return [];
+          if (r.library) {
+            brought.set(`${d.id}|${r.library.id}`, itemsOf(r, i));
+            systems.set(r.library.id, r.system_id);
+          }
+          return settle(d.id, r);
+        },
+      ),
     );
   }
 

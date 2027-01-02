@@ -177,7 +177,11 @@ function DeviceGroup({
             />
           }
           icon={<DeviceIcon icon={d.icon} size={16} />}
-          label={d.nickname}
+          label={
+            <span className="block max-w-44 truncate" title={d.nickname}>
+              {d.nickname}
+            </span>
+          }
           count={
             d.read
               ? n.format(counts.on.get(d.id) ?? 0)

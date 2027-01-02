@@ -99,4 +99,20 @@ describe('mock devices', () => {
     expect(view.devices).toEqual([]);
     expect(view.volumes.length).toBeGreaterThan(0);
   });
+
+  it('tells the devices of the library together', async () => {
+    const b = make('six');
+    const ALL = { system: null, text: '', only: 'all' } as const;
+    const all = await b.devicesOverview(ALL, 0, 200, null);
+    expect(all.devices).toHaveLength(6);
+    const unread = all.devices.findIndex((d) => d.last_read_at === null);
+    expect(new Set(all.rows.map((r) => r.cells[unread]))).toEqual(
+      new Set(['never-read']),
+    );
+    const next = await b.devicesOverview(ALL, 200, 200, all.token);
+    expect(next.token).toBe(all.token);
+    expect(next.rows[0]).not.toEqual(all.rows[0]);
+    const sheet = await b.gameOnDevices('any');
+    expect(sheet[unread]!.there).toBe(false);
+  });
 });
