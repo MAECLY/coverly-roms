@@ -17,7 +17,7 @@ import type {
   DeviceOutAnswer,
   DeviceOutGames,
   DeviceRemoval,
-  CardTask,
+  DeviceTask,
   DeviceVersionChange,
 } from '@/ipc/types';
 
@@ -54,7 +54,7 @@ interface DeviceCopyState {
   /** The list, when it is not of a copy. */
   out: OutList | null;
   /** What the panel is about, also before its list comes. */
-  task: CardTask;
+  task: DeviceTask;
   changed: ListChange | null;
   /** It was said that the card is the one. */
   saidYes: boolean;
@@ -92,7 +92,7 @@ interface DeviceCopyState {
     id: string,
     goes: JobGoes,
     job: string,
-    how?: { onlyWhatMatches?: boolean; task?: CardTask },
+    how?: { onlyWhatMatches?: boolean; task?: DeviceTask },
   ): Promise<void>;
   /** «Sí, es esta», of a job. */
   goSure(): Promise<void>;
@@ -108,7 +108,7 @@ const INITIAL = {
   id: null as string | null,
   plan: null as DeviceCopyPlan | null,
   out: null as OutList | null,
-  task: 'copy' as CardTask,
+  task: 'copy' as DeviceTask,
   changed: null as ListChange | null,
   saidYes: false,
   allCovers: false,

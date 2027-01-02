@@ -64,6 +64,7 @@ import {
   MOCK_COPY_SCENARIOS,
   type MockDeviceCopyApi,
 } from './mockDeviceCopy';
+import { MOCK_BRING_SCENARIOS } from './mockDeviceBring';
 import { MOCK_OUT_SCENARIOS } from './mockDeviceOut';
 import { MOCK_DEVICE } from './mockLibraryDb';
 
@@ -111,6 +112,7 @@ export const MOCK_DEVICES_SCENARIOS = [
   'two-cards',
   ...MOCK_COPY_SCENARIOS,
   ...MOCK_OUT_SCENARIOS,
+  ...MOCK_BRING_SCENARIOS,
 ] as const;
 export type MockDevicesScenario = (typeof MOCK_DEVICES_SCENARIOS)[number];
 
@@ -279,29 +281,31 @@ function makeRows(
     // An update whose game is not in the library.
     const alone = scenario === 'chosen' && i === 13;
     const status: DeviceStatus =
-      scenario === 'up-to-date'
-        ? 'same'
-        : alone
-          ? 'only-library'
-          : scenario === 'cut-games' && i % 9 === 0
-            ? 'incomplete'
-            : i % 3 === 0
-              ? 'only-library'
-              : i % 23 === 1
-                ? 'only-device'
-                : i % 41 === 2
-                  ? 'other-format'
-                  : i % 43 === 4
-                    ? 'other-version'
-                    : i % 97 === 22
-                      ? 'changed'
-                      : i % 59 === 5
-                        ? 'unsure'
-                        : i % 61 === 7
-                          ? 'incomplete'
-                          : i % 97 === 8
-                            ? 'unchecked'
-                            : 'same';
+      scenario === 'bring-empty'
+        ? 'only-device'
+        : scenario === 'up-to-date'
+          ? 'same'
+          : alone
+            ? 'only-library'
+            : scenario === 'cut-games' && i % 9 === 0
+              ? 'incomplete'
+              : i % 3 === 0
+                ? 'only-library'
+                : i % 23 === 1
+                  ? 'only-device'
+                  : i % 41 === 2
+                    ? 'other-format'
+                    : i % 43 === 4
+                      ? 'other-version'
+                      : i % 97 === 22
+                        ? 'changed'
+                        : i % 59 === 5
+                          ? 'unsure'
+                          : i % 61 === 7
+                            ? 'incomplete'
+                            : i % 97 === 8
+                              ? 'unchecked'
+                              : 'same';
     const both = status !== 'only-library' && status !== 'only-device';
     const cut = status === 'incomplete';
     const library = status === 'only-device' ? null : side('l', i);
@@ -382,12 +386,21 @@ function makeRows(
     else if (scenario === 'chosen' && status === 'only-library' && i % 40 === 9)
       row.held_since = now - 2 * DAY;
     // Twelve to copy, of some systems.
-    if (scenario.startsWith('copy')) {
+    if (/^(copy|both)/.test(scenario)) {
       row.goes = status === 'only-library' && i < 36 ? 'picked' : row.goes;
       if (scenario === 'copy-left' && (i === 6 || i === 9))
         row.library!.incomplete = true;
       row.brings = tally([]);
       row.stays = [];
+    }
+    // Removed there, or here, and changed on both sides.
+    if (scenario.startsWith('both')) {
+      if (status === 'only-library' && i % 40 === 9) {
+        row.goes = 'picked';
+        row.held_since = now - 2 * DAY;
+      }
+      row.was_in_library = status === 'only-device' && i % 92 === 1;
+      row.changed_both = status === 'changed' && i % 194 === 22;
     }
     // The same game was removed after the user had chosen it.
     if (scenario === 'chosen' && i === 129) row.goes = 'picked';
@@ -818,9 +831,11 @@ export function createMockDevices(
     const count =
       scenario === 'empty' && d.id === 'dev-1'
         ? 0
-        : scenario === '12000'
+        : scenario === '12000' || scenario === 'both-12000'
           ? 12_000
-          : 320;
+          : scenario === 'both-many'
+            ? 2_400
+            : 320;
     rows.set(
       d.id,
       makeRows(scenario, now, count).map((r, i) => {

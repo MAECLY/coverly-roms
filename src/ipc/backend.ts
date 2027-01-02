@@ -52,6 +52,12 @@ import type {
   KeptCard,
 } from './deviceOutTypes';
 import type {
+  BothAnswers,
+  DeviceBothWays,
+  DeviceBringGames,
+  DeviceImport,
+} from './deviceBringTypes';
+import type {
   AddChoice,
   AddFinishedEvent,
   AddPlanView,
@@ -371,6 +377,24 @@ export interface Backend {
     token: string,
     saidYes: boolean,
   ): Promise<DeviceOutAnswer<DeviceVersionChange>>;
+  /** What bringing those games to the library would do. */
+  planDeviceImport(id: string, of: DeviceBringGames): Promise<DeviceImport>;
+  /** Brings that list; how it goes is told by `onDeviceCopy`. */
+  applyDeviceImport(
+    id: string,
+    token: string,
+    large: boolean,
+  ): Promise<DeviceOutAnswer<DeviceImport>>;
+  /** What both directions would do with those answers. They are not kept
+   * until it is applied. */
+  planDeviceBoth(id: string, answers: BothAnswers): Promise<DeviceBothWays>;
+  /** `kept`: there was nothing to do but to keep the answers. */
+  applyDeviceBoth(
+    id: string,
+    token: string,
+    saidYes: boolean,
+    large: boolean,
+  ): Promise<DeviceOutAnswer<DeviceBothWays> | { kind: 'kept' }>;
   /** What this computer keeps of games that left a card, the newest first. */
   keptFiles(): Promise<KeptCard[]>;
   /** Deletes for good what those jobs keep; what has no other copy stays

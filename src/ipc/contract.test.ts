@@ -115,6 +115,24 @@ import {
   type EmptiedKept,
   type KeptCard,
 } from './deviceOutTypes';
+import {
+  BRING_PAUSES,
+  CONFLICT_ANSWERS,
+  CONFLICTS,
+  NOT_BROUGHT,
+  NOT_STARTED,
+  STAYS_HERE,
+  type BackQuestion,
+  type BothAnswers,
+  type BringEnd,
+  type BringGame,
+  type BringList,
+  type BroughtBack,
+  type DeviceBothWays,
+  type DeviceBringGames,
+  type DeviceConflict,
+  type DeviceImport,
+} from './deviceBringTypes';
 import { normalizeOrganizePlanView } from './organizeWire';
 import sample from './contract.sample.json';
 import type { LibraryImage, RemovedImage } from './imageTypes';
@@ -915,6 +933,7 @@ const DEDUPE_OUTCOME_KEYS = [
   'to',
   'files',
 ] as const;
+/** Rust leaves `brought` out when nothing had come from a device. */
 const ORGANIZE_UNDO_KEYS = ['report', 'later_jobs'] as const;
 const UNDO_REPORT_KEYS = [
   'job',
@@ -1533,7 +1552,7 @@ const checks: [string, readonly string[], object][] = [
   [
     'OrganizeUndoView',
     ORGANIZE_UNDO_KEYS satisfies AllKeys<
-      OrganizeUndoView,
+      Omit<OrganizeUndoView, 'brought'>,
       typeof ORGANIZE_UNDO_KEYS
     >,
     sample.organize_undo,
@@ -1770,6 +1789,7 @@ describe('wire contract', () => {
       ['copy', 'ended'],
     ]);
     expect(keys(copy.views[0]!)).toEqual([
+      'both',
       'bytes',
       'end',
       'error',
@@ -1784,6 +1804,7 @@ describe('wire contract', () => {
       'total',
     ] satisfies (keyof DeviceCopyView)[]);
     expect(keys(copy.views[2]!.end!)).toEqual([
+      'bring',
       'change_pictures_failed',
       'changed',
       'done',
@@ -1906,6 +1927,144 @@ describe('wire contract', () => {
     expect(keys(out.emptied)).toEqual(['bytes', 'files']);
     expect(requests.device_out_games satisfies DeviceOutGames).toBeTruthy();
     expect(keys(requests.device_out_filter)).toEqual(['except', 'filter']);
+  });
+
+  it('bringing games uses the Rust spellings (devices spec §9 and V36)', () => {
+    const keys = (v: object) => Object.keys(v).sort();
+    const bring = sample.device_bring as unknown as {
+      view: DeviceImport;
+      answers: (
+        DeviceOutAnswer<DeviceImport> | { kind: 'kept' } | DeviceCopyAnswer
+      )[];
+      both: DeviceBothWays;
+      copy: DeviceCopyView;
+      pauses: { kind: string }[];
+      not_started: string[];
+      stays_here: string[];
+      conflicts: string[];
+      said: string[];
+    };
+    const { plan } = bring.view;
+    expect(keys(bring.view)).toEqual(['plan', 'token']);
+    expect(keys(plan)).toEqual([
+      'bytes',
+      'games',
+      'large',
+      'left',
+      'places',
+      'stays',
+    ] satisfies (keyof BringList)[]);
+    expect(keys(plan.games[0]!)).toEqual([
+      'bytes',
+      'files',
+      'id',
+      'incomplete',
+      'is_parts',
+      'may_need',
+      'other_name',
+      'root_id',
+      'system',
+      'title',
+      'to',
+    ] satisfies (keyof BringGame)[]);
+    expect(plan.left.map((l) => l.why.kind)).toEqual([...NOT_BROUGHT]);
+    expect(keys(plan.stays)).toEqual(['bios', 'licences', 'saves']);
+    expect(keys(plan.places[0]!)).toEqual([
+      'free',
+      'label',
+      'needed',
+      'path',
+      'root_id',
+    ]);
+
+    expect(bring.answers.map((a) => a.kind)).toEqual([
+      'started',
+      'expired',
+      'kept',
+      'ask-back',
+    ]);
+    const asked = bring.answers[3] as Extract<
+      DeviceCopyAnswer,
+      { kind: 'ask-back' }
+    >;
+    expect(keys(asked.question)).toEqual([
+      'away',
+      'games',
+      'later',
+      'nickname',
+    ] satisfies (keyof BackQuestion)[]);
+
+    expect(keys(bring.both)).toEqual([
+      'bring',
+      'conflicts',
+      'copy',
+      'dropped',
+      'large',
+      'other_covers',
+      'question',
+      'token',
+      'tried',
+    ] satisfies (keyof DeviceBothWays)[]);
+    expect(keys(bring.both.conflicts[0]!)).toEqual([
+      'answer',
+      'conflict',
+      'id',
+      'library',
+      'not_brought',
+      'offers',
+      'system',
+      'title',
+    ] satisfies (keyof DeviceConflict)[]);
+    expect(bring.conflicts).toEqual([...CONFLICTS]);
+    expect(bring.said).toEqual([...CONFLICT_ANSWERS]);
+
+    expect(bring.copy).toMatchObject({ task: 'bring', both: true });
+    const end = bring.copy.end!.bring!;
+    expect(keys(end)).toEqual([
+      'back',
+      'done',
+      'error',
+      'had',
+      'jobs',
+      'later',
+      'left',
+      'library',
+      'not_started',
+      'of',
+      'only_copies',
+      'paused',
+      'unread',
+      'waiting',
+    ] satisfies (keyof BringEnd)[]);
+    expect(keys(end.only_copies[0]!)).toEqual(['files', 'id', 'title']);
+    expect(keys(end.back!)).toEqual([
+      'away',
+      'gone',
+      'kept',
+      'nickname',
+      'not_there',
+      'unread',
+      'waits',
+    ] satisfies (keyof BroughtBack)[]);
+    expect(bring.pauses.map((p) => p.kind)).toEqual([...BRING_PAUSES]);
+    expect(bring.not_started).toEqual([...NOT_STARTED]);
+    expect(bring.stays_here).toEqual([...STAYS_HERE]);
+
+    expect(requests.device_bring_games satisfies DeviceBringGames).toBeTruthy();
+    expect(keys(requests.device_bring_filter)).toEqual([
+      'also_incomplete',
+      'except',
+      'filter',
+      'other_name',
+    ] satisfies (keyof DeviceBringGames)[]);
+    const said = requests.device_both_answers;
+    expect(keys(said)).toEqual([
+      'of_game',
+      'of_kind',
+      'seen',
+    ] satisfies (keyof BothAnswers)[]);
+    expect(CONFLICTS).toContain(Object.keys(said.of_kind)[0]);
+    expect(CONFLICT_ANSWERS).toContain(said.of_game.dg1);
   });
 
   it('«Dispositivos» uses the Rust spellings (devices spec §13)', () => {

@@ -3,7 +3,7 @@ import type {
   DeviceCopyEnd,
   DeviceCopyView,
   DeviceHistory,
-  CardTask,
+  DeviceTask,
   PictureTally,
 } from '@/ipc/types';
 import { undoneOf } from '@/lib/deviceCopy';
@@ -169,7 +169,7 @@ function outText(
 /** What the panel is about; `n` of its list, when there is one. */
 export function outTitle(
   t: TFunction,
-  task: Exclude<CardTask, 'copy'>,
+  task: Exclude<DeviceTask, 'copy'>,
   name: string,
   locale: string,
   { back = false, n = 0 } = {},
@@ -228,7 +228,7 @@ export const systemsText = (
   new Intl.ListFormat(locale).format(ids.map((id) => names[id] ?? id));
 
 /** What «Darlo por terminado» leaves as it is. */
-export const closeHint = (t: TFunction, task: CardTask) =>
+export const closeHint = (t: TFunction, task: DeviceTask) =>
   t(
     task === 'copy'
       ? 'devices.copy.closeHint'

@@ -279,7 +279,7 @@ export function CopyEnd({
   const [details, setDetails] = useState(false);
   const names = useMyLibraryStore((s) => s.systemNames);
   const { end } = view;
-  if (!end) return null;
+  if (!end || end.task === 'bring') return null;
   const undoing = view.kind === 'undo';
   const out = end.task === 'copy' ? null : end.task;
   const say = (key: string, vars = {}) => t(`devices.copy.${key}`, vars);

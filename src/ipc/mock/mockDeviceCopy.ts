@@ -11,6 +11,7 @@ import type {
   DeviceCopyView,
   DeviceJobRequest,
   CardTask,
+  DeviceTask,
   LeftGame,
   PictureTally,
 } from '../deviceCopyTypes';
@@ -22,6 +23,10 @@ import type {
   DeviceSpace,
 } from '../deviceTypes';
 import { BackendError } from '../errors';
+import {
+  createMockDeviceBring,
+  type MockDeviceBringApi,
+} from './mockDeviceBring';
 import { createMockDeviceOut, type MockDeviceOutApi } from './mockDeviceOut';
 
 export const MOCK_COPY_SCENARIOS = [
@@ -69,7 +74,8 @@ export type MockDeviceCopyApi = Pick<
   | 'setDeviceFolder'
   | 'onDeviceCopy'
 > &
-  MockDeviceOutApi & { copyHistory(): JobHistoryItem[] };
+  MockDeviceOutApi &
+  MockDeviceBringApi & { copyHistory(): JobHistoryItem[] };
 
 export interface MockCopyHost {
   scenario: string;
@@ -342,10 +348,11 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     id: string,
     kind: DeviceCopyView['kind'],
     games: number,
-    task: CardTask = 'copy',
+    task: DeviceTask = 'copy',
   ) =>
     ({
       task,
+      both: false,
       id,
       nickname: find(id).nickname,
       kind,
@@ -389,17 +396,27 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     lists_kept: [],
     only_pictures: false,
     only_covers: true,
+    bring: null,
   };
 
-  /** Copies `titles`, one after another, as the scenario says. */
-  async function copy(id: string, before: string[], titles: string[]) {
+  /** Copies `titles`, one after another, as the scenario says. `last`: gets
+   * how it ended, and it is not told. */
+  async function copy(
+    id: string,
+    before: string[],
+    titles: string[],
+    last?: (view: DeviceCopyView) => void,
+  ) {
     const again = before.length > 0;
     const bytesOf = new Map(
       wanted(id).map((r) => [r.library!.title, r.library!.bytes]),
     );
     const size = (t: string) => bytesOf.get(t) ?? 8_000_000;
     const total = titles.reduce((n, t) => n + size(t), 0);
-    const base = blank(id, 'copy', titles.length);
+    const base = {
+      ...blank(id, 'copy', titles.length),
+      both: last !== undefined,
+    };
     const done = [...before];
     let bytes = 0;
     let paused: DeviceCopyEnd['paused'] = null;
@@ -464,7 +481,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
     if (paused?.kind === 'card')
       host.set(id, { state: 'offline', path: null, connected_since: null });
     settleIf(paused !== null);
-    say({
+    (last ?? say)({
       ...base,
       game: titles.length,
       state: 'ended',
@@ -494,7 +511,7 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
         paused,
       },
     });
-    host.tell();
+    if (!last) host.tell();
   }
 
   function settleIf(waits: boolean) {
@@ -624,30 +641,38 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       throw new BackendError('nothing-to-undo');
   }
 
-  const out = createMockDeviceOut(
-    {
-      ...host,
-      say,
-      idle,
-      connected,
-      token: () => String((token += 1)),
-      proven,
-      ask,
-      blank,
-      noEnd: NO_END,
+  const both = {
+    ...host,
+    say,
+    idle,
+    connected,
+    token: () => String((token += 1)),
+    proven,
+    ask,
+    blank,
+    noEnd: NO_END,
+  };
+  const out = createMockDeviceOut(both, host.matching);
+  const bring = createMockDeviceBring({
+    ...both,
+    copyPlan: plan,
+    copyOnly: (id, titles) => {
+      stopped = false;
+      return new Promise((done) => void copy(id, [], titles, done));
     },
-    host.matching,
-  );
+  });
 
   return {
     ...out.api,
+    ...bring.api,
     copyHistory() {
       const of = job ?? past;
-      if (!of) return out.history();
+      const others = [...bring.history(), ...out.history()];
+      if (!of) return others;
       const d = host.devices().find((x) => x.id === of.id);
       const { undoing, done: games, of: all } = howFar(of);
       return [
-        ...out.history(),
+        ...others,
         {
           job: MOCK_COPY_JOB,
           root: '/Volumes/ANBERNIC-2',
@@ -722,37 +747,43 @@ export function createMockDeviceCopy(host: MockCopyHost): MockDeviceCopyApi {
       shown = null;
       question = null;
       out.letGo();
+      bring.letGo();
       return Promise.resolve();
     },
     stopDeviceSync() {
       stopped = true;
       out.stop();
+      bring.stop();
       return Promise.resolve();
     },
     resumeDeviceSync: (request) =>
-      out.isMine(request.job)
-        ? out.go(request, false)
-        : go(
-            request,
-            (id) => {
-              const { done, left } = job!;
-              say(blank(id, 'copy', left.length));
-              void copy(id, done, left);
-            },
-            false,
-          ),
+      bring.isMine(request.job)
+        ? bring.go(request, false)
+        : out.isMine(request.job)
+          ? out.go(request, false)
+          : go(
+              request,
+              (id) => {
+                const { done, left } = job!;
+                say(blank(id, 'copy', left.length));
+                void copy(id, done, left);
+              },
+              false,
+            ),
     undoDeviceSync: (request) =>
-      out.isMine(request.job)
-        ? out.go(request, true)
-        : go(
-            request,
-            (id) => {
-              const { done } = job!;
-              say(blank(id, 'undo', done.length));
-              void undo(id, done);
-            },
-            true,
-          ),
+      bring.isMine(request.job)
+        ? bring.go(request, true)
+        : out.isMine(request.job)
+          ? out.go(request, true)
+          : go(
+              request,
+              (id) => {
+                const { done } = job!;
+                say(blank(id, 'undo', done.length));
+                void undo(id, done);
+              },
+              true,
+            ),
     async closeDeviceJob(asked) {
       await host.tick();
       if (out.isMine(asked)) out.finish();
