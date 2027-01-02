@@ -12,7 +12,7 @@
 
 A new commit on a pull request cancels the run of the previous one. Runs of `main` and `release/**` are never cancelled halfway; one that is waiting gives its place to a newer one, which has its changes too. The workflow has `permissions: contents: read` and checks out with `persist-credentials: false`. Every third-party action is pinned to a full commit SHA (with the tag as a comment), the same pins Pluryprint uses.
 
-How long it takes, why it is built this way and what was left out: [ci-speed.md](./ci-speed.md).
+A pull request takes from 20 to 30 minutes, with the queue; `main` and `release/**` take longer. The measures, why it is built this way and what was left out: [ci-speed.md](./ci-speed.md).
 
 ## What each run checks
 

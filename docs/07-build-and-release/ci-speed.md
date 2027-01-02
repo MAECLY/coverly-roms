@@ -8,18 +8,25 @@
 
 Before: four complete green runs of 2027-01-02 (53236112687, 53239854771, 53245991205 and 53247994330), with a cache. The detail is of 53245991205.
 
-| | Before | After, without cache | After, with cache |
-|---|---|---|---|
-| The whole run | 57–65 min | 31 min | 18 min |
-| Windows, until its last test | 57–65 min | 18 min | 16 min |
-| macOS, backend | 47–56 min | 31 min | 18 min |
-| Linux, backend | 22–38 min | 20 min | 10 min |
-| Frontend | 7–11 min | its tests failed by our mistake | 5 min |
-| Cache of the repository | 10.6 GB, over the limit of 10 GB | | 2.4 GB |
+| | Before | 30 jobs, no cache | 30 jobs, cache | 17 jobs, cache |
+|---|---|---|---|---|
+| Run | the four above | 53258661476 | 53264818949 | 53266842131 |
+| The whole run | 57–65 min | 31 min | 18 min | 27 min, 5 of them waiting for a macOS machine |
+| Windows, until its last test | 57–65 min | 18 min | 16 min | 22 min |
+| macOS, backend | 47–56 min | 31 min | 18 min | 22 min, and 5 waiting |
+| Linux, backend | 22–38 min | 20 min | 10 min | 10 min |
+| Frontend | 7–11 min | failed | 5 min | 11 min |
+| The full set, on `C:` | the same as any other | to be measured | to be measured | to be measured |
 
-"Without cache" is run 53258661476, which ended red: three Windows tests and the frontend ones, all explained below or fixed. "With cache" is run 53264818949, which passed whole. Both had thirty jobs, with Windows on four machines. Now they are seventeen (see [Few jobs](#few-jobs)), and **that has not been measured yet**: about 18 to 21 minutes is expected. A pull request with only documents has not been measured either; it waits for the frontend tests, about 8 minutes.
+**What we have is the last column.** The run without cache ended red: three Windows tests and the frontend ones, by mistakes of this change that are fixed. The other two passed whole.
 
-In the run with cache no crate of others was compiled again, in any job: 0 lines of `Compiling` or `Checking` in the logs but for our three crates.
+The machines vary a lot. Nothing changed for the macOS backend between the last two columns, and its tests took 591 s in one and 677 s in the other; the same quarter of the Windows tests took 260 s in one run and 498 s in another. So read these as "around 20 minutes, and some more if there is a queue", not as exact numbers.
+
+The caches of the repository were 10.6 GB, over the limit of 10 GB. The new ones are 2.4 GB for the three systems.
+
+With the cache, no crate of others is compiled again in the backend jobs, of any system. In the last run one job did compile 31 of them, in less than a minute: the macOS one of `hfs+,apfs,apfs-cs`, which builds without the app, and Cargo then asks those crates for other features. Building the app there too would take as long.
+
+A pull request with only documents has not been measured. It waits for the frontend tests: about 11 minutes.
 
 Where the time went, in minutes:
 
@@ -89,8 +96,10 @@ nextest does not run the examples of the documentation (doctests). There are non
 GitHub Free runs [twenty jobs at a time, five of them of macOS](https://docs.github.com/en/actions/reference/limits), for all the pull requests together. The first version of this had thirty: one run alone did not fit, and with two branches open the last ones waited. Now they are seventeen, three of macOS:
 
 - Each job of `disks` builds its tests and runs its formats one after another. Linux needs one minute for each format, so one job does the eight. On Windows each takes from five to ten, so they stay apart. [`disk-formats.sh`](../../scripts/ci/disk-formats.sh) goes on after one that fails, and writes how each one ended on the page of the run.
-- The Windows tests use two machines. With four, three of them ended in three minutes, and each one spends one more to get ready.
-- The frontend tests use one. [Two](https://vitest.dev/guide/improving-performance#sharding) saved three minutes that nobody waited for.
+- The Windows tests use two machines. With four, three of them ended in three minutes, and each one spends one more to get ready. With two they take 12 and 14.
+- The frontend tests use one: 11 minutes, and 4 and 5 [with two](https://vitest.dev/guide/improving-performance#sharding). The Rust ones take longer, so nobody waits for them but a pull request with only documents.
+
+One run alone is slower this way: 27 minutes against 18, though 5 of them were a queue. It is still the choice, because the limit is for all the pull requests: with thirty jobs two branches need sixty places, and there are twenty. If some day there is only one branch at a time, more Windows machines is the first thing to try.
 
 ### The archive of the Windows tests
 
@@ -106,7 +115,7 @@ Measured on four machines, in seconds of tests for each:
 | `D:` | 53258661476 | 147, 185, 207, 260 |
 | `D:` | 53264818949 | 123, 137, 171, 498 |
 
-The 498 is the same tests as the 260, on a slower machine: it happens.
+The 498 is the same tests as the 260, on a slower machine: it happens. On two machines, with `D:`, they took 650 and 786.
 
 A pull request uses `D:`. The full set keeps `C:`, where the temporary folder of our users is, because the app does not treat the disk of the system like the others: three tests failed on `D:` because it names the disk `D:`, as it should, and they expected the folder's name. They now know both cases, and each one still asks for one exact name.
 
