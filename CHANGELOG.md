@@ -121,6 +121,13 @@ device kept` shows what this computer keeps.
     `coverly device sync --both-ways`.
   - **What changed on the console is told** as «Changed on the device», for the
     games that Coverly copied there.
+  - **All your devices at once.** «See all», beside your devices, shows each
+    game of the library and what every device has of it, also with the cards
+    away. Filter by one device, by the games that are on none, by the ones that
+    only a device has, or by the ones that differ. The library has the same
+    filter, and the sheet of a game says where it is. What Coverly has not read
+    or compared is told as such, and never as missing. On the command line,
+    `coverly device all`.
   - **Prefer the version compatible with RetroAchievements,** if you say so:
     a tick in «What goes», or `coverly device rules --prefer-ra yes`. It uses only what your library
     knows already, and a version that you chose by hand wins.

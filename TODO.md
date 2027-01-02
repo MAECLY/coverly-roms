@@ -1176,7 +1176,9 @@ Cada juego de la biblioteca tiene sus carpetas fijas (2.1): el juego base, `Upda
   - Un juego traído no guarda cómo estaba en los dos lados: si luego cambia en la consola sale como «otra versión», no como «cambiado».
   - Si Coverly se cierra justo al acabar de deshacer, el juego de la biblioteca no recupera su sitio en la elección del dispositivo. No se pierde ningún archivo.
 - [ ] Dirección y conflictos: biblioteca → dispositivo, dispositivo → biblioteca, o en los dos sentidos; nunca borrar en el destino sin confirmación; todo con deshacer y registro, como los trabajos actuales.
-- [ ] Sincronizar varios dispositivos con la misma biblioteca y ver de un vistazo qué tiene cada uno.
+- [ ] Sincronizar varios dispositivos con la misma biblioteca y ver de un vistazo qué tiene cada uno. **Verlo de un vistazo, hecho (D2-1, 2027-01-02):** «Ver todos», el filtro de la biblioteca, la ficha y `coverly device all`. Falta el resto de la tanda D2 ([plan](docs/superpowers/plans/2027-01-02-devices-d2.md)). Límites:
+  - La primera vez que se abre después de cambiar la biblioteca tarda más: antes se comparan otra vez los dispositivos (1,4 s con cinco de 12.000 juegos).
+  - La tabla va por título y no se puede ordenar de otra forma.
 
 ## 5. Partidas guardadas (saves)
 

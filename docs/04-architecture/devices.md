@@ -238,6 +238,16 @@ both.rs        plan_both, keep_answers, then_bring: the two directions at once, 
 - **A date is the same within two seconds**, which is what FAT keeps.
 - **Who a file is of, and its permissions, are not kept**: what comes back after an undo is of whoever uses Coverly.
 
+## All the devices in one table
+
+`overview.rs` puts the library and every device in one table, from what was last read. It opens no card. The library's games and facts are read once (`view.rs::Library`) and each device is compared with them.
+
+- **«Not there» needs a whole read.** A device that was never read says «Not read». A game that may be there says «May be the same game». One whose files the library has not read yet, or that waits for a comparison, says «Needs comparing». «On no device» leaves all of these out, and says how many games each device may have.
+- **A game is never joined by its name.** One that is only on a device has its own line, and the other cells of that line are empty: nobody knows.
+- **The app keeps one table** (`src-tauri/src/devices_overview.rs`) with a number, its `token`. It is built again when the database file or its journal has changed, and the devices that are out of date are compared first. Pages of two tokens do not go together: the screen then asks again from the top.
+- **The library's filter asks by game**, and not by entry: any revision on the device counts. It is not part of a smart collection.
+- `coverly device all` prints the same table, and `coverly library game show` says where a game is.
+
 ## The folders a frontend reads
 
 `profiles/frontends.rs` holds the folder names each frontend lists, with their source, and `profiles/` uses them for art and for organising. The «Dispositivos» screens move no art: the offer to move covers belongs to a folder opened as a library ([guide](../guide/layouts-and-systems.md#the-folder-each-frontend-reads)). A device keeps the profile it was added with, so one added as `batocera` does not become `knulli` by itself.
