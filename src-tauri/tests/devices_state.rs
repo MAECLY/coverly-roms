@@ -1551,6 +1551,10 @@ fn every_device_in_one_table() {
         };
         f.st.devices_overview(&q, 0, 9999, token).unwrap()
     };
+    // The last thread that closes the database empties its journal, and the
+    // table is built again after that.
+    let journal = f.st.library_dir().join("library.sqlite3-wal");
+    let quiet = || wait_until(|| fs::metadata(&journal).map_or(0, |m| m.len()) == 0);
     assert!(f.st.games_on_devices().unwrap().devices.is_empty());
     f.put("Uno", "roms/gba/A.gba", 500);
     f.card("Uno", "uuid:UNO", 4);
@@ -1559,6 +1563,7 @@ fn every_device_in_one_table() {
     f.card("Dos", "uuid:DOS", 0);
     f.add_with("Dos", |r| r.other_card = true);
     f.resolver.unmount(&f.path("Uno"));
+    quiet();
 
     let all = ask(Only::All, None);
     let heads: Vec<_> = all.devices.iter().map(|d| &*d.nickname).collect();
@@ -1579,6 +1584,7 @@ fn every_device_in_one_table() {
     // is compared with it, without them.
     fs::remove_file(f.path("Library").join("GBA/A.gba")).unwrap();
     f.st.open_my_library(&mut |_| {}).unwrap();
+    quiet();
     let now = ask(Only::OnlyOnDevices, None);
     assert_ne!(now.token, all.token);
     assert_eq!(now.total, 5);
