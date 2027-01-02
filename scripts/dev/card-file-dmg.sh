@@ -42,13 +42,35 @@ attach() {
   hdiutil attach -nobrowse "$@" | awk '/^\/dev\/disk/ && !n++ { print $1 }'
 }
 
+# Makes an empty image: `make_image IMAGE OPTIONS`. To write its partitions
+# hdiutil attaches it for a moment, and at times the system is looking at the
+# new disk when it wants to let it go: "Resource busy". Only that, and only
+# here, where nobody has used the disk yet, is tried again. (On a Mac in another
+# language the message is another one, and it fails at once.)
+make_image() {
+  local img="$1" wait said code
+  shift
+  for wait in 1 2 4 8 0; do
+    rm -f "${img:?}"
+    code=0
+    said="$(trap - ERR; hdiutil create -type SPARSE "$@" "$img" 2>&1)" || code=$?
+    if ((code == 0)); then return; fi
+    if ((wait == 0)) || [[ "$said" != *"Resource busy"* ]]; then break; fi
+    # The test keeps what is said here: cleanup shows this file at the end.
+    echo "hdiutil create ${img##*/}: Resource busy, again in $wait s" |
+      tee -a "${COVERLY_IMAGES_DIR:?}/retries" >&2
+    sleep "$wait"
+  done
+  echo "$said" >&2
+  return "$code"
+}
+
 # What devices_images.rs asks for, on one of our images.
 disk() {
   local do="$1" name="${2:?a name}" work="${COVERLY_IMAGES_DIR:?}" whole part type
   local img="${work:?}/${name:?}.sparseimage"
   case "$do" in
     new)
-      rm -f "${work:?}/${name:?}.sparseimage"
       case "$3" in
         fat32 | exfat) ;;
         hfs+) type='HFS+J' ;;
@@ -60,14 +82,12 @@ disk() {
           ;;
       esac
       if [[ -n "${type:-}" ]]; then
-        hdiutil create -type SPARSE -fs "$type" -volname CARDMAC -size "$4m" "$img" >&2
+        make_image "$img" -fs "$type" -volname CARDMAC -size "$4m"
         return
       fi
       type=Windows_NTFS
       if [[ "$3" == fat32 ]]; then type=Windows_FAT_32; fi
-      # Not `-quiet`: it says nothing of an error either.
-      hdiutil create -type SPARSE -layout MBRSPUD -partitionType "$type" \
-        -size "$4m" "$img" >&2
+      make_image "$img" -layout MBRSPUD -partitionType "$type" -size "$4m"
       whole="$(attach -nomount "$img")"
       part="/dev/r${whole#/dev/}s1"
       if [[ "$3" == exfat ]]; then
@@ -171,6 +191,10 @@ guarded() {
 
 cleanup() {
   local at
+  # The images that were not made at the first try. In CI, on the run's page.
+  if [[ -s "$own/images/retries" ]]; then
+    sed "s/^/${CI:+::notice::}card-file-dmg: /" "$own/images/retries"
+  fi
   for at in "$own"/images/*.disk; do
     [[ -e "$at" ]] || continue
     within 30 hdiutil detach -quiet -force "$(cat "$at")" || true
@@ -185,6 +209,7 @@ cleanup() {
   # Never through a disk that would still be attached.
   rm -f target/card-file-dmg/*.dmg
   rm -f target/card-file-dmg/images/*.sparseimage target/card-file-dmg/images/*.disk
+  rm -f target/card-file-dmg/images/retries
   rmdir target/card-file-dmg/*/ target/card-file-dmg 2>/dev/null || true
 }
 trap cleanup EXIT
