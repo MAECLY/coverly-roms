@@ -1306,5 +1306,7 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Encontrado y corregido:** un cambio de versión rechazado pedía `compare --check` también después de hacerlo. Ahora dice qué se sabe.
 - **Corregido:** una tarjeta con archivos de otro usuario ya no manda mirar solo la pestaña de bloqueo.
 - **Corregido, de la prueba en Linux:** si el sistema cierra un disco dañado, se dice que, si lo está, hay que repararlo antes. Una ficha que el disco ya no deja leer se escribe de nuevo si la otra está entera.
-- **Sin comprobar:** si eso basta para la ficha que `ntfs3` deja sin poder leerse (`ESTALE`, en `TODO.md`).
+- **Comprobado después:** eso no basta para la ficha que `ntfs3` deja sin poder leerse (`ESTALE`, en `TODO.md`). Los juegos quedan bien.
+- **Encontrado y corregido, de la prueba en Windows:** el final de un archivo se pedía con un tamaño que Windows no acepta sin caché, y una tarjeta buena parecía dar errores.
+- **Probado a mano con la línea de comandos**, con cortes a mitad de cada trabajo y sin perder nada: NTFS, FAT32 y exFAT en discos virtuales de Windows 11 ARM (21 cortes) y un USB FAT32 de verdad en macOS, Linux y Windows (en Windows, 1 cierre y 5 desconexiones).
 - **Sin probar:** NTFS en macOS, FAT16, UDF, carpetas de red y tarjetas de verdad.
