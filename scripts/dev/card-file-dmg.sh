@@ -6,6 +6,12 @@
 # macOS only.
 #
 #   scripts/dev/card-file-dmg.sh [TEST_NAME]
+#   COVERLY_IMAGES_KINDS=apfs,hfs+ \
+#     scripts/dev/card-file-dmg.sh --images TEST_PROGRAM [TEST_NAME]
+#
+# The second one runs only devices_images.rs, built before. The formats: fat32,
+# exfat, hfs+, apfs and apfs-cs (the one that tells capitals apart). macOS has
+# nothing to make an NTFS with, and only reads them.
 #
 # The images are made and attached under target/card-file-dmg/, never in
 # /Volumes; whatever a failed run leaves attached is detached.
@@ -41,6 +47,20 @@ disk() {
   case "$do" in
     new)
       rm -f "${work:?}/${name:?}.sparseimage"
+      case "$3" in
+        fat32 | exfat) ;;
+        hfs+) type='HFS+J' ;;
+        apfs) type=APFS ;;
+        apfs-cs) type='Case-sensitive APFS' ;;
+        *)
+          echo "card-file-dmg: macOS cannot make a disk of the format $3" >&2
+          return 2
+          ;;
+      esac
+      if [[ -n "${type:-}" ]]; then
+        hdiutil create -quiet -type SPARSE -fs "$type" -volname CARDMAC -size "$4m" "$img"
+        return
+      fi
       type=Windows_NTFS
       if [[ "$3" == fat32 ]]; then type=Windows_FAT_32; fi
       hdiutil create -quiet -type SPARSE -layout MBRSPUD -partitionType "$type" \
@@ -163,6 +183,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+mkdir -p "$own/images" "$own/tmp"
+if [[ "${1:-}" == --images ]]; then
+  program="$(realpath "${2:?the test program}")"
+  shift 2
+  export COVERLY_IMAGES_DIR="$own/images" COVERLY_IMAGES_TOOL="$PWD/scripts/dev/card-file-dmg.sh"
+  TMPDIR="$own/tmp" guarded 1200 "$program" --ignored --nocapture --test-threads=1 "$@"
+  exit
+fi
+
 # Building has no limit.
 tests=(-p coverly-roms --test card_file_dmg)
 cargo test "${tests[@]}" --no-run
@@ -171,7 +200,6 @@ tests=(-p coverly-core --features test-util --test covers_dmg)
 cargo test "${tests[@]}" --no-run
 guarded 600 cargo test "${tests[@]}" -- --ignored --nocapture --test-threads=1 "$@"
 
-mkdir -p "$own/images" "$own/tmp"
 export COVERLY_IMAGES_DIR="$own/images" COVERLY_IMAGES_TOOL="$PWD/scripts/dev/card-file-dmg.sh"
 # The one of 4 GB is slow without optimized checksums.
 tests=(--config 'profile.test.package."*".opt-level=3'
