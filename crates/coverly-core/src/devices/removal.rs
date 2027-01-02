@@ -381,8 +381,8 @@ struct Planner<'a> {
     saves: Vec<String>,
     has_lists: bool,
     all: &'a [There],
-    /// Who has each file, by [`name_key`].
-    users: HashMap<String, Vec<usize>>,
+    /// Who has each file, and how that game writes it, by [`name_key`].
+    users: HashMap<String, Vec<(usize, &'a str)>>,
 }
 
 /// What goes and what stays of a game.
@@ -418,9 +418,23 @@ impl Planner<'_> {
     /// Another game there that has the file `rel`.
     fn shared(&self, rel: &str, n: usize) -> Option<StaysWhy> {
         let users = self.users.get(&name_key(rel))?;
-        let other = users.iter().find(|u| **u != n)?;
+        let is_it =
+            |theirs: &str| theirs == rel || !(self.is_there_as(rel) && self.is_there_as(theirs));
+        let (other, _) = users.iter().find(|(u, theirs)| *u != n && is_it(theirs))?;
         Some(StaysWhy::Shared {
             title: self.all[*other].title.clone(),
+        })
+    }
+
+    /// Whether the card has `rel` with those very letters: `Two` and `TWO`
+    /// may be two files of a Linux card, and are one of a FAT.
+    fn is_there_as(&self, rel: &str) -> bool {
+        let mut dir = String::new();
+        rel.split('/').all(|piece| {
+            let found = list_dir(self.card, &dir)
+                .is_ok_and(|mut all| all.any(|e| e.is_ok_and(|e| e.file_name() == *piece)));
+            dir = join(&dir, piece);
+            found
         })
     }
 
@@ -847,10 +861,10 @@ pub fn plan_removal(
     let storage = device.storages.first().ok_or(DeviceError::NotFound)?;
     let _snapshot = db.conn().unchecked_transaction()?;
     let all = all_there(db, &storage.id)?;
-    let mut users: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut users: HashMap<String, Vec<(usize, &str)>> = HashMap::new();
     for (n, g) in all.iter().enumerate() {
         for (f, _) in &g.files {
-            users.entry(name_key(&f.rel)).or_default().push(n);
+            users.entry(name_key(&f.rel)).or_default().push((n, &f.rel));
         }
     }
     let places: Vec<Place> = db.device_places(&storage.id)?;

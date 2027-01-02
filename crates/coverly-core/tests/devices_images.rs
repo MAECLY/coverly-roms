@@ -1,11 +1,14 @@
-//! Copies to a device on real FAT32 and exFAT disks (devices spec V28, V32,
+//! Copies to a device on real disks of each format (devices spec V28, V32,
 //! V44): pulled out while they are written, changed for another one, full,
-//! locked, and giving errors.
+//! locked, and giving errors; and what each format does with names, dates and
+//! permissions.
 //!
 //! Ignored by default: the disks are image files, that a script makes and
 //! takes out. Linux: `scripts/dev/device-copy-loop.sh` (CI only, as root).
-//! macOS: `scripts/dev/card-file-dmg.sh`.
-#![cfg(unix)]
+//! macOS: `scripts/dev/card-file-dmg.sh`. Windows:
+//! `scripts/dev/device-copy-vhd.ps1` (CI only). Which formats each system is
+//! tried with is in docs/04-architecture/devices.md.
+#![cfg(any(unix, windows))]
 
 #[path = "devices_fx/changing.rs"]
 mod changing;
@@ -13,6 +16,8 @@ mod changing;
 mod copying;
 #[path = "devices_fx/mod.rs"]
 mod devices_fx;
+#[path = "devices_fx/formats.rs"]
+mod formats;
 #[path = "library_fx/mod.rs"]
 mod library_fx;
 #[path = "devices_fx/pair.rs"]
@@ -44,13 +49,51 @@ use devices_fx::noise;
 use removing::{contents, look, nothing_is_lost, plan_as, try_remove};
 use stuck::during;
 
-const KINDS: [&str; 2] = ["fat32", "exfat"];
+/// The formats that the scripts can make, and the smallest disk of each (MB).
+const FORMATS: [(&str, u32); 12] = [
+    ("fat32", 64),
+    ("exfat", 64),
+    ("ntfs", 64),
+    ("ntfs3", 64),
+    ("ntfs-3g", 64),
+    ("ext4", 64),
+    ("btrfs", 256),
+    ("xfs", 320),
+    ("f2fs", 256),
+    ("hfs+", 64),
+    ("apfs", 64),
+    ("apfs-cs", 64),
+];
+
+/// The formats of this run: `COVERLY_IMAGES_KINDS`, with commas. One that
+/// nobody knows is an error, and so is one that the script cannot make.
+fn kinds() -> Vec<&'static str> {
+    let asked = std::env::var("COVERLY_IMAGES_KINDS").unwrap_or_else(|_| "fat32,exfat".into());
+    let known = |k: &str| (FORMATS.iter().map(|(f, _)| *f)).find(|f| *f == k.trim());
+    let kinds = asked
+        .split(',')
+        .map(|k| known(k).unwrap_or_else(|| panic!("what format is {k:?}?")));
+    kinds.collect()
+}
+
+/// It keeps who a file is of, and who may write on it.
+fn has_owners(kind: &str) -> bool {
+    !matches!(kind, "fat32" | "exfat") && !kind.starts_with("ntfs")
+}
 
 /// `COVERLY_IMAGES_TOOL new NAME KIND MB | put NAME AT [ro] | pull NAME | break NAME`
 fn tool(args: &[&str]) {
     let tool = std::env::var("COVERLY_IMAGES_TOOL").expect("run it with its script");
     let out = during(format!("disk {args:?}"), || {
-        Command::new(tool).args(args).output().unwrap()
+        let mut command = match tool.ends_with(".ps1") {
+            true => {
+                let mut pwsh = Command::new("pwsh");
+                pwsh.args(["-NoProfile", "-NonInteractive", "-File", &tool]);
+                pwsh
+            }
+            false => Command::new(tool),
+        };
+        command.args(args).output().unwrap()
     });
     let said = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{args:?}: {said}");
@@ -64,6 +107,8 @@ struct Disk {
 
 impl Disk {
     fn new(name: &str, kind: &str, mb: u32) -> Rc<Disk> {
+        let least = FORMATS.iter().find(|(k, _)| *k == kind).unwrap().1;
+        let mb = mb.max(least);
         tool(&["new", name, kind, &mb.to_string()]);
         Rc::new(Disk {
             name: name.into(),
@@ -117,9 +162,16 @@ fn borrowed(files: &[(String, Vec<u8>)]) -> Vec<File<'_>> {
 struct Card {
     disk: Rc<Disk>,
     c: Copying,
+    /// The `._` files that a Mac put beside what this test wrote there.
+    doubles: Vec<String>,
 }
 
 impl Card {
+    fn of(disk: Rc<Disk>, c: Copying) -> Card {
+        let doubles = doubles_of(&c.card());
+        Card { disk, c, doubles }
+    }
+
     fn new(name: &str, kind: &str, own: &[File]) -> Card {
         Card::with(name, kind, own, &[])
     }
@@ -137,7 +189,7 @@ impl Card {
             disk.put(at);
         });
         flush(&c.card());
-        Card { disk, c }
+        Card::of(disk, c)
     }
 
     fn at(&self) -> PathBuf {
@@ -147,7 +199,9 @@ impl Card {
     /// The files and folders of its games, and the rest that is not of the
     /// system.
     fn tree(&self) -> BTreeMap<String, Option<Vec<u8>>> {
-        games_of(&self.at())
+        let mut tree = games_of(&self.at());
+        tree.retain(|name, _| !is_double(name));
+        tree
     }
 
     /// It is pulled at the first `step` of what `f` does, and put back.
@@ -188,8 +242,10 @@ impl Card {
 
     fn clean(&self) {
         let tree = self.tree();
-        let odd = |n: &&String| n.contains(".coverly-") || n.contains("/._");
-        assert_eq!(tree.keys().find(odd), None);
+        assert_eq!(tree.keys().find(|n| n.contains(".coverly-")), None);
+        let mut doubles = doubles_of(&self.at());
+        doubles.retain(|d| !self.doubles.contains(d));
+        assert!(doubles.is_empty(), "{doubles:?}");
     }
 
     fn wanted(&self) -> Vec<(PathBuf, PathBuf)> {
@@ -200,6 +256,15 @@ impl Card {
     }
 }
 
+fn is_double(name: &str) -> bool {
+    name.contains("/._")
+}
+
+fn doubles_of(card: &Path) -> Vec<String> {
+    let all = games_of(card).into_keys();
+    all.filter(|n| is_double(n)).collect()
+}
+
 fn games_of(card: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
     let mut out = BTreeMap::new();
     let mut dirs = vec![card.join("roms")];
@@ -207,6 +272,11 @@ fn games_of(card: &Path) -> BTreeMap<String, Option<Vec<u8>>> {
         for e in fs::read_dir(&dir).unwrap() {
             let path = e.unwrap().path();
             let name = path.strip_prefix(card).unwrap().display().to_string();
+            let name = if cfg!(windows) {
+                name.replace('\\', "/")
+            } else {
+                name
+            };
             if path.is_dir() {
                 out.insert(name, None);
                 dirs.push(path);
@@ -223,19 +293,30 @@ fn flush(card: &Path) {
     let mut names: Vec<PathBuf> = games_of(card).into_keys().map(|n| card.join(n)).collect();
     names.extend([card.join("roms"), card.to_path_buf()]);
     for path in names {
-        fs::File::open(path).unwrap().sync_all().unwrap();
+        // Windows flushes only what is open to write, and no folder.
+        if cfg!(unix) || path.is_file() {
+            let file = fs::File::options()
+                .read(true)
+                .write(cfg!(windows))
+                .open(path);
+            file.unwrap().sync_all().unwrap();
+        }
     }
 }
 
+/// Of the folder where a disk was. In Windows it leads to the disk that left.
 fn is_empty(at: &Path) -> bool {
-    fs::read_dir(at).unwrap().next().is_none()
+    match fs::read_dir(at) {
+        Ok(mut there) => there.next().is_none(),
+        Err(_) => cfg!(windows),
+    }
 }
 
 /// The program is killed at each of these, the disk stays.
 #[test]
 #[ignore = "needs disk images"]
 fn copy_continue_and_undo_leave_it_as_it_was() {
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = Card::new("whole", kind, &each_kind());
         let (before, wanted) = (card.tree(), card.wanted());
         for step in [Step::Part, Step::Ready, Step::Named, Step::Stored] {
@@ -270,7 +351,7 @@ fn a_pull_in_the_middle_then_continue() {
         // Between two games.
         Step::Stored,
     ];
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = Card::new("pulled", kind, &each_kind());
         let (at, before, wanted) = (card.at(), card.tree(), card.wanted());
         for step in steps {
@@ -338,7 +419,7 @@ fn with_covers(name: &str, kind: &str) -> Card {
         disk.put(at);
     });
     flush(&c.card());
-    Card { disk, c }
+    Card::of(disk, c)
 }
 
 /// Two games and their two pictures, killed and pulled out at each step of
@@ -346,7 +427,7 @@ fn with_covers(name: &str, kind: &str) -> Card {
 #[test]
 #[ignore = "needs disk images"]
 fn pictures_are_whole_or_not_there() {
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = with_covers("covers", kind);
         let (at, before) = (card.at(), card.tree());
         let report = card.c.copy();
@@ -419,7 +500,7 @@ fn twin_of(card: &Card, name: &str, kind: &str) -> (Rc<Disk>, tempfile::TempDir)
 #[test]
 #[ignore = "needs disk images"]
 fn a_swap_on_the_same_path_writes_nothing() {
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = Card::new("swapped", kind, &each_kind());
         let (at, before) = (card.at(), card.tree());
         for step in [Step::Part, Step::Stored] {
@@ -448,7 +529,7 @@ fn a_swap_on_the_same_path_writes_nothing() {
 #[test]
 #[ignore = "needs disk images"]
 fn a_swap_behind_the_question_refuses_the_yes() {
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = Card::new("asked", kind, &each_kind());
         let (at, before) = (card.at(), card.tree());
         let (twin, _tmp) = twin_of(&card, "asked-twin", kind);
@@ -466,7 +547,7 @@ fn a_swap_behind_the_question_refuses_the_yes() {
 #[test]
 #[ignore = "needs disk images"]
 fn errors_of_the_disk_pause_it() {
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = Card::new("broken", kind, &each_kind());
         let (at, before, wanted) = (card.at(), card.tree(), card.wanted());
         for step in [Step::Part, Step::Named, Step::Stored] {
@@ -506,7 +587,7 @@ fn fill(at: &Path) -> std::io::Error {
                 break;
             }
             assert!(
-                file.metadata().unwrap().len() < 100 << 20,
+                file.metadata().unwrap().len() < 400 << 20,
                 "it is not the card"
             );
         }
@@ -517,7 +598,7 @@ fn fill(at: &Path) -> std::io::Error {
 #[test]
 #[ignore = "needs disk images"]
 fn a_full_card() {
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = Card::new("full", kind, &each_kind());
         let (at, before, wanted) = (card.at(), card.tree(), card.wanted());
         // In the middle of a file, and between two games.
@@ -545,7 +626,7 @@ fn a_full_card() {
 #[test]
 #[ignore = "needs disk images"]
 fn a_locked_card() {
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = Card::new("locked", kind, &each_kind());
         let (at, before) = (card.at(), card.tree());
         let plan = card.c.plan();
@@ -567,7 +648,7 @@ fn a_locked_card() {
 #[ignore = "needs disk images"]
 fn four_gigabytes() {
     const SIZE: u64 = (4 << 30) + 1_234_567;
-    for kind in KINDS {
+    for kind in kinds() {
         let disk = Disk::new(&format!("big-{kind}"), kind, 5_000);
         let stock = stock();
         let c = Copying::on(&[("snes/Big.sfc", noise(5000))], &borrowed(&stock), |at| {
@@ -578,7 +659,7 @@ fn four_gigabytes() {
             let file = fs::File::options().write(true).open(own).unwrap();
             file.set_len(SIZE).unwrap();
         });
-        let mut card = Card { disk, c };
+        let mut card = Card::of(disk, c);
         library_fx::rescan(&mut card.c.p.f, 2);
         let plan = card.c.plan();
         if kind == "fat32" {
@@ -622,7 +703,7 @@ fn names_and_case() {
         (&long, noise(3003)),
         ("snes/Taken.sfc", noise(3004)),
     ];
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = Card::new("names", kind, &own);
         let (at, wanted) = (card.at(), card.wanted());
         assert_eq!(wanted.len(), 5);
@@ -656,7 +737,7 @@ fn names_and_case() {
 #[test]
 #[ignore = "needs disk images"]
 fn no_dot_underscore_is_left() {
-    for kind in KINDS {
+    for kind in kinds() {
         let mut card = Card::new("doubles", kind, &each_kind());
         assert_eq!(card.c.copy().done.len(), 3);
         card.clean();
@@ -681,7 +762,7 @@ fn a_pull_while_games_leave_loses_none() {
         Step::Deleted,
         Step::Stored,
     ];
-    for kind in KINDS {
+    for kind in kinds() {
         let shared = noise(70_000);
         let there = [(GONE[0], noise(90_000)), (GONE[1], shared.clone())];
         let mut card = Card::with("leaving", kind, &[("gba/Shared.gba", shared)], &there);
@@ -752,7 +833,7 @@ fn a_pull_while_a_version_changes_loses_none() {
         ("both", "gba/Game (USA) (Rev 1).gba"),
         ("same-name", "gba/Game (USA).gba"),
     ] {
-        for kind in KINDS {
+        for kind in kinds() {
             let (new, old) = (noise(120_000), noise(90_000));
             // A plan leaves 64 MB free: in a card of that size the two versions
             // would never be there at once.
