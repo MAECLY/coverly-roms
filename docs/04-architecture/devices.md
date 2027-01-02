@@ -67,7 +67,7 @@ card_file.rs     the gate, update_card_file, delete_card_file, look_at_card_file
 - **`update_card_file` is the only function that writes on a card**, and `delete_card_file` the only one that deletes. Both go through one gate: the card is recognised by itself or confirmed by the user, it is not the library nor a boot partition, it can be written on, and what is there is Coverly's and not of a later version. Nothing else on the card changes, and with the wish off nothing at all.
 - **It is written after a complete read that the user asked for**: when adding the card with its tick, with «Comparar ahora», or from «Ficha de la tarjeta…». Connecting a card only reads it. If it says the same already, nothing is written.
 - **It is a note, not a proof.** The id is one more clue for `resolve_storage`: two cards with one id, an older copy, or one that went on elsewhere are asked about. A fact it tells holds while the file has the same size and date, and 32 games at random are read each time to check it. A whole-file checksum that another computer read is shown as «Al día, según la ficha de la tarjeta», never as checked.
-- A copy that is damaged is ignored and written again. Anything with that name that Coverly did not make is never touched. No text of the file is shown, logged or put in an error.
+- A copy that is damaged, or that the disk does not read any more, is ignored and written again beside a whole one. Anything with that name that Coverly did not make is never touched. No text of the file is shown, logged or put in an error.
 
 ## What goes on it
 
@@ -196,7 +196,7 @@ change_back.rs  the undo of a change
 | FAT32, exFAT | macOS | All | A disk that gives errors |
 | ext4, btrfs, XFS, F2FS | Linux | All, a disk that gives errors, and files of another user | btrfs of several disks or with subvolumes |
 | ext4, btrfs, XFS, F2FS | Windows, macOS | | They do not open them without other programs |
-| NTFS (`ntfs3` and `ntfs-3g`) | Linux | All, and a disk that gives errors | `ntfs3` without `force`: it refuses to write on a disk that was pulled out until Windows or `ntfsfix` checks it |
+| NTFS (`ntfs3` and `ntfs-3g`) | Linux | All, and a disk that gives errors | `ntfs3` without `force`: it refuses to write on a disk that was pulled out until Windows or `ntfsfix` checks it. A card file that `ntfs3` loses in a pull (below) |
 | NTFS | Windows | All | A disk that gives errors, files of another account |
 | NTFS | macOS | | macOS only reads it: Coverly says that it cannot write on it. Nothing there makes one for a test |
 | HFS+, APFS, APFS that tells capitals apart | macOS | All, and files that may not be written | A disk that gives errors |
@@ -204,6 +204,8 @@ change_back.rs  the undo of a change
 
 «All» is: copy, take off, change for another version, put back; killed at each step; pulled out at each step and gone on; another disk in its place; full; locked; a file of more than 4 GB; names with accents written in both ways, in other capitals, or that Windows refuses; dates; and the room that is left. A pull in Windows is `Dismount-DiskImage` with its files open, which may flush more than a card that is taken out by hand.
 
+- **No test repairs a disk before it is mounted again.** By hand, on Linux, a pulled FAT32 needed `fsck.vfat -a` and a pulled `ntfs3` needed `ntfsfix`. Without it the system may close the disk for writing: Coverly stops, loses nothing, and says to repair it and then go on or undo.
+- **`ntfs3` may leave a card file that cannot be read** (`ESTALE`), and `ntfsfix` does not cure it. Coverly writes it again if the system still finds its name and lets it be deleted, which was not tried on that disk. If not, games are copied, gone on with and undone as always, but each job says that the card's file was not updated. Windows' `chkdsk` was not tried.
 - **Names are compared without capitals and however their accents are written** (`name_key`), also where the disk would take two: a plan writes nothing beside a name that looks the same. To take a game off, two names are one file unless the card has both with those very letters.
 - **What the library calls with `: * ? " < > |` gets `_`** on every format, so that the card can be read anywhere. A disc whose sheet names its tracks so stays in the library (`BadName`).
 - **Only FAT32 has a limit for a file**, 4 GB less one byte. The plan leaves it out (`TooBig`).

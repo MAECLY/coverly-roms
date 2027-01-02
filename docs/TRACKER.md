@@ -1304,4 +1304,6 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Encontrado y corregido:** en la línea de comandos, una ruta con acentos escritos de otra forma no se encontraba. Si dos juegos se ven igual, se pide el id.
 - **Encontrado y corregido:** un cambio de versión rechazado pedía `compare --check` también después de hacerlo. Ahora dice qué se sabe.
 - **Corregido:** una tarjeta con archivos de otro usuario ya no manda mirar solo la pestaña de bloqueo.
+- **Corregido, de la prueba en Linux:** si el sistema cierra un disco dañado, se dice que hay que repararlo y después continuar o deshacer. Una ficha que el disco ya no deja leer se escribe de nuevo si la otra está entera.
+- **Sin comprobar:** si eso basta para la ficha que `ntfs3` deja sin poder leerse (`ESTALE`, en `TODO.md`).
 - **Sin probar:** NTFS en macOS, FAT16, UDF, carpetas de red y tarjetas de verdad.

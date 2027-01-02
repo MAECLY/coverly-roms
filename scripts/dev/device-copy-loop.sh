@@ -75,6 +75,8 @@ disk() {
         # It was pulled out while it was written, and is marked for that.
         ntfs3) options+=,force ;;
       esac
+      # Nothing is repaired here (fsck.vfat -a, ntfsfix): a disk that needs it
+      # fails its test, and is not hidden.
       for ((tries = 0; ; tries++)); do
         if mount -t "$type" -o "$options" "/dev/mapper/$dev" "$3" 2>"$work/mount.err"; then break; fi
         if ((tries == 20)); then
