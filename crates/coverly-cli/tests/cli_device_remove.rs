@@ -259,7 +259,9 @@ fn two_paths_that_look_the_same_ask_for_the_id() {
     let two = there.filter(|e| like(&e.as_ref().unwrap().file_name().to_string_lossy()));
     // The disk of a Mac takes them for one.
     if two.count() < 2 {
-        assert!(cfg!(not(target_os = "linux")));
+        if cfg!(target_os = "linux") {
+            panic!("two files were written, and there is one");
+        }
         return;
     }
     c.json(&["compare", &c.id]);
