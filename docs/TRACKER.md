@@ -1347,3 +1347,22 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
 - **Revisión del PR #136 (una ronda, 2027-01-02):** 14 hallazgos reproducidos y corregidos, con un test visto fallar antes; los dos de velocidad, con medidas. Los dos que podían perder datos: un corte al deshacer dejaba el juego con un nombre provisional y decía «deshecho», y un juego de DOS o ScummVM venía sin sus datos. Con 1.500 juegos, otro programa esperaba hasta 2,6 s para escribir al acabar de traer; ahora 90 ms (versión debug).
 - **Sin verificar:** ninguna consola ni tarjeta real, y traer en Windows y Linux solo lo que mire CI. Límites conocidos: TODO §4.
 - **Las pantallas** van en D1-2.
+
+### 2027-01-02 — Bloque 4, tanda D1-2: traer juegos, con pantallas
+
+- **Rama:** `feat/devices-d1-screens`. Tareas 8 a 10 del [plan](superpowers/plans/2027-01-02-devices-d1.md).
+- **Hecho:** traer un juego desde su fila, varios con «Traer juegos…» o todos los que solo tiene la consola; «Copiar y traer…» con los dos sentidos y los conflictos en una lista; parar, continuar y deshacer, también desde «Trabajos» y sin la tarjeta.
+- **Ventana real de macOS** (versión release, `HOME` aislado, dos tarjetas en imágenes de disco, FAT32 y exFAT; sin llavero, con las carpetas de trabajos en otro sitio, `backup_dir`):
+  - Traer de A, copiar lo traído a B: los archivos de A y B son iguales byte a byte.
+  - Empezado en la app y parado, la línea de comandos lo ve y lo termina; la app lo deshace. Empezado en la línea de comandos y cortado a mitad de un archivo, la app lo ve y lo termina; la línea de comandos lo deshace.
+  - Un juego borrado de la tarjeta se queda en la biblioteca al deshacer. Sin la tarjeta, los 7 esperan; al conectarla, salen.
+- **12.000 juegos en esa ventana** (1.000 solo en la consola), sin ningún fotograma de más de 20 ms:
+
+  | Qué | Tiempo | Objetivo |
+  |---|---|---|
+  | Filtrar a 1.000 | 54 ms | 100 ms |
+  | Filtrar a 11.000 | 150 ms | 100 ms, no cumplido |
+  | Abrir «Copiar y traer…» | 0,65 s | |
+  | La misma respuesta para los 1.000 | 0,96 s, con 0,15 s de espera a propósito | |
+
+- **Sin verificar:** Windows y Linux en su ventana, ninguna consola ni tarjeta real, y un lector de pantalla.

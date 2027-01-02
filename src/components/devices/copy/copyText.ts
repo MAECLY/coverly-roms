@@ -276,6 +276,8 @@ export function copiedText(
   locale: string,
 ): string {
   const n = new Intl.NumberFormat(locale);
+  // All of it was undone: none is left to count.
+  if (task === 'bring' && of === 0) return t('jobs.broughtNone', { name });
   if (task === 'bring')
     return undoing || games < of
       ? t(`jobs.${undoing ? 'broughtUndoing' : 'broughtPartly'}`, {

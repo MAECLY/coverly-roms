@@ -1837,7 +1837,8 @@
       "label": "Deshacer lo que trajiste el {date}",
       "title": "¿Deshacer lo que trajiste el {date}?",
       "confirm": "Los juegos salen de tu biblioteca. Si alguno es la única copia, se queda."
-    }
+    },
+    "broughtNone": "Juegos traídos de {name}"
   },
   "review": {
     "title": "Revisar coincidencias dudosas",
@@ -5103,7 +5104,7 @@
       "done": "{n} juegos traídos.",
       "doneOne": "1 juego traído.",
       "none": "No se trajo ningún juego.",
-      "partly": "Se trajeron {done} de {of} juegos.",
+      "partly": "Juegos traídos: {done} de {of}.",
       "paused": {
         "card": "Se desconectó {name}.",
         "library": "Se desconectó {library}.",
@@ -5761,7 +5762,7 @@
         "other-version": "En {name} hay una versión distinta de la tuya.",
         "other-format": "Es el mismo juego, en otro tipo de archivo.",
         "incomplete": "Puede que no funcionen.",
-        "gone-from-device": "Los copiaste, y ya no están en {name}.",
+        "gone-from-device": "Estaban en {name} y ya no.",
         "unsure": "No sabemos si es el que tienes.",
         "name-taken": "En tu biblioteca hay otro juego con ese nombre."
       },

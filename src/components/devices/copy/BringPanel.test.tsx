@@ -333,7 +333,7 @@ describe('how it ends', () => {
 
   it('what did not come has its why', async () => {
     await bring('bring-failed');
-    await said(/^Se trajeron 1 de 3 juegos\./);
+    await said(/^Juegos traídos: 1 de 3\./);
     const p = await panel();
     expect(p).toHaveTextContent('Sin traer');
     expect(p).toHaveTextContent('No se puede leer');
@@ -341,7 +341,7 @@ describe('how it ends', () => {
 
   it('a full disk of the library says what to do', async () => {
     await bring('bring-full');
-    await said('No queda sitio en Juegos. Se trajeron 2 de 3 juegos.');
+    await said('No queda sitio en Juegos. Juegos traídos: 2 de 3.');
     expect(await panel()).toHaveTextContent('Haz sitio y continúa.');
     await press('Continuar');
     await said(/^3 juegos traídos\./);
@@ -349,7 +349,7 @@ describe('how it ends', () => {
 
   it('without the device it waits, and can be undone all the same', async () => {
     await bring('bring-unplugged');
-    await said('Se desconectó Mi Anbernic. Se trajeron 2 de 3 juegos.');
+    await said('Se desconectó Mi Anbernic. Juegos traídos: 2 de 3.');
     expect(await button('Continuar')).toBeDisabled();
     await press('Deshacer');
     expect(
@@ -363,7 +363,7 @@ describe('how it ends', () => {
     expect(screen.getByText('Trayendo')).toBeVisible();
     await waitFor(() => expect(store().view!.game).toBe(3));
     await press('Parar');
-    await said('Paraste antes de terminar. Se trajeron 2 de 3 juegos.');
+    await said('Paraste antes de terminar. Juegos traídos: 2 de 3.');
     expect(await panel()).toHaveTextContent(
       'Darlo por terminado no borra nada',
     );

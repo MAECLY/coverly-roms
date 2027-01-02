@@ -23,6 +23,8 @@ import { resetLibraryStore, useLibraryStore } from '@/stores/libraryStore';
 import { resetNavStore } from '@/stores/navStore';
 import { stubLayout } from '@/test/layout';
 
+import { copiedText } from './copyText';
+
 let unstub: () => void;
 let b: MockBackend;
 const user = userEvent.setup();
@@ -186,4 +188,10 @@ describe('games that came from a device', () => {
       await screen.findByText(/^Deshecho\. 4 juegos ya no están en tu bib/),
     ).toBeVisible();
   });
+});
+
+it('an import that was all undone has no number to tell', () => {
+  const t = (key: string) => key;
+  const h = { task: 'bring', nickname: 'X', games: 0, of: 0, undoing: false };
+  expect(copiedText(t as never, h as never, 'es')).toBe('jobs.broughtNone');
 });

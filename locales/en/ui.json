@@ -1837,7 +1837,8 @@
       "label": "Undo what you brought on {date}",
       "title": "Undo what you brought on {date}?",
       "confirm": "The games leave your library. If one is the only copy, it stays."
-    }
+    },
+    "broughtNone": "Games brought from {name}"
   },
   "review": {
     "title": "Review doubtful matches",
@@ -5761,7 +5762,7 @@
         "other-version": "{name} has a version that is not yours.",
         "other-format": "It is the same game, in another kind of file.",
         "incomplete": "They may not work.",
-        "gone-from-device": "You copied them, and they are no longer on {name}.",
+        "gone-from-device": "They were on {name} and no longer are.",
         "unsure": "We do not know if it is the one you have.",
         "name-taken": "Your library has another game with that name."
       },
