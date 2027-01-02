@@ -434,7 +434,7 @@ impl AppState {
                 job,
                 task: Task::Bring,
                 done: far.map_or(0, |f| f.done),
-                of: far.map_or(0, |f| f.of),
+                of: far.map_or(0, |f| f.of + f.rest),
                 undoing: far.is_some_and(|f| f.undoing),
                 pictures: false,
                 pictures_left: 0,
@@ -1118,6 +1118,18 @@ pub(crate) fn begin<H: StateHost + Clone>(
         Task::Bring => state.organize_guard()?,
         _ => state.copy_guard()?,
     };
+    begin_with(host, device, kind, (task, games), library)
+}
+
+/// The same, with the library held from before.
+pub(crate) fn begin_with<H: StateHost + Clone>(
+    host: &H,
+    device: &Device,
+    kind: CopyKind,
+    (task, games): (Task, usize),
+    library: crate::jobs::OwnedManualWrite,
+) -> Result<Running<H>, IpcError> {
+    let state = host.state();
     let copying = &state.devices.copying;
     if copying.running.swap(true, Ordering::SeqCst) {
         return Err(IpcError::JobRunning);

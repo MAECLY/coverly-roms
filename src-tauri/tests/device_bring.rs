@@ -387,7 +387,7 @@ fn newer_jobs_go_with_it() {
             };
             assert_eq!(question.later, std::slice::from_ref(&second));
             let end = f.go_with_yes(JobGoes::Back, &first).bring.unwrap();
-            assert_eq!((end.later, end.back.unwrap().gone.len()), (1, 10));
+            assert_eq!((end.later, end.back.unwrap().gone.len()), (1, 20));
         }
         assert_eq!(stock(&f), 0);
         assert!(f.st.job_history().unwrap().iter().all(|j| j.undone));
@@ -401,8 +401,15 @@ fn an_older_job_waits_for_the_newer_one() {
     let first = bring(&f, &some(&f, "Stock 0")).jobs[0].clone();
     bring(&f, &some(&f, "Stock 1"));
     away(&f);
-    let waits = f.st.organize_undo(&first, true).unwrap_err();
-    assert_eq!(waits, IpcError::DeviceNotConnected);
+    let undone = f.st.organize_undo(&first, true).unwrap();
+    assert!(undone.later_jobs.is_empty());
+    let told = undone.brought;
+    let waits: Vec<_> = told.iter().map(|b| (b.waits.len(), b.away)).collect();
+    assert_eq!(waits, [(10, true); 2]);
+    let end = f.go_with_yes(JobGoes::Back, &first).bring.unwrap();
+    let back = end.back.unwrap();
+    assert_eq!((end.of, end.later, back.waits.len()), (20, 0, 20));
+    assert!(back.away && back.gone.is_empty());
     assert_eq!(stock(&f), 20);
 }
 
@@ -545,13 +552,217 @@ fn an_answer_that_is_not_offered_any_more_is_told() {
     let list = both(&f, said);
     let mut dropped = vec![wrong, "gone".to_string()];
     dropped.sort();
-    assert_eq!((list.dropped, list.bring.games.len()), (dropped, 19));
+    // It is left: the answer of its kind was not said of it.
+    assert_eq!((list.dropped, list.bring.games.len()), (dropped, 18));
 
     fs::remove_file(f.card().join("roms/gba/Stock 09.gba")).unwrap();
     let old = apply_device_both(&f.st, &f.id, &list.token, true, false, &f.events);
     let Ok(CopyAnswer::Expired { plan }) = old else {
         panic!("it expired");
     };
-    assert_eq!(plan.bring.games.len(), 18);
+    assert_eq!(plan.bring.games.len(), 17);
     assert_eq!(stock(&f), 0);
+}
+
+/// Ten games of the card go to one location and ten to another.
+fn in_two_places() -> Fx {
+    let mut f = Fx::empty();
+    let second = f.base.join("Second");
+    put(&f.base.join("Library"), "gba/Mine.gba", &noise(9_000), T);
+    put(&second, "snes/Mine.sfc", &noise(9_100), T);
+    f.resolver.mount(&second, "uuid:Second");
+    f.resolver
+        .set_space("uuid:Second", 64_000_000_000, 32_000_000_000);
+    for i in 0..10 {
+        let (gba, snes) = (noise(700 + i), noise(1_700 + i));
+        put(&f.card(), &format!("roms/gba/Stock {i:02}.gba"), &gba, T);
+        put(&f.card(), &format!("roms/snes/Stock S{i:02}.sfc"), &snes, T);
+    }
+    put(&f.card(), "system/batocera.conf", b"", T);
+    let dirs = ["Library", "Second"].map(|d| f.base.join(d).display().to_string());
+    (f.st)
+        .create_library("Mi biblioteca", "coverly-library", &dirs)
+        .unwrap();
+    f.st.open_my_library(&mut |_| {}).unwrap();
+    let db = coverly_core::library::LibraryDb::open(f.st.library_dir()).unwrap();
+    let roots = db.roots(&*f.resolver).unwrap();
+    let id = (roots.iter().find(|r| r.last_path.ends_with("Second")))
+        .unwrap()
+        .id
+        .clone();
+    drop(db);
+    f.st.set_location_rule("snes", &id).unwrap();
+    f.profile = "batocera".into();
+    f.id = f.add(true);
+    f
+}
+
+fn stock_in(f: &Fx, location: &str) -> usize {
+    let all = names(&f.base.join(location));
+    all.iter().filter(|n| n.contains("Stock")).count()
+}
+
+/// «Deshacer» of `job`, in the history or in the screen of the device: how
+/// many left, stay and wait, and of how many.
+fn undo_in(f: &Fx, job: &str, in_history: bool) -> (usize, usize, usize, usize, bool) {
+    if in_history {
+        let mut all = f.st.organize_undo(job, false).unwrap().brought;
+        assert_eq!(all.len(), 1, "one import is told once");
+        let b = all.remove(0);
+        let of = b.gone.len() + b.kept.len() + b.waits.len();
+        return (of, b.gone.len(), b.kept.len(), b.waits.len(), b.away);
+    }
+    let end = f.go_with_yes(JobGoes::Back, job).bring.unwrap();
+    let b = end.back.unwrap();
+    (end.of, b.gone.len(), b.kept.len(), b.waits.len(), b.away)
+}
+
+#[test]
+fn an_import_to_two_locations_is_undone_as_one() {
+    for lost in ["roms/gba/Stock 03.gba", "roms/snes/Stock S03.sfc"] {
+        for in_history in [false, true] {
+            let f = in_two_places();
+            let end = bring(&f, &all());
+            assert_eq!((end.jobs.len(), end.done.len()), (2, 20));
+            fs::remove_file(f.card().join(lost)).unwrap();
+            let told = undo_in(&f, &end.jobs[1], in_history);
+            assert_eq!(told, (20, 19, 1, 0, false), "{lost} {in_history}");
+            assert_eq!(stock_in(&f, "Library") + stock_in(&f, "Second"), 1);
+        }
+    }
+}
+
+#[test]
+fn without_a_disk_or_the_card_the_undo_says_what_waits() {
+    for in_history in [false, true] {
+        for disk in ["Library", "Second"] {
+            let f = in_two_places();
+            let end = bring(&f, &all());
+            f.resolver.unmount(&f.base.join(disk));
+            fs::rename(f.base.join(disk), f.base.join("Gone")).unwrap();
+            let told = undo_in(&f, &end.jobs[1], in_history);
+            assert_eq!(told, (20, 10, 0, 10, false), "{disk} {in_history}");
+        }
+        let f = in_two_places();
+        let end = bring(&f, &all());
+        // One has another copy in the library, and goes.
+        let (from, to) = ("Library/gba/Stock 00.gba", "Second/gba/Stock 00.gba");
+        fs::create_dir_all(f.base.join("Second/gba")).unwrap();
+        fs::copy(f.base.join(from), f.base.join(to)).unwrap();
+        f.st.open_my_library(&mut |_| {}).unwrap();
+        away(&f);
+        let told = undo_in(&f, &end.jobs[0], in_history);
+        assert_eq!(told, (20, 1, 0, 19, true), "{in_history}");
+        assert!(!f.base.join(from).exists());
+    }
+}
+
+/// The games that stay of a newer import are told too, and it does not count
+/// as undone.
+#[test]
+fn what_stays_of_a_newer_import_is_told() {
+    let f = Fx::new(1, true);
+    let first = bring(&f, &some(&f, "Stock 0")).jobs[0].clone();
+    bring(&f, &some(&f, "Stock 1"));
+    fs::remove_file(f.card().join("roms/gba/Stock 13.gba")).unwrap();
+    let end = f.go_with_yes(JobGoes::Back, &first).bring.unwrap();
+    let back = end.back.unwrap();
+    assert_eq!((end.of, end.later, back.gone.len()), (20, 0, 19));
+    assert_eq!(back.kept[0].title, "Stock 13");
+}
+
+#[test]
+fn the_location_that_did_not_begin_is_told() {
+    let f = in_two_places();
+    f.stop_at(4);
+    let end = bring(&f, &all());
+    f.during(|_| {});
+    let not_begun = |end: &BringEnd| serde_json::to_value(end).unwrap()["not_begun"].clone();
+    assert_eq!(
+        (end.of, end.done.len(), not_begun(&end)),
+        (20, 3, json!(10))
+    );
+    // What is saved says it, and not what this app remembers.
+    let waits = f.device().job.unwrap();
+    assert_eq!((waits.done, waits.of), (3, 20));
+    let end = on(&f, &end.jobs[0]);
+    assert_eq!(
+        (end.of, end.done.len(), not_begun(&end)),
+        (20, 10, json!(10))
+    );
+    assert_eq!(rows_like(&f, Status::OnlyDevice), 10);
+    // One that got to its end has nothing to tell.
+    let end = bring(&f, &all());
+    assert_eq!(
+        (end.of, end.done.len(), not_begun(&end)),
+        (10, 10, json!(0))
+    );
+}
+
+/// A refusal because of another job leaves the list as it was.
+#[test]
+fn a_list_is_still_good_after_another_job() {
+    let f = Fx::new(3, true);
+    let list = f.st.plan_device_import(&f.id, &all()).unwrap();
+    let other = f.st.jobs().begin_manual_owned().unwrap();
+    assert_eq!(apply(&f, &list.token).unwrap_err(), IpcError::JobRunning);
+    drop(other);
+    assert_eq!(apply(&f, &list.token).unwrap(), CopyAnswer::Started);
+    ended(&f);
+
+    let f = Fx::new(3, true);
+    let list = both(&f, bring_all());
+    let yes = list.question.is_some();
+    let go = || apply_device_both(&f.st, &f.id, &list.token, yes, false, &f.events);
+    let other = f.st.jobs().begin_manual_owned().unwrap();
+    assert_eq!(go().unwrap_err(), IpcError::JobRunning);
+    drop(other);
+    assert_eq!(go().unwrap(), CopyAnswer::Started);
+    assert_eq!(f.end().error, None);
+}
+
+/// An undo that the user stops says how far it got, and can be ended.
+#[test]
+fn an_undo_that_is_stopped_says_how_far_it_got() {
+    let f = Fx::new(1, true);
+    let job = bring(&f, &all()).jobs[0].clone();
+    let (st, library) = (Arc::clone(&f.st), f.base.join("Library"));
+    let mut request = request(&job);
+    let Ok(CopyAnswer::AskBack { token, .. }) = f.go(JobGoes::Back, &request) else {
+        panic!("it is asked");
+    };
+    request.token = Some(token);
+    let stock_there = |dir: &std::path::Path| {
+        let all = names(dir);
+        all.iter().filter(|n| n.contains("Stock")).count()
+    };
+    let stops = std::thread::spawn(move || {
+        while stock_there(&library) == 20 {}
+        st.stop_device_sync();
+    });
+    f.go(JobGoes::Back, &request).unwrap();
+    stops.join().unwrap();
+    let (_, end) = ended(&f);
+    let (gone, left) = (end.back.unwrap().gone.len(), stock(&f));
+    // It may have got to its end before.
+    if left > 0 {
+        assert_eq!(end.paused, Some(BringPaused::Stopped));
+        assert_eq!((end.of, gone), (20, 20 - left));
+        f.go_with_yes(JobGoes::Back, &job);
+    }
+    assert_eq!(stock(&f), 0);
+}
+
+/// An answer that is not offered any more is not changed for the one of its
+/// kind.
+#[test]
+fn an_own_answer_does_not_become_the_one_of_its_kind() {
+    let f = Fx::new(1, true);
+    let list = both(&f, bring_all());
+    let own = list.conflicts[4].id.clone();
+    let mut said = bring_all();
+    said.of_game = HashMap::from([(own.clone(), Answer::CopyAgain)]);
+    let list = both(&f, said);
+    assert!(list.bring.games.iter().all(|g| g.id != own));
+    assert_eq!(list.bring.games.len(), 19);
 }

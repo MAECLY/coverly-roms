@@ -19,7 +19,7 @@ use coverly_core::devices::bring_job::{
     bring_games, how_far, resume_bring, titles_of, BringEnv, BringOrder, BringPaused,
     BringProgress, BringReport, OnlyCopy,
 };
-use coverly_core::devices::bring_undo::{undo_bring, BringUndo, StaysHere};
+use coverly_core::devices::bring_undo::{still_in, undo_bring, BringUndo, StaysHere};
 use coverly_core::devices::card_file::WriteEnv;
 use coverly_core::devices::copy::{CopyProgress, Paused};
 use coverly_core::devices::leave::WriteLeave;
@@ -36,9 +36,9 @@ use coverly_core::write::{
 use serde::{Deserialize, Serialize};
 
 use crate::device_copy::{
-    begin, forget_view, run, say, which_card, write, BackAsked, CopyAnswer, CopyEnd, CopyKind,
-    CopyQuestion, CopyState, Doing, Job, JobGoes, JobRequest, List, ListOf, Of, Question, Task,
-    Teller,
+    begin, begin_with, forget_view, run, say, which_card, write, BackAsked, CopyAnswer, CopyEnd,
+    CopyKind, CopyQuestion, CopyState, Doing, Job, JobGoes, JobRequest, List, ListOf, Of, Question,
+    Task, Teller,
 };
 use crate::device_out::OutGames;
 use crate::devices::{code, storage, DeviceEvents};
@@ -217,6 +217,9 @@ pub struct BringEnd {
     pub only_copies: Vec<OnlyCopy>,
     /// The ones that a job that stopped did not bring yet.
     pub waiting: usize,
+    /// Of those, the ones of a location that did not begin. Going on does not
+    /// bring them.
+    pub not_begun: usize,
     pub paused: Option<BringPaused>,
     /// The name of the location that stopped it.
     pub library: Option<String>,
@@ -227,7 +230,7 @@ pub struct BringEnd {
     pub error: Option<IpcError>,
     /// Of an undo, and nothing else of this is.
     pub back: Option<BroughtBack>,
-    /// The newer jobs that were undone with it.
+    /// The newer jobs that were undone whole with it.
     pub later: usize,
 }
 
@@ -486,8 +489,9 @@ impl AppState {
         self.moves.forget_all();
     }
 
-    /// Undoes `jobs`, the newest first and each one its own way. It ends at
-    /// the first one that waits. `out`: what was done, also before an error.
+    /// Undoes `jobs`, the newest first and each one its own way. The older
+    /// imports wait for one that waits: their files are under its own.
+    /// `out`: what was done, also before an error.
     pub(crate) fn undo_in_turn(
         &self,
         data_dir: &Path,
@@ -496,12 +500,18 @@ impl AppState {
         progress: &dyn Fn(&BringProgress),
         out: &mut Undone,
     ) -> Result<(), IpcError> {
-        let apart =
-            |a: &JobSummary, b: &JobSummary| a.kind != JobKind::Bring && b.kind != JobKind::Bring;
-        for (n, same) in jobs.chunk_by(apart).enumerate() {
-            // One may have gone with the others of its import.
+        // The jobs of an import, one for each location, go at once.
+        let together = |a: &JobSummary, b: &JobSummary| match (a.kind, b.kind) {
+            (JobKind::Bring, JobKind::Bring) => a.group.is_some() && a.group == b.group,
+            (a, b) => a != JobKind::Bring && b != JobKind::Bring,
+        };
+        let parts: Vec<&[JobSummary]> = jobs.chunk_by(together).collect();
+        for (n, same) in parts.iter().enumerate() {
+            // One may have gone with a newer one.
             let now = list_jobs(data_dir)?;
-            let left = |j: &&JobSummary| now.iter().any(|k| k.job == j.job && !k.undone);
+            let left = |j: &&JobSummary| {
+                !out.told.contains(&j.job) && now.iter().any(|k| k.job == j.job && !k.undone)
+            };
             let same: Vec<JobSummary> = same.iter().filter(left).cloned().collect();
             let Some(first) = same.first() else { continue };
             if first.kind != JobKind::Bring {
@@ -509,17 +519,22 @@ impl AppState {
                 continue;
             }
             let back = self.undo_import(data_dir, first, cancel, progress, out)?;
-            out.brought.push(back.clone());
-            // The older ones wait for it: their files are under its own.
-            let over = list_jobs(data_dir)?;
-            let over =
-                (over.iter().find(|j| j.job == first.job)).is_none_or(|j| j.undone || j.settled);
-            if !over && n + 1 < jobs.chunk_by(apart).count() {
-                return Err(match back.away {
+            let (away, waits) = (back.away, back.waits.join(", "));
+            out.tell(&same, back);
+            let older: Vec<&[JobSummary]> = parts[n + 1..].to_vec();
+            if older.is_empty() || are_over(data_dir, &same)? {
+                continue;
+            }
+            if older.iter().any(|same| same[0].kind != JobKind::Bring) {
+                return Err(match away {
                     true => IpcError::DeviceNotConnected,
-                    false => IpcError::UndoUnfinished(back.waits.join(", ")),
+                    false => IpcError::UndoUnfinished(waits),
                 });
             }
+            for same in older {
+                out.tell(same, all_wait(data_dir, same, away));
+            }
+            return Ok(());
         }
         Ok(())
     }
@@ -577,6 +592,11 @@ impl AppState {
                     out.may_undo.remove(&j.job);
                 }
                 self.undo_in_turn(data_dir, &later, cancel, progress, out)?;
+                if !are_over(data_dir, &later)? {
+                    let members = group_members(data_dir, &job.job)?;
+                    let away = out.brought.last().is_some_and(|b| b.away);
+                    return Ok(all_wait(data_dir, &members, away));
+                }
                 undo()??
             }
             other => other?,
@@ -607,8 +627,51 @@ impl AppState {
 pub(crate) struct Undone {
     pub reports: Vec<UndoReport>,
     pub brought: Vec<BroughtBack>,
+    /// The imports that `brought` tells of.
+    pub(crate) told: HashSet<String>,
     /// The newer jobs that the user said yes to.
     pub may_undo: HashSet<String>,
+}
+
+impl Undone {
+    fn tell(&mut self, jobs: &[JobSummary], back: BroughtBack) {
+        self.told.extend(jobs.iter().map(|j| j.job.clone()));
+        self.brought.push(back);
+    }
+}
+
+/// Nothing of `jobs` is left to be undone later.
+fn are_over(data_dir: &Path, jobs: &[JobSummary]) -> Result<bool, IpcError> {
+    let now = list_jobs(data_dir)?;
+    let over = |id: &str| (now.iter().find(|j| j.job == id)).is_none_or(|j| j.undone || j.settled);
+    Ok(jobs.iter().all(|j| over(&j.job)))
+}
+
+/// Of an import that waits for a newer one, which waits too.
+fn all_wait(data_dir: &Path, jobs: &[JobSummary], away: bool) -> BroughtBack {
+    let tag = jobs.iter().find_map(|j| j.device.as_ref());
+    let waits = jobs
+        .iter()
+        .flat_map(|j| still_in(data_dir, &j.job).into_values());
+    BroughtBack {
+        nickname: tag.map_or(String::new(), |t| t.nickname.clone()),
+        waits: waits.collect(),
+        away,
+        ..BroughtBack::default()
+    }
+}
+
+impl BroughtBack {
+    /// Of several imports that were undone at once, all of it.
+    fn join(&mut self, other: BroughtBack) {
+        self.nickname = other.nickname;
+        self.gone.extend(other.gone);
+        self.kept.extend(other.kept);
+        self.not_there += other.not_there;
+        self.waits.extend(other.waits);
+        self.away |= other.away;
+        self.unread |= other.unread;
+    }
 }
 
 fn back_of(u: BringUndo, nickname: &str, away: bool) -> BroughtBack {
@@ -653,7 +716,8 @@ pub(crate) fn with_later(
 }
 
 impl BothAnswers {
-    /// Keeps the answers that `now` offers. The games of the others.
+    /// Keeps the answers that `now` offers. The games of the others. One that
+    /// is still there is left: the answer of its kind was not said of it.
     fn keep_offered(&mut self, now: &[Shown]) -> Vec<String> {
         let by_id: HashMap<&str, &Shown> = now.iter().map(|s| (&*s.id, s)).collect();
         let offers =
@@ -667,6 +731,8 @@ impl BothAnswers {
             of.any(|s| s.offers.contains(a))
         });
         let mut dropped: Vec<String> = others.into_keys().collect();
+        let there = dropped.iter().filter(|id| by_id.contains_key(&***id));
+        (self.of_game).extend(there.map(|id| (id.clone(), Answer::Leave)));
         dropped.sort();
         dropped
     }
@@ -678,7 +744,7 @@ fn take_list(
     id: &str,
     token: &str,
 ) -> Result<(List, Option<Question>), IpcError> {
-    if state.devices.copying.is_running() {
+    if state.devices.copying.is_running() || state.devices.lock().is_reading(id) {
         return Err(IpcError::JobRunning);
     }
     let (list, question) = {
@@ -688,9 +754,6 @@ fn take_list(
     // Nothing says which games they were: they are chosen again.
     let list = list.filter(|l| l.token == token && l.device == id);
     let list = list.ok_or(IpcError::DeviceChoiceChanged)?;
-    if state.devices.lock().is_reading(id) {
-        return Err(IpcError::JobRunning);
-    }
     Ok((list, question.filter(|q| q.token == token)))
 }
 
@@ -703,6 +766,8 @@ pub fn apply_device_import<H: StateHost + Clone>(
     events: &Arc<dyn DeviceEvents>,
 ) -> Result<CopyAnswer<BringView>, IpcError> {
     let state = host.state();
+    // Before the list is taken: refused, it is still good.
+    let held = state.organize_guard()?;
     let (list, _) = take_list(state, id, token)?;
     let ListOf::Bring(picked) = list.what else {
         return Err(IpcError::DeviceChoiceChanged);
@@ -719,7 +784,7 @@ pub fn apply_device_import<H: StateHost + Clone>(
     }
     can_begin(&plan, large)?;
     let games = plan.games().count();
-    let running = begin(host, &device, CopyKind::Copy, Task::Bring, games)?;
+    let running = begin_with(host, &device, CopyKind::Copy, (Task::Bring, games), held)?;
     let what = Bring::Games(Box::new(plan), picked);
     run(running, device, Doing::Brings(what), events);
     Ok(CopyAnswer::Started)
@@ -735,6 +800,8 @@ pub fn apply_device_both<H: StateHost + Clone>(
     events: &Arc<dyn DeviceEvents>,
 ) -> Result<CopyAnswer<BothView>, IpcError> {
     let state = host.state();
+    // Before the list is taken: refused, it is still good.
+    let held = state.organize_guard()?;
     let (list, question) = take_list(state, id, token)?;
     let ListOf::Both(said) = list.what else {
         return Err(IpcError::DeviceChoiceChanged);
@@ -772,7 +839,7 @@ pub fn apply_device_both<H: StateHost + Clone>(
         None => (Task::Bring, plan.bring.games().count()),
     };
     // Both write in the library, or on what it has: as one that brings.
-    let running = begin(host, &device, CopyKind::Copy, Task::Bring, games)?;
+    let running = begin_with(host, &device, CopyKind::Copy, (Task::Bring, games), held)?;
     if let Some(view) = &mut state.devices.copying.lock().view {
         (view.task, view.both) = (task, true);
     }
@@ -935,26 +1002,10 @@ pub(crate) fn perform(
                 resume_bring(db, &job, env)
             })??;
             let mut end = end_of(state, &report, &titles_of(&data_dir, &job), &[]);
-            end.of = how_far(&data_dir, &job).map_or(0, |f| f.of);
+            end.of = how_far(&data_dir, &job).map_or(0, |f| f.of) + report.not_begun;
             end
         }
-        Bring::Back(job, later) => {
-            let (members, newer) = with_later(&data_dir, &job)?;
-            let jobs: Vec<JobSummary> = newer.into_iter().chain(members).collect();
-            let mut out = Undone {
-                may_undo: later.iter().cloned().collect(),
-                ..Undone::default()
-            };
-            state.undo_in_turn(&data_dir, &jobs, &cancel, &progress, &mut out)?;
-            let back = out.brought.pop().unwrap_or_default();
-            BringEnd {
-                jobs: vec![job],
-                of: back.gone.len() + back.kept.len() + back.waits.len(),
-                later: later.len(),
-                back: Some(back),
-                ..BringEnd::default()
-            }
-        }
+        Bring::Back(job, later) => undo_and_tell(state, job, later, &cancel, &progress)?,
     };
     say(state, events, |v| v.state = CopyState::Finishing);
     Ok(CopyEnd {
@@ -962,6 +1013,54 @@ pub(crate) fn perform(
         task: Task::Bring,
         bring: Some(Box::new(end)),
         ..CopyEnd::default()
+    })
+}
+
+/// Undoes `job` after the newer ones, and joins what was done of them all.
+fn undo_and_tell(
+    state: &AppState,
+    job: String,
+    later: Vec<String>,
+    cancel: &AtomicBool,
+    progress: &dyn Fn(&BringProgress),
+) -> Result<BringEnd, IpcError> {
+    let data_dir = state.data_dir();
+    let (members, newer) = with_later(&data_dir, &job)?;
+    let jobs: Vec<JobSummary> = newer.into_iter().chain(members).collect();
+    let before: Vec<(&str, BTreeMap<usize, String>)> = (jobs.iter())
+        .filter(|j| j.kind == JobKind::Bring)
+        .map(|j| (&*j.job, still_in(&data_dir, &j.job)))
+        .collect();
+    let mut out = Undone {
+        may_undo: later.iter().cloned().collect(),
+        ..Undone::default()
+    };
+    let stopped = match state.undo_in_turn(&data_dir, &jobs, cancel, progress, &mut out) {
+        Ok(()) => false,
+        Err(IpcError::Cancelled) => true,
+        Err(e) => return Err(e),
+    };
+    let mut back = BroughtBack::default();
+    for one in out.brought {
+        back.join(one);
+    }
+    // Nothing tells of the one that it stopped at, but its journal.
+    let mut left = 0;
+    for (job, was) in before.iter().filter(|(job, _)| !out.told.contains(*job)) {
+        let now = still_in(&data_dir, job);
+        left += now.len();
+        let gone = was.iter().filter(|(item, _)| !now.contains_key(item));
+        back.gone.extend(gone.map(|(_, title)| title.clone()));
+    }
+    let now = list_jobs(&data_dir)?;
+    let is_undone = |id: &&String| now.iter().all(|j| j.job != **id || j.undone);
+    Ok(BringEnd {
+        jobs: vec![job],
+        of: back.gone.len() + back.kept.len() + back.waits.len() + left,
+        later: later.iter().filter(is_undone).count(),
+        paused: stopped.then_some(BringPaused::Stopped),
+        back: Some(back),
+        ..BringEnd::default()
     })
 }
 
@@ -994,6 +1093,7 @@ fn end_of(
         had,
         only_copies: report.only_copies.clone(),
         waiting: report.waiting,
+        not_begun: report.not_begun,
         paused: report.paused.clone(),
         library,
         unread: report.unread,

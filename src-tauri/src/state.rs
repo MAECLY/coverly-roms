@@ -3825,10 +3825,14 @@ impl AppState {
             self.forget_library_plans();
             let never = AtomicBool::new(false);
             self.undo_in_turn(&data_dir, &jobs, &never, &|_| {}, &mut out)?;
+            // One with games that stay, or that wait, was not undone.
+            let now = list_jobs(&data_dir)?;
+            let is_undone = |id: &str| now.iter().all(|j| j.job != id || j.undone);
+            let done = later.into_iter().filter(|j| is_undone(&j.job));
             return Ok(OrganizeUndoView {
                 report: out.reports,
                 brought: out.brought,
-                later_jobs: later.into_iter().map(JobHistoryView::from).collect(),
+                later_jobs: done.map(JobHistoryView::from).collect(),
             });
         }
         // Every disk of every job, before any is undone.
