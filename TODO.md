@@ -1186,6 +1186,7 @@ Cada juego de la biblioteca tiene sus carpetas fijas (2.1): el juego base, `Upda
   - `coverly library game show` construye la tabla entera para un solo juego.
   - El primer filtro después de bajar unas 1.900 filas y parar un par de segundos tarda de 152 a 185 ms; el objetivo es 100. Medio segundo después de bajar son 46 ms. Causa sin averiguar.
   - Un dispositivo que nunca se leyó viaja sin nada que reconozca su tarjeta: en el otro ordenador sale sin conectar y hay que añadirlo otra vez.
+  - Un dispositivo que es una carpeta de un disco de este ordenador viaja sin decir dónde está, porque sería una ruta con el nombre del usuario: en el otro ordenador hay que añadirlo otra vez.
   - Las carpetas que Coverly no reconoce y los enlaces sin leer no viajan: en el otro ordenador, lo que falta en un dispositivo dice «Por comparar» hasta leerlo.
   - En la línea de comandos, cada `device compare` de una tarjeta importada pide `--same-as` hasta que una copia o la app confirman cuál es.
 - [ ] **La exportación de la biblioteca lleva el identificador del volumen, el nombre y la ruta de cada ubicación de la biblioteca.** Es de antes de D2-2 y sirve para encontrarlas al importar. Hay que decidir si se quitan o se avisa. De los dispositivos no va nada de eso.

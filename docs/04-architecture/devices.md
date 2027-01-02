@@ -260,6 +260,7 @@ both.rs        plan_both, keep_answers, then_bring: the two directions at once, 
 
 - **What goes:** the name, the icon, the frontend, the folders and the systems of each device; its games as they were last read, with their files and what proves them; the sample that recognises the card and the id of Coverly's own file; what the user chose, and the templates.
 - **What never goes:** the volume's id, its serial number and its label, where it was, the sizes of its disk, when it was seen, what was said of it, what Coverly left on it, the journals and the kept copies. The database of the file is compacted, so a device that was forgotten is not in its free pages either.
+- **Where the device is in its disk goes only if it is inside a card.** For a folder on a disk of this computer that would be a path of it, so it does not go, and such a device has to be added again.
 - **The links that were not followed and the folders that no system claims do not go.** They are names that a person wrote, and not games. So what the device lacks says «Needs comparing» there, and never «Not there», until it is read again.
 - **A read that waits for a yes goes as what there was before it.**
 - **An import believes nothing of the file.** The manifest says how many devices come (`devices`): if it does not, every row of them is deleted. Ids, references, types, names and paths are checked before the preview, and one that is wrong refuses the file. What never goes is emptied again before the database takes its place.

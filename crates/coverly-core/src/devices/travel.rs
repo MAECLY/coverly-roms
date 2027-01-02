@@ -4,6 +4,7 @@
 //! names of the folders that no system claims stay too: they are not games.
 
 use std::collections::HashSet;
+use std::path::Path;
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -12,7 +13,9 @@ use super::identity::SAMPLE;
 use super::kept::back_to_sure;
 use super::{DeviceError, SampleFile};
 use crate::library::export::{check_path, ExportError};
+use crate::library::roots::is_within;
 use crate::library::{is_new_id, validate_name, LibraryDbError};
+use crate::volumes::shown_path;
 
 /// The first schema whose devices can be in a copy.
 pub(crate) const SINCE: i32 = 14;
@@ -66,14 +69,42 @@ fn take_out(tx: &Transaction<'_>) -> rusqlite::Result<()> {
 
 /// Leaves in the copy at `conn` what goes of the devices, or nothing of
 /// them, also in its free pages.
-pub(crate) fn pack(conn: &mut Connection, devices: bool) -> Result<(), DeviceError> {
+/// `own` are folders of this computer: a disk that has one is no card.
+pub(crate) fn pack(conn: &mut Connection, devices: bool, own: &[&Path]) -> Result<(), DeviceError> {
     conn.pragma_update(None, "secure_delete", true)?;
     if devices {
         // What an answer put in the place of a card is not sure.
         back_to_sure(conn)?;
+        leave_folders(conn, own)?;
     }
     unpack(conn, devices)?;
     conn.execute_batch("VACUUM")?;
+    Ok(())
+}
+
+/// Forgets where a device is in the disk, unless it is inside a card: from
+/// the root of a disk of this computer, that is a path of it.
+fn leave_folders(conn: &Connection, own: &[&Path]) -> rusqlite::Result<()> {
+    let mut query = conn.prepare(
+        "SELECT id, last_path, rel_path FROM device_storages
+         WHERE rel_path <> '' AND last_path <> ''",
+    )?;
+    let all = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    for row in all {
+        let (id, last, rel): (String, String, String) = row?;
+        let depth = Path::new(&rel).components().count();
+        let of_this_computer = |disk: &Path| {
+            let disk = shown_path(disk);
+            (own.iter()).any(|o| is_within(Path::new(&shown_path(o)), Path::new(&disk)))
+        };
+        let disk = Path::new(&last).ancestors().nth(depth);
+        if disk.is_none_or(of_this_computer) {
+            conn.execute(
+                "UPDATE device_storages SET rel_path = '' WHERE id = ?1",
+                [id],
+            )?;
+        }
+    }
     Ok(())
 }
 

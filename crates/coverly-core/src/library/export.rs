@@ -420,7 +420,11 @@ impl LibraryDb {
             .execute("VACUUM INTO ?1", [snap.0.to_string_lossy().as_ref()])?;
         let devices = {
             let mut conn = rusqlite::Connection::open(&snap.0)?;
-            travel::pack(&mut conn, parts.devices).map_err(|e| match e {
+            let own: Vec<&Path> = (forbidden.home.iter().chain(&forbidden.app))
+                .map(PathBuf::as_path)
+                .chain([self.dir()])
+                .collect();
+            travel::pack(&mut conn, parts.devices, &own).map_err(|e| match e {
                 DeviceError::Db(e) => ExportError::Db(e),
                 e => ExportError::Io(e.to_string()),
             })?;

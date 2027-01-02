@@ -229,6 +229,29 @@ fn nothing_of_a_volume_nor_of_the_computer_goes() {
     }
 }
 
+/// The folder of a device that is on a disk of the computer is a path of the
+/// computer, with the name of its user. The one inside a card is not.
+#[test]
+fn the_folder_of_a_device_on_the_computers_disk_does_not_go() {
+    let (p, _) = one();
+    let at = |last: &Path, rel: &str| {
+        let text = "UPDATE device_storages SET last_path = ?1, rel_path = ?2";
+        let last = last.to_str().unwrap();
+        p.f.db.conn().execute(text, [last, rel]).unwrap();
+        let file = export(&p.f, DEVICES);
+        let db = entry(&file, "library.sqlite3");
+        (has(&db, b"Ana-77"), has(&db, rel.as_bytes()))
+    };
+    let here = p.f.base.join("Ana-77").join("One");
+    assert_eq!(at(&here, "Ana-77/One"), (false, false));
+    // What is not known to be inside a card does not go either.
+    assert_eq!(at(Path::new("/other/place"), "Ana-77/One"), (false, false));
+    let card = Path::new("/elsewhere/CARD").join("Ana-77").join("ROMS");
+    assert_eq!(at(&card, "Ana-77/ROMS"), (true, true));
+    // It came in a file, which had only what goes.
+    assert_eq!(at(Path::new(""), "Ana-77/ROMS"), (true, true));
+}
+
 /// A device that the user forgot stays in the free pages of the library.
 #[test]
 fn a_forgotten_device_is_in_no_file() {
