@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -231,8 +238,10 @@ describe('the list of a removal', () => {
     );
     await waitFor(() => expect(store().out!.view.plan).not.toBe(before));
     expect(await panel()).not.toHaveTextContent('PLAYER1.DAT');
-    // The way back is there, and the card is still the one that was said.
     expect(screen.getByRole('checkbox', { checked: true })).toBeVisible();
+    // The card was looked at again: the yes was of the one before.
+    expect(await button(/^Quitar \d juego/)).toBeDisabled();
+    await press('Sí, es esta');
     expect(await button(/^Quitar \d juego/)).toBeEnabled();
   });
 
@@ -256,6 +265,44 @@ describe('the list of a removal', () => {
       'Mi Anbernic cambió. Esta es la lista nueva. 1 juego ya no está en la lista.',
     );
     expect(await button('Quitar 3 juegos')).toBeDisabled();
+  });
+});
+
+describe('the button that removes', () => {
+  /** A card that proves itself, and is not asked about. */
+  async function proven() {
+    await open();
+    const plan = b.planDeviceRemoval.bind(b);
+    b.planDeviceRemoval = async (...a) => ({
+      ...(await plan(...a)),
+      question: null,
+    });
+    await act(() => store().remove('dev-1', { games: some() }));
+    return button('Quitar 4 juegos');
+  }
+
+  it('ignores the second click of the one that opened the list', async () => {
+    const go = await proven();
+    const apply = vi.spyOn(b, 'applyDeviceRemoval').mockResolvedValue({
+      kind: 'started',
+    });
+    fireEvent.click(go, { detail: 2 });
+    expect(store().busy).toBe(false);
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.click(go, { detail: 1 });
+    await waitFor(() => expect(apply).toHaveBeenCalledOnce());
+  });
+
+  it('«Cancelar» is not offered once it was sent', async () => {
+    const go = await proven();
+    let answer = () => {};
+    vi.spyOn(b, 'applyDeviceRemoval').mockReturnValue(
+      new Promise((r) => (answer = () => r({ kind: 'started' }))),
+    );
+    expect(await button('Cancelar')).toBeEnabled();
+    await user.click(go);
+    expect(await button('Cancelar')).toBeDisabled();
+    await act(async () => answer());
   });
 });
 

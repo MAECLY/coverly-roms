@@ -428,7 +428,8 @@ function OutFoot({ out }: { out: OutList }): JSX.Element {
             {t('devices.copy.ask.first')}
           </span>
         )}
-        <Button onClick={closeOnce}>
+        {/* Once it was sent, nothing here would stop it. */}
+        <Button disabled={busy} onClick={closeOnce}>
           {t(`devices.copy.${n > 0 ? 'cancel' : 'closePanel'}`)}
         </Button>
         {n > 0 && (
@@ -436,7 +437,10 @@ function OutFoot({ out }: { out: OutList }): JSX.Element {
             variant={out.task === 'remove' ? 'destructive' : 'primary'}
             disabled={busy || unsaid}
             aria-describedby={unsaid ? 'out-first' : undefined}
-            onClick={() => void store().apply(false)}
+            // The second click of the one that opened the list falls here.
+            onClick={(e) => {
+              if (e.detail < 2) void store().apply(false);
+            }}
           >
             {counted(t, `devices.out.do.${out.task}`, n, locale)}
           </Button>

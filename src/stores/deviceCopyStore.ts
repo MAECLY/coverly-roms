@@ -331,8 +331,8 @@ export const useDeviceCopyStore = create<DeviceCopyState>()((set, get) => {
       const of = { ...out.of, only_known: on };
       await run(
         (b) => listOut(b, id, { task: 'remove', of }),
-        // What was said of the card is still so.
-        (now) => set({ out: now, changed: null }),
+        // The card was looked at again, and a yes was of the one before.
+        (now) => set({ ...NO_LIST, out: now }),
       );
     },
     show: (id) => set({ id, error: null }),
