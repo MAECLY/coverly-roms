@@ -5109,6 +5109,7 @@ fn device_samples() -> Value {
             alone: false,
             collection: (goes == Goes::Collection).then(|| "c1".into()),
             status,
+            told: status,
             proof,
             whole: status == Status::Same,
             all_read: false,
