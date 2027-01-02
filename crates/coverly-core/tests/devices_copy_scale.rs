@@ -278,6 +278,25 @@ fn an_import_does_not_keep_others_waiting() {
     assert_eq!(unread, 0);
 }
 
+/// Cartridges of one size: every one could be any other.
+#[test]
+#[ignore = "figures"]
+fn the_plan_of_an_import_with_all_of_one_size() {
+    const N: usize = 1_500;
+    let of = |from: usize, dir: &str| -> Vec<(String, Vec<u8>)> {
+        (from..from + N)
+            .map(|i| {
+                let mut bytes = noise(1024);
+                bytes[..8].copy_from_slice(&(i as u64).to_le_bytes());
+                (format!("{dir}/Game {i:04}.gba"), bytes)
+            })
+            .collect()
+    };
+    let (own, there) = (of(0, "gba"), of(N, "roms/gba"));
+    let c = Copying::new(&borrowed(&own), &borrowed(&there));
+    timed("the plan of the import", || bringing::plan(&c));
+}
+
 #[test]
 #[ignore = "figures"]
 fn a_thousand_games_brought() {

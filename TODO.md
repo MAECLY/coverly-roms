@@ -1132,6 +1132,11 @@ Hoy no las lee nadie; van a la primera tanda que las usa (plan de B1b, apartado 
 - [ ] Reconocer el dispositivo al volver a conectarlo: UUID de volumen para SD y discos; número de serie USB / identificador MTP para Android.
 - [ ] Perfil por dispositivo: qué frontend usa (Anbernic stock, muOS, Knulli, Batocera, ES-DE, RetroArch Android…), qué sistemas acepta y dónde guarda las partidas (bloque 5). Detección automática como la actual de perfiles, con corrección manual.
 - [ ] **Android por USB (MTP)**: un dispositivo Android conectado por USB no aparece como disco en macOS, así que hace falta MTP. Opción en Rust puro: [`mtp-rs`](https://docs.rs/crate/mtp-rs/0.32.0) (sin dependencias de C, listar / subir / bajar / mover; no cubre Android anterior a 5.0). Alternativa: [libmtp](https://manpages.debian.org/bookworm/libmtp-doc/mtp_basic.3), que además lee el «friendly name» del dispositivo para proponerlo como nombre inicial. Investigar permisos en macOS (Android File Transfer bloquea el acceso exclusivo), Windows y Linux.
+- [ ] Detalles conocidos, pequeños:
+  - «Connect it again to continue.» se queda en pantalla al volver a conectar la tarjeta, aunque «Continuar» ya funciona.
+  - Un dispositivo añadido desde una subcarpeta también sale en la lista de conectados como si no estuviera añadido.
+  - En Windows, una unidad de red asignada puede salir dos veces en la lista.
+  - Un juego de DOS o ScummVM se compara solo por el archivo que lo abre: `device compare` puede decir «an equal copy» aunque el resto de su carpeta sea distinto o falte. Ya pasaba antes de D1. Traerlo sí se niega si hay archivos que Coverly no conoce.
 - [ ] Alternativas a MTP para Android: carpeta compartida por red (SMB/WebDAV) o un modo «cable» con ADB, si MTP resulta poco fiable.
 
 ### Qué se lleva a cada dispositivo (elección del usuario)

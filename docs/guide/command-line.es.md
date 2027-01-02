@@ -91,7 +91,7 @@ coverly device add /Volumes/TARJETA --name "Mi Anbernic"       # una tarjeta o c
 coverly device list                                           # tus dispositivos, conectados o no
 coverly device compare ID                                     # lo lee y muestra sus juegos junto a los de la biblioteca
 coverly device compare ID --status only-library               # lo que no tiene
-coverly device compare ID --check --system gba                # lee enteros, en los dos sitios, los juegos que están en ambos
+coverly device compare ID --check --system gba                # lee enteros, en los dos sitios, los juegos que están en ambos y los que quizá tenga tu biblioteca
 coverly device pair ID GAME_ID GAME_ID_BIBLIOTECA             # estos dos son el mismo juego
 coverly device pick ID --system gba                           # elige qué va en él y mira si cabe; no se copia nada
 coverly device pick ID --collection "Para el tren"             # sigue una colección: van sus juegos, también los que entren después
@@ -226,13 +226,18 @@ repetir), y `--all` son todos los que solo tiene el dispositivo.
 `--also-incomplete` trae los que parecen incompletos, y `--other-name JUEGO`
 añade el nombre del dispositivo a uno cuyo nombre ya está ocupado. Partidas,
 licencias, claves y BIOS se quedan en el dispositivo, y las carátulas no vienen.
-Si se detiene, sigue con `--apply --resume ID_TRABAJO`, y se deshace con `coverly
-undo --job ID_TRABAJO`: hace falta la tarjeta, y un juego sin otra copia se queda.
-Acaba con 1 si algún juego no vino, y con 3 si el dispositivo no está.
+Un juego con archivos en su carpeta que Coverly no conoce también se queda, y dice
+cuántos son: quizá no funcione sin ellos. Si la biblioteca quizá tiene un juego,
+`device compare --check` lee los dos y lo dice. Si se detiene, sigue con `--apply
+--resume ID_TRABAJO`, y se deshace con `coverly undo --job ID_TRABAJO`, también si
+el sistema conecta la tarjeta o el disco de la biblioteca con otro nombre: hace
+falta la tarjeta, y un juego sin otra copia se queda. Acaba con 1 si algún juego
+no vino, con 0 si no había nada que traer, y con 3 si el dispositivo no está.
 **`device sync --both-ways`:** copia lo que elegiste y después trae lo que digan
 tus respuestas. Sin respuestas enseña en qué no coinciden los dos lados, y cada
 juego se queda como está. `--answer only-device=bring` es para todos los de un
-tipo, y `--answer-game JUEGO=leave` para uno. Si la copia se detiene, no se trae
+tipo, y `--answer-game JUEGO=leave` para uno. Los de un tipo que no pueden venir
+salen con el motivo, y los demás vienen. Si la copia se detiene, no se trae
 nada. Sustituir y quitar juegos no se hace aquí: muestra la orden que lo hace.
 **`device kept`:** las copias que hacen falta para deshacer. `--empty --apply`
 las borra para siempre, menos las que no tienen otra copia: esas necesitan

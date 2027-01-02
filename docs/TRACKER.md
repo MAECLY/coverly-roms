@@ -1344,5 +1344,6 @@ Spec: [`2026-10-18-duplicates-design.md`](superpowers/specs/2026-10-18-duplicate
   | Traer 1.000 archivos pequeños | 18,6 s | |
   | Deshacerlo | 24,1 s | |
 
+- **Revisión del PR #136 (una ronda, 2027-01-02):** 14 hallazgos reproducidos y corregidos, con un test visto fallar antes; los dos de velocidad, con medidas. Los dos que podían perder datos: un corte al deshacer dejaba el juego con un nombre provisional y decía «deshecho», y un juego de DOS o ScummVM venía sin sus datos. Con 1.500 juegos, otro programa esperaba hasta 2,6 s para escribir al acabar de traer; ahora 90 ms (versión debug).
 - **Sin verificar:** ninguna consola ni tarjeta real, y traer en Windows y Linux solo lo que mire CI. Límites conocidos: TODO §4.
 - **Las pantallas** van en D1-2.

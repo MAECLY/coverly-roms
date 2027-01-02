@@ -107,7 +107,8 @@ device kept` shows what this computer keeps.
   - **Bring games back to the library,** from the command line for now.
     `coverly device import` lists the games that only the card has, and
     `--apply` copies them. Nothing on the card changes and nothing of the
-    library is replaced. Saves, licences, keys and BIOS files stay. It can stop
+    library is replaced. Saves, licences, keys and BIOS files stay, and so does
+    a game whose folder has files that Coverly does not know. It can stop
     and go on, and `coverly undo --job` takes back only what has another copy.
     `coverly device sync --both-ways` does both directions, and asks about what
     the two sides do not agree on.

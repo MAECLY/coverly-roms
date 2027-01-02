@@ -89,7 +89,7 @@ coverly device add /Volumes/CARD --name "My Anbernic"          # a card or folde
 coverly device list                                           # your devices, connected or not
 coverly device compare DEVICE_ID                              # read it and show its games beside the library's
 coverly device compare DEVICE_ID --status only-library        # what it does not have
-coverly device compare DEVICE_ID --check --system gba         # read whole, on both sides, the games that are in both
+coverly device compare DEVICE_ID --check --system gba         # read whole, on both sides, the games that are in both, and the ones your library may have
 coverly device pair DEVICE_ID GAME_ID LIBRARY_GAME_ID        # these two are the same game
 coverly device pick DEVICE_ID --system gba                   # choose what goes on it, and see if it fits; nothing is copied
 coverly device pick DEVICE_ID --collection "For the train"    # follow a collection: its games go, also the ones added later
@@ -219,14 +219,19 @@ lists. `--game` is the path of a game on the card, or its id (repeatable), and
 `--all` is every game that only the device has. `--also-incomplete` brings the
 ones that seem incomplete, and `--other-name GAME` adds the name of the device to
 a game whose name is taken. Saves, licences, keys and BIOS files stay on the
-device, and covers do not come. An import that stopped goes on with `--apply
---resume JOB_ID`, and is undone with `coverly undo --job JOB_ID`: the card has to
-be connected, and a game with no other copy stays. It ends with 1 if a game was
-not brought, and with 3 if the device is not there.
+device, and covers do not come. A game whose folder has files that Coverly does
+not know stays too, with how many they are: it may not run without them. For one
+that the library may have, `device compare --check` reads both and says it. An
+import that stopped goes on with `--apply --resume JOB_ID`, and is undone with
+`coverly undo --job JOB_ID`, also if the system connects the card or the disk of
+the library under another name: the card has to be connected, and a game with no
+other copy stays. It ends with 1 if a game was not brought, with 0 if there was
+nothing to bring, and with 3 if the device is not there.
 **`device sync --both-ways`:** copies what you chose, and then brings what your
 answers say. Without answers it lists what the two sides do not agree on, and
 each one stays as it is. `--answer only-device=bring` is for all of one kind, and
-`--answer-game GAME=leave` for one game. If the copy stops, nothing is brought.
+`--answer-game GAME=leave` for one game. The ones of a kind that cannot come are
+listed with the reason, and the others come. If the copy stops, nothing is brought.
 Replacing and removing games are not done here: it prints the command that does.
 **`device kept`:** the copies that undoing needs. `--empty --apply` deletes them
 for good, but for the ones that have no other copy: those also need

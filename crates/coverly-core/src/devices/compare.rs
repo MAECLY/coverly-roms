@@ -342,16 +342,6 @@ pub(super) fn contents(game: &SideGame) -> Vec<&SideFile> {
     files
 }
 
-/// Size and checksum of every file of a game, in no order of theirs, when all
-/// were read whole.
-pub(super) fn read_whole(game: &SideGame) -> Option<Vec<(u64, u32)>> {
-    let mut all = (Side::new(game).content.iter())
-        .map(|f| Some((f.size, full(f)?)))
-        .collect::<Option<Vec<_>>>()?;
-    all.sort_unstable();
-    (!all.is_empty()).then_some(all)
-}
-
 type Key = fn(&Side) -> Option<String>;
 
 /// The clues two games are paired by, the strongest first (V12), and names
