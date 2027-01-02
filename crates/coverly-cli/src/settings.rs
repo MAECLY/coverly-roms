@@ -102,8 +102,10 @@ pub fn scan_options(s: &Settings, data_flag: Option<&Path>) -> ScanOptions {
 /// The job data folder: `--data-dir`, else `safety.backup_dir`, else the
 /// platform data dir (`None` only without a home dir).
 pub fn data_dir(flag: Option<&Path>, s: &Settings) -> Option<PathBuf> {
-    match flag.or(s.safety.backup_dir.as_deref()) {
-        Some(p) => Some(p.to_path_buf()),
-        None => AppDirs::resolve(None, None).map(|d| d.data),
+    match (flag, AppDirs::resolve(None, None)) {
+        (Some(p), _) => Some(p.to_path_buf()),
+        // The same folder as the app's.
+        (None, Some(dirs)) => Some(s.data_dir(&dirs.data)),
+        (None, None) => s.safety.backup_dir.clone(),
     }
 }

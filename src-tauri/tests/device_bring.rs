@@ -441,7 +441,8 @@ fn one_job_at_a_time() {
 }
 
 /// The user may have said another folder for what the jobs leave: the ones of
-/// a device are there too, and the history has them.
+/// a device are there too, and the history has them. The CLI uses the same one:
+/// `the_jobs_are_in_the_folder_of_the_settings`, in its tests.
 #[test]
 fn the_jobs_are_in_the_folder_of_the_user() {
     let f = Fx::new(2, true);
@@ -450,6 +451,7 @@ fn the_jobs_are_in_the_folder_of_the_user() {
     f.st.update_settings(&patch).unwrap();
     assert_eq!(f.copy().done.len(), 2);
     let end = stopped_at(&f, 5);
+    assert_eq!(f.st.settings().data_dir(&f.base.join("data")), other);
     let jobs = list_jobs(&other).unwrap();
     let kinds: Vec<JobKind> = jobs.iter().map(|j| j.kind).collect();
     assert_eq!(kinds, [JobKind::Bring, JobKind::Device]);

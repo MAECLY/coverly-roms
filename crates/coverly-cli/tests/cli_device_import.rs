@@ -427,38 +427,75 @@ fn size_of(dir: &Path, name: &str) -> u64 {
 /// An import killed in the middle of a big game.
 fn cut() -> (Cards, String) {
     let c = Cards::new();
+    let to = c.base.join("app/data");
+    let job = cut_in(&c, &to, |cmd| {
+        cmd.arg("--data-dir").arg(&to);
+    });
+    (c, job)
+}
+
+/// The same, with its journal in `data`, which `say` tells.
+fn cut_in(c: &Cards, data: &Path, say: impl Fn(&mut std::process::Command)) -> String {
     c.put("Uno", "roms/gba/Long.gba", 64 << 20);
     c.json(&["compare", &c.id]);
-    let mut child = common::coverly_child()
-        .env("COVERLY_TEST_VOLUMES", c.base.join("volumes"))
+    let mut cmd = common::coverly_child();
+    cmd.env("COVERLY_TEST_VOLUMES", c.base.join("volumes"))
         .args(["device", "import", &c.id, "--all", "--apply"])
         .arg("--library-dir")
         .arg(c.base.join("app/library"))
         .arg("--cache-dir")
         .arg(c.base.join("app/cache"))
-        .arg("--data-dir")
-        .arg(c.base.join("app/data"))
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
+        .stdout(std::process::Stdio::null());
+    say(&mut cmd);
+    let mut child = cmd.spawn().unwrap();
     let since = std::time::Instant::now();
     let big = |c: &Cards| {
         let all = walk(&c.library());
         all.iter()
             .any(|p| p.metadata().is_ok_and(|m| m.len() > 1 << 20))
     };
-    while !big(&c) {
+    while !big(c) {
         assert!(child.try_wait().unwrap().is_none(), "it ended before");
         assert!(since.elapsed().as_secs() < 60, "it never got there");
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     child.kill().unwrap();
     child.wait().unwrap();
-    let jobs = std::fs::read_dir(c.base.join("app/data/jobs")).unwrap();
+    let jobs = std::fs::read_dir(data.join("jobs")).unwrap();
     let names = jobs.map(|e| e.unwrap().file_name().into_string().unwrap());
     let mut jobs = names.filter_map(|n| Some(n.strip_suffix(".jsonl")?.to_string()));
-    let job = jobs.next().unwrap();
-    (c, job)
+    jobs.next().unwrap()
+}
+
+/// Without `--data-dir`, the journals are in the folder that the settings
+/// say, which is the one of the app: `the_jobs_are_in_the_folder_of_the_user`,
+/// in its tests.
+#[test]
+fn the_jobs_are_in_the_folder_of_the_settings() {
+    for back in [false, true] {
+        let c = Cards::new();
+        let (file, folder) = (c.base.join("settings.json"), c.base.join("Backups"));
+        let mut settings = coverly_core::settings::Settings::default();
+        settings.safety.backup_dir = Some(folder.clone());
+        std::fs::write(&file, serde_json::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(settings.data_dir(Path::new("other")), folder);
+        let job = cut_in(&c, &folder, |cmd| {
+            cmd.env("COVERLY_SETTINGS", &file);
+        });
+        let set = |args: &[&str]| {
+            let mut cmd = c.run(args);
+            cmd.env("COVERLY_SETTINGS", &file);
+            cmd
+        };
+        if !back {
+            set(&["device", "import", &c.id, "--apply", "--resume", &job])
+                .assert()
+                .success();
+            assert_eq!(c.games().len(), 11);
+        }
+        set(&["undo", "--job", &job]).assert().success();
+        assert_eq!(c.games(), ["A.gba", "Same.gba"]);
+    }
 }
 
 fn walk(dir: &Path) -> Vec<PathBuf> {
