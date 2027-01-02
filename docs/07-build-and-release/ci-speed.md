@@ -1,6 +1,6 @@
 # How long CI takes, and why it is built this way
 
-> **TL;DR.** A pull request waited 50 to 65 minutes, almost all of it for Windows. Three things were behind it: each of the 340 test programs ran alone, one after another, on a machine with four processors; on Windows the tests wrote on the slow disk; and a cache of 3 GB for each system held mostly what every commit has to build again. Now the tests run at the same time, Windows shares them between four machines, and each run checks what its change needs. Every test still runs on Linux in each pull request that touches code, and on the three systems on `main` and `release/**`.
+> **TL;DR.** A pull request waited 50 to 65 minutes, almost all of it for Windows. Three things were behind it: each of the 340 test programs ran alone, one after another, on a machine with four processors; on Windows the tests wrote on the slow disk; and a cache of 3 GB for each system held mostly what every commit has to build again. Now the tests run at the same time, Windows shares them between two machines, and each run checks what its change needs. Every test still runs on Linux in each pull request that touches code, and on the three systems on `main` and `release/**`.
 >
 > What each job does is in [ci-cd.md](./ci-cd.md). Written on 2027-01-02.
 
@@ -8,16 +8,18 @@
 
 Before: four complete green runs of 2027-01-02 (53236112687, 53239854771, 53245991205 and 53247994330), with a cache. The detail is of 53245991205.
 
-| | Before | After (estimate) | After (measured) |
+| | Before | After, without cache | After, with cache |
 |---|---|---|---|
-| Windows, until its last test | 57–65 min | 15–22 min | not yet |
-| macOS, backend | 47–56 min | 15–22 min | not yet |
-| Linux, backend | 22–38 min | 10–15 min | not yet |
-| Frontend | 7–11 min | 4–6 min | not yet |
-| Pull request with only documents | the same as any other | 5–8 min | not yet |
-| Cache of the repository | 10.6 GB, over the limit of 10 GB | 2–4 GB | not yet |
+| The whole run | 57–65 min | 31 min | 18 min |
+| Windows, until its last test | 57–65 min | 18 min | 16 min |
+| macOS, backend | 47–56 min | 31 min | 18 min |
+| Linux, backend | 22–38 min | 20 min | 10 min |
+| Frontend | 7–11 min | its tests failed by our mistake | 5 min |
+| Cache of the repository | 10.6 GB, over the limit of 10 GB | | 2.4 GB |
 
-The estimates are not a promise: they are replaced when a run with a warm cache measures them.
+"Without cache" is run 53258661476, which ended red: three Windows tests and the frontend ones, all explained below or fixed. "With cache" is run 53264818949, which passed whole. Both had thirty jobs, with Windows on four machines. Now they are seventeen (see [Few jobs](#few-jobs)), and **that has not been measured yet**: about 18 to 21 minutes is expected. A pull request with only documents has not been measured either; it waits for the frontend tests, about 8 minutes.
+
+In the run with cache no crate of others was compiled again, in any job: 0 lines of `Compiling` or `Checking` in the logs but for our three crates.
 
 Where the time went, in minutes:
 
@@ -48,7 +50,6 @@ What only computes takes about the same on Windows and on Linux. What writes and
 - Actions pinned by their full SHA, `contents: read`, no secrets, no credentials left in the checkout. It is what GitHub asks for ([secure use](https://docs.github.com/en/actions/reference/security/secure-use)).
 - A new commit cancels the old run of its pull request, and never one of `main` ([concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)).
 - No debug information in the tests.
-- The tests on disks built once and handed over as an artifact.
 
 ## What was wrong
 
@@ -64,15 +65,14 @@ What only computes takes about the same on Windows and on Linux. What writes and
 | Change | Why, and source |
 |---|---|
 | [cargo-nextest](https://nexte.st/) runs the tests | It runs the tests of every program at the same time, each one in a process ([how it works](https://nexte.st/docs/design/how-it-works/)) |
-| Windows: built once, run on four machines | [Archives](https://nexte.st/docs/ci-features/archiving/) and [`--partition slice:n/4`](https://nexte.st/docs/ci-features/partitioning/), which deals out the tests one by one |
-| Windows: temporary folder on `D:`, only if it is NTFS | See below |
+| Windows: built once, run on two machines | [Archives](https://nexte.st/docs/ci-features/archiving/) and [`--partition slice:n/2`](https://nexte.st/docs/ci-features/partitioning/), which deals out the tests one by one |
+| Windows: temporary folder on `D:` in a pull request, only if it is NTFS | See below |
 | Windows: the tests are linked with the LLD that comes with Rust | 340 programs to link. Rust does it by itself on Linux [since 1.90](https://blog.rust-lang.org/2025/09/01/rust-lld-on-1.90.0-stable/). Releases keep Microsoft's linker |
 | The crates of others, optimized for the tests | [`profile.test.package."*"`](https://doc.rust-lang.org/cargo/reference/profiles.html#overrides): SQLite, the decoders and the checksums. They are built when `Cargo.lock` or Rust change |
 | The cache: only the crates of others, by Rust version, saved only by `main` | What [Swatinem/rust-cache](https://github.com/Swatinem/rust-cache#cache-details) does, in [a script of ours](../../scripts/ci/trim-target.sh) and with no new action |
 | `CARGO_INCREMENTAL=0` | It only helps who builds again in the same folder; rust-cache sets it too |
-| macOS: the disk images out of the backend | In the `disks` jobs, which are still three: only [five jobs of macOS](https://docs.github.com/en/actions/reference/limits) run at a time, for all the pull requests |
+| macOS: the disk images out of the backend | In the two macOS jobs of `disks` |
 | clippy of Windows in a job of its own | The tests do not wait for it |
-| Vitest on two machines | [`--shard`](https://vitest.dev/guide/improving-performance#sharding) |
 | Each run checks what its change needs | The `plan` job, as [uv](https://github.com/astral-sh/uv/blob/main/.github/workflows/plan.yml) does. Not `paths:` in the workflow: a check that never starts [stays pending](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks) if it is required one day |
 | A time limit for every job | Twice what it should take, or more |
 
@@ -84,9 +84,33 @@ What does change is for those that measure time or memory (`devices_scale`, `lib
 
 nextest does not run the examples of the documentation (doctests). There are none today; whoever writes the first one has to add `cargo test --doc`.
 
+### Few jobs
+
+GitHub Free runs [twenty jobs at a time, five of them of macOS](https://docs.github.com/en/actions/reference/limits), for all the pull requests together. The first version of this had thirty: one run alone did not fit, and with two branches open the last ones waited. Now they are seventeen, three of macOS:
+
+- Each job of `disks` builds its tests and runs its formats one after another. Linux needs one minute for each format, so one job does the eight. On Windows each takes from five to ten, so they stay apart. [`disk-formats.sh`](../../scripts/ci/disk-formats.sh) goes on after one that fails, and writes how each one ended on the page of the run.
+- The Windows tests use two machines. With four, three of them ended in three minutes, and each one spends one more to get ready.
+- The frontend tests use one. [Two](https://vitest.dev/guide/improving-performance#sharding) saved three minutes that nobody waited for.
+
+### The archive of the Windows tests
+
+It was 1518 MB, and [the Free plan has 500 MB](https://docs.github.com/en/billing/concepts/product-billing/github-actions) for artifacts. It is counted by the hour over the month, so what matters is how long it stays. We have not found it said clearly whether a public repository is exempt. There was no debug information in it to take out. [`shrink-archive.sh`](../../scripts/ci/shrink-archive.sh) leaves it at 700 MB: it takes out what only the linker needs, and compresses with a window that sees how much the programs look like each other. Deleting an artifact needs `actions: write`, and replacing it does not, so the last job replaces it with an empty file. If a Windows machine fails it stays, to run that one again, and goes by itself in a day.
+
 ### The disk of Windows
 
-Our users have NTFS. During some weeks of 2026 the `D:` of the runners was ReFS, and GitHub undid it because it broke things ([runner-images#15315](https://github.com/actions/runner-images/issues/15315)). A test on ReFS does not say what happens on NTFS, so [`windows-temp.ps1`](../../scripts/ci/windows-temp.ps1) uses `D:` only if it is NTFS, and says so with a warning if not. Then the run is slower, and right. It also keeps in `TEMP` a short name with `~`, as the one of the system: a path that is not the one Windows gives back is a case worth testing.
+Measured on four machines, in seconds of tests for each:
+
+| Temporary folder | Run | Each machine |
+|---|---|---|
+| `C:` | 53261913396 | 580, 665, 667, 1037 |
+| `D:` | 53258661476 | 147, 185, 207, 260 |
+| `D:` | 53264818949 | 123, 137, 171, 498 |
+
+The 498 is the same tests as the 260, on a slower machine: it happens.
+
+A pull request uses `D:`. The full set keeps `C:`, where the temporary folder of our users is, because the app does not treat the disk of the system like the others: three tests failed on `D:` because it names the disk `D:`, as it should, and they expected the folder's name. They now know both cases, and each one still asks for one exact name.
+
+Our users have NTFS. During some weeks of 2026 the `D:` of the runners was ReFS, and GitHub undid it because it broke things ([runner-images#15315](https://github.com/actions/runner-images/issues/15315)). A test on ReFS does not say what happens on NTFS, so [`windows-temp.ps1`](../../scripts/ci/windows-temp.ps1) uses `D:` only if it is NTFS, and says so with a warning if not. Then the run is slower, and right. The script also keeps in `TEMP` a short name with `~`, as the one of the system: a path that is not the one Windows gives back is a case worth testing.
 
 ### Which tests only run on Linux in a pull request
 

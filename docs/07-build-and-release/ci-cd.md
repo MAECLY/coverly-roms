@@ -37,14 +37,13 @@ All of them are blocking. `result` is the answer of the whole run: it fails if a
 |---|---|---|
 | `plan` | Linux | Says what the run has to check; checks the lists of tests |
 | `frontend` | Linux | Node 24 and the pnpm of `package.json`. `pnpm install --frozen-lockfile --ignore-scripts`, then `tokens:check`, `lint`, `typecheck`, `format:check` and `build` |
-| `frontend-tests` | Linux, 2 machines | `pnpm test` (Vitest), half of the files each |
+| `frontend-tests` | Linux | `pnpm test` (Vitest) |
 | `documents` | Linux | Only when nothing but documents changed: the two Rust tests that read them |
 | `backend` | Linux, macOS | `cargo fmt` (Linux), `cargo clippy --workspace --all-targets -- -D warnings`, and the tests with cargo-nextest |
 | `windows-clippy` | Windows | The same clippy |
-| `windows-build` | Windows | Builds the tests once and hands them over as a workflow artifact of one day |
-| `windows-tests` | Windows, 4 machines | Runs a quarter of the tests each, with the temporary folder on `D:` (NTFS) |
-| `disk-tests` | Linux, Windows, macOS | Builds `devices_images` once for each system, and on macOS `card_file_dmg` and `covers_dmg` too; an artifact of one day |
-| `disks` | 8 Linux, 3 Windows, 3 macOS | Runs them on formats of disk ([the table](../04-architecture/devices.md#the-formats-of-a-disk)), as root on Linux and as administrator on Windows, where the disks are made and pulled out. One format that fails does not stop the others |
+| `windows-build` | Windows | Builds the tests once and hands them over as a workflow artifact of one day, which `result` empties |
+| `windows-tests` | Windows, 2 machines | Runs half of the tests each. In a pull request the temporary folder is on `D:` (if it is NTFS), which is faster; the full set keeps the one of the system, on `C:` |
+| `disks` | 1 Linux, 3 Windows, 2 macOS | Builds `devices_images` and runs it on each format of disk ([the table](../04-architecture/devices.md#the-formats-of-a-disk)), one after another, as root on Linux and as administrator on Windows, where the disks are made and pulled out. One format that fails does not stop the others, and the page of the run says how each one ended. One of macOS runs `card_file_dmg` and `covers_dmg` too |
 | `result` | Linux | The answer of the run |
 
 Notes:

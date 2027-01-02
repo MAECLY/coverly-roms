@@ -188,7 +188,7 @@ change_back.rs  the undo of a change
 
 ## The formats of a disk
 
-`devices_images.rs` runs by itself on each format in CI (jobs `disk-tests` and `disks`), on image files: [`device-copy-loop.sh`](../../scripts/dev/device-copy-loop.sh) on Linux, [`device-copy-vhd.ps1`](../../scripts/dev/device-copy-vhd.ps1) on Windows and [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh) on macOS. `COVERLY_IMAGES_KINDS` says which ones. A system that lacks a format fails and says what it lacks.
+`devices_images.rs` runs by itself on each format in CI (the `disks` jobs), on image files: [`device-copy-loop.sh`](../../scripts/dev/device-copy-loop.sh) on Linux, [`device-copy-vhd.ps1`](../../scripts/dev/device-copy-vhd.ps1) on Windows and [`card-file-dmg.sh`](../../scripts/dev/card-file-dmg.sh) on macOS. `COVERLY_IMAGES_KINDS` says which ones. A system that lacks a format fails and says what it lacks.
 
 | Format | System | Tried in CI | Not tried |
 | --- | --- | --- | --- |
